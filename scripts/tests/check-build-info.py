@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import tempfile
 
-root = Path(__file__).resolve().parents[1]
+root = Path(__file__).resolve().parents[2]
 
 # Directory-source builds need Git metadata to embed the source revision.
 for manifest in (root / 'flatpak').glob('com.rtosta.DriveSync*.yml'):

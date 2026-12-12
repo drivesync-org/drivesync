@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location(
-    "engine_harness", pathlib.Path(__file__).parents[1] / "engine-harness.py"
+    "engine_harness", pathlib.Path(__file__).parents[1] / "harness/engine-harness.py"
 )
 harness = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(harness)

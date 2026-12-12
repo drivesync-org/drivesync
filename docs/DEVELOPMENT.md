@@ -14,9 +14,9 @@ Rust tools as a fallback. See [Validation](VALIDATION.md) for checks and test se
 Build and install from a local checkout:
 
 ```sh
-./scripts/install-user.sh normal
+./scripts/packaging/install-user.sh normal
 # Separate development installation:
-./scripts/install-user.sh devel
+./scripts/packaging/install-user.sh devel
 ```
 
 The script prepares the required Flatpak build environment. Production and development variants use separate application IDs and account storage.
@@ -42,7 +42,7 @@ accesses synchronization folders through the Document Portal.
 The production manifest targets the tag selected by release preparation. Publish
 that tag before building the manifest directly for Flathub. The release workflow
 pins its source to the event's tag and commit. Local production installation uses
-`scripts/prepare-flatpak-manifest.py --local` internally to build the current
+`scripts/packaging/prepare-flatpak-manifest.py --local` internally to build the current
 checkout with the same offline dependencies; the Devel manifest keeps its
 separate development build method.
 
@@ -60,7 +60,7 @@ build as a completed Flathub submission check.
 For local packaging checks without installation:
 
 ```sh
-python3 scripts/prepare-flatpak-manifest.py --local --validate \
+python3 scripts/packaging/prepare-flatpak-manifest.py --local --validate \
   --output _build/manifests/production-validation.json
 flatpak run org.flatpak.Builder --user --force-clean \
   --repo=_build/production-repo _build/production-validation \
@@ -85,7 +85,7 @@ zeros in numeric components.
 From a clean `main` checkout, prepare the next version locally:
 
 ```sh
-python3 scripts/prepare-release.py 0.1.0-alpha.2
+python3 scripts/release/prepare-release.py 0.1.0-alpha.2
 ```
 
 The version is defined once in `[workspace.package]` in `Cargo.toml`; both

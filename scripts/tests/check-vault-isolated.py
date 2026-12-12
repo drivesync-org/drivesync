@@ -19,7 +19,7 @@ def main():
     parser.add_argument("--test", choices=["isolated_vault_roundtrip", "isolated_vault_invalid_encoding_is_preserved", "isolated_accounts_vault_roundtrip"], default="isolated_vault_roundtrip")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
-    manifest = Path(__file__).resolve().parents[1] / "flatpak/com.rtosta.DriveSync.Devel.yml"
+    manifest = Path(__file__).resolve().parents[2] / "flatpak/com.rtosta.DriveSync.Devel.yml"
     version = re.search(r"^runtime-version: ['\"]?([^'\"\n]+)", manifest.read_text(), re.M).group(1)
     sdk = f"org.gnome.Sdk//{version}"
     with tempfile.TemporaryDirectory(prefix="drivesync-vault-") as temporary:

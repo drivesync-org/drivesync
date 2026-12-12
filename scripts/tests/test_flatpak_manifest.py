@@ -9,7 +9,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location("flatpak_manifest", ROOT / "scripts/prepare-flatpak-manifest.py")
+SPEC = importlib.util.spec_from_file_location("flatpak_manifest", ROOT / "scripts/packaging/prepare-flatpak-manifest.py")
 TOOL = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(TOOL)
 

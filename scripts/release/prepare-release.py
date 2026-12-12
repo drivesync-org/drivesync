@@ -12,7 +12,7 @@ import sys
 import tomllib
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 FILES = (
     "Cargo.toml", "Cargo.lock", "data/com.rtosta.DriveSync.metainfo.xml",
     "data/com.rtosta.DriveSync.Devel.metainfo.xml", "flatpak/com.rtosta.DriveSync.yml",
@@ -116,7 +116,7 @@ def prepare(root, version, cargo_home=None):
         update_files(root, version)
         update_lockfile(root, cargo_home)
         validator.metadata(root, tag)
-        load_tool(root, "scripts/prepare-flatpak-manifest.py").check_cargo_sources(root)
+        load_tool(root, "scripts/packaging/prepare-flatpak-manifest.py").check_cargo_sources(root)
         git(root, "diff", "--check")
         changed = set(git(root, "diff", "--name-only").splitlines())
         if not changed or not changed <= set(FILES):

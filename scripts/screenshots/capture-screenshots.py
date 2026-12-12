@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Regenerate the user gallery in the manifest SDK with fictional, isolated data."""
 import argparse
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -9,7 +8,10 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common.compositor import run_headless
+
+ROOT = Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
 
 
@@ -96,17 +98,13 @@ def main():
     if cache is None:
         raise RuntimeError('Cache Cargo indisponível. Compile o projeto no SDK antes de gerar a galeria offline.')
     with tempfile.TemporaryDirectory(prefix='drivesync-screenshot-run-') as folder:
-        # Reuse the existing isolated compositor lifecycle from the GTK checks.
-        spec = importlib.util.spec_from_file_location('gtk_checks', ROOT / 'scripts/tests/check-gtk.py')
-        checks = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(checks)
         command = [
             'flatpak', 'run', '--devel', '--unshare=network', '--no-talk-name=org.freedesktop.secrets',
             '--command=python3', f'--filesystem={ROOT}', f'--filesystem={cache}', f'--filesystem={output}',
             app, str(Path(__file__).resolve()), '--inside-sdk', '--language', args.language,
             '--output', str(output), '--cargo-cache', str(cache),
         ]
-        result = checks.run_headless(command, Path(folder), monitor="1600x1200")
+        result = run_headless(command, Path(folder), monitor="1600x1200")
         if result:
             raise RuntimeError('A geração de screenshots falhou.')
 

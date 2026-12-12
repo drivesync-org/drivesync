@@ -12,4 +12,4 @@ See [validation](../docs/VALIDATION.md) and the [installation guide](../README.m
 
 The [screenshot gallery](screenshots/README.md) contains English and Portuguese
 images for Flathub and the website, generated with fictional data using
-`scripts/screenshots.sh`.
+`scripts/screenshots/screenshots.sh`.

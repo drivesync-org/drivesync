@@ -3,13 +3,13 @@
 import json
 import sys
 from pathlib import Path
-root = Path(__file__).resolve().parents[1]
+root = Path(__file__).resolve().parents[2]
 manifest = (root / "flatpak/com.rtosta.DriveSync.yml").read_text()
 workflow = (root / ".github/workflows/production-flatpak.yml").read_text()
 for forbidden in ("production.json", "GOOGLE_OAUTH_PRODUCTION_JSON", "DRIVESYNC_BUILD_GOOGLE_OAUTH_FILE", "DRIVESYNC_REQUIRE_GOOGLE_OAUTH"):
     assert forbidden not in manifest + workflow, f"Shared OAuth provisioning found: {forbidden}"
 assert "install -Dm644 data/oauth/" not in manifest
-local_builder = (root / "scripts/prepare-flatpak-manifest.py").read_text()
+local_builder = (root / "scripts/packaging/prepare-flatpak-manifest.py").read_text()
 assert '"data/oauth"' in local_builder
 assert "CARGO_NET_OFFLINE: 'true'" in manifest
 assert "cargo build --release --locked --offline" in manifest

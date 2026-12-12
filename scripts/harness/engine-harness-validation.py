@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 BASE = ROOT / '_build/item9-validation'
 
 
@@ -123,7 +123,7 @@ def main():
                        cpus=cpus, mem_available=available(), disk_free=shutil.disk_usage(ROOT).free,
                        sdk=os.environ.get('FLATPAK_ID'), limits=dict(memory_floor_gib=2,disk_floor_gib=10,
                        io_write_bytes_per_second_ceiling=68*1024*1024,phase_seconds=3600,cpu_temperature_ceiling_millicelsius=95000,io_bytes=256*1024*1024,io_files=65),
-                       source_sha256=hashlib.sha256((ROOT/'scripts/engine-harness.py').read_bytes()).hexdigest())
+                       source_sha256=hashlib.sha256((ROOT/'scripts/harness/engine-harness.py').read_bytes()).hexdigest())
     write(directory/'environment.json', environment)
     if args.phase == 'repeated':
         matrix=[('regular',1,10,0,False),('regular',8,50,0,False),('extended',8,10,0,False),('complete',1,3,0,False),('complete',8,20,0,False)]
@@ -156,7 +156,7 @@ def main():
                     env=os.environ.copy(); env['TMPDIR']=str(tmp)
                     child = None
                     with (target/'console.log').open('w') as log:
-                        child=subprocess.Popen([sys.executable,str(ROOT/'scripts/engine-harness.py'),suite,'--threads',str(threads),'--output',str(target/'result.json')],stdout=log,stderr=subprocess.STDOUT,env=env)
+                        child=subprocess.Popen([sys.executable,str(ROOT/'scripts/harness/engine-harness.py'),suite,'--threads',str(threads),'--output',str(target/'result.json')],stdout=log,stderr=subprocess.STDOUT,env=env)
                         while child.poll() is None:
                             observation = dict(elapsed=time.monotonic()-start, processes=sample([helper.pid for helper in helpers]), temperatures=temperatures(), loadavg=os.getloadavg(), mem_available=available(), cpu=pathlib.Path('/proc/stat').read_text().splitlines()[0], io=pathlib.Path('/proc/diskstats').read_text())
                             samples.append(observation)

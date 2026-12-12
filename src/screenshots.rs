@@ -230,7 +230,7 @@ pub(crate) fn context(accounts: &[Account]) -> crate::application::Context {
 }
 
 #[test]
-#[ignore = "Run scripts/screenshots.sh to render the fictional user gallery"]
+#[ignore = "Run scripts/screenshots/screenshots.sh to render the fictional user gallery"]
 fn capture_user_gallery() {
     for name in ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"] {
         let path = std::env::var(name).unwrap();

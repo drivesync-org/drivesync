@@ -30,7 +30,7 @@ case "$1" in
         ;;
 esac
 
-project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 manifest="$project_dir/flatpak/$app_id.yml"
 build_dir="$project_dir/_build/$1"
 
@@ -96,7 +96,7 @@ cd "$project_dir"
 if [ "$app_id" = com.rtosta.DriveSync ]; then
     # Production uses a release tag upstream; local installs use this checkout.
     manifest="$project_dir/_build/manifests/production-local.json"
-    python3 scripts/prepare-flatpak-manifest.py --local --output "$manifest"
+    python3 scripts/packaging/prepare-flatpak-manifest.py --local --output "$manifest"
 fi
 printf 'Compilando e instalando %s para o usuário atual…\n' "$app_id"
 "$@" --user --install --force-clean "$build_dir" "$manifest"

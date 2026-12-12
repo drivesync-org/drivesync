@@ -19,7 +19,7 @@ drives complete synchronization over a stateful remote and the real filesystem.
 
 ## Suites and validation
 
-Regular covers essential regressions; extended adds broader recovery, monitoring and concurrency coverage. Complete is their disjoint union. Counts are intentionally not duplicated here: use `python3 -B scripts/engine-harness.py list` for the current compiled inventory. Python helper tests validate classification and process supervision separately.
+Regular covers essential regressions; extended adds broader recovery, monitoring and concurrency coverage. Complete is their disjoint union. Counts are intentionally not duplicated here: use `python3 -B scripts/harness/engine-harness.py list` for the current compiled inventory. Python helper tests validate classification and process supervision separately.
 
 The compiled inventory is authoritative. Every passing Harness test has exactly one
 `_suite_regular` or `_suite_extended` suffix. `list` rejects missing classifications, empty suites,
@@ -40,14 +40,14 @@ Environment and common commands are defined in [Validation](VALIDATION.md#comman
 These are alternative selections inside the manifest SDK shell; choose using the validation table:
 
 ```sh
-python3 scripts/engine-harness.py list
-python3 scripts/engine-harness.py regular --threads 8
-python3 scripts/engine-harness.py extended --threads 8
-python3 scripts/engine-harness.py complete --threads 8
-python3 scripts/engine-harness.py complete --threads 1
-python3 scripts/engine-harness.py scenario local_creation_reaches_the_remote_suite_regular
-python3 scripts/engine-harness.py known F4
-python3 scripts/engine-harness.py known                 # named regressions/investigations, each independently
+python3 scripts/harness/engine-harness.py list
+python3 scripts/harness/engine-harness.py regular --threads 8
+python3 scripts/harness/engine-harness.py extended --threads 8
+python3 scripts/harness/engine-harness.py complete --threads 8
+python3 scripts/harness/engine-harness.py complete --threads 1
+python3 scripts/harness/engine-harness.py scenario local_creation_reaches_the_remote_suite_regular
+python3 scripts/harness/engine-harness.py known F4
+python3 scripts/harness/engine-harness.py known                 # named regressions/investigations, each independently
 ```
 
 `--threads` controls native libtest concurrency (default eight, one for serial execution).
@@ -128,7 +128,7 @@ Use `prepare()` plus `start()` to inject faults before work begins, `inject`/`Ga
   SIGKILL, abort, resource exhaustion or failure before writable initialization.
 - Controlled offline tests do not establish real-provider, installed Flatpak, portal, accessibility or
   manual GUI acceptance. See [Validation](VALIDATION.md).
-- `scripts/engine-harness-validation.py` retains optional bounded repeated/load campaign support.
+- `scripts/harness/engine-harness-validation.py` retains optional bounded repeated/load campaign support.
   Finite scenarios and descriptive cost measurements do not establish unbounded fairness or
   production throughput under arbitrary host/provider load.
 

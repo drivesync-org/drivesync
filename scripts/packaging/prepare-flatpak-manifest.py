@@ -10,7 +10,7 @@ import subprocess
 import tomllib
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 CHECKS = [
     "cargo fmt --all --check",
     "cargo clippy --locked --offline --workspace --all-targets -- -D warnings",

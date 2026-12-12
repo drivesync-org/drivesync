@@ -60,7 +60,7 @@ Run these inside the manifest SDK when applicable:
 
 ```sh
 python3 -B -m unittest discover -s scripts/tests -p test_engine_harness.py
-python3 -B scripts/engine-harness.py list
+python3 -B scripts/harness/engine-harness.py list
 ```
 
 Do not repeat successful checks on unchanged code without a specific unresolved concern. Run `git diff --check` before committing.

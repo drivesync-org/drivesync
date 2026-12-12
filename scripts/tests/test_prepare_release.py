@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location("prepare_release", ROOT / "scripts/prepare-release.py")
+SPEC = importlib.util.spec_from_file_location("prepare_release", ROOT / "scripts/release/prepare-release.py")
 TOOL = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(TOOL)
 
@@ -21,7 +21,7 @@ class PrepareReleaseTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         for name in (*TOOL.FILES, "engine/Cargo.toml", ".github/scripts/release_metadata.py",
-                     "scripts/prepare-flatpak-manifest.py", "flatpak/cargo-sources.json"):
+                     "scripts/packaging/prepare-flatpak-manifest.py", "flatpak/cargo-sources.json"):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, path)

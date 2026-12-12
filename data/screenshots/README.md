@@ -1,6 +1,6 @@
 # Application screenshots
 
-Run `scripts/screenshots.sh` from any directory to regenerate both `en_US/` and
+Run `scripts/screenshots/screenshots.sh` from any directory to regenerate both `en_US/` and
 `pt_BR/`. Use `--language en_US` or `--language pt_BR` for one language, and
 `--output /absolute/path` for an alternate destination.
 

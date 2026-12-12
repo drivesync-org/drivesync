@@ -141,7 +141,7 @@ def main():
     args = parser.parse_args()
     if args.threads < 1 or (args.selection and args.mode not in {"known", "scenario"}):
         parser.error("Invalid selection or thread count")
-    root = pathlib.Path(__file__).resolve().parent.parent
+    root = pathlib.Path(__file__).resolve().parents[2]
     started = time.monotonic()
     build = subprocess.run(["cargo", "test", "-p", "drivesync-engine", "--lib", "--offline", "--no-run", "--message-format=json"], cwd=root, text=True, stdout=subprocess.PIPE)
     if build.returncode:
