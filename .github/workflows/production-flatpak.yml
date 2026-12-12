@@ -94,6 +94,7 @@ jobs:
             --repo="$RUNNER_TEMP/flatpak-repo" \
             "$RUNNER_TEMP/flatpak-build" "$RUNNER_TEMP/production-ci.json"
           test -x "$RUNNER_TEMP/flatpak-build/files/bin/drivesync"
+          test -s "$RUNNER_TEMP/flatpak-build/files/share/locale/pt_BR/LC_MESSAGES/drivesync.mo"
           test ! -e "$RUNNER_TEMP/flatpak-build/files/share/drivesync/oauth.json"
           python3 source/scripts/check-oauth-build.py "$RUNNER_TEMP/flatpak-build/files"
           grep -Fx 'name=com.rtosta.DriveSync' "$RUNNER_TEMP/flatpak-build/metadata"

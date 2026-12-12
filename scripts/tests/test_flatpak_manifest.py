@@ -60,6 +60,15 @@ class FlatpakManifestTests(unittest.TestCase):
         self.assertEqual(result["modules"][0]["build-commands"],
                          ["cargo build --release --locked --offline"])
 
+    def test_standalone_manifests_keep_translations_in_the_application(self):
+        for local in (True, False):
+            with self.subTest(local=local):
+                manifest = copy.deepcopy(self.manifest)
+                manifest["separate-locales"] = True
+                result = TOOL.prepare(manifest, ROOT, local=local,
+                                      tag="v1.2.3", commit="a" * 40)
+                self.assertIs(result["separate-locales"], False)
+
     def test_release_rejects_unpinned_or_malformed_identity(self):
         for tag, commit in (("main", "a" * 40), ("v1.0.0", None), ("v01.0.0", "a" * 40), ("v1.0.0", "short")):
             with self.subTest(tag=tag, commit=commit), self.assertRaises(ValueError):

@@ -42,6 +42,8 @@ def check_cargo_sources(root):
 
 
 def prepare(manifest, root, *, local, tag=None, commit=None, validate=False, checks_only=False):
+    # Standalone bundles do not distribute the separate Locale extension.
+    manifest["separate-locales"] = False
     module = next(m for m in manifest["modules"] if m["name"] == "drivesync")
     source = module["sources"][0]
     if source["type"] != "git" or source["url"] != "https://github.com/drivesync-org/drivesync.git":
