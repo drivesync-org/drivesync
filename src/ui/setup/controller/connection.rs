@@ -166,7 +166,16 @@ impl Controller {
             match selected {
                 Ok(file) => match file.path() {
                     Some(path) => {
-                        owner.connect_with_file(Some(path));
+                        {
+                            let mut state = owner.state.borrow_mut();
+                            state.credential_file = Some(path);
+                            state.activation_url = None;
+                            state.remote_authorization_required = state.account.is_some();
+                            state.step = Step::Connection;
+                        }
+                        owner.state.borrow_mut().feedback =
+                            gettext("Credentials selected. Sign in with Google, then return here.");
+                        owner.render();
                         return;
                     }
                     None => {
@@ -186,7 +195,8 @@ impl Controller {
         });
     }
     pub(super) fn connect(self: &Rc<Self>) {
-        self.connect_with_file(None);
+        let file = self.state.borrow().credential_file.clone();
+        self.connect_with_file(file);
     }
     fn connect_with_file(self: &Rc<Self>, file: Option<std::path::PathBuf>) {
         let Some(engine) = self.engine() else {
@@ -295,15 +305,105 @@ impl Controller {
                     state.draft = setup::SetupDraft::default();
                     state.remote_folder = None;
                 }
+                state.activation_url = None;
                 state.remote_authorization_required = false;
                 state.account = Some(result.account);
-                state.step = Step::Connection;
-                state.feedback = gettext("Account connected. Continue to choose folders.");
+                state.step = Step::Activation;
+                state.feedback = gettext("Account authenticated. Enable Google Drive API, then return here to verify activation.");
             }
             Err(error) if state.generation == generation => {
                 state.feedback = crate::core::error_messages::engine_error(&error)
             }
             Err(_) => state.feedback = gettext("Sign-in cancelled."),
         }
+    }
+}
+
+impl Controller {
+    pub(super) fn open_api_activation(self: &Rc<Self>) {
+        let Some(engine) = self.engine() else {
+            return;
+        };
+        let (account, generation) = {
+            let mut state = self.state.borrow_mut();
+            let Some(account) = state.account.clone() else {
+                return;
+            };
+            state.busy = true;
+            state.generation += 1;
+            (account, state.generation)
+        };
+        self.render();
+        let owner = self.clone();
+        gtk::glib::spawn_future_local(async move {
+            let result = engine.remote_folder_root(account.id.clone()).await;
+            if !owner
+                .state
+                .borrow()
+                .remote_response_is_current(generation, &account.id)
+            {
+                return;
+            }
+            let url = {
+                let mut state = owner.state.borrow_mut();
+                if let Err(error) = result {
+                    if let Some(url) = error.recovery_url {
+                        state.activation_url = Some(url.as_str().to_owned());
+                    }
+                }
+                state.activation_url.clone().unwrap_or_else(|| {
+                    "https://console.cloud.google.com/apis/library/drive.googleapis.com".into()
+                })
+            };
+            let result = accounts::open_drive_api_activation(&url).await;
+            if !owner
+                .state
+                .borrow()
+                .remote_response_is_current(generation, &account.id)
+            {
+                return;
+            }
+            let mut state = owner.state.borrow_mut();
+            state.busy = false;
+            state.feedback = if result.is_ok() {
+                gettext("Click Enable in Google Cloud, then return here and click I have enabled the API — verify.")
+            } else {
+                format!("{}\n{url}", gettext("Open this link in your browser to enable Google Drive API, then return here:"))
+            };
+            drop(state);
+            owner.render();
+        });
+    }
+    pub(super) fn verify_api(self: &Rc<Self>) {
+        let Some(engine) = self.engine() else {
+            return;
+        };
+        let (account, generation) = {
+            let mut state = self.state.borrow_mut();
+            let Some(account) = state.account.clone() else {
+                return;
+            };
+            state.busy = true;
+            state.generation += 1;
+            state.feedback = gettext("Checking Google Drive API activation…");
+            (account, state.generation)
+        };
+        self.render();
+        let owner = self.clone();
+        gtk::glib::spawn_future_local(async move {
+            let result = engine.remote_folder_root(account.id.clone()).await;
+            if !owner
+                .state
+                .borrow()
+                .remote_response_is_current(generation, &account.id)
+            {
+                return;
+            }
+            let mut state = owner.state.borrow_mut();
+            state.busy = false;
+            state.finish_api_check(result);
+            drop(state);
+            owner.render();
+        });
     }
 }

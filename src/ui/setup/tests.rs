@@ -65,7 +65,7 @@ pub(crate) fn exercise(
     assert!(!find(dialog.upcast_ref(), "setup-continue").is_sensitive());
     capture(dialog.upcast_ref(), "setup-provider");
     state.select_provider(providers[0].clone());
-    state.step = Step::Connection;
+    state.step = Step::Credentials;
     view.render(&state);
     if crate::application::APP_ID == "com.rtosta.DriveSync" {
         assert!(!find(dialog.upcast_ref(), "setup-connect").is_visible());
@@ -75,8 +75,9 @@ pub(crate) fn exercise(
     assert!(find(dialog.upcast_ref(), "setup-import-credentials").is_visible());
     capture(dialog.upcast_ref(), "setup-connection");
     let header_position = header_positions(dialog.upcast_ref(), "connection");
-    assert!(!find(dialog.upcast_ref(), "setup-continue").is_visible());
+    assert!(!find(dialog.upcast_ref(), "setup-continue").is_sensitive());
     assert!(!find(dialog.upcast_ref(), "setup-copy").is_visible());
+    state.step = Step::Connection;
     state.signing_in = true;
     state.busy = true;
     state.authorization_url = Some("https://example.invalid/authorize".into());
@@ -906,7 +907,7 @@ fn personal_credentials_presentation() {
     window.present();
     let mut state = SetupState::default();
     state.select_provider(providers[0].clone());
-    state.step = Step::Connection;
+    state.step = Step::Credentials;
     view.render(&state);
     let create = find(window.upcast_ref(), "setup-create-credentials")
         .downcast::<gtk::Button>()
@@ -953,17 +954,38 @@ fn personal_credentials_presentation() {
         observed.borrow_mut().push(match event {
             super::dialog::Event::CreateCredentials => "create",
             super::dialog::Event::ImportCredentials => "import",
+            super::dialog::Event::Back => "back",
             _ => "other",
         });
     }));
     create.emit_clicked();
     import.emit_clicked();
     assert_eq!(*events.borrow(), ["create", "import"]);
+    state.step = Step::Connection;
     state.busy = true;
     state.signing_in = true;
     view.render(&state);
     assert!(!create.is_sensitive() && !import.is_sensitive());
     assert!(!read.is_sensitive());
     assert!(find(window.upcast_ref(), "setup-connect").is_visible());
+    state.signing_in = false;
+    state.busy = false;
+    state.step = Step::Activation;
+    view.render(&state);
+    let activation = find(window.upcast_ref(), "setup-activate-api");
+    assert!(activation.is_visible() && activation.is_sensitive());
+    let next = find(window.upcast_ref(), "setup-continue")
+        .downcast::<gtk::Button>()
+        .unwrap();
+    assert_eq!(
+        next.label().as_deref(),
+        Some(gettextrs::gettext("I have enabled the API — verify").as_str())
+    );
+    assert!(!next.is_sensitive());
+    let back = find(window.upcast_ref(), "setup-back")
+        .downcast::<gtk::Button>()
+        .unwrap();
+    assert!(back.is_visible() && back.is_sensitive());
+    back.emit_clicked();
     window.destroy();
 }

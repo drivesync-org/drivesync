@@ -1606,10 +1606,6 @@ msgstr "Compartilhar detalhes da sincronização"
 msgid "Finishing sign-in before closing…"
 msgstr "Concluindo a autenticação antes de fechar…"
 
-#: src/ui/setup/controller/connection.rs:301
-msgid "Account connected. Continue to choose folders."
-msgstr "Conta conectada. Continue para escolher as pastas."
-
 #: src/ui/setup/controller/folders.rs:239
 msgid "This account is already configured. Change its folders in Preferences."
 msgstr "Esta conta já está configurada. Altere suas pastas nas Preferências."
@@ -1697,26 +1693,6 @@ msgstr "Preferências da conta"
 
 msgid "Choose how this account synchronizes. You can change these options later in Preferences."
 msgstr "Escolha como esta conta será sincronizada. Você poderá alterar estas opções depois em Preferências."
-
-#: src/ui/setup/models.rs:27
-msgid "1 of 5 · Choose provider"
-msgstr "1 de 5 · Escolher provedor"
-
-#: src/ui/setup/models.rs:28
-msgid "2 of 5 · Connect account"
-msgstr "2 de 5 · Conectar conta"
-
-#: src/ui/setup/models.rs:29
-msgid "3 of 5 · Choose folders"
-msgstr "3 de 5 · Escolher pastas"
-
-#: src/ui/setup/models.rs:30
-msgid "4 of 5 · Account preferences"
-msgstr "4 de 5 · Preferências da conta"
-
-#: src/ui/setup/models.rs:31
-msgid "5 of 5 · Review configuration"
-msgstr "5 de 5 · Revisar configuração"
 
 #: src/ui/dashboard/presentation/synchronization/mod.rs:87
 msgid "A deletion is waiting for your Yes or No confirmation."
@@ -1867,18 +1843,6 @@ msgstr "A API do Google Drive está desativada no projeto destas credenciais. Ab
 msgid "Before connecting your account"
 msgstr "Antes de conectar sua conta"
 
-msgid "1. Create personal credentials with the Google account you want to sync. Choose Desktop app and download the JSON before closing Google's dialog. Each account needs its own credentials."
-msgstr "1. Crie credenciais pessoais com a conta Google que deseja sincronizar. Escolha Aplicativo para computador e baixe o JSON antes de fechar o diálogo do Google. Cada conta precisa de suas próprias credenciais."
-
-msgid "2. In the same project, open Google Drive API and click Enable if it is disabled. Creating credentials does not guarantee the API is enabled."
-msgstr "2. No mesmo projeto, abra a API do Google Drive e clique em Ativar se estiver desativada. Criar as credenciais não garante que a API esteja ativada."
-
-msgid "3. Import the JSON here. Google authorization will open automatically in your system browser. Choose the same account and review the requested permissions."
-msgstr "3. Importe o JSON aqui. A autorização do Google será aberta automaticamente no navegador do sistema. Escolha a mesma conta e confira as permissões solicitadas."
-
-msgid "4. Return to DriveSync and choose your remote and local folders. If you already have personal credentials, reuse your JSON; you do not need another project."
-msgstr "4. Volte ao DriveSync e escolha suas pastas remota e local. Se já possui credenciais pessoais, reutilize seu JSON; não é necessário criar outro projeto."
-
 #: src/ui/components/google_setup_guide.rs:69
 msgid "Open personal credential setup"
 msgstr "Abrir criação de credenciais pessoais"
@@ -2003,3 +1967,69 @@ msgstr "Código-fonte"
 #: src/ui/components/main_menu.rs
 msgid "Privacy Policy"
 msgstr "Política de privacidade"
+
+msgid "1 of 7 · Choose provider"
+msgstr "1 de 7 · Escolher provedor"
+
+msgid "2 of 7 · Personal credentials"
+msgstr "2 de 7 · Credenciais pessoais"
+
+msgid "3 of 7 · Authenticate Google account"
+msgstr "3 de 7 · Autenticar conta Google"
+
+msgid "4 of 7 · Enable Google Drive API"
+msgstr "4 de 7 · Ativar API do Google Drive"
+
+msgid "5 of 7 · Choose folders"
+msgstr "5 de 7 · Escolher pastas"
+
+msgid "6 of 7 · Account preferences"
+msgstr "6 de 7 · Preferências da conta"
+
+msgid "7 of 7 · Review configuration"
+msgstr "7 de 7 · Revisar configuração"
+
+msgid "1. Create or import credentials"
+msgstr "1. Criar ou importar credenciais"
+
+msgid "2. Authenticate your Google account"
+msgstr "2. Autenticar sua conta Google"
+
+msgid "3. Enable Google Drive API"
+msgstr "3. Ativar API do Google Drive"
+
+msgid "Open API activation page"
+msgstr "Abrir página de ativação da API"
+
+msgid "I have enabled the API — verify"
+msgstr "Já ativei a API — verificar"
+
+msgid "Checking Google Drive API activation…"
+msgstr "Verificando a ativação da API do Google Drive…"
+
+msgid "Credentials selected. Sign in with Google, then return here."
+msgstr "Credenciais selecionadas. Entre com sua conta Google e volte aqui."
+
+msgid "Account authenticated. Enable Google Drive API, then return here to verify activation."
+msgstr "Conta autenticada. Ative a API do Google Drive e volte aqui para verificar a ativação."
+
+msgid "Click Enable in Google Cloud, then return here and click I have enabled the API — verify."
+msgstr "Clique em Ativar no Google Cloud, volte aqui e clique em Já ativei a API — verificar."
+
+msgid "Open this link in your browser to enable Google Drive API, then return here:"
+msgstr "Abra este link no navegador para ativar a API do Google Drive e depois volte aqui:"
+
+msgid "Open Google Cloud, select the project used by your credentials and click Enable for Google Drive API. Then return here to verify. Activation may take a few minutes."
+msgstr "Abra o Google Cloud, selecione o projeto das suas credenciais e clique em Ativar na API do Google Drive. Depois volte aqui para verificar. A ativação pode levar alguns minutos."
+
+msgid "1. Create personal credentials, choose Desktop app and download the JSON. Return here and import it. If you already have the JSON, import it directly. Each account needs its own credentials."
+msgstr "1. Crie credenciais pessoais, escolha App para computador e baixe o JSON. Volte aqui e importe o arquivo. Se já tiver o JSON, importe-o diretamente. Cada conta precisa de suas próprias credenciais."
+
+msgid "2. Continue to authenticate your Google account in the browser, then return to DriveSync."
+msgstr "2. Continue para autenticar sua conta Google no navegador e depois volte ao DriveSync."
+
+msgid "3. Open Google Drive API in the same project, click Enable, then return to DriveSync to verify activation."
+msgstr "3. Abra a API do Google Drive no mesmo projeto, clique em Ativar e volte ao DriveSync para verificar a ativação."
+
+msgid "4. After activation is verified, choose your remote and local folders."
+msgstr "4. Após verificar a ativação, escolha suas pastas remota e local."

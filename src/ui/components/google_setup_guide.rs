@@ -43,6 +43,12 @@ impl GuideHandle {
 }
 impl GoogleSetupGuide {
     pub(crate) fn new() -> Self {
+        Self::build(false)
+    }
+    pub(crate) fn credentials() -> Self {
+        Self::build(true)
+    }
+    fn build(credentials_only: bool) -> Self {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
         root.set_widget_name("google-setup-guide");
         let title = gtk::Label::builder()
@@ -51,12 +57,13 @@ impl GoogleSetupGuide {
             .css_classes(["heading"])
             .build();
         root.append(&title);
-        for text in [
-            gettext("1. Create personal credentials with the Google account you want to sync. Choose Desktop app and download the JSON before closing Google's dialog. Each account needs its own credentials."),
-            gettext("2. In the same project, open Google Drive API and click Enable if it is disabled. Creating credentials does not guarantee the API is enabled."),
-            gettext("3. Import the JSON here. Google authorization will open automatically in your system browser. Choose the same account and review the requested permissions."),
-            gettext("4. Return to DriveSync and choose your remote and local folders. If you already have personal credentials, reuse your JSON; you do not need another project."),
-        ] {
+        for (index, text) in [
+            gettext("1. Create personal credentials, choose Desktop app and download the JSON. Return here and import it. If you already have the JSON, import it directly. Each account needs its own credentials."),
+            gettext("2. Continue to authenticate your Google account in the browser, then return to DriveSync."),
+            gettext("3. Open Google Drive API in the same project, click Enable, then return to DriveSync to verify activation."),
+            gettext("4. After activation is verified, choose your remote and local folders."),
+        ].into_iter().enumerate() {
+            if credentials_only && index > 0 { continue; }
             root.append(&gtk::Label::builder().label(text).wrap(true).xalign(0.0).max_width_chars(65).build());
         }
         let links = gtk::FlowBox::builder()
@@ -74,7 +81,9 @@ impl GoogleSetupGuide {
             ),
             -1,
         );
-        root.append(&links);
+        if !credentials_only {
+            root.append(&links);
+        }
         let read = gtk::CheckButton::with_label(&gettext("I have read the steps"));
         read.set_widget_name("google-setup-guide-read");
         root.append(&read);

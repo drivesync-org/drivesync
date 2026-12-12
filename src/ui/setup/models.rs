@@ -7,7 +7,9 @@ use drivesync_engine::{Account, AccountState, GoogleSignInId};
 pub(super) enum Step {
     #[default]
     Provider,
+    Credentials,
     Connection,
+    Activation,
     Folders,
     Preferences,
     Review,
@@ -16,7 +18,9 @@ impl Step {
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Provider => "provider",
+            Self::Credentials => "credentials",
             Self::Connection => "connection",
+            Self::Activation => "activation",
             Self::Folders => "folders",
             Self::Preferences => "preferences",
             Self::Review => "review",
@@ -24,11 +28,13 @@ impl Step {
     }
     pub(super) fn title(self) -> String {
         match self {
-            Self::Provider => gettextrs::gettext("1 of 5 · Choose provider"),
-            Self::Connection => gettextrs::gettext("2 of 5 · Connect account"),
-            Self::Folders => gettextrs::gettext("3 of 5 · Choose folders"),
-            Self::Preferences => gettextrs::gettext("4 of 5 · Account preferences"),
-            Self::Review => gettextrs::gettext("5 of 5 · Review configuration"),
+            Self::Provider => gettextrs::gettext("1 of 7 · Choose provider"),
+            Self::Credentials => gettextrs::gettext("2 of 7 · Personal credentials"),
+            Self::Connection => gettextrs::gettext("3 of 7 · Authenticate Google account"),
+            Self::Activation => gettextrs::gettext("4 of 7 · Enable Google Drive API"),
+            Self::Folders => gettextrs::gettext("5 of 7 · Choose folders"),
+            Self::Preferences => gettextrs::gettext("6 of 7 · Account preferences"),
+            Self::Review => gettextrs::gettext("7 of 7 · Review configuration"),
         }
     }
 }
@@ -36,6 +42,8 @@ impl Step {
 #[derive(Default)]
 pub(super) struct SetupState {
     pub(crate) step: Step,
+    pub(crate) credential_file: Option<std::path::PathBuf>,
+    pub(crate) activation_url: Option<String>,
     pub(crate) on_demand: bool,
     pub(crate) preferences: drivesync_engine::SynchronizationPreferences,
     pub(crate) provider: Option<RegisteredProvider>,
@@ -68,6 +76,8 @@ impl SetupState {
                 .is_some_and(|account| account.provider != provider.id)
         {
             self.account = None;
+            self.credential_file = None;
+            self.activation_url = None;
             self.draft = SetupDraft::default();
             self.on_demand = false;
             self.preferences = Default::default();
@@ -85,7 +95,12 @@ impl SetupState {
             && self.provider.is_some()
             && match self.step {
                 Step::Provider => self.provider.is_some(),
-                Step::Connection => self.authorized(),
+                Step::Credentials => {
+                    self.credential_file.is_some()
+                        || crate::application::config().google_oauth_file.is_some()
+                        || self.authorized()
+                }
+                Step::Connection | Step::Activation => self.authorized(),
                 Step::Folders => {
                     self.authorized()
                         && self.draft.local_uri.is_some()
@@ -164,14 +179,41 @@ impl SetupState {
                         .is_some_and(|provider| provider.id == account.provider)
             })
     }
+    /// Advance only after an authenticated Drive request succeeds.
+    pub(crate) fn finish_api_check(
+        &mut self,
+        result: drivesync_engine::EngineResult<drivesync_engine::RemoteFolder>,
+    ) {
+        match result {
+            Ok(_) => {
+                self.step = Step::Folders;
+                self.feedback.clear();
+            }
+            Err(error) => {
+                if crate::ui::components::remote_folder_picker::engine_source::needs_authorization(
+                    &error,
+                ) {
+                    self.require_remote_authorization();
+                } else {
+                    self.activation_url = error
+                        .recovery_url
+                        .as_deref()
+                        .map(|url| url.as_str().to_owned());
+                    self.feedback = crate::core::error_messages::engine_error(&error);
+                }
+            }
+        }
+    }
     pub(crate) fn back(&mut self) {
         if self.busy {
             return;
         }
         self.step = match self.step {
             Step::Provider => Step::Provider,
-            Step::Connection => Step::Provider,
-            Step::Folders => Step::Connection,
+            Step::Credentials => Step::Provider,
+            Step::Connection => Step::Credentials,
+            Step::Activation => Step::Connection,
+            Step::Folders => Step::Activation,
             Step::Preferences => Step::Folders,
             Step::Review => Step::Preferences,
         };
@@ -182,6 +224,41 @@ impl SetupState {
 mod tests {
     use super::*;
     use drivesync_engine::ProviderId;
+    #[test]
+    fn activation_requires_success_and_back_preserves_credentials_and_choices() {
+        let mut state = SetupState {
+            step: Step::Activation,
+            credential_file: Some("/tmp/credentials.json".into()),
+            account_nickname: "Work".into(),
+            ..Default::default()
+        };
+        for kind in [
+            drivesync_engine::RemoteFolderErrorKind::ApiDisabled,
+            drivesync_engine::RemoteFolderErrorKind::Unavailable,
+        ] {
+            state.finish_api_check(Err(drivesync_engine::EngineError {
+                kind: drivesync_engine::EngineErrorKind::RemoteFolder(kind),
+                retryable: false,
+                message: "ignored".into(),
+                recovery_url: None,
+            }));
+            assert_eq!(state.step, Step::Activation);
+            assert!(!state.feedback.is_empty());
+        }
+        state.back();
+        assert_eq!(state.step, Step::Connection);
+        state.back();
+        assert_eq!(state.step, Step::Credentials);
+        assert!(state.credential_file.is_some());
+        assert_eq!(state.account_nickname, "Work");
+        state.step = Step::Activation;
+        state.finish_api_check(Ok(drivesync_engine::RemoteFolder {
+            id: "root".into(),
+            name: "Drive".into(),
+            parent_id: None,
+        }));
+        assert_eq!(state.step, Step::Folders);
+    }
     #[test]
     fn changing_provider_discards_dependent_choices() {
         let mut state = SetupState::default();

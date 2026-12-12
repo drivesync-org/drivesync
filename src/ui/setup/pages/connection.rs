@@ -14,7 +14,6 @@ pub(in crate::ui::setup) struct ConnectionPage {
     create: gtk::Button,
     import: gtk::Button,
     guide: crate::ui::components::google_setup_guide::GoogleSetupGuide,
-    local_credentials: bool,
     spinner: gtk::Spinner,
 }
 impl ConnectionPage {
@@ -71,13 +70,9 @@ impl ConnectionPage {
         let import = gtk::Button::with_label(&gettext("Import credentials"));
         import.set_widget_name("setup-import-credentials");
         import.add_css_class("suggested-action");
-        let local_credentials = crate::application::config().google_oauth_file.is_some();
-        let guide = crate::ui::components::google_setup_guide::GoogleSetupGuide::new();
+        let guide = crate::ui::components::google_setup_guide::GoogleSetupGuide::credentials();
         guide.gate(&create);
         guide.gate(&import);
-        if !local_credentials {
-            guide.gate(&connect);
-        }
         actions.append(guide.widget());
         actions.append(&create);
         actions.append(&import);
@@ -89,7 +84,6 @@ impl ConnectionPage {
             create,
             import,
             guide,
-            local_credentials,
             root,
             icon,
             provider,
@@ -111,8 +105,9 @@ impl ConnectionPage {
         busy: bool,
         signing_in: bool,
         has_url: bool,
-        reauthorize: bool,
+        mode: (bool, bool),
     ) {
+        let (reauthorize, credentials) = mode;
         let name = provider.map(|p| p.name.as_str()).unwrap_or("");
         if self.provider.text() != name {
             if let Some(provider) = provider {
@@ -123,19 +118,21 @@ impl ConnectionPage {
             }
             self.provider.set_label(name);
         }
+        self.provider.set_label(&if credentials {
+            gettext("1. Create or import credentials")
+        } else {
+            gettext("2. Authenticate your Google account")
+        });
         self.identity.set_label(identity.unwrap_or(""));
         self.identity.set_visible(identity.is_some());
         let needs_authorization = identity.is_none() || reauthorize;
-        self.create.set_visible(needs_authorization);
-        self.import.set_visible(needs_authorization);
-        self.guide.widget().set_visible(needs_authorization);
+        self.create.set_visible(credentials);
+        self.import.set_visible(credentials);
+        self.guide.widget().set_visible(credentials);
         self.guide.handle().set_enabled(!busy);
-        self.connect.set_visible(
-            needs_authorization && (self.local_credentials || reauthorize || signing_in),
-        );
-        self.connect.set_sensitive(
-            (!busy && (self.local_credentials || self.guide.handle().confirmed())) || signing_in,
-        );
+        self.connect
+            .set_visible(!credentials && needs_authorization);
+        self.connect.set_sensitive(!busy || signing_in);
         let label = if signing_in {
             gettext("Cancel sign-in")
         } else if reauthorize {

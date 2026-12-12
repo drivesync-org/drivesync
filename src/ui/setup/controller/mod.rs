@@ -194,8 +194,13 @@ impl Controller {
                 }
                 let step = self.state.borrow().step;
                 match step {
-                    Step::Provider => self.state.borrow_mut().step = Step::Connection,
-                    Step::Connection => self.state.borrow_mut().step = Step::Folders,
+                    Step::Provider => self.state.borrow_mut().step = Step::Credentials,
+                    Step::Credentials => self.state.borrow_mut().step = Step::Connection,
+                    Step::Connection => self.state.borrow_mut().step = Step::Activation,
+                    Step::Activation => {
+                        self.verify_api();
+                        return;
+                    }
                     Step::Folders => self.state.borrow_mut().step = Step::Preferences,
                     Step::Preferences => {
                         self.review();
@@ -206,6 +211,10 @@ impl Controller {
             }
             Event::Finish => {
                 self.finish_setup();
+                return;
+            }
+            Event::ActivateApi => {
+                self.open_api_activation();
                 return;
             }
             Event::CreateCredentials => {
@@ -234,6 +243,10 @@ impl Controller {
                 return;
             }
             Event::Disconnect => {
+                if self.state.borrow().account.is_none() {
+                    self.request_close();
+                    return;
+                }
                 self.disconnect();
                 return;
             }

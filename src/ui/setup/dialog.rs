@@ -17,6 +17,7 @@ pub(super) enum Event {
     Nickname(String),
     Connect,
     CreateCredentials,
+    ActivateApi,
     ImportCredentials,
     Copy,
     ChooseLocal,
@@ -31,9 +32,9 @@ pub(super) struct SetupDialog {
     stack: gtk::Stack,
     title: adw::WindowTitle,
     back: gtk::Button,
+    activate: gtk::Button,
     next: gtk::Button,
     disconnect: gtk::Button,
-    actions: gtk::Box,
     feedback: gtk::Label,
     provider: ProviderPage,
     connection: ConnectionPage,
@@ -65,10 +66,9 @@ impl SetupDialog {
         let header = adw::HeaderBar::new();
         let title = adw::WindowTitle::new("DriveSync", "");
         header.set_title_widget(Some(&title));
-        let back = gtk::Button::from_icon_name("go-previous-symbolic");
+        let back = gtk::Button::with_label(&gettextrs::gettext("Back"));
         back.set_widget_name("setup-back");
         back.set_tooltip_text(Some(&gettextrs::gettext("Back")));
-        header.pack_start(&back);
         toolbar.add_top_bar(&header);
         let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
         let stack = gtk::Stack::builder()
@@ -98,6 +98,19 @@ impl SetupDialog {
         review_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
         review_scroll.set_widget_name("setup-review-scroll");
         stack.add_named(&review_scroll, Some("review"));
+        let activation = super::pages::content();
+        activation.set_widget_name("setup-activation-page");
+        activation.append(
+            &gtk::Label::builder()
+                .label(gettextrs::gettext("3. Enable Google Drive API"))
+                .css_classes(["title-1"])
+                .build(),
+        );
+        activation.append(&gtk::Label::builder().label(gettextrs::gettext("Open Google Cloud, select the project used by your credentials and click Enable for Google Drive API. Then return here to verify. Activation may take a few minutes.")).wrap(true).max_width_chars(60).build());
+        let activate = gtk::Button::with_label(&gettextrs::gettext("Open API activation page"));
+        activate.set_widget_name("setup-activate-api");
+        activation.append(&activate);
+        stack.add_named(&activation, Some("activation"));
         body.append(&stack);
         let feedback = gtk::Label::builder()
             .wrap(true)
@@ -119,11 +132,15 @@ impl SetupDialog {
             .build();
         disconnect.set_widget_name("setup-disconnect");
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        actions.set_halign(gtk::Align::End);
+        actions.set_hexpand(true);
         actions.set_margin_start(24);
         actions.set_margin_end(24);
         actions.set_margin_bottom(24);
         actions.append(&disconnect);
+        let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        spacer.set_hexpand(true);
+        actions.append(&spacer);
+        actions.append(&back);
         actions.append(&next);
         body.append(&actions);
         toolbar.set_content(Some(&body));
@@ -133,9 +150,9 @@ impl SetupDialog {
             stack,
             title,
             back,
+            activate,
             next,
             disconnect,
-            actions,
             feedback,
             provider,
             connection,
@@ -168,6 +185,9 @@ impl SetupDialog {
         let cb = callback.clone();
         self.next.connect_clicked(move |_| cb(Event::Continue));
         let cb = callback.clone();
+        self.activate
+            .connect_clicked(move |_| cb(Event::ActivateApi));
+        let cb = callback.clone();
         self.connection.on_connect(move || cb(Event::Connect));
         let cb = callback.clone();
         self.connection.on_copy(move || cb(Event::Copy));
@@ -186,27 +206,34 @@ impl SetupDialog {
             .connect_clicked(move |_| callback(Event::Disconnect));
     }
     pub(crate) fn render(&self, state: &SetupState) {
-        self.stack.set_visible_child_name(state.step.name());
-        self.title.set_subtitle(
-            &if matches!(state.step, Step::Provider | Step::Connection) {
+        self.stack
+            .set_visible_child_name(if state.step == Step::Credentials {
+                "connection"
+            } else {
+                state.step.name()
+            });
+        self.title
+            .set_subtitle(&if matches!(state.step, Step::Provider) {
                 String::new()
             } else {
                 state.step.title()
-            },
-        );
+            });
         self.back.set_visible(state.step != Step::Provider);
         self.back.set_sensitive(!state.busy);
+        self.activate.set_sensitive(!state.busy);
+        self.next
+            .set_label(&gettextrs::gettext(if state.step == Step::Activation {
+                "I have enabled the API — verify"
+            } else {
+                "Continue"
+            }));
         self.next.set_visible(
             state.step != Step::Review && (state.step != Step::Connection || state.authorized()),
         );
         self.next.set_sensitive(state.can_continue());
-        self.disconnect.set_visible(state.account.is_some());
+        self.disconnect.set_visible(true);
         self.disconnect.set_sensitive(!state.busy);
-        self.actions.set_halign(if state.step == Step::Review {
-            gtk::Align::Start
-        } else {
-            gtk::Align::End
-        });
+
         self.feedback.set_label(&state.feedback);
         self.feedback.set_visible(!state.feedback.is_empty());
         self.provider
@@ -228,7 +255,10 @@ impl SetupDialog {
             state.busy,
             state.signing_in && !state.closing,
             state.authorization_url.is_some(),
-            state.remote_authorization_required,
+            (
+                state.remote_authorization_required,
+                state.step == Step::Credentials,
+            ),
         );
         let path = state.draft.local_uri.as_deref().map(setup::display_path);
         let remote = state.remote_path();

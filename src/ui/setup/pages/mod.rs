@@ -11,7 +11,7 @@ pub(super) use folders::FolderSelectionPage;
 pub(super) use provider::ProviderPage;
 pub(super) use review::ReviewPage;
 /// Shared content margins and rhythm for setup steps after provider selection.
-fn content() -> gtk::Box {
+pub(super) fn content() -> gtk::Box {
     let root = crate::ui::content();
     root.set_spacing(8);
     root.set_margin_top(12);

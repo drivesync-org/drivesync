@@ -74,6 +74,10 @@ impl Controller {
                     {
                         let mut state = owner.state.borrow_mut();
                         state.busy = false;
+                        if let Some(url) = &recovery {
+                            state.activation_url = Some(url.as_str().to_owned());
+                            state.step = Step::Activation;
+                        }
                         if crate::ui::components::remote_folder_picker::engine_source::needs_authorization(&error) {
                             state.require_remote_authorization();
                         } else {
