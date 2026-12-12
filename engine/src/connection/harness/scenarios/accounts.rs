@@ -95,16 +95,26 @@ async fn an_outage_of_one_account_does_not_hold_back_the_other_suite_extended() 
         h.sim.log().iter().any(|l| l.status == 503)
     })
     .await;
-    h.wait_until("the failed source read to be published for a", |h| {
-        h.engine
-            .synchronization_view()
-            .accounts
-            .get(&h.acct("a").account.id)
-            .is_some_and(|view| !view.state.available)
-    })
-    .await;
     assert!(!h.converged("a") && !h.remote_has("a", "new-a.txt"));
-    let global = h.engine.synchronization_view();
+    let mut outage_view = None;
+    h.wait_until(
+        "a's failed source read and b's convergence in one publication",
+        |h| {
+            let global = h.engine.synchronization_view();
+            let a = &global.accounts[&h.acct("a").account.id];
+            let b = &global.accounts[&h.acct("b").account.id];
+            if !a.state.available && b.state.convergence == Convergence::Confirmed {
+                // Retain the immutable publication that satisfied the condition. A retry
+                // may publish neutral source-reading state before the next view lookup.
+                outage_view = Some(global);
+                true
+            } else {
+                false
+            }
+        },
+    )
+    .await;
+    let global = outage_view.expect("the outage publication was observed");
     let (view_a, view_b) = (
         &global.accounts[&h.acct("a").account.id],
         &global.accounts[&h.acct("b").account.id],
