@@ -154,7 +154,6 @@ def main():
                     if io:
                         helpers.append(subprocess.Popen([sys.executable,__file__,'--worker','io',str(start+900),str(scratch)]))
                     env=os.environ.copy(); env['TMPDIR']=str(tmp)
-                    child = None
                     with (target/'console.log').open('w') as log:
                         child=subprocess.Popen([sys.executable,str(ROOT/'scripts/harness/engine-harness.py'),suite,'--threads',str(threads),'--output',str(target/'result.json')],stdout=log,stderr=subprocess.STDOUT,env=env)
                         while child.poll() is None:

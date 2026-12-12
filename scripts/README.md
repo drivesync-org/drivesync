@@ -16,8 +16,8 @@ See [Development](../docs/DEVELOPMENT.md) for installation and release procedure
 [Engine Harness](../docs/ENGINE_TEST_HARNESS.md) for scenario selection, and
 [Validation](../docs/VALIDATION.md) for required checks and SDK setup. Commands
 that invoke Rust tooling must run in the manifest Flatpak SDK. The installer
-builds and installs the selected app; release preparation creates a local commit
-and tag. Use `--help` before running either command.
+builds and installs the selected app; release preparation leaves editable,
+unstaged files for manual commit and tagging. Use `--help` before running either command.
 
 [Gallery instructions](../data/screenshots/README.md) describe screenshot output
 and languages. GTK checks and screenshot capture share the isolated Wayland

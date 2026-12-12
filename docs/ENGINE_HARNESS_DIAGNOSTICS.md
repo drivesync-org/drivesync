@@ -94,11 +94,10 @@ There are no ignored Harness scenarios in the current inventory. `known F4` is a
 for the gated regular regression; the historical loop is an ordinary extended scenario. Neither
 uses `--ignored`. Assertions cover data, identity, durable work and the public convergence proof.
 
-For unresolved selections, the helper preserves native failure statuses and distinguishes a specific
-oracle violation (`expected_failure`), an uncontrolled pass (`unexpected_pass`), an inconclusive
-failure and infrastructure failure. Timeouts never prove an Engine defect. Resolved selections use
-ordinary `passed`/`failed` outcomes; invalid counts, residual processes or collection failures still
-fail validation. Native logs and JSON remain the evidence, not the selection label.
+Named selections use ordinary `passed`/`failed` outcomes and preserve native
+failure statuses. Invalid counts, residual processes or collection failures still
+fail validation. Timeouts never prove an Engine defect. Native logs and JSON
+remain the evidence, not the selection label.
 
 Failed scenarios retain their original directories. Direct `flatpak run` has a private `/tmp`;
 inspect those paths inside the same SDK. Set an accessible `TMPDIR` before running when evidence

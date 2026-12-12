@@ -14,11 +14,9 @@ import sys
 import time
 
 PREFIX = "connection::harness::"
-ISSUES = {
+REGRESSIONS = {
     "F4": "gated_parent_change_during_creation_retires_obsolete_work_suite_regular",
 }
-# Resolved selectors execute ordinary gated regressions without --ignored.
-RESOLVED = {"F4"}
 
 
 def listing(binary, *flags):
@@ -29,15 +27,14 @@ def listing(binary, *flags):
 def inventory(binary):
     all_tests = listing(binary)
     ignored = listing(binary, "--ignored")
-    known = {PREFIX + "scenarios::known_issues::" + name for issue, name in ISSUES.items() if issue not in RESOLVED}
-    regressions = {PREFIX + "scenarios::known_issues::" + name for issue, name in ISSUES.items() if issue in RESOLVED}
+    regressions = {PREFIX + "scenarios::known_issues::" + name for name in REGRESSIONS.values()}
     regular = {name for name in all_tests if name.endswith("_suite_regular")}
     extended = {name for name in all_tests if name.endswith("_suite_extended")}
-    if ignored != known or all_tests != regular | extended | known or regular & extended or known & (regular | extended):
-        raise RuntimeError(f"Invalid classification: unclassified={all_tests - regular - extended - known}, ignored={ignored}")
-    if not regular or not extended or not known <= all_tests or not regressions <= regular:
+    if ignored or all_tests != regular | extended or regular & extended:
+        raise RuntimeError(f"Invalid classification: unclassified={all_tests - regular - extended}, ignored={ignored}")
+    if not regular or not extended or not regressions <= regular:
         raise RuntimeError("Empty or incomplete suite")
-    return {"regular": regular, "extended": extended, "complete": regular | extended, "known": known, "regressions": regressions}
+    return {"regular": regular, "extended": extended, "complete": regular | extended, "known": ignored, "regressions": regressions}
 
 
 def shell_status(returncode):
@@ -45,7 +42,7 @@ def shell_status(returncode):
     return 128 - returncode if returncode < 0 else returncode
 
 
-def outcome_for(returncode, valid, output, known, issue=None):
+def outcome_for(returncode, valid, output):
     if not valid or returncode not in (0, 101):
         return "infrastructure_failure"
     if any(marker in output for marker in (
@@ -53,17 +50,7 @@ def outcome_for(returncode, valid, output, known, issue=None):
         "test output reader completes",
     )):
         return "infrastructure_failure"
-    if not known:
-        return "passed" if returncode == 0 else "failed"
-    if returncode == 0:
-        return "unexpected_pass"
-    # Only a specific violated oracle is positive evidence. Timeouts never match.
-    pending = "pending item for vanished path" in output
-    specific = pending and issue in (None, "F4")
-    uncertain = any(marker in output.lower() for marker in (
-        "timed out", "timeout", "deadline", "spawn failed", "collection failed",
-    ))
-    return "expected_failure" if specific and not uncertain else "inconclusive"
+    return "passed" if returncode == 0 else "failed"
 
 
 def execution_limit(count, threads):
@@ -134,7 +121,7 @@ def main():
     signal.signal(signal.SIGTERM, interrupt)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["list", "regular", "extended", "complete", "known", "scenario"])
-    parser.add_argument("selection", nargs="?", help="F1–F5 for known; exact full name or unique substring for scenario")
+    parser.add_argument("selection", nargs="?", help="Named regression (" + ", ".join(REGRESSIONS) + ") for known; exact name or unique substring for scenario")
     parser.add_argument("--threads", type=int, default=8)
     parser.add_argument("--measure-individual", action="store_true", help="Run selected tests separately for preliminary timing")
     parser.add_argument("--output", type=pathlib.Path, help="Write timing/result JSON and per-invocation native output")
@@ -164,16 +151,16 @@ def main():
         if len(selected) != 1:
             parser.error(f"Selection must match exactly one non-ignored test, got {len(selected)}")
     else:
-        selected = (suites["known"] | suites["regressions"]) if args.mode == "known" else suites[args.mode]
+        selected = suites["regressions"] if args.mode == "known" else suites[args.mode]
         if args.selection:
-            if args.selection not in ISSUES:
-                parser.error("known selection must be F1, F2, F3, F4 or F5")
-            selected = {name for name in selected if name.endswith("::" + ISSUES[args.selection])}
+            if args.selection not in REGRESSIONS:
+                parser.error("known selection must be " + ", ".join(REGRESSIONS))
+            selected = {name for name in selected if name.endswith("::" + REGRESSIONS[args.selection])}
     if not selected:
         raise RuntimeError("Refusing a zero-test execution")
     # Native libtest remains responsible for scheduling scenarios.
     if args.mode == "known":
-        groups = [[name] for issue in ISSUES.values() for name in selected if name.endswith("::" + issue)]
+        groups = [[name] for issue in REGRESSIONS.values() for name in selected if name.endswith("::" + issue)]
     else:
         groups = [[name] for name in sorted(selected)] if args.measure_individual else [sorted(selected)]
     results = []
@@ -182,9 +169,6 @@ def main():
         args.output.parent.mkdir(parents=True, exist_ok=True)
     for index, names in enumerate(groups):
         command = [binary, *names, "--exact", f"--test-threads={args.threads}"]
-        investigation = args.mode == "known" and names[0] in suites["known"]
-        if investigation:
-            command.append("--ignored")
         limit = execution_limit(len(names), args.threads)
         timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
         returncode, output, forced, seconds = supervise(
@@ -192,19 +176,17 @@ def main():
         print(output, end="", flush=True)
         counts = re.findall(r"test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored", output)
         valid = len(counts) == 1 and sum(map(int, counts[0][:2])) == len(names) and counts[0][2] == "0"
-        issue = (next(issue for issue, name in ISSUES.items() if names[0].endswith("::" + name))
-                 if args.mode == "known" else None)
-        outcome = outcome_for(returncode, valid, output, investigation, issue)
+        outcome = outcome_for(returncode, valid, output)
         if forced:
             outcome = "external_timeout"
-        if forced or returncode or not valid or outcome == "infrastructure_failure" or investigation:
+        if forced or returncode or not valid or outcome == "infrastructure_failure":
             exit_code = 124 if forced else (shell_status(returncode) or (2 if outcome == "infrastructure_failure" else 1))
         result = {"tests": names, "seconds": round(seconds, 3), "returncode": returncode, "outcome": outcome, "external_timeout": forced, "limit_seconds": limit,
                   "forced_descendant_cleanup": "residual process group forcibly terminated" in output,
                   "started_utc": timestamp, "counts": list(map(int, counts[0])) if valid else None}
         if args.mode == "known":
-            result["issue"] = issue
-            result["resolved_regression"] = not investigation
+            result["issue"] = next(issue for issue, name in REGRESSIONS.items() if names[0].endswith("::" + name))
+            result["resolved_regression"] = True
         results.append(result)
         print(json.dumps(result), flush=True)
         if args.output:

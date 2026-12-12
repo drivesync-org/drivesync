@@ -23,15 +23,15 @@ Regular covers essential regressions; extended adds broader recovery, monitoring
 
 The compiled inventory is authoritative. Every passing Harness test has exactly one
 `_suite_regular` or `_suite_extended` suffix. `list` rejects missing classifications, empty suites,
-unexpected ignored tests and missing known reproductions. The complete suite includes all passing
+unexpected ignored tests and missing named regressions. The complete suite includes all passing
 Harness tests, including infrastructure tests; it is distinct from `cargo test --workspace`.
 
 Choose checks by impact using [Validation](VALIDATION.md#check-selection). Complete already includes regular and extended; do not run all three for the same unchanged revision. The helper supervises its process group under a finite budget, retains incremental output and reports forced cleanup as infrastructure failure. It leaves unrelated processes alone.
 
 When adding a test, choose its suite by behavior and dependencies, retain an essential regular
 representative for wider extended cases, and update any isolated-child exact name. Long passing tests
-must not be ignored. A new known issue requires an explicit ignored reproduction and an intentional
-update to the helper's issue mapping. Verify the inventory and complete suite after reclassification.
+must not be ignored. Named regressions must remain nonignored regular tests registered
+in the helper. Verify the inventory and complete suite after reclassification.
 
 ## Running
 
@@ -47,7 +47,7 @@ python3 scripts/harness/engine-harness.py complete --threads 8
 python3 scripts/harness/engine-harness.py complete --threads 1
 python3 scripts/harness/engine-harness.py scenario local_creation_reaches_the_remote_suite_regular
 python3 scripts/harness/engine-harness.py known F4
-python3 scripts/harness/engine-harness.py known                 # named regressions/investigations, each independently
+python3 scripts/harness/engine-harness.py known                 # named regressions, each independently
 ```
 
 `--threads` controls native libtest concurrency (default eight, one for serial execution).
@@ -57,10 +57,10 @@ this is not persisted. Harness scenarios use
 `Scenario::concurrency(1|2|4)` to exercise the same production pipeline with different limits;
 held provider effects and queued work establish the bound, rather than counts of spawned tasks.
 Scenario selection must match exactly one regular/extended test; full native names also work.
-`known F4` selects the deterministic regular regression. Resolved selections run without
-`--ignored` and preserve ordinary success/failure statuses. The collective known command attempts
-every named selection independently; unresolved selections retain the conservative investigation
-classification. Selection does not skip the ordinary regular/extended suite inventory checks.
+`known F4` selects the deterministic regular regression and preserves ordinary
+success/failure statuses. The collective known command attempts every named
+regression independently. Selection does not skip regular/extended inventory
+checks, and ignored Harness tests are rejected.
 `--output _build/results.json` retains execution times, statuses and adjacent native output logs.
 `--measure-individual` runs selected tests in separate native invocations to obtain preliminary
 individual durations; it is optional measurement, not the normal execution path.
