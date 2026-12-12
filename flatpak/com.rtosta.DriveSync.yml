@@ -58,8 +58,7 @@ modules:
       - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-drawing.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-drawing.svg
       - update-mime-database /app/share/mime
     sources:
-      # Prepared for the first public tag. Publish it before a Flathub build;
-      # pin its resolved commit here when the tag exists.
+      # Release preparation updates this tag; publish it before a Flathub build.
       - type: git
         url: https://github.com/drivesync-org/drivesync.git
         tag: v0.1.0-alpha.1

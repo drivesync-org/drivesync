@@ -2,9 +2,12 @@
 members = [".", "engine"]
 resolver = "2"
 
+[workspace.package]
+version = "0.1.0-alpha.1"
+
 [package]
 name = "drivesync"
-version = "0.1.0-alpha.1"
+version.workspace = true
 edition = "2021"
 description = "Synchronize local files with Google Drive on Linux"
 license = "GPL-3.0-only"

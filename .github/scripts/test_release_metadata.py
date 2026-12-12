@@ -14,8 +14,11 @@ class ReleaseMetadataTests(unittest.TestCase):
     def fixture(self, root, version):
         (root / "engine").mkdir(exist_ok=True)
         (root / "data").mkdir(exist_ok=True)
-        for manifest in ("Cargo.toml", "engine/Cargo.toml"):
-            (root / manifest).write_text(f'[package]\nversion = "{version}"\n')
+        (root / "Cargo.toml").write_text(
+            f'[workspace.package]\nversion = "{version}"\n[package]\nversion.workspace = true\n')
+        (root / "engine/Cargo.toml").write_text('[package]\nversion.workspace = true\n')
+        (root / "flatpak").mkdir(exist_ok=True)
+        (root / "flatpak/com.rtosta.DriveSync.yml").write_text(f'        tag: v{version}\n')
         (root / "Cargo.lock").write_text("\n".join(
             f'[[package]]\nname = "{name}"\nversion = "{version}"\n'
             for name in ("drivesync", "drivesync-engine")
@@ -30,15 +33,14 @@ class ReleaseMetadataTests(unittest.TestCase):
             self.xml.read_text().replace("<id>com.rtosta.DriveSync</id>", "<id>com.rtosta.DriveSync.Devel</id>")
         )
 
-    def test_supported_versions_and_notes(self):
+    def test_supported_versions_and_prereleases(self):
         for version in ("0.1.0", "0.1.0-alpha.1", "0.1.0-beta.1", "0.1.0-rc.1", "12.3.4-rc.0"):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 self.fixture(root, version)
-                actual, prerelease, notes = release.metadata(root, "v" + version)
+                actual, prerelease = release.metadata(root, "v" + version)
                 self.assertEqual(actual, version)
                 self.assertEqual(prerelease, "-" in version)
-                self.assertEqual(notes, "New release.\n\n- First item\n\n1. Second item\n")
 
     def test_invalid_tags(self):
         for tag in ("0.1.0", "v01.1.0", "v0.1", "v0.1.0-alpha", "v0.1.0-beta.01", "v0.1.0-dev.1", "v0.1.0+build.1", "v0.1.0\n", "v0.1.0;echo bad"):
@@ -47,8 +49,9 @@ class ReleaseMetadataTests(unittest.TestCase):
 
     def test_inconsistent_metadata(self):
         mutations = {
-            "Cargo.toml": '[package]\nversion = "0.2.0"',
+            "Cargo.toml": '[workspace.package]\nversion = "0.2.0"\n[package]\nversion.workspace = true',
             "engine/Cargo.toml": '[package]\nversion = "0.2.0"',
+            "flatpak/com.rtosta.DriveSync.yml": "        tag: v0.2.0\n",
             "Cargo.lock": '[[package]]\nname = "drivesync"\nversion = "0.2.0"',
             "data/com.rtosta.DriveSync.metainfo.xml": '<component><releases><release version="0.2.0"/></releases></component>',
         }
@@ -57,7 +60,7 @@ class ReleaseMetadataTests(unittest.TestCase):
                 root = Path(directory)
                 self.fixture(root, "0.1.0")
                 (root / file).write_text(content)
-                with self.assertRaises(ValueError):
+                with self.assertRaises((ValueError, KeyError)):
                     release.metadata(root, "v0.1.0")
 
     def test_devel_metadata_drift(self):
@@ -69,10 +72,18 @@ class ReleaseMetadataTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.metadata(root, "v0.1.0-alpha.1")
 
-    def test_missing_duplicate_old_and_empty_notes(self):
+    def test_release_notes_are_not_required(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.fixture(root, "0.1.0")
+            for name in ("com.rtosta.DriveSync", "com.rtosta.DriveSync.Devel"):
+                (root / f"data/{name}.metainfo.xml").write_text(
+                    f'<component><id>{name}</id><releases><release version="0.1.0"/></releases></component>')
+            self.assertEqual(release.metadata(root, "v0.1.0"), ("0.1.0", False))
+
+    def test_missing_duplicate_and_old_releases(self):
         for entries in (
-            '<release version="0.1.0"/>',
-            '<release version="0.1.0"><description><p xml:lang="pt_BR">Only translation</p></description></release>',
+            '<release version="0.2.0"/>',
             '<release version="0.1.0"/><release version="0.1.0"/>',
             '<release version="0.2.0"/><release version="0.1.0"/>',
         ):
@@ -83,7 +94,7 @@ class ReleaseMetadataTests(unittest.TestCase):
                 (root / "data/com.rtosta.DriveSync.Devel.metainfo.xml").write_text(
                     self.xml.read_text().replace("<id>com.rtosta.DriveSync</id>", "<id>com.rtosta.DriveSync.Devel</id>")
                 )
-                with self.assertRaises(ValueError):
+                with self.assertRaises((ValueError, KeyError)):
                     release.metadata(root, "v0.1.0")
 
 

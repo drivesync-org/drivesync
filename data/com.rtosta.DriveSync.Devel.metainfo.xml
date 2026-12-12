@@ -85,7 +85,7 @@
       <image type="source" xml:lang="pt_BR" width="1200" height="1000">https://raw.githubusercontent.com/drivesync-org/drivesync/c89840ae9a59f171b4eb3b762968eb76a80f5ae2/data/screenshots/pt_BR/06-conflict-resolution.png</image>
     </screenshot>
   </screenshots>
-  <!-- Canonical user-visible changelog, newest release first. -->
+  <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
     <release version="0.1.0-alpha.1" date="2026-12-12" type="development">
       <description>
