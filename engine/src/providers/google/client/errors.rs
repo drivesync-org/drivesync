@@ -107,13 +107,28 @@ pub(crate) fn failure_from_response(
         .filter_map(|entry| entry["reason"].as_str())
         .collect();
     let has = |reason| reasons.contains(&reason) || details.contains(&reason);
+    // Some Drive endpoints report disabled projects only in the legacy message.
+    // Read its narrowly defined project marker without retaining provider text.
+    let disabled_project = error["message"]
+        .as_str()
+        .and_then(|message| message.strip_prefix("Google Drive API has not been used in project "))
+        .and_then(|message| message.split_once(" before or it is disabled."))
+        .map(|(project, _)| project)
+        .filter(|project| !project.is_empty() && project.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|project| project.parse::<u64>().ok())
+        .filter(|project| *project > 0);
     let kind = match status {
         400 if json["error"] == "invalid_grant" => E::InvalidGrant,
         400 if json["error"] == "invalid_client" => E::AuthenticationRequired,
         400 if json["error"] == "access_denied" => E::PermissionDenied,
         400 => E::InvalidArgument,
         401 => E::AuthenticationRequired,
-        403 if has("accessNotConfigured") || has("SERVICE_DISABLED") => E::ApiDisabled,
+        403 if has("accessNotConfigured")
+            || has("SERVICE_DISABLED")
+            || disabled_project.is_some() =>
+        {
+            E::ApiDisabled
+        }
         403 if has("storageQuotaExceeded") => E::StorageQuotaExceeded,
         403 if has("fileNotDownloadable") => E::FileNotDownloadable,
         403 if has("ACCESS_TOKEN_SCOPE_INSUFFICIENT") => E::InsufficientScope,
@@ -154,7 +169,8 @@ pub(crate) fn failure_from_response(
             .filter_map(|entry| entry["metadata"]["consumer"].as_str())
             .filter_map(|consumer| consumer.strip_prefix("projects/"))
             .filter(|project| !project.is_empty() && project.bytes().all(|b| b.is_ascii_digit()))
-            .find_map(|project| project.parse::<u64>().ok().filter(|value| *value > 0));
+            .find_map(|project| project.parse::<u64>().ok().filter(|value| *value > 0))
+            .or(disabled_project);
         let base = "https://console.cloud.google.com/apis/library/drive.googleapis.com";
         failure.api_activation_url = Some(Box::new(GoogleApiActivationUrl(match project {
             Some(project) => format!("{base}?project={project}"),

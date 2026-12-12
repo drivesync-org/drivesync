@@ -299,3 +299,31 @@ fn disabled_drive_recovery_uses_only_fixed_google_origin_and_numeric_consumer() 
         .api_activation_url
         .is_none());
 }
+
+#[test]
+fn legacy_disabled_drive_message_recovers_the_matching_project() {
+    for reason in ["forbidden", "accessNotConfigured"] {
+        let body = serde_json::json!({"error":{
+            "message":"Google Drive API has not been used in project 123456 before or it is disabled. Enable it by visiting https://attacker.invalid/private then retry.",
+            "errors":[{"reason":reason}]
+        }});
+        let failure = fail(403, None, &serde_json::to_vec(&body).unwrap());
+        assert_eq!(failure.kind, E::ApiDisabled);
+        assert_eq!(
+            failure.api_activation_url.as_deref().unwrap().as_str(),
+            "https://console.cloud.google.com/apis/library/drive.googleapis.com?project=123456"
+        );
+        assert!(!format!("{failure:?}").contains("attacker"));
+    }
+    for message in [
+        "Permission denied for project 123456",
+        "Google Drive API has not been used in project 123&redirect=evil before or it is disabled.",
+        "Google Drive API has not been used in project 0 before or it is disabled.",
+    ] {
+        let body =
+            serde_json::json!({"error":{"message":message,"errors":[{"reason":"forbidden"}]}});
+        let failure = fail(403, None, &serde_json::to_vec(&body).unwrap());
+        assert_eq!(failure.kind, E::PermissionDenied);
+        assert!(failure.api_activation_url.is_none());
+    }
+}
