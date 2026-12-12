@@ -35,6 +35,10 @@ class FlatpakManifestTests(unittest.TestCase):
         self.assertEqual(module["sources"][1:], original_sources[1:])
         self.assertRegex(module["build-options"]["env"]["DRIVESYNC_BUILD_REVISION"], r"^[0-9a-f]{40}(-modified)?$")
 
+    def test_unnumbered_alpha_tag_can_be_packaged(self):
+        result = TOOL.prepare(self.manifest, ROOT, local=False, tag="v0.1.1-alpha", commit="a" * 40)
+        self.assertEqual(result["modules"][0]["sources"][0]["tag"], "v0.1.1-alpha")
+
     def test_release_pins_tag_and_commit_without_local_sources(self):
         result = TOOL.prepare(self.manifest, ROOT, local=False, tag="v1.2.3-rc.1", commit="a" * 40, validate=True)
         module = result["modules"][0]

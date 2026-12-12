@@ -69,6 +69,12 @@ class PrepareReleaseTests(unittest.TestCase):
                 lambda m: m[1] + "0.1.0-alpha.2" + m[2])
         path.write_text(text)
 
+    def test_prerelease_order_allows_alpha_without_a_counter(self):
+        validator = TOOL.load_tool(self.root, ".github/scripts/release_metadata.py")
+        versions = ["0.1.1-alpha", "0.1.1-alpha.0", "0.1.1-alpha.1", "0.1.1-beta", "0.1.1-beta.0", "0.1.1-rc", "0.1.1"]
+        keys = [TOOL.version_key(version, validator.TAG) for version in versions]
+        self.assertTrue(all(left < right for left, right in zip(keys, keys[1:])))
+
     def test_prepares_editable_files_without_git_mutations(self):
         real_git = TOOL.git
 

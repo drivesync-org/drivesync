@@ -78,9 +78,9 @@ See the [technical documentation index](README.md) for Engine architecture, deve
 ## GitHub Releases
 
 Release publication runs only when a `v*` tag is pushed. Supported tags are
-`vMAJOR.MINOR.PATCH`, `vMAJOR.MINOR.PATCH-alpha.N`,
-`vMAJOR.MINOR.PATCH-beta.N` and `vMAJOR.MINOR.PATCH-rc.N`, without leading
-zeros in numeric components.
+`vMAJOR.MINOR.PATCH` and prereleases ending in `-alpha`, `-beta` or `-rc`,
+optionally followed by a numeric counter such as `-alpha.1`. Numeric components
+must not have leading zeros.
 
 From a clean `main` checkout, prepare the next version locally:
 

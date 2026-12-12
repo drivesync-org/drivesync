@@ -59,7 +59,7 @@ def prepare(manifest, root, *, local, tag=None, commit=None, validate=False, che
             revision += "-modified"
         module["build-options"]["env"]["DRIVESYNC_BUILD_REVISION"] = revision
     else:
-        if not re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)\.(0|[1-9][0-9]*))?", tag or ""):
+        if not re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)(?:\.(0|[1-9][0-9]*))?)?", tag or ""):
             raise ValueError("Invalid release tag")
         if not re.fullmatch(r"[0-9a-f]{40}", commit or ""):
             raise ValueError("A release requires its full Git commit")

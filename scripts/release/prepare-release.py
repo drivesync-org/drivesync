@@ -34,10 +34,10 @@ def git(root, *args):
 def version_key(version, pattern):
     match = pattern.fullmatch("v" + version)
     if match is None:
-        raise ValueError("Expected MAJOR.MINOR.PATCH[-alpha.N|-beta.N|-rc.N], without a leading v")
+        raise ValueError("Expected MAJOR.MINOR.PATCH[-alpha[.N]|-beta[.N]|-rc[.N]], without a leading v")
     major, minor, patch, stage, number = match.groups()
     return (int(major), int(minor), int(patch),
-            {"alpha": 0, "beta": 1, "rc": 2, None: 3}[stage], int(number or 0))
+            {"alpha": 0, "beta": 1, "rc": 2, None: 3}[stage], int(number) if number is not None else -1)
 
 
 def replace_once(text, pattern, replacement):

@@ -8,12 +8,12 @@ import tomllib
 import xml.etree.ElementTree as ET
 
 
-TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)\.(0|[1-9][0-9]*))?")
+TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)(?:\.(0|[1-9][0-9]*))?)?")
 
 
 def metadata(root, tag):
     if not TAG.fullmatch(tag):
-        raise ValueError("Expected vMAJOR.MINOR.PATCH[-alpha.N|-beta.N|-rc.N], without leading zeros")
+        raise ValueError("Expected vMAJOR.MINOR.PATCH[-alpha[.N]|-beta[.N]|-rc[.N]], without leading zeros")
     version = tag[1:]
     workspace = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]["version"]
     if workspace != version:

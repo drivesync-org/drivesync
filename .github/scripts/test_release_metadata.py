@@ -34,7 +34,7 @@ class ReleaseMetadataTests(unittest.TestCase):
         )
 
     def test_supported_versions_and_prereleases(self):
-        for version in ("0.1.0", "0.1.0-alpha.1", "0.1.0-beta.1", "0.1.0-rc.1", "12.3.4-rc.0"):
+        for version in ("0.1.0", "0.1.1-alpha", "0.1.1-beta", "0.1.1-rc", "0.1.0-alpha.1", "0.1.0-beta.1", "0.1.0-rc.1", "12.3.4-rc.0"):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 self.fixture(root, version)
@@ -43,7 +43,7 @@ class ReleaseMetadataTests(unittest.TestCase):
                 self.assertEqual(prerelease, "-" in version)
 
     def test_invalid_tags(self):
-        for tag in ("0.1.0", "v01.1.0", "v0.1", "v0.1.0-alpha", "v0.1.0-beta.01", "v0.1.0-dev.1", "v0.1.0+build.1", "v0.1.0\n", "v0.1.0;echo bad"):
+        for tag in ("0.1.0", "v01.1.0", "v0.1", "v0.1.0-alpha.", "v0.1.0-beta.01", "v0.1.0-dev.1", "v0.1.0+build.1", "v0.1.0\n", "v0.1.0;echo bad"):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 release.metadata(Path("/nonexistent"), tag)
 
