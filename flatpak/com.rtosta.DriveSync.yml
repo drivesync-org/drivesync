@@ -62,6 +62,6 @@ modules:
       # Release preparation updates this tag; publish it before a Flathub build.
       - type: git
         url: https://github.com/drivesync-org/drivesync.git
-        tag: v0.1.0-alpha.2
+        tag: v0.1.1-alpha
       # Generated from Cargo.lock with flatpak-cargo-generator.
       - cargo-sources.json

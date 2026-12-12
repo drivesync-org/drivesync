@@ -87,6 +87,22 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
+    <release version="0.1.1-alpha" date="2026-12-12" type="development">
+      <description>
+        <p>Improved account setup with separate steps for personal credentials, Google sign-in and Google Drive API activation.</p>
+        <p xml:lang="pt_BR">Configuração de conta aprimorada, com etapas separadas para credenciais pessoais, autenticação do Google e ativação da API do Google Drive.</p>
+        <ul>
+          <li>Detect disabled Google Drive API projects, open the activation page and verify access before continuing.</li>
+          <li xml:lang="pt_BR">Detecte projetos com a API do Google Drive desativada, abra a página de ativação e verifique o acesso antes de continuar.</li>
+          <li>Follow clear activation instructions with progress and retry feedback displayed beside the instructions.</li>
+          <li xml:lang="pt_BR">Siga instruções claras de ativação, com progresso e orientações para tentar novamente junto ao conteúdo.</li>
+          <li>Keep all setup pages centered when resizing the window, with scrolling for longer content and navigation that preserves your choices.</li>
+          <li xml:lang="pt_BR">Mantenha todas as telas de configuração centralizadas ao redimensionar a janela, com rolagem para conteúdos maiores e navegação que preserva suas escolhas.</li>
+          <li>Install normal and Devel packages side by side with isolated accounts and a distinctive development icon.</li>
+          <li xml:lang="pt_BR">Instale os pacotes normal e Devel lado a lado, com contas isoladas e um ícone distinto para desenvolvimento.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0-alpha.2" date="2026-12-12" type="development"/>
     <release version="0.1.0-alpha.1" date="2026-12-12" type="development">
       <description>
