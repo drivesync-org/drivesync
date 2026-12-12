@@ -1,10 +1,9 @@
-"""Exercise local release transactions in disposable Git repositories."""
+"""Exercise editable release preparation without changing Git history or staging."""
 
 import importlib.util
 from pathlib import Path
 import shutil
 import re
-import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -69,18 +68,32 @@ class PrepareReleaseTests(unittest.TestCase):
                 lambda m: m[1] + "0.1.0-alpha.2" + m[2])
         path.write_text(text)
 
-    def test_release_commit_and_annotated_tag_without_remote(self):
-        commit, tag = TOOL.prepare(self.root, "0.1.0-alpha.2")
-        self.assertNotEqual(commit, self.initial)
-        self.assertEqual(self.git("rev-parse", tag + "^{commit}"), commit)
-        self.assertEqual(self.git("cat-file", "-t", tag), "tag")
-        self.assertEqual(self.git("status", "--porcelain"), "")
-        self.assertEqual(self.git("remote"), "")
-        self.assertEqual(set(self.git("diff-tree", "--no-commit-id", "--name-only", "-r", commit).splitlines()), set(TOOL.FILES))
+    def test_prepares_editable_files_without_git_mutations(self):
+        real_git = TOOL.git
+
+        def read_only_git(root, *args):
+            self.assertIn(args[0], ("branch", "status", "tag", "diff"))
+            if args[0] == "tag":
+                self.assertEqual(args[1], "--list")
+            return real_git(root, *args)
+
+        index_before = (self.root / ".git/index").read_bytes()
+        with patch.object(TOOL, "git", side_effect=read_only_git):
+            tag = TOOL.prepare(self.root, "0.1.0-alpha.2")
+        self.assertEqual(tag, "v0.1.0-alpha.2")
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.initial)
+        self.assertEqual(self.git("tag", "--list"), "")
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
+        self.assertEqual((self.root / ".git/index").read_bytes(), index_before)
+        self.assertEqual(set(self.git("diff", "--name-only").splitlines()), set(TOOL.FILES))
         validator = TOOL.load_tool(self.root, ".github/scripts/release_metadata.py")
         self.assertEqual(validator.metadata(self.root, tag), ("0.1.0-alpha.2", True))
         for name in TOOL.FILES[2:4]:
-            self.assertIn('version="0.1.0-alpha.1"', (self.root / name).read_text())
+            path = self.root / name
+            self.assertIn('version="0.1.0-alpha.1"', path.read_text())
+            path.write_text(path.read_text().replace('type="development"/>',
+                            'type="development"><description><p>Release details.</p></description></release>', 1))
+        self.assertEqual(validator.metadata(self.root, tag), ("0.1.0-alpha.2", True))
 
     def test_refuses_dirty_worktree_including_untracked_files(self):
         (self.root / "untracked.txt").write_text("keep")
@@ -113,21 +126,6 @@ class PrepareReleaseTests(unittest.TestCase):
         for name, contents in self.original.items():
             self.assertEqual((self.root / name).read_bytes(), contents)
 
-    def test_commit_failure_restores_staging_and_files(self):
-        real_git = TOOL.git
-
-        def reject_commit(root, *args):
-            if args[0] == "commit":
-                raise subprocess.CalledProcessError(1, ["git", "commit"])
-            return real_git(root, *args)
-
-        with patch.object(TOOL, "git", side_effect=reject_commit):
-            with self.assertRaises(subprocess.CalledProcessError):
-                TOOL.prepare(self.root, "0.1.0-alpha.2")
-        self.assertEqual(self.git("status", "--porcelain"), "")
-        self.assertEqual(self.git("rev-parse", "HEAD"), self.initial)
-        self.assertEqual(self.git("tag", "--list"), "")
-
     def test_validation_failure_restores_all_release_changes(self):
         with patch.object(TOOL, "update_lockfile"):
             with self.assertRaisesRegex(ValueError, "Cargo.lock"):
@@ -143,20 +141,6 @@ class PrepareReleaseTests(unittest.TestCase):
         self.assertNotIn("        commit:", path.read_text())
         self.assertIn("        tag: v0.1.0-alpha.2", path.read_text())
 
-    def test_tag_failure_retains_release_commit(self):
-        real_git = TOOL.git
-
-        def reject_tag(root, *args):
-            if args[:2] == ("tag", "-a"):
-                raise subprocess.CalledProcessError(1, ["git", "tag"])
-            return real_git(root, *args)
-
-        with patch.object(TOOL, "git", side_effect=reject_tag):
-            with self.assertRaises(subprocess.CalledProcessError):
-                TOOL.prepare(self.root, "0.1.0-alpha.2")
-        self.assertNotEqual(self.git("rev-parse", "HEAD"), self.initial)
-        self.assertEqual(self.git("tag", "--list"), "")
-        self.assertEqual(self.git("status", "--porcelain"), "")
 
 
 if __name__ == "__main__":

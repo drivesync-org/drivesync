@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare a release commit and tag locally; never contact a Git remote."""
+"""Prepare editable release files without staging, committing, tagging or pushing."""
 
 import argparse
 from datetime import date
@@ -108,9 +108,6 @@ def prepare(root, version, cargo_home=None):
     old = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]["version"]
     if key <= version_key(old, validator.TAG):
         raise ValueError(f"Version must be newer than {old}")
-    git(root, "var", "GIT_AUTHOR_IDENT")
-    git(root, "var", "GIT_COMMITTER_IDENT")
-    head = git(root, "rev-parse", "HEAD")
     original = {name: (root / name).read_bytes() for name in FILES}
     try:
         update_files(root, version)
@@ -121,28 +118,12 @@ def prepare(root, version, cargo_home=None):
         changed = set(git(root, "diff", "--name-only").splitlines())
         if not changed or not changed <= set(FILES):
             raise ValueError(f"Unexpected release changes: {sorted(changed)}")
-        git(root, "add", "--", *FILES)
-        git(root, "commit", "-m", f"chore(release): prepare {version}", "-m",
-            "Synchronize the workspace version, lockfile, AppStream releases and Flathub source tag. "
-            "Publication and release notes are handled by GitHub Actions after a manual push.")
     except Exception:
-        if git(root, "rev-parse", "HEAD") == head:
-            git(root, "restore", "--staged", "--", *FILES)
-            for name, contents in original.items():
-                (root / name).write_bytes(contents)
-            print("Preparation failed; release files and staging were restored. No tag was created.", file=sys.stderr)
-        else:
-            print("HEAD changed during preparation; retained the commit and files for review. No tag was created.", file=sys.stderr)
+        for name, contents in original.items():
+            (root / name).write_bytes(contents)
+        print("Preparation failed; release files were restored. Git staging and references were not changed.", file=sys.stderr)
         raise
-    commit = git(root, "rev-parse", "HEAD")
-    if git(root, "status", "--porcelain", "--untracked-files=all"):
-        raise ValueError(f"Commit {commit} was created but the repository is dirty; no tag was created")
-    try:
-        git(root, "tag", "-a", tag, commit, "-m", f"DriveSync {version}")
-    except subprocess.CalledProcessError:
-        print(f"Commit {commit} was retained; tag creation failed. Nothing was pushed.", file=sys.stderr)
-        raise
-    return commit, tag
+    return tag
 
 
 def main():
@@ -151,11 +132,20 @@ def main():
     parser.add_argument("--cargo-home", type=Path, help="Existing offline Cargo cache visible to the SDK")
     args = parser.parse_args()
     try:
-        commit, tag = prepare(ROOT, args.version, args.cargo_home)
+        tag = prepare(ROOT, args.version, args.cargo_home)
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Release preparation failed: {error}\n")
-    print(f"Prepared local commit: {commit}\nLocal tag: {tag}\nNothing was pushed.\n"
-          f"Publish manually:\n  git push --atomic origin main {tag}")
+    files = " ".join(shlex.quote(name) for name in FILES)
+    print(f"Prepared editable release files for {tag}.\n"
+          "Review the changes and edit both MetaInfo XML files as needed.\n"
+          "No files were staged; no commit, tag or push was created.\n"
+          "After reviewing, run manually:\n"
+          f"  python3 .github/scripts/release_metadata.py {tag}\n"
+          f"  git add -- {files}\n"
+          f'  git commit -m "chore(release): prepare {args.version}"\n'
+          f'  git tag -a {tag} -m "DriveSync {args.version}"\n'
+          f"  git push --atomic origin main {tag}")
+
 
 
 if __name__ == "__main__":

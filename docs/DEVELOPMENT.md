@@ -92,21 +92,26 @@ The version is defined once in `[workspace.package]` in `Cargo.toml`; both
 packages inherit it. The script updates that value, synchronizes `Cargo.lock`
 offline inside the installed Devel SDK, adds dated AppStream release entries
 without requiring notes, and updates the Flathub source tag. Existing release
-history is preserved. It validates consistency, creates a local release commit,
-and creates an annotated tag pointing to that commit. Existing tags and versions
-that are not newer are refused. No remote is contacted or modified.
+history is preserved. It validates consistency and leaves the changes unstaged
+for review and editing. It does not create commits or tags. Existing local tags
+and versions that are not newer are refused. No remote is contacted or modified.
 
 The existing Cargo cache defaults to `_build/cargo-home` when present, otherwise
 `~/.cargo`; use `--cargo-home PATH` to select another cache. Missing SDKs,
 extensions or offline dependencies are reported without automatic installation.
-A failure before committing restores the release files and staging. If the
-commit succeeds but tagging fails, the commit is retained and the error reports
-that state.
+A preparation failure restores the release files. Git staging and references
+are never changed.
 
-Review the local result and publish manually using the command printed by the
-script, for example:
+Review the changes and optionally add release descriptions in both Production
+and Devel MetaInfo XML files, keeping their release entries identical. Then run
+the validation, staging, commit, tag and push commands printed by the script:
+
 
 ```sh
+python3 .github/scripts/release_metadata.py v0.1.0-alpha.2
+git add -- Cargo.toml Cargo.lock data/com.rtosta.DriveSync.metainfo.xml data/com.rtosta.DriveSync.Devel.metainfo.xml flatpak/com.rtosta.DriveSync.yml
+git commit -m "chore(release): prepare 0.1.0-alpha.2"
+git tag -a v0.1.0-alpha.2 -m "DriveSync 0.1.0-alpha.2"
 git push --atomic origin main v0.1.0-alpha.2
 ```
 
