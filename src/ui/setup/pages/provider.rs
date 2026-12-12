@@ -12,10 +12,12 @@ pub(in crate::ui::setup) struct ProviderPage {
 impl ProviderPage {
     pub(crate) fn new(providers: &[RegisteredProvider]) -> Self {
         let root = gtk::Box::new(gtk::Orientation::Horizontal, 32);
+        root.set_widget_name("setup-provider-page");
+        root.set_valign(gtk::Align::Center);
         root.set_margin_start(24);
         root.set_margin_end(24);
         root.set_margin_top(16);
-        root.set_margin_bottom(8);
+        root.set_margin_bottom(16);
         let bytes = gtk::glib::Bytes::from_static(include_bytes!(
             "../../../../data/illustrations/drivesync-illustration.svg"
         ));

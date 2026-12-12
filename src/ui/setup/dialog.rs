@@ -32,7 +32,7 @@ pub(super) struct SetupDialog {
     stack: gtk::Stack,
     title: adw::WindowTitle,
     back: gtk::Button,
-    activate: gtk::Button,
+    activation: ActivationPage,
     next: gtk::Button,
     disconnect: gtk::Button,
     feedback: gtk::Label,
@@ -83,34 +83,31 @@ impl SetupDialog {
         let folders = FolderSelectionPage::new();
         let review = ReviewPage::new();
         let preferences = PreferencesPage::new();
-        let preferences_scroll = crate::ui::scroll(preferences.widget(), 680);
+        let preferences_scroll = crate::ui::scroll(preferences.widget(), 760);
+        preferences_scroll.set_widget_name("setup-preferences-scroll");
         preferences_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
         stack.add_named(&preferences_scroll, Some("preferences"));
-        stack.add_named(provider.widget(), Some("provider"));
-        let connection_scroll = crate::ui::scroll(connection.widget(), 680);
+        let provider_scroll = crate::ui::scroll(provider.widget(), 1000);
+        provider_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+        provider_scroll.set_widget_name("setup-provider-scroll");
+        stack.add_named(&provider_scroll, Some("provider"));
+        let connection_scroll = crate::ui::scroll(connection.widget(), 760);
+        connection_scroll.set_widget_name("setup-connection-scroll");
         connection_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
         stack.add_named(&connection_scroll, Some("connection"));
-        let configuration_scroll = crate::ui::scroll(folders.widget(), 680);
+        let configuration_scroll = crate::ui::scroll(folders.widget(), 760);
         configuration_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
         configuration_scroll.set_widget_name("setup-folders-scroll");
         stack.add_named(&configuration_scroll, Some("folders"));
-        let review_scroll = crate::ui::scroll(review.widget(), 680);
+        let review_scroll = crate::ui::scroll(review.widget(), 760);
         review_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
         review_scroll.set_widget_name("setup-review-scroll");
         stack.add_named(&review_scroll, Some("review"));
-        let activation = super::pages::content();
-        activation.set_widget_name("setup-activation-page");
-        activation.append(
-            &gtk::Label::builder()
-                .label(gettextrs::gettext("3. Enable Google Drive API"))
-                .css_classes(["title-1"])
-                .build(),
-        );
-        activation.append(&gtk::Label::builder().label(gettextrs::gettext("Open Google Cloud, select the project used by your credentials and click Enable for Google Drive API. Then return here to verify. Activation may take a few minutes.")).wrap(true).max_width_chars(60).build());
-        let activate = gtk::Button::with_label(&gettextrs::gettext("Open API activation page"));
-        activate.set_widget_name("setup-activate-api");
-        activation.append(&activate);
-        stack.add_named(&activation, Some("activation"));
+        let activation = ActivationPage::new();
+        let activation_scroll = crate::ui::scroll(activation.widget(), 760);
+        activation_scroll.set_widget_name("setup-activation-scroll");
+        activation_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+        stack.add_named(&activation_scroll, Some("activation"));
         body.append(&stack);
         let feedback = gtk::Label::builder()
             .wrap(true)
@@ -150,7 +147,7 @@ impl SetupDialog {
             stack,
             title,
             back,
-            activate,
+            activation,
             next,
             disconnect,
             feedback,
@@ -185,8 +182,7 @@ impl SetupDialog {
         let cb = callback.clone();
         self.next.connect_clicked(move |_| cb(Event::Continue));
         let cb = callback.clone();
-        self.activate
-            .connect_clicked(move |_| cb(Event::ActivateApi));
+        self.activation.on_open(move || cb(Event::ActivateApi));
         let cb = callback.clone();
         self.connection.on_connect(move || cb(Event::Connect));
         let cb = callback.clone();
@@ -220,13 +216,12 @@ impl SetupDialog {
             });
         self.back.set_visible(state.step != Step::Provider);
         self.back.set_sensitive(!state.busy);
-        self.activate.set_sensitive(!state.busy);
-        self.next
-            .set_label(&gettextrs::gettext(if state.step == Step::Activation {
-                "I have enabled the API — verify"
-            } else {
-                "Continue"
-            }));
+        self.activation.update(state.busy, &state.feedback);
+        self.next.set_label(&if state.step == Step::Activation {
+            gettextrs::gettext("I've enabled it — verify")
+        } else {
+            gettextrs::gettext("Continue")
+        });
         self.next.set_visible(
             state.step != Step::Review && (state.step != Step::Connection || state.authorized()),
         );
@@ -235,7 +230,8 @@ impl SetupDialog {
         self.disconnect.set_sensitive(!state.busy);
 
         self.feedback.set_label(&state.feedback);
-        self.feedback.set_visible(!state.feedback.is_empty());
+        self.feedback
+            .set_visible(state.step != Step::Activation && !state.feedback.is_empty());
         self.provider
             .set_selected(state.provider.as_ref().map(|v| &v.id), !state.busy);
         let provider = state

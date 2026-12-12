@@ -47,3 +47,13 @@ pub(crate) fn svg_icon(svg: &str, size: i32) -> gtk::Image {
     image.set_pixel_size(size);
     image
 }
+
+/// Uses the installed profile's artwork for application branding inside the UI.
+pub(crate) fn application_icon(size: i32) -> gtk::Image {
+    let source = if crate::application::APP_ID.ends_with(".Devel") {
+        include_str!("../../../data/icons/hicolor/scalable/apps/com.rtosta.DriveSync.Devel.svg")
+    } else {
+        include_str!("../../../data/icons/hicolor/scalable/apps/com.rtosta.DriveSync.svg")
+    };
+    svg_icon(source, size)
+}

@@ -309,7 +309,7 @@ impl Controller {
                 state.remote_authorization_required = false;
                 state.account = Some(result.account);
                 state.step = Step::Activation;
-                state.feedback = gettext("Account authenticated. Enable Google Drive API, then return here to verify activation.");
+                state.feedback.clear();
             }
             Err(error) if state.generation == generation => {
                 state.feedback = crate::core::error_messages::engine_error(&error)
@@ -330,6 +330,7 @@ impl Controller {
                 return;
             };
             state.busy = true;
+            state.feedback = gettext("Opening Google Cloud…");
             state.generation += 1;
             (account, state.generation)
         };
@@ -366,7 +367,7 @@ impl Controller {
             let mut state = owner.state.borrow_mut();
             state.busy = false;
             state.feedback = if result.is_ok() {
-                gettext("Click Enable in Google Cloud, then return here and click I have enabled the API — verify.")
+                gettext("The Google Cloud page is open. Enable the API there, then return here to verify.")
             } else {
                 format!("{}\n{url}", gettext("Open this link in your browser to enable Google Drive API, then return here:"))
             };

@@ -199,7 +199,14 @@ impl SetupState {
                         .recovery_url
                         .as_deref()
                         .map(|url| url.as_str().to_owned());
-                    self.feedback = crate::core::error_messages::engine_error(&error);
+                    self.feedback = if error.kind
+                        == drivesync_engine::EngineErrorKind::RemoteFolder(
+                            drivesync_engine::RemoteFolderErrorKind::ApiDisabled,
+                        ) {
+                        gettextrs::gettext("Google Drive API is not active yet. Click Enable in Google Cloud, wait a few minutes, then try again.")
+                    } else {
+                        crate::core::error_messages::engine_error(&error)
+                    };
                 }
             }
         }

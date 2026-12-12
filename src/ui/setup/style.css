@@ -14,3 +14,17 @@
 .setup-google-sign-in:hover {
     background-image: linear-gradient(alpha(currentColor, 0.04), alpha(currentColor, 0.04));
 }
+
+.setup-activation-step {
+    min-width: 28px;
+    min-height: 28px;
+    border-radius: 50%;
+    background-color: alpha(@accent_color, 0.12);
+    color: @accent_color;
+    font-weight: bold;
+}
+.setup-activation-status {
+    padding: 12px 16px;
+    border-radius: 12px;
+    background-color: alpha(@accent_color, 0.08);
+}

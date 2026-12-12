@@ -1,4 +1,6 @@
 //! Pages compose setup components and expose semantic interaction events.
+mod activation;
+pub(super) use activation::ActivationPage;
 mod connection;
 mod folders;
 mod preferences;
@@ -11,15 +13,16 @@ pub(super) use folders::FolderSelectionPage;
 pub(super) use provider::ProviderPage;
 pub(super) use review::ReviewPage;
 /// Shared content margins and rhythm for setup steps after provider selection.
-pub(super) fn content() -> gtk::Box {
+fn content() -> gtk::Box {
     let root = crate::ui::content();
     root.set_spacing(8);
+    root.set_valign(gtk::Align::Center);
     root.set_margin_top(12);
     root.set_margin_bottom(12);
     root
 }
 
-/// Keeps artwork, title and description anchored at the same positions in each step.
+/// Keeps artwork, title and description horizontally centered within each step.
 struct PageHeader {
     root: gtk::Box,
     title: gtk::Label,

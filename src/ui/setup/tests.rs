@@ -74,7 +74,7 @@ pub(crate) fn exercise(
     assert!(find(dialog.upcast_ref(), "setup-create-credentials").is_visible());
     assert!(find(dialog.upcast_ref(), "setup-import-credentials").is_visible());
     capture(dialog.upcast_ref(), "setup-connection");
-    let header_position = header_positions(dialog.upcast_ref(), "connection");
+    let header_position = header_centers(dialog.upcast_ref(), "connection");
     assert!(!find(dialog.upcast_ref(), "setup-continue").is_sensitive());
     assert!(!find(dialog.upcast_ref(), "setup-copy").is_visible());
     state.step = Step::Connection;
@@ -132,9 +132,9 @@ pub(crate) fn exercise(
     view.render(&state);
     capture(dialog.upcast_ref(), "setup-folders");
     assert_eq!(
-        header_positions(dialog.upcast_ref(), "folders"),
+        header_centers(dialog.upcast_ref(), "folders"),
         header_position,
-        "artwork and titles must stay aligned between setup steps"
+        "artwork and titles must stay horizontally centered between setup steps"
     );
     let scroll = find(dialog.upcast_ref(), "setup-folders-scroll")
         .downcast::<gtk::ScrolledWindow>()
@@ -160,9 +160,9 @@ pub(crate) fn exercise(
     assert!(find(dialog.upcast_ref(), "setup-start").is_sensitive());
     capture(dialog.upcast_ref(), "setup-review");
     assert_eq!(
-        header_positions(dialog.upcast_ref(), "review"),
+        header_centers(dialog.upcast_ref(), "review"),
         header_position,
-        "artwork and titles must stay aligned between setup steps"
+        "artwork and titles must stay horizontally centered between setup steps"
     );
     let scroll = find(dialog.upcast_ref(), "setup-review-scroll")
         .downcast::<gtk::ScrolledWindow>()
@@ -878,19 +878,45 @@ fn button_with_label(widget: &gtk::Widget, label: &str) -> Option<gtk::Button> {
 }
 
 /// Compares actual positions after the page transition settles.
-fn header_positions(window: &gtk::Window, step: &str) -> (f32, f32) {
+fn header_centers(window: &gtk::Window, step: &str) -> (f32, f32) {
     let artwork = find(window, &format!("setup-{step}-artwork"));
     let title = find(window, &format!("setup-{step}-title"));
+    let artwork = artwork.compute_bounds(window).unwrap();
+    let title = title.compute_bounds(window).unwrap();
     (
-        artwork.compute_bounds(window).unwrap().y(),
-        title.compute_bounds(window).unwrap().y(),
+        artwork.x() + artwork.width() / 2.0,
+        title.x() + title.width() / 2.0,
     )
 }
 
+fn capture_setup_page(window: &adw::Window, name: &str) {
+    if let Ok(directory) = std::env::var("DRIVESYNC_UI_PREVIEW_DIR") {
+        let settle = gtk::glib::MainLoop::new(None, false);
+        let done = settle.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
+            done.quit()
+        });
+        settle.run();
+        let snapshot = gtk::Snapshot::new();
+        gtk::WidgetPaintable::new(Some(window)).snapshot(
+            &snapshot,
+            f64::from(window.width()),
+            f64::from(window.height()),
+        );
+        let node = snapshot.to_node().expect("setup guide renders");
+        std::fs::create_dir_all(&directory).unwrap();
+        window
+            .renderer()
+            .unwrap()
+            .render_texture(&node, None)
+            .save_to_png(std::path::PathBuf::from(directory).join(format!("{name}.png")))
+            .unwrap();
+    }
+}
+
 #[test]
-#[ignore = "requires an isolated GTK display and production application profile"]
+#[ignore = "requires an isolated GTK display"]
 fn personal_credentials_presentation() {
-    assert_eq!(crate::application::APP_ID, "com.rtosta.DriveSync");
     assert!(crate::application::config().google_oauth_file.is_none());
     if let Ok(directory) = std::env::var("DRIVESYNC_UI_LOCALE_DIR") {
         crate::core::i18n::init();
@@ -920,28 +946,7 @@ fn personal_credentials_presentation() {
     let read = find(window.upcast_ref(), "google-setup-guide-read")
         .downcast::<gtk::CheckButton>()
         .unwrap();
-    if let Ok(directory) = std::env::var("DRIVESYNC_UI_PREVIEW_DIR") {
-        let settle = gtk::glib::MainLoop::new(None, false);
-        let done = settle.clone();
-        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
-            done.quit()
-        });
-        settle.run();
-        let snapshot = gtk::Snapshot::new();
-        gtk::WidgetPaintable::new(Some(&window)).snapshot(
-            &snapshot,
-            f64::from(window.width()),
-            f64::from(window.height()),
-        );
-        let node = snapshot.to_node().expect("setup guide renders");
-        std::fs::create_dir_all(&directory).unwrap();
-        window
-            .renderer()
-            .unwrap()
-            .render_texture(&node, None)
-            .save_to_png(std::path::PathBuf::from(directory).join("personal-setup-guide.png"))
-            .unwrap();
-    }
+    capture_setup_page(&window, "personal-setup-guide");
     read.set_active(true);
     assert!(create.is_sensitive() && import.is_sensitive());
     read.set_active(false);
@@ -972,6 +977,10 @@ fn personal_credentials_presentation() {
     state.busy = false;
     state.step = Step::Activation;
     view.render(&state);
+    assert!(
+        gtk::IconTheme::for_display(&gtk::prelude::WidgetExt::display(&window))
+            .has_icon("adw-external-link-symbolic")
+    );
     let activation = find(window.upcast_ref(), "setup-activate-api");
     assert!(activation.is_visible() && activation.is_sensitive());
     let next = find(window.upcast_ref(), "setup-continue")
@@ -979,13 +988,116 @@ fn personal_credentials_presentation() {
         .unwrap();
     assert_eq!(
         next.label().as_deref(),
-        Some(gettextrs::gettext("I have enabled the API — verify").as_str())
+        Some(gettextrs::gettext("I've enabled it — verify").as_str())
     );
     assert!(!next.is_sensitive());
+    state.account = Some(Account {
+        id: drivesync_engine::AccountId("activation-preview".into()),
+        provider: providers[0].id.clone(),
+        provider_user_id: "preview".into(),
+        email: None,
+        display_name: None,
+        state: drivesync_engine::AccountState::Connected,
+        created_at: drivesync_engine::Timestamp { unix_millis: 0 },
+        updated_at: drivesync_engine::Timestamp { unix_millis: 0 },
+    });
+    view.render(&state);
+    assert!(next.is_sensitive());
+    capture_setup_page(&window, "api-activation");
+    let page = find(window.upcast_ref(), "setup-activation-page");
+    let bounds = page.compute_bounds(&window).unwrap();
+    assert!(bounds.width() <= 760.0);
+    assert!(!find(window.upcast_ref(), "setup-feedback").is_visible());
+    state.busy = true;
+    state.feedback = gettextrs::gettext("Checking Google Drive API activation…");
+    view.render(&state);
+    assert!(!activation.is_sensitive() && !next.is_sensitive());
+    assert!(find(window.upcast_ref(), "setup-activation-status").is_visible());
+    capture_setup_page(&window, "api-activation-checking");
+    state.busy = false;
+    state.feedback = gettextrs::gettext("Google Drive API is not active yet. Click Enable in Google Cloud, wait a few minutes, then try again.");
+    view.render(&state);
+    assert!(activation.is_sensitive() && next.is_sensitive());
+    window.set_default_size(1440, 1000);
+    capture_setup_page(&window, "api-activation-retry-large");
+    assert!(page.compute_bounds(&window).unwrap().width() <= 760.0);
+
     let back = find(window.upcast_ref(), "setup-back")
         .downcast::<gtk::Button>()
         .unwrap();
     assert!(back.is_visible() && back.is_sensitive());
     back.emit_clicked();
+    let account = state.account.clone();
+    let root = crate::ui::components::remote_folder_picker::MockFolderSource::default().root();
+    state.remote_folder = Some(
+        crate::ui::components::remote_folder_picker::RemoteFolderLocation {
+            folder: root.clone(),
+            path: vec![root],
+        },
+    );
+    state.draft.local_uri = Some("file:///tmp/GoogleDrive".into());
+    state.feedback.clear();
+    for (width, height) in [(900, 720), (1200, 900), (1600, 1100)] {
+        window.set_default_size(width, height);
+        for step in [
+            Step::Provider,
+            Step::Credentials,
+            Step::Connection,
+            Step::Activation,
+            Step::Folders,
+            Step::Preferences,
+            Step::Review,
+        ] {
+            state.step = step;
+            state.account = if matches!(step, Step::Provider | Step::Credentials | Step::Connection)
+            {
+                None
+            } else {
+                account.clone()
+            };
+            view.render(&state);
+            capture_setup_page(&window, &format!("setup-{}-{width}x{height}", step.name()));
+            let name = if step == Step::Credentials {
+                "connection"
+            } else {
+                step.name()
+            };
+            let page = find(window.upcast_ref(), &format!("setup-{name}-page"));
+            let scroll = find(window.upcast_ref(), &format!("setup-{name}-scroll"))
+                .downcast::<gtk::ScrolledWindow>()
+                .unwrap();
+            let page_bounds = page.compute_bounds(&window).unwrap();
+            let viewport = scroll.compute_bounds(&window).unwrap();
+            let center_x = |bounds: gtk::graphene::Rect| bounds.x() + bounds.width() / 2.0;
+            assert!(
+                (center_x(page_bounds) - center_x(viewport)).abs() <= 2.0,
+                "{step:?}: content must remain horizontally centered at {width}x{height}"
+            );
+            if page_bounds.height() + 32.0 < viewport.height() {
+                let center_y = |bounds: gtk::graphene::Rect| bounds.y() + bounds.height() / 2.0;
+                assert!(
+                    (center_y(page_bounds) - center_y(viewport)).abs() <= 2.0,
+                    "{step:?}: content must remain vertically centered at {width}x{height}"
+                );
+            } else {
+                assert!(scroll.vadjustment().upper() >= scroll.vadjustment().page_size());
+            }
+            assert!(
+                page_bounds.x() >= viewport.x(),
+                "{step:?}: content must not overflow horizontally"
+            );
+            assert!(page_bounds.x() + page_bounds.width() <= viewport.x() + viewport.width() + 1.0);
+            let cancel = find(window.upcast_ref(), "setup-disconnect")
+                .compute_bounds(&window)
+                .unwrap();
+            assert!(cancel.x() <= 25.0);
+            if step != Step::Provider {
+                let back = find(window.upcast_ref(), "setup-back")
+                    .compute_bounds(&window)
+                    .unwrap();
+                assert!(back.x() > cancel.x() + cancel.width());
+            }
+        }
+    }
     window.destroy();
 }

@@ -3,7 +3,7 @@ pub(crate) mod connection;
 pub(crate) mod main_menu;
 pub(crate) mod synchronization_options;
 mod widgets;
-pub(crate) use widgets::{content, row, scroll, svg_icon};
+pub(crate) use widgets::{application_icon, content, row, scroll, svg_icon};
 pub(crate) mod confirmation;
 
 pub(crate) mod folder_shortcuts;

@@ -119,9 +119,9 @@ impl ConnectionPage {
             self.provider.set_label(name);
         }
         self.provider.set_label(&if credentials {
-            gettext("1. Create or import credentials")
+            gettext("Create or import credentials")
         } else {
-            gettext("2. Authenticate your Google account")
+            gettext("Authenticate your Google account")
         });
         self.identity.set_label(identity.unwrap_or(""));
         self.identity.set_visible(identity.is_some());

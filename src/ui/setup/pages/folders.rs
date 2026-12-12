@@ -15,10 +15,7 @@ impl FolderSelectionPage {
     pub(crate) fn new() -> Self {
         let root = super::content();
         root.set_widget_name("setup-folders-page");
-        let icon = crate::ui::components::svg_icon(
-            include_str!("../../../../data/icons/hicolor/scalable/apps/com.rtosta.DriveSync.svg"),
-            112,
-        );
+        let icon = crate::ui::components::application_icon(112);
         let header = super::PageHeader::new(
             "folders",
             &icon,

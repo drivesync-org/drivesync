@@ -1989,20 +1989,11 @@ msgstr "6 de 7 · Preferências da conta"
 msgid "7 of 7 · Review configuration"
 msgstr "7 de 7 · Revisar configuração"
 
-msgid "1. Create or import credentials"
-msgstr "1. Criar ou importar credenciais"
+msgid "Create or import credentials"
+msgstr "Criar ou importar credenciais"
 
-msgid "2. Authenticate your Google account"
-msgstr "2. Autenticar sua conta Google"
-
-msgid "3. Enable Google Drive API"
-msgstr "3. Ativar API do Google Drive"
-
-msgid "Open API activation page"
-msgstr "Abrir página de ativação da API"
-
-msgid "I have enabled the API — verify"
-msgstr "Já ativei a API — verificar"
+msgid "Authenticate your Google account"
+msgstr "Autenticar sua conta Google"
 
 msgid "Checking Google Drive API activation…"
 msgstr "Verificando a ativação da API do Google Drive…"
@@ -2010,17 +2001,8 @@ msgstr "Verificando a ativação da API do Google Drive…"
 msgid "Credentials selected. Sign in with Google, then return here."
 msgstr "Credenciais selecionadas. Entre com sua conta Google e volte aqui."
 
-msgid "Account authenticated. Enable Google Drive API, then return here to verify activation."
-msgstr "Conta autenticada. Ative a API do Google Drive e volte aqui para verificar a ativação."
-
-msgid "Click Enable in Google Cloud, then return here and click I have enabled the API — verify."
-msgstr "Clique em Ativar no Google Cloud, volte aqui e clique em Já ativei a API — verificar."
-
 msgid "Open this link in your browser to enable Google Drive API, then return here:"
 msgstr "Abra este link no navegador para ativar a API do Google Drive e depois volte aqui:"
-
-msgid "Open Google Cloud, select the project used by your credentials and click Enable for Google Drive API. Then return here to verify. Activation may take a few minutes."
-msgstr "Abra o Google Cloud, selecione o projeto das suas credenciais e clique em Ativar na API do Google Drive. Depois volte aqui para verificar. A ativação pode levar alguns minutos."
 
 msgid "1. Create personal credentials, choose Desktop app and download the JSON. Return here and import it. If you already have the JSON, import it directly. Each account needs its own credentials."
 msgstr "1. Crie credenciais pessoais, escolha App para computador e baixe o JSON. Volte aqui e importe o arquivo. Se já tiver o JSON, importe-o diretamente. Cada conta precisa de suas próprias credenciais."
@@ -2033,3 +2015,48 @@ msgstr "3. Abra a API do Google Drive no mesmo projeto, clique em Ativar e volte
 
 msgid "4. After activation is verified, choose your remote and local folders."
 msgstr "4. Após verificar a ativação, escolha suas pastas remota e local."
+
+msgid "Enable Google Drive API"
+msgstr "Ativar API do Google Drive"
+
+msgid "Your account is connected. Allow this project to access Google Drive before choosing your folders."
+msgstr "Sua conta está conectada. Ative o acesso ao Google Drive neste projeto antes de escolher suas pastas."
+
+msgid "Open your credentials' project"
+msgstr "Abra o projeto das suas credenciais"
+
+msgid "Use the same Google Cloud project as the JSON file you imported."
+msgstr "Use o mesmo projeto do Google Cloud do arquivo JSON que você importou."
+
+msgid "Click Enable"
+msgstr "Clique em Ativar"
+
+msgid "On the Google Drive API page, click Enable. If it is already enabled, leave it as it is."
+msgstr "Na página da API do Google Drive, clique em Ativar. Se ela já estiver ativa, mantenha como está."
+
+msgid "Return here to verify"
+msgstr "Volte aqui para verificar"
+
+msgid "Come back to DriveSync and click I've enabled it — verify. We will check access before continuing."
+msgstr "Retorne ao DriveSync e clique em Já ativei — verificar. Vamos conferir o acesso antes de continuar."
+
+msgid "Open Google Cloud"
+msgstr "Abrir Google Cloud"
+
+msgid "Open the activation page in your browser"
+msgstr "Abrir a página de ativação no navegador"
+
+msgid "I've enabled it — verify"
+msgstr "Já ativei — verificar"
+
+msgid "Activation can take a few minutes. If verification fails, wait and try again."
+msgstr "A ativação pode levar alguns minutos. Se a verificação falhar, aguarde e tente novamente."
+
+msgid "The Google Cloud page is open. Enable the API there, then return here to verify."
+msgstr "A página do Google Cloud está aberta. Ative a API por lá e volte aqui para verificar."
+
+msgid "Google Drive API is not active yet. Click Enable in Google Cloud, wait a few minutes, then try again."
+msgstr "A API do Google Drive ainda não está ativa. Clique em Ativar no Google Cloud, aguarde alguns minutos e tente novamente."
+
+msgid "Opening Google Cloud…"
+msgstr "Abrindo o Google Cloud…"
