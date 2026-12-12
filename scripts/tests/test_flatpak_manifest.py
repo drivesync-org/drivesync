@@ -47,6 +47,19 @@ class FlatpakManifestTests(unittest.TestCase):
             if command.startswith("cargo ") and not command.startswith("cargo fmt"):
                 self.assertIn("--offline", command)
 
+    def test_sdk_checks_do_not_build_or_install_the_production_package(self):
+        result = TOOL.prepare(self.manifest, ROOT, local=False,
+                              tag="v1.2.3", commit="a" * 40, checks_only=True)
+        commands = result["modules"][0]["build-commands"]
+        self.assertIn("cargo test --locked --offline --workspace", commands)
+        self.assertFalse(any(command.startswith(("cargo build", "install ")) for command in commands))
+
+    def test_packaging_does_not_run_sdk_checks(self):
+        result = TOOL.prepare(self.manifest, ROOT, local=False,
+                              tag="v1.2.3", commit="a" * 40)
+        self.assertEqual(result["modules"][0]["build-commands"],
+                         ["cargo build --release --locked --offline"])
+
     def test_release_rejects_unpinned_or_malformed_identity(self):
         for tag, commit in (("main", "a" * 40), ("v1.0.0", None), ("v01.0.0", "a" * 40), ("v1.0.0", "short")):
             with self.subTest(tag=tag, commit=commit), self.assertRaises(ValueError):

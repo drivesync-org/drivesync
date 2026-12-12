@@ -23,6 +23,11 @@ permissions:
 jobs:
   flatpak:
     if: github.repository == 'drivesync-org/drivesync'
+    name: ${{ matrix.task }}
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [sdk-checks, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
@@ -53,16 +58,20 @@ jobs:
           diff -u source/flatpak/cargo-sources.json "$RUNNER_TEMP/cargo-sources.json"
           flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest source/flatpak/com.rtosta.DriveSync.yml
 
-      - name: Prepare validation manifest
+      - name: Prepare task manifest
         env:
           RELEASE_VERSION: ${{ inputs.version }}
+          BUILD_TASK: ${{ matrix.task }}
         run: |
           args=(--local)
           if [[ -n "$RELEASE_VERSION" ]]; then
             args=(--tag "v$RELEASE_VERSION" --commit "$GITHUB_SHA")
           fi
+          if [[ "$BUILD_TASK" == sdk-checks ]]; then
+            args+=(--checks-only)
+          fi
           python3 source/scripts/prepare-flatpak-manifest.py "${args[@]}" \
-            --validate --output "$RUNNER_TEMP/production-ci.json"
+            --output "$RUNNER_TEMP/production-ci.json"
 
       - name: Download and verify production sources
         run: |
@@ -70,7 +79,15 @@ jobs:
             --state-dir="$RUNNER_TEMP/flatpak-state" \
             "$RUNNER_TEMP/flatpak-build" "$RUNNER_TEMP/production-ci.json"
 
-      - name: Validate, build and export production application
+      - name: Run SDK checks
+        if: matrix.task == 'sdk-checks'
+        run: |
+          flatpak-builder --user --force-clean --disable-download --disable-rofiles-fuse \
+            --state-dir="$RUNNER_TEMP/flatpak-state" \
+            --build-only "$RUNNER_TEMP/flatpak-build" "$RUNNER_TEMP/production-ci.json"
+
+      - name: Build and export production application
+        if: matrix.task == 'package'
         run: |
           flatpak-builder --user --force-clean --disable-download --disable-rofiles-fuse \
             --state-dir="$RUNNER_TEMP/flatpak-state" \
@@ -83,7 +100,7 @@ jobs:
           grep -Fx 'runtime=org.gnome.Platform/x86_64/50' "$RUNNER_TEMP/flatpak-build/metadata"
 
       - name: Check Flathub package readiness
-        if: github.event_name == 'workflow_dispatch' && inputs.flathub_checks
+        if: matrix.task == 'package' && github.event_name == 'workflow_dispatch' && inputs.flathub_checks
         run: |
           status=0
           flatpak run --command=flatpak-builder-lint org.flatpak.Builder builddir "$RUNNER_TEMP/flatpak-build" || status=1
@@ -91,6 +108,7 @@ jobs:
           exit "$status"
 
       - name: Generate installable bundle and checksum
+        if: matrix.task == 'package'
         env:
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
@@ -106,6 +124,7 @@ jobs:
             "$GITHUB_SHA" "$bundle" > INSTALL.txt
 
       - name: Upload production installer
+        if: matrix.task == 'package'
         uses: actions/upload-artifact@v4
         with:
           name: DriveSync-${{ inputs.version || github.sha }}-x86_64

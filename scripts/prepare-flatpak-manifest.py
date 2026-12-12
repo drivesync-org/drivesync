@@ -41,7 +41,7 @@ def check_cargo_sources(root):
         raise ValueError("cargo-sources.json differs from Cargo.lock; regenerate with flatpak-cargo-generator")
 
 
-def prepare(manifest, root, *, local, tag=None, commit=None, validate=False):
+def prepare(manifest, root, *, local, tag=None, commit=None, validate=False, checks_only=False):
     module = next(m for m in manifest["modules"] if m["name"] == "drivesync")
     source = module["sources"][0]
     if source["type"] != "git" or source["url"] != "https://github.com/drivesync-org/drivesync.git":
@@ -63,7 +63,9 @@ def prepare(manifest, root, *, local, tag=None, commit=None, validate=False):
             raise ValueError("A release requires its full Git commit")
         source.update(tag=tag, commit=commit)
         module["build-options"]["env"]["DRIVESYNC_BUILD_REVISION"] = commit
-    if validate:
+    if checks_only:
+        module["build-commands"] = CHECKS.copy()
+    elif validate:
         module["build-commands"] = CHECKS + module["build-commands"]
     return manifest
 
@@ -74,7 +76,9 @@ def main():
     mode.add_argument("--local", action="store_true", help="Build the current checkout")
     mode.add_argument("--tag", help="Build a published release tag")
     parser.add_argument("--commit", help="Commit resolved from the release tag")
-    parser.add_argument("--validate", action="store_true", help="Include SDK tests and lint checks")
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--validate", action="store_true", help="Include SDK tests and lint checks")
+    checks.add_argument("--checks-only", action="store_true", help="Run SDK checks without packaging the application")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.local and args.commit:
@@ -85,7 +89,7 @@ def main():
         manifest = json.loads(subprocess.check_output(
             builder + ["--show-manifest", str(ROOT / "flatpak/com.rtosta.DriveSync.yml")], text=True
         ))
-        manifest = prepare(manifest, ROOT, local=args.local, tag=args.tag, commit=args.commit, validate=args.validate)
+        manifest = prepare(manifest, ROOT, local=args.local, tag=args.tag, commit=args.commit, validate=args.validate, checks_only=args.checks_only)
     except (ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Manifest preparation failed: {error}\n")
     args.output.parent.mkdir(parents=True, exist_ok=True)
