@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Exercise the compiled vault test in the project SDK against a private oo7.
+"""Exercise the Engine Accounts vault test in the project SDK against a private oo7.
 
 Never connects to the desktop bus or reads its keyring. Build the test binary
-inside the configured Flatpak SDK first, then pass its absolute path.
+for drivesync-engine inside the configured Flatpak SDK first, then pass its absolute path.
 """
 import argparse
 import os
@@ -16,12 +16,17 @@ import time
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
-    parser.add_argument("--test", choices=["isolated_vault_roundtrip", "isolated_vault_invalid_encoding_is_preserved", "isolated_accounts_vault_roundtrip"], default="isolated_vault_roundtrip")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     manifest = Path(__file__).resolve().parents[2] / "flatpak/com.rtosta.DriveSync.Devel.yml"
     version = re.search(r"^runtime-version: ['\"]?([^'\"\n]+)", manifest.read_text(), re.M).group(1)
     sdk = f"org.gnome.Sdk//{version}"
+    installation = next((candidate for candidate in ("--user", "--system")
+                         if subprocess.run(["flatpak", "info", candidate, sdk],
+                                           stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL).returncode == 0), None)
+    if installation is None:
+        raise RuntimeError(f"Required SDK {sdk} is not installed")
     with tempfile.TemporaryDirectory(prefix="drivesync-vault-") as temporary:
         root = Path(temporary)
         env = os.environ.copy()
@@ -56,15 +61,18 @@ def main():
                     time.sleep(0.05)
                 else:
                     raise RuntimeError("Isolated oo7 did not provide an unlocked default collection")
-                command = ["flatpak", "run", "--devel", "--no-documents-portal", "--socket=session-bus", f"--filesystem={root}", f"--filesystem={binary.parent}:ro"]
+                command = ["flatpak", "run", installation, "--devel", "--no-documents-portal", "--socket=session-bus", f"--filesystem={root}", f"--filesystem={binary.parent}:ro"]
                 for name in ["DBUS_SESSION_BUS_ADDRESS", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "DRIVESYNC_TEST_VAULT_ROOT"]:
                     command.append(f"--env={name}={env[name]}")
                 command += ["--command=env", sdk, f"DBUS_SESSION_BUS_ADDRESS={env['DBUS_SESSION_BUS_ADDRESS']}", str(binary)]
-                test = f"accounts::tests::{args.test}" if args.test.startswith("isolated_accounts_") else f"auth::storage::tests::{args.test}"
-                listing = subprocess.run(command + ["--list", "--format", "terse"], env=env, capture_output=True, text=True, check=True, timeout=30)
+                test = "accounts::tests::isolated_accounts_vault_roundtrip"
+                # Flatpak must resolve its installed SDK from the real launcher
+                # directories; only the sandboxed test uses disposable XDG paths.
+                launcher_env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=env["DBUS_SESSION_BUS_ADDRESS"])
+                listing = subprocess.run(command + ["--list", "--format", "terse"], env=launcher_env, capture_output=True, text=True, check=True, timeout=30)
                 if f"{test}: test" not in listing.stdout.splitlines():
                     raise RuntimeError("Selected binary does not contain the isolated vault test")
-                subprocess.run(command + [test, "--exact", "--ignored", "--nocapture"], env=env, check=True, timeout=300)
+                subprocess.run(command + [test, "--exact", "--ignored", "--nocapture"], env=launcher_env, check=True, timeout=300)
         finally:
             for process in [daemon, bus]:
                 if process is not None and process.poll() is None:
