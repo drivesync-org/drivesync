@@ -87,6 +87,7 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
+    <release version="0.1.0-alpha.2" date="2026-12-12" type="development"/>
     <release version="0.1.0-alpha.1" date="2026-12-12" type="development">
       <description>
         <p>First public alpha release of DriveSync. This experimental version is intended for testing with backed-up files.</p>
