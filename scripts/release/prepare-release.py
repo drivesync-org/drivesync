@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FILES = (
     "Cargo.toml", "Cargo.lock", "data/com.rtosta.DriveSync.metainfo.xml",
     "data/com.rtosta.DriveSync.Devel.metainfo.xml", "flatpak/com.rtosta.DriveSync.yml",
+    "flatpak/com.rtosta.DriveSync.Devel.yml",
 )
 
 
@@ -57,12 +58,13 @@ def update_files(root, version):
     for name in FILES[2:4]:
         path = root / name
         path.write_text(replace_once(path.read_text(), r"^  <releases>\n", lambda _: "  <releases>\n" + entry))
-    path = root / FILES[4]
-    text = path.read_text()
-    # A commit pin from an older release must not override the new tag. The new
-    # release commit cannot be embedded in its own contents without a hash cycle.
-    text = re.sub(r"^        commit: [0-9a-f]{40}\n", "", text, flags=re.M)
-    path.write_text(replace_once(text, r"^        tag: \S+\s*$", lambda _: "        tag: v" + version))
+    for name in FILES[4:]:
+        path = root / name
+        text = path.read_text()
+        # A commit pin from an older release must not override the new tag. The new
+        # release commit cannot be embedded in its own contents without a hash cycle.
+        text = re.sub(r"^        commit: [0-9a-f]{40}\n", "", text, flags=re.M)
+        path.write_text(replace_once(text, r"^        tag: \S+\s*$", lambda _: "        tag: v" + version))
 
 
 def update_lockfile(root, cargo_home=None):

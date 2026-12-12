@@ -74,6 +74,17 @@ class FlatpakManifestTests(unittest.TestCase):
             with self.subTest(tag=tag, commit=commit), self.assertRaises(ValueError):
                 TOOL.prepare(copy.deepcopy(self.manifest), ROOT, local=False, tag=tag, commit=commit)
 
+    def test_devel_differs_only_in_application_identity(self):
+        normal = "com.rtosta.DriveSync"
+        devel = normal + ".Devel"
+        for relative in ("flatpak/{}.yml", "data/{}.metainfo.xml",
+                         "data/icons/hicolor/scalable/apps/{}.svg"):
+            self.assertEqual((ROOT / relative.format(normal)).read_text(),
+                             (ROOT / relative.format(devel)).read_text().replace(devel, normal))
+        self.assertEqual((ROOT / f"data/{normal}.desktop").read_text(),
+                         (ROOT / f"data/{devel}.desktop").read_text()
+                         .replace(devel, normal).replace("drivesync-devel;", "drivesync;"))
+
     def test_current_generated_sources_match_lockfile(self):
         TOOL.check_cargo_sources(ROOT)
 

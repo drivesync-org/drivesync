@@ -4,7 +4,8 @@ import json
 import sys
 from pathlib import Path
 root = Path(__file__).resolve().parents[2]
-manifest = (root / "flatpak/com.rtosta.DriveSync.yml").read_text()
+manifest = "\n".join((root / f"flatpak/{app_id}.yml").read_text() for app_id in
+                     ("com.rtosta.DriveSync", "com.rtosta.DriveSync.Devel"))
 workflow = (root / ".github/workflows/production-flatpak.yml").read_text()
 for forbidden in ("production.json", "GOOGLE_OAUTH_PRODUCTION_JSON", "DRIVESYNC_BUILD_GOOGLE_OAUTH_FILE", "DRIVESYNC_REQUIRE_GOOGLE_OAUTH"):
     assert forbidden not in manifest + workflow, f"Shared OAuth provisioning found: {forbidden}"

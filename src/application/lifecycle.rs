@@ -4,36 +4,18 @@ use crate::ui::{components::main_menu, dashboard::restoration};
 use crate::{core::i18n, ui::preferences};
 use adw::prelude::*;
 use drivesync_engine::{CancelGoogleSignInRequest, EngineConfig};
-use std::path::PathBuf;
 /// Each installed profile has its own native application identity.
 pub(crate) const APP_ID: &str = match option_env!("DRIVESYNC_APP_ID") {
     Some(id) => id,
     None => "com.rtosta.DriveSync.Devel",
 };
 pub(crate) fn config() -> EngineConfig {
-    let bundled = PathBuf::from("/app/share/drivesync/oauth.json");
-    let development = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data/oauth/development.json");
-    let google_oauth_file = if APP_ID.ends_with(".Devel") {
-        std::env::var_os("DRIVESYNC_GOOGLE_OAUTH_FILE")
-            .map(PathBuf::from)
-            .or_else(|| {
-                if bundled.is_file() {
-                    Some(bundled)
-                } else if APP_ID.ends_with(".Devel") && development.is_file() {
-                    Some(development)
-                } else {
-                    None
-                }
-            })
-    } else {
-        None
-    };
     EngineConfig {
         data_directory: adw::gtk::glib::user_data_dir()
             .join("drivesync")
             .join("accounts"),
         application_id: APP_ID.into(),
-        google_oauth_file,
+        google_oauth_file: None,
     }
 }
 /// Launches the account interface. All disk/network engine operations are async.

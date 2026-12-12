@@ -19,7 +19,7 @@ Build and install from a local checkout:
 ./scripts/packaging/install-user.sh devel
 ```
 
-The script prepares the required Flatpak build environment. Production and development variants use separate application IDs and account storage.
+The script prepares the required Flatpak build environment. Production and development variants share the same behavior, permissions, offline dependencies and personal credential setup. They differ only in application identity, which isolates account storage, Secret Service entries, D-Bus names and activation schemes.
 
 ## Production Flatpak dependencies
 
@@ -43,8 +43,8 @@ The production manifest targets the tag selected by release preparation. Publish
 that tag before building the manifest directly for Flathub. The release workflow
 pins its source to the event's tag and commit. Local production installation uses
 `scripts/packaging/prepare-flatpak-manifest.py --local` internally to build the current
-checkout with the same offline dependencies; the Devel manifest keeps its
-separate development build method.
+checkout with the same offline dependencies. Pass `--profile devel` to prepare
+the same local build for the separate development identity.
 
 ## Flathub checks
 

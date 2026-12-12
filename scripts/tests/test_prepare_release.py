@@ -40,9 +40,10 @@ class PrepareReleaseTests(unittest.TestCase):
             path.write_text(re.sub(r"<releases>.*?</releases>",
                                    '<releases>\n    <release version="0.1.0-alpha.1"/>\n  </releases>',
                                    path.read_text(), flags=re.S))
-        path = self.root / TOOL.FILES[4]
-        path.write_text(TOOL.replace_once(path.read_text(), r"^        tag: \S+\s*$",
-                                         lambda _: "        tag: v0.1.0-alpha.1"))
+        for name in TOOL.FILES[4:]:
+            path = self.root / name
+            path.write_text(TOOL.replace_once(path.read_text(), r"^        tag: \S+\s*$",
+                                             lambda _: "        tag: v0.1.0-alpha.1"))
         self.git("init", "-b", "main")
         self.git("config", "user.name", "Release test")
         self.git("config", "user.email", "release@example.invalid")

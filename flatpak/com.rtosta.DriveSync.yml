@@ -56,6 +56,7 @@ modules:
       - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-presentation.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-presentation.svg
       - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-form.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-form.svg
       - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-drawing.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-drawing.svg
+      - sed -i "s/com.rtosta.DriveSync-/${DRIVESYNC_APP_ID}-/g" /app/share/mime/packages/com.rtosta.DriveSync.xml
       - update-mime-database /app/share/mime
     sources:
       # Release preparation updates this tag; publish it before a Flathub build.

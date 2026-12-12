@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive local/CI production manifests without editing the Flathub manifest."""
+"""Derive local/CI manifests for either application identity without editing the Flathub manifest."""
 
 import argparse
 import json
@@ -77,6 +77,7 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--local", action="store_true", help="Build the current checkout")
     mode.add_argument("--tag", help="Build a published release tag")
+    parser.add_argument("--profile", choices=("normal", "devel"), default="normal")
     parser.add_argument("--commit", help="Commit resolved from the release tag")
     checks = parser.add_mutually_exclusive_group()
     checks.add_argument("--validate", action="store_true", help="Include SDK tests and lint checks")
@@ -89,7 +90,7 @@ def main():
         check_cargo_sources(ROOT)
         builder = ["flatpak-builder"] if shutil.which("flatpak-builder") else ["flatpak", "run", "org.flatpak.Builder"]
         manifest = json.loads(subprocess.check_output(
-            builder + ["--show-manifest", str(ROOT / "flatpak/com.rtosta.DriveSync.yml")], text=True
+            builder + ["--show-manifest", str(ROOT / "flatpak" / ("com.rtosta.DriveSync.Devel.yml" if args.profile == "devel" else "com.rtosta.DriveSync.yml"))], text=True
         ))
         manifest = prepare(manifest, ROOT, local=args.local, tag=args.tag, commit=args.commit, validate=args.validate, checks_only=args.checks_only)
     except (ValueError, subprocess.CalledProcessError) as error:

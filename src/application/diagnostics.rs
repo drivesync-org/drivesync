@@ -1,4 +1,4 @@
-//! Opt-in timing diagnostics and Devel-only installed-package observation.
+//! Opt-in timing diagnostics and installed-package observation.
 //! Normal launches have no diagnostic side effects.
 use super::Context;
 use adw::{
@@ -34,9 +34,6 @@ fn labels(widget: &gtk::Widget, out: &mut Vec<serde_json::Value>) {
     }
 }
 pub(super) fn install(app: &adw::Application, window: &adw::ApplicationWindow, context: &Context) {
-    if !super::APP_ID.ends_with(".Devel") {
-        return;
-    }
     let Some(output) =
         std::env::var_os("DRIVESYNC_STAGE11_GUI_REPORT").map(std::path::PathBuf::from)
     else {
