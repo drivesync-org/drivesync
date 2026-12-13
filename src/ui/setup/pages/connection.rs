@@ -6,6 +6,7 @@ pub(in crate::ui::setup) struct ConnectionPage {
     root: gtk::Box,
     icon: gtk::Image,
     provider: gtk::Label,
+    description: gtk::Label,
     identity: gtk::Label,
     connect: gtk::Button,
     connect_label: gtk::Label,
@@ -24,6 +25,7 @@ impl ConnectionPage {
         let header = super::PageHeader::new("connection", &icon, "", &gettext(
             "Connect your Google account to allow DriveSync to access your files on Google Drive."));
         let provider = header.title().clone();
+        let description = header.description().clone();
         root.append(header.widget());
         let identity = gtk::Label::builder()
             .wrap(true)
@@ -87,6 +89,7 @@ impl ConnectionPage {
             root,
             icon,
             provider,
+            description,
             identity,
             connect,
             connect_label,
@@ -105,9 +108,9 @@ impl ConnectionPage {
         busy: bool,
         signing_in: bool,
         has_url: bool,
-        mode: (bool, bool),
+        mode: (bool, bool, bool),
     ) {
-        let (reauthorize, credentials) = mode;
+        let (reauthorize, credentials, cancelling) = mode;
         let name = provider.map(|p| p.name.as_str()).unwrap_or("");
         if self.provider.text() != name {
             if let Some(provider) = provider {
@@ -123,6 +126,11 @@ impl ConnectionPage {
         } else {
             gettext("Authenticate your Google account")
         });
+        self.description.set_label(&gettext(if credentials {
+            "Create a Desktop app in Google Cloud and import its JSON. Already have the file? Import it to continue."
+        } else {
+            "Sign in in your browser, then return to DriveSync to continue."
+        }));
         self.identity.set_label(identity.unwrap_or(""));
         self.identity.set_visible(identity.is_some());
         let needs_authorization = identity.is_none() || reauthorize;
@@ -132,8 +140,11 @@ impl ConnectionPage {
         self.guide.handle().set_enabled(!busy);
         self.connect
             .set_visible(!credentials && needs_authorization);
-        self.connect.set_sensitive(!busy || signing_in);
-        let label = if signing_in {
+        self.connect
+            .set_sensitive(!busy || (signing_in && !cancelling));
+        let label = if cancelling {
+            gettext("Please wait…")
+        } else if signing_in {
             gettext("Cancel sign-in")
         } else if reauthorize {
             gettext("Authorize Drive access…")

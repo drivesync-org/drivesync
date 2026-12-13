@@ -56,6 +56,7 @@ impl Controller {
         let attempt = self.state.borrow().attempt.clone();
         if let Some(id) = attempt {
             if !accounts::cancel(&engine, id) {
+                self.state.borrow_mut().cancelling_sign_in = true;
                 self.state.borrow_mut().feedback =
                     gettext("Your account is being saved. Please wait.");
                 self.render();
@@ -65,6 +66,7 @@ impl Controller {
         let mut state = self.state.borrow_mut();
         state.generation += 1;
         state.authorization_url = None;
+        state.cancelling_sign_in = true;
         state.feedback = gettext("Cancelling sign-in…");
         drop(state);
         self.render();
@@ -124,9 +126,17 @@ impl Controller {
         self.hold.borrow_mut().take();
     }
     pub(super) fn create_credentials(self: &Rc<Self>) {
+        self.state.borrow_mut().busy = true;
+        self.state.borrow_mut().feedback = gettext("Opening Google Cloud…");
+        self.render();
         let owner = self.clone();
         gtk::glib::spawn_future_local(async move {
-            if accounts::open_personal_credentials().await.is_err() {
+            let result = accounts::open_personal_credentials().await;
+            if owner.state.borrow().closed || owner.state.borrow().closing {
+                return;
+            }
+            owner.state.borrow_mut().busy = false;
+            if result.is_err() {
                 owner.state.borrow_mut().feedback = gettext("Could not open the browser. Visit console.cloud.google.com/auth/overview/personal, create a Desktop client and enable Google Drive API. Download its JSON and import it here.");
             } else {
                 owner.state.borrow_mut().feedback = gettext("Create credentials with the Google account you want to sync. Download the Desktop JSON before closing Google's dialog, then import it here. If the page is unavailable, open Google Auth Platform, create a Personal project and Desktop client, and enable Google Drive API.");
@@ -138,6 +148,12 @@ impl Controller {
     }
     pub(super) fn import_credentials(self: &Rc<Self>) {
         let Some(window) = self.view.window() else {
+            return;
+        };
+        let Some(engine) = self.engine() else {
+            self.state.borrow_mut().feedback =
+                gettext("The account service is unavailable. Try again.");
+            self.render();
             return;
         };
         let picker = gtk::FileDialog::builder()
@@ -166,6 +182,23 @@ impl Controller {
             match selected {
                 Ok(file) => match file.path() {
                     Some(path) => {
+                        owner.state.borrow_mut().busy = true;
+                        owner.state.borrow_mut().feedback = gettext("Checking credentials…");
+                        owner.render();
+                        let result =
+                            accounts::check_personal_credentials(&engine, path.clone()).await;
+                        if owner.state.borrow().closed
+                            || owner.state.borrow().closing
+                            || owner.state.borrow().generation != generation
+                        {
+                            return;
+                        }
+                        owner.state.borrow_mut().busy = false;
+                        if result.is_err() {
+                            owner.state.borrow_mut().feedback = gettext("Invalid credentials. Import the Desktop app JSON downloaded from Google Cloud. Your previous selection is preserved.");
+                            owner.render();
+                            return;
+                        }
                         {
                             let mut state = owner.state.borrow_mut();
                             state.credential_file = Some(path);
@@ -215,7 +248,7 @@ impl Controller {
             let mut state = self.state.borrow_mut();
             state.busy = true;
             state.signing_in = true;
-            state.feedback.clear();
+            state.feedback = gettext("Preparing secure sign-in…");
             state.generation += 1;
             state.generation
         };
@@ -246,7 +279,8 @@ impl Controller {
                         *owner.context.pending.borrow_mut() = Some(id.clone());
                         owner.state.borrow_mut().authorization_url =
                             Some(begin.authorization_url.clone());
-                        owner.state.borrow_mut().feedback.clear();
+                        owner.state.borrow_mut().feedback =
+                            gettext("Complete sign-in in your browser, then return here.");
                         owner.render();
                         let launching = Rc::downgrade(&owner);
                         gtk::glib::spawn_future_local(async move {
@@ -292,6 +326,7 @@ impl Controller {
         let mut state = self.state.borrow_mut();
         state.busy = false;
         state.signing_in = false;
+        state.cancelling_sign_in = false;
         state.attempt = None;
         state.authorization_url = None;
         match result {

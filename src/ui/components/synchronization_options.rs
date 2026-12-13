@@ -72,6 +72,20 @@ impl SynchronizationOptions {
             Direction::DownloadOnly => 1,
             Direction::UploadOnly => 2,
         });
+        self.direction
+            .set_subtitle(&gettext(match policy.direction {
+                Direction::Bidirectional => {
+                    "Keep changes in sync on this computer and Google Drive."
+                }
+                Direction::DownloadOnly => "Copy changes from Google Drive to this computer.",
+                Direction::UploadOnly => "Copy changes from this computer to Google Drive.",
+            }));
+        self.confirm
+            .set_subtitle(&gettext(if policy.confirm_deletions {
+                "Recommended: review deletions before moving files to the trash."
+            } else {
+                "Ask before moving the matching copy to the trash."
+            }));
         self.on_demand.set_active(on_demand);
         self.on_demand
             .set_sensitive(policy.direction != Direction::UploadOnly);

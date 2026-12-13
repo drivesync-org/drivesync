@@ -276,10 +276,6 @@ msgstr "Escolha uma pasta"
 msgid "Choose…"
 msgstr "Escolher…"
 
-#: src/ui/setup/components/summary.rs:14
-msgid "Provider"
-msgstr "Provedor"
-
 #: src/ui/setup/components/summary.rs:15
 msgid "Connected account"
 msgstr "Conta conectada"
@@ -348,10 +344,6 @@ msgstr "Não foi possível validar a configuração da conta."
 #: src/ui/components/remote_folder_picker/browser/mod.rs:64
 msgid "Try again"
 msgstr "Tentar novamente"
-
-#: src/ui/setup/pages/review.rs:37
-msgid "Review your connected account and selected folder."
-msgstr "Confira a conta conectada e a pasta selecionada."
 
 #: src/ui/setup/controller/folders.rs:190 src/ui/setup/tests.rs:123
 msgid "Local folder selected. Nothing is saved until setup is completed."
@@ -1499,9 +1491,6 @@ msgstr "Esta conta já está configurada. Altere suas pastas nas Preferências."
 msgid "Choose folders"
 msgstr "Escolher pastas"
 
-msgid "Folder choices are saved when you finish setup. Closing this window keeps your connected account."
-msgstr "As pastas escolhidas são salvas ao concluir a configuração. Fechar esta janela mantém sua conta conectada."
-
 #: src/ui/components/synchronization_options.rs:31
 #: src/ui/setup/pages/review.rs:91
 msgid "On-demand files"
@@ -2098,3 +2087,45 @@ msgstr "Geral"
 
 msgid "Notifications"
 msgstr "Notificações"
+
+msgid "Please wait…"
+msgstr "Aguarde…"
+
+msgid "Your choices are saved when you finish setup. You can go back to change them."
+msgstr "Suas escolhas são salvas ao concluir a configuração. Você pode voltar para alterá-las."
+
+msgid "Checking folder access…"
+msgstr "Verificando o acesso à pasta…"
+
+msgid "Preparing secure sign-in…"
+msgstr "Preparando a autenticação segura…"
+
+msgid "Complete sign-in in your browser, then return here."
+msgstr "Conclua a autenticação no navegador e volte aqui."
+
+msgid "Checking credentials…"
+msgstr "Verificando as credenciais…"
+
+msgid "Invalid credentials. Import the Desktop app JSON downloaded from Google Cloud. Your previous selection is preserved."
+msgstr "Credenciais inválidas. Importe o JSON de aplicativo para computador baixado do Google Cloud. Sua seleção anterior foi preservada."
+
+msgid "Keep changes in sync on this computer and Google Drive."
+msgstr "Mantenha as alterações sincronizadas neste computador e no Google Drive."
+
+msgid "Copy changes from Google Drive to this computer."
+msgstr "Copie as alterações do Google Drive para este computador."
+
+msgid "Copy changes from this computer to Google Drive."
+msgstr "Copie as alterações deste computador para o Google Drive."
+
+msgid "Recommended: review deletions before moving files to the trash."
+msgstr "Recomendado: revise as exclusões antes de mover arquivos para a lixeira."
+
+msgid "Check your account, folders and sync options. Go back to make changes."
+msgstr "Confira sua conta, pastas e opções de sincronização. Volte para fazer alterações."
+
+msgid "Create a Desktop app in Google Cloud and import its JSON. Already have the file? Import it to continue."
+msgstr "Crie um aplicativo para computador no Google Cloud e importe seu JSON. Já tem o arquivo? Importe-o para continuar."
+
+msgid "Sign in in your browser, then return to DriveSync to continue."
+msgstr "Entre na sua conta pelo navegador e volte ao DriveSync para continuar."

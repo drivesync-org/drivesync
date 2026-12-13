@@ -114,6 +114,7 @@ impl Controller {
             return;
         };
         self.state.borrow_mut().busy = true;
+        self.state.borrow_mut().feedback = gettext("Checking folder access…");
         self.render();
         let owner = self.clone();
         gtk::glib::spawn_future_local(async move {
@@ -122,6 +123,7 @@ impl Controller {
                     gettext("The selected folder is unavailable. Choose another folder.");
             } else if !owner.state.borrow().closed && !owner.state.borrow().closing {
                 owner.state.borrow_mut().step = Step::Review;
+                owner.state.borrow_mut().feedback.clear();
             }
             owner.state.borrow_mut().busy = false;
             if !owner.state.borrow().closed && !owner.state.borrow().closing {

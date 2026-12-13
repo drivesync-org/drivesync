@@ -63,6 +63,10 @@ pub(crate) fn exercise(
     let mut state = SetupState::default();
     view.render(&state);
     assert!(!find(dialog.upcast_ref(), "setup-continue").is_sensitive());
+    let progress = find(dialog.upcast_ref(), "setup-progress")
+        .downcast::<gtk::ProgressBar>()
+        .unwrap();
+    assert_eq!(progress.fraction(), 1.0 / 7.0);
     capture(dialog.upcast_ref(), "setup-provider");
     state.select_provider(providers[0].clone());
     state.step = Step::Credentials;
@@ -95,6 +99,10 @@ pub(crate) fn exercise(
     assert!(!find(dialog.upcast_ref(), "setup-create-credentials").is_sensitive());
     assert!(!find(dialog.upcast_ref(), "setup-import-credentials").is_sensitive());
     capture(dialog.upcast_ref(), "setup-connection-waiting");
+    state.cancelling_sign_in = true;
+    view.render(&state);
+    assert!(!find(dialog.upcast_ref(), "setup-connect").is_sensitive());
+    state.cancelling_sign_in = false;
     state.signing_in = false;
     state.busy = false;
     state.authorization_url = None;
@@ -156,7 +164,18 @@ pub(crate) fn exercise(
     assert!(find(dialog.upcast_ref(), "preferences-on-demand").is_visible());
     capture(dialog.upcast_ref(), "setup-preferences");
     state.step = Step::Review;
+    let local = state.draft.local_uri.clone();
+    let remote = state.remote_folder.clone();
+    state.back();
+    state.back();
     view.render(&state);
+    assert_eq!(state.draft.local_uri, local);
+    assert_eq!(state.remote_folder, remote);
+    assert!(confirmation.is_active());
+    assert!(propagation.is_active());
+    state.step = Step::Review;
+    view.render(&state);
+    assert_eq!(progress.fraction(), 1.0);
     assert!(find(dialog.upcast_ref(), "setup-start").is_sensitive());
     capture(dialog.upcast_ref(), "setup-review");
     assert_eq!(
@@ -272,7 +291,7 @@ pub(crate) fn exercise(
     if next.is_visible() && next.is_sensitive() {
         next.emit_clicked();
     }
-    wait_until(|| !next.is_visible());
+    wait_until(|| next.widget_name() == "setup-start");
     assert_eq!(
         find(&setup, "setup-review-remote")
             .downcast::<adw::ActionRow>()
@@ -431,7 +450,7 @@ pub(crate) fn exercise(
     if next.is_visible() && next.is_sensitive() {
         next.emit_clicked();
     }
-    wait_until(|| !next.is_visible());
+    wait_until(|| next.widget_name() == "setup-start");
     assert!(find(&setup, "setup-review-account")
         .downcast::<adw::ActionRow>()
         .unwrap()
@@ -447,7 +466,7 @@ pub(crate) fn exercise(
     if next.is_visible() && next.is_sensitive() {
         next.emit_clicked();
     }
-    wait_until(|| !next.is_visible());
+    wait_until(|| next.widget_name() == "setup-start");
     let finish = find(&setup, "setup-start")
         .downcast::<gtk::Button>()
         .unwrap();
@@ -541,7 +560,7 @@ pub(crate) fn exercise(
         .unwrap()
         .is_active());
     next.emit_clicked();
-    wait_until(|| !next.is_visible());
+    wait_until(|| next.widget_name() == "setup-start");
     find(&additional, "setup-start")
         .downcast::<gtk::Button>()
         .unwrap()
@@ -682,7 +701,7 @@ pub(crate) fn exercise(
     if next.is_visible() && next.is_sensitive() {
         next.emit_clicked();
     }
-    wait_until(|| !next.is_visible());
+    wait_until(|| next.widget_name() == "setup-start");
     find(&setup, "setup-start")
         .downcast::<gtk::Button>()
         .unwrap()

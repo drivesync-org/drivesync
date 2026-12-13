@@ -26,6 +26,8 @@ fn content() -> gtk::Box {
 struct PageHeader {
     root: gtk::Box,
     title: gtk::Label,
+    description: gtk::Label,
+    artwork_space: gtk::Box,
 }
 impl PageHeader {
     fn new(name: &str, artwork: &impl IsA<gtk::Widget>, title: &str, description: &str) -> Self {
@@ -50,20 +52,30 @@ impl PageHeader {
         root.append(&title);
         let description_slot = gtk::Box::new(gtk::Orientation::Vertical, 0);
         description_slot.set_height_request(36);
-        description_slot.append(
-            &gtk::Label::builder()
-                .label(description)
-                .wrap(true)
-                .justify(gtk::Justification::Center)
-                .halign(gtk::Align::Center)
-                .max_width_chars(60)
-                .build(),
-        );
+        let description = gtk::Label::builder()
+            .label(description)
+            .wrap(true)
+            .justify(gtk::Justification::Center)
+            .halign(gtk::Align::Center)
+            .max_width_chars(60)
+            .build();
+        description_slot.append(&description);
         root.append(&description_slot);
-        Self { root, title }
+        Self {
+            root,
+            title,
+            description,
+            artwork_space: space,
+        }
+    }
+    fn set_artwork_height(&self, height: i32) {
+        self.artwork_space.set_height_request(height);
     }
     fn widget(&self) -> &gtk::Box {
         &self.root
+    }
+    fn description(&self) -> &gtk::Label {
+        &self.description
     }
     fn title(&self) -> &gtk::Label {
         &self.title

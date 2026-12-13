@@ -63,6 +63,25 @@ impl Engine {
     ) -> EngineResult<BeginGoogleSignInResult> {
         self.begin_google_with_config(request, None).await
     }
+    /// Checks a selected Desktop JSON without preparing consent or persisting secrets.
+    /// Sign-in reads and validates it again before use.
+    pub async fn validate_personal_google_credentials(
+        &self,
+        file: std::path::PathBuf,
+    ) -> EngineResult<()> {
+        self.personal_google_config(file).await.map(|_| ())
+    }
+    async fn personal_google_config(
+        &self,
+        file: std::path::PathBuf,
+    ) -> EngineResult<GoogleOAuthConfig> {
+        let client = self.inner.client.clone();
+        self.runtime()
+            .spawn(async move { client.import_desktop_config(file).await })
+            .await
+            .map_err(|_| failure(EngineErrorKind::Internal))?
+            .map_err(|_| failure(EngineErrorKind::InvalidOAuthCredentials))
+    }
     /// Imports an explicitly selected JSON and immediately prepares authorization.
     /// The file path and credentials never enter account metadata or diagnostics.
     pub async fn begin_personal_google_sign_in(
@@ -70,13 +89,7 @@ impl Engine {
         request: BeginGoogleSignInRequest,
         file: std::path::PathBuf,
     ) -> EngineResult<BeginGoogleSignInResult> {
-        let client = self.inner.client.clone();
-        let config = self
-            .runtime()
-            .spawn(async move { client.import_desktop_config(file).await })
-            .await
-            .map_err(|_| failure(EngineErrorKind::Internal))?
-            .map_err(|_| failure(EngineErrorKind::InvalidOAuthCredentials))?;
+        let config = self.personal_google_config(file).await?;
         self.begin_google_with_config(request, Some(config)).await
     }
     /// Whether the explicitly supplied development configuration is available.

@@ -13,7 +13,6 @@ pub(super) enum Event {
     Preferences(bool, drivesync_engine::SynchronizationPreferences),
     Back,
     Continue,
-    Finish,
     Nickname(String),
     Connect,
     CreateCredentials,
@@ -31,6 +30,7 @@ pub(super) struct SetupDialog {
     root: adw::ToolbarView,
     stack: gtk::Stack,
     title: adw::WindowTitle,
+    progress: gtk::ProgressBar,
     back: gtk::Button,
     activation: ActivationPage,
     next: gtk::Button,
@@ -108,6 +108,11 @@ impl SetupDialog {
         activation_scroll.set_widget_name("setup-activation-scroll");
         activation_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
         stack.add_named(&activation_scroll, Some("activation"));
+        let progress = gtk::ProgressBar::new();
+        progress.set_widget_name("setup-progress");
+        progress.set_margin_start(24);
+        progress.set_margin_end(24);
+        body.append(&progress);
         body.append(&stack);
         let feedback = gtk::Label::builder()
             .wrap(true)
@@ -163,6 +168,7 @@ impl SetupDialog {
             window: window.downgrade(),
             stack,
             title,
+            progress,
             back,
             activation,
             next,
@@ -194,8 +200,6 @@ impl SetupDialog {
         self.preferences
             .on_changed(move |on_demand, policy| cb(Event::Preferences(on_demand, policy)));
         let cb = callback.clone();
-        self.review.on_finish(move || cb(Event::Finish));
-        let cb = callback.clone();
         self.back.connect_clicked(move |_| cb(Event::Back));
         let cb = callback.clone();
         self.next.connect_clicked(move |_| cb(Event::Continue));
@@ -226,32 +230,45 @@ impl SetupDialog {
             } else {
                 state.step.name()
             });
-        self.title.set_subtitle(
-            &if state.folders_only || matches!(state.step, Step::Provider) {
-                String::new()
-            } else {
-                state.step.title()
-            },
-        );
+        self.title.set_subtitle(&if state.folders_only {
+            String::new()
+        } else {
+            state.step.title()
+        });
+        self.progress.set_visible(!state.folders_only);
+        self.progress
+            .set_fraction(f64::from(state.step.number()) / 7.0);
+        self.progress.set_tooltip_text(Some(&state.step.title()));
+        self.progress
+            .update_property(&[gtk::accessible::Property::Label(&state.step.title())]);
         self.back
             .set_visible(!state.folders_only && state.step != Step::Provider);
         self.back.set_sensitive(!state.busy);
         self.activation.update(state.busy, &state.feedback);
-        self.next.set_label(&if state.folders_only {
+        self.next.set_label(&if state.busy {
+            gettextrs::gettext("Please wait…")
+        } else if state.folders_only {
             gettextrs::gettext("Save")
+        } else if state.step == Step::Review {
+            gettextrs::gettext("Finish setup")
         } else if state.step == Step::Activation {
             gettextrs::gettext("I've enabled it — verify")
         } else {
             gettextrs::gettext("Continue")
         });
-        self.next.set_visible(
-            state.step != Step::Review && (state.step != Step::Connection || state.authorized()),
-        );
-        self.next.set_sensitive(if state.folders_only {
-            state.can_finish()
+        self.next.set_widget_name(if state.step == Step::Review {
+            "setup-start"
         } else {
-            state.can_continue()
+            "setup-continue"
         });
+        self.next
+            .set_visible(state.step != Step::Connection || state.authorized());
+        self.next
+            .set_sensitive(if state.folders_only || state.step == Step::Review {
+                state.can_finish()
+            } else {
+                state.can_continue()
+            });
         self.disconnect
             .set_visible(state.folders_only || state.account.is_some());
         self.disconnect.set_sensitive(!state.busy);
@@ -283,6 +300,7 @@ impl SetupDialog {
             (
                 state.remote_authorization_required,
                 state.step == Step::Credentials,
+                state.cancelling_sign_in,
             ),
         );
         let path = state.draft.local_uri.as_deref().map(|uri| {
@@ -314,7 +332,6 @@ impl SetupDialog {
             &review_account,
             path.as_deref().unwrap_or(""),
             remote.as_deref().unwrap_or(""),
-            state.can_finish(),
             (state.on_demand, state.preferences),
         );
     }

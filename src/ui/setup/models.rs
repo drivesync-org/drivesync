@@ -15,6 +15,17 @@ pub(super) enum Step {
     Review,
 }
 impl Step {
+    pub(super) fn number(self) -> u32 {
+        match self {
+            Self::Provider => 1,
+            Self::Credentials => 2,
+            Self::Connection => 3,
+            Self::Activation => 4,
+            Self::Folders => 5,
+            Self::Preferences => 6,
+            Self::Review => 7,
+        }
+    }
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Provider => "provider",
@@ -59,6 +70,7 @@ pub(super) struct SetupState {
     pub(crate) remote_authorization_required: bool,
     pub(crate) busy: bool,
     pub(crate) signing_in: bool,
+    pub(crate) cancelling_sign_in: bool,
     pub(crate) closed: bool,
     pub(crate) closing: bool,
     pub(crate) attempt: Option<GoogleSignInId>,
@@ -356,6 +368,42 @@ mod tests {
         state.closed = true;
         assert!(!state.can_continue());
         assert!(!state.can_finish());
+    }
+    #[test]
+    fn returning_through_all_steps_preserves_nondefault_sync_choices() {
+        let provider = crate::services::setup::list_providers().remove(0);
+        let mut state = SetupState {
+            step: Step::Review,
+            account_nickname: "Personal drive".into(),
+            credential_file: Some("/tmp/desktop.json".into()),
+            on_demand: true,
+            preferences: drivesync_engine::SynchronizationPreferences {
+                direction: drivesync_engine::SynchronizationDirection::DownloadOnly,
+                propagate_deletions: false,
+                confirm_deletions: false,
+            },
+            ..Default::default()
+        };
+        state.select_provider(provider.clone());
+        state.draft.local_uri = Some("file:///tmp/selected".into());
+        for number in (1..7).rev() {
+            state.back();
+            assert_eq!(state.step.number(), number);
+        }
+        state.select_provider(provider);
+        assert_eq!(state.account_nickname, "Personal drive");
+        assert_eq!(state.credential_file, Some("/tmp/desktop.json".into()));
+        assert_eq!(
+            state.draft.local_uri.as_deref(),
+            Some("file:///tmp/selected")
+        );
+        assert!(state.on_demand);
+        assert_eq!(
+            state.preferences.direction,
+            drivesync_engine::SynchronizationDirection::DownloadOnly
+        );
+        assert!(!state.preferences.propagate_deletions);
+        assert!(!state.preferences.confirm_deletions);
     }
     #[test]
     fn busy_operations_block_navigation_and_back_keeps_choices() {

@@ -209,7 +209,9 @@ impl Controller {
             return;
         }
         if matches!(event, Event::Connect) && self.state.borrow().signing_in {
-            self.cancel_sign_in();
+            if !self.state.borrow().cancelling_sign_in {
+                self.cancel_sign_in();
+            }
             return;
         }
         if self.state.borrow().busy && !matches!(event, Event::Copy) {
@@ -252,7 +254,7 @@ impl Controller {
             Event::Nickname(text) => self.state.borrow_mut().account_nickname = text,
             Event::Back => self.state.borrow_mut().back(),
             Event::Continue => {
-                if self.state.borrow().folders_only {
+                if self.state.borrow().folders_only || self.state.borrow().step == Step::Review {
                     self.finish_setup();
                     return;
                 }
@@ -275,10 +277,7 @@ impl Controller {
                     }
                     Step::Review => (),
                 }
-            }
-            Event::Finish => {
-                self.finish_setup();
-                return;
+                self.state.borrow_mut().feedback.clear();
             }
             Event::ActivateApi => {
                 self.open_api_activation();

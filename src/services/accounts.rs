@@ -19,6 +19,13 @@ pub(crate) async fn begin_personal(
         .begin_personal_google_sign_in(BeginGoogleSignInRequest { account_id }, path)
         .await
 }
+/// Reuses the sign-in validator without starting authorization or storing credentials.
+pub(crate) async fn check_personal_credentials(
+    engine: &Engine,
+    path: std::path::PathBuf,
+) -> EngineResult<()> {
+    engine.validate_personal_google_credentials(path).await
+}
 /// Waits for authorization and secure account persistence.
 pub(crate) async fn finish(
     engine: &Engine,

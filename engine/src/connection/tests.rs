@@ -2104,6 +2104,13 @@ async fn invalid_personal_import_and_browser_account_mismatch_create_no_account(
     let f = Fixture::new(Vec::new()).await;
     let file = f.directory.join("invalid.json");
     std::fs::write(&file, r#"{"web":{"client_id":"private-value"}}"#).unwrap();
+    let validation = f
+        .engine
+        .validate_personal_google_credentials(file.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(validation.kind, EngineErrorKind::InvalidOAuthCredentials);
+    assert!(!format!("{validation:?}").contains("private-value"));
     let error = f
         .engine
         .begin_personal_google_sign_in(BeginGoogleSignInRequest::default(), file)
@@ -2270,4 +2277,36 @@ async fn rejected_preconditions_are_waits_but_uncertain_and_failed_effects_keep_
             expected
         );
     }
+}
+
+#[tokio::test]
+async fn credential_preflight_has_no_authorization_or_persistence_effects() {
+    let f = Fixture::new(Vec::new()).await;
+    let file = f.directory.join("desktop-preflight.json");
+    std::fs::write(
+        &file,
+        r#"{"installed":{"client_id":"fixture","client_secret":"fixture-secret"}}"#,
+    )
+    .unwrap();
+    f.engine
+        .validate_personal_google_credentials(file.clone())
+        .await
+        .unwrap();
+    assert!(f
+        .engine
+        .list_accounts(ListAccountsRequest { provider: None })
+        .await
+        .unwrap()
+        .accounts
+        .is_empty());
+    assert!(f.server.requests.lock().unwrap().is_empty());
+    std::fs::write(&file, "{}").unwrap();
+    assert_eq!(
+        f.engine
+            .begin_personal_google_sign_in(BeginGoogleSignInRequest::default(), file)
+            .await
+            .unwrap_err()
+            .kind,
+        EngineErrorKind::InvalidOAuthCredentials
+    );
 }
