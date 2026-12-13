@@ -4,7 +4,8 @@
 //! includes every Inventory record, including journal/conflict/tombstone facts, not
 //! just material paths. A transient wait without any current candidate or owned
 //! path is obsolete irrespective of its old reason or provisional identity. Durable
-//! recovery and conflict conditions are never retired by this algorithm. With
+//! recovery and conflict conditions are never retired by this algorithm. Explicitly tracked
+//! unbound lookup ambiguity has no durable record and may retire only after complete absence. With
 //! conditional fair delivery and stable complete evidence, superseded work vanishes
 //! without a path-specific retry or a second synchronization decision maker.
 use super::{key, same_item, Source};
@@ -40,12 +41,26 @@ pub(super) fn transient(kind: SynchronizationIssueKind) -> bool {
 
 #[derive(Default)]
 pub(super) struct Reconciliation {
+    unbound_ambiguities: BTreeSet<SynchronizationItem>,
     local: Option<(u64, BTreeSet<Path>)>,
     remote: Option<u64>,
     local_items: Candidates,
     remote_items: Candidates,
 }
 impl Reconciliation {
+    pub(super) fn track_unbound_ambiguity(&mut self, item: &SynchronizationItem) {
+        self.unbound_ambiguities.insert(key(item));
+    }
+    pub(super) fn forget_unbound_ambiguity(&mut self, item: &SynchronizationItem) {
+        self.unbound_ambiguities.retain(|old| !same_item(old, item));
+    }
+    pub(super) fn retain_ambiguities(
+        &mut self,
+        pending: &BTreeMap<SynchronizationItem, SynchronizationPending>,
+    ) {
+        self.unbound_ambiguities
+            .retain(|item| pending.contains_key(item));
+    }
     pub(super) fn invalidate(&mut self, source: Source) {
         match source {
             Source::Local => self.local = None,
@@ -73,7 +88,9 @@ impl Reconciliation {
         };
         *local_epoch >= epoch
             && remote_epoch >= epoch
-            && transient(pending.issue.kind)
+            && (transient(pending.issue.kind)
+                || (pending.issue.kind == SynchronizationIssueKind::Conflict
+                    && self.unbound_ambiguities.contains(&key(&pending.item))))
             && !self.local_items.contains(&pending.item)
             && !self.remote_items.contains(&pending.item)
             && (pending.item.item_id.is_some()
@@ -212,6 +229,75 @@ fn active(file: &File) -> impl Iterator<Item = &crate::inventory::models::Pendin
 mod tests {
     use super::*;
     use crate::orchestrator::analyzer::tests::fixture;
+    #[test]
+    fn anonymous_conflict_retires_only_after_complete_unowned_absence() {
+        let mut reconciliation = Reconciliation::default();
+        let mut pending = SynchronizationPending {
+            item: SynchronizationItem {
+                item_id: None,
+                remote_id: None,
+                local_path: Some("old/path".into()),
+                display_name: None,
+            },
+            issue: crate::SynchronizationIssue {
+                kind: SynchronizationIssueKind::Conflict,
+                retryable: false,
+            },
+            since: crate::models::Timestamp { unix_millis: 1 },
+            missing: Vec::new(),
+        };
+        let round = |source, paths: BTreeSet<Path>, items| CompletedRound {
+            source,
+            epoch: Some(2),
+            retained_paths: paths,
+            retained_items: items,
+        };
+        assert!(!reconciliation.obsolete(&pending, 2));
+        reconciliation.complete(round(Source::Local, BTreeSet::new(), BTreeSet::new()));
+        assert!(!reconciliation.obsolete(&pending, 2));
+        reconciliation.complete(round(Source::Remote, BTreeSet::new(), BTreeSet::new()));
+        assert!(
+            !reconciliation.obsolete(&pending, 2),
+            "ordinary conflicts remain protected"
+        );
+        reconciliation.track_unbound_ambiguity(&pending.item);
+        assert!(reconciliation.obsolete(&pending, 2));
+        assert!(
+            !reconciliation.obsolete(&pending, 3),
+            "both rounds must cover the effect epoch"
+        );
+        reconciliation.complete(round(
+            Source::Local,
+            ["old/path".into()].into(),
+            BTreeSet::new(),
+        ));
+        assert!(
+            !reconciliation.obsolete(&pending, 2),
+            "an owned namespace slot cannot prove absence"
+        );
+        reconciliation.complete(round(
+            Source::Local,
+            BTreeSet::new(),
+            [pending.item.clone()].into(),
+        ));
+        assert!(
+            !reconciliation.obsolete(&pending, 2),
+            "a current candidate retains the conflict"
+        );
+        reconciliation.complete(round(Source::Local, BTreeSet::new(), BTreeSet::new()));
+        pending.item.item_id = Some(ItemId("durable".into()));
+        assert!(
+            !reconciliation.obsolete(&pending, 2),
+            "identified conflicts are durable"
+        );
+        pending.item.item_id = None;
+        pending.item.remote_id = Some(RemoteId("remote".into()));
+        assert!(
+            !reconciliation.obsolete(&pending, 2),
+            "remote identity cannot be discarded"
+        );
+    }
+
     #[test]
     fn transient_retries_back_off_and_changes_bypass_the_delay() {
         let mut retries = Retries::default();

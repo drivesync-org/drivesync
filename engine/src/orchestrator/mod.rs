@@ -932,6 +932,7 @@ impl Orchestrator {
     }
 
     fn reconcile_pending(&mut self) {
+        self.reconciliation.retain_ambiguities(&self.pending);
         if self.recovery_failed
             || self.blockers.values().any(|(_, issue)| {
                 matches!(
@@ -1124,7 +1125,8 @@ impl Orchestrator {
             *previous = next;
         });
     }
-    fn block(&mut self, item: SynchronizationItem, mut issue: SynchronizationIssue) {
+    fn block(&mut self, mut item: SynchronizationItem, mut issue: SynchronizationIssue) {
+        self.reconciliation.forget_unbound_ambiguity(&item);
         // An older/incomplete envelope cannot withdraw a durable conflict merely
         // because it cannot compare current replicas. Only conclusive analysis or
         // a verified receipt may retire that attention; preserve its original age.
@@ -1140,6 +1142,14 @@ impl Orchestrator {
             .values()
             .find(|pending| same_item(&pending.item, &item) && pending.issue.kind == issue.kind)
             .cloned();
+        // A path-only observation must not replace an already known durable owner.
+        if item.item_id.is_none() && item.remote_id.is_none() {
+            if let Some(previous) = &previous {
+                if previous.item.item_id.is_some() || previous.item.remote_id.is_some() {
+                    item = previous.item.clone();
+                }
+            }
+        }
         self.pending
             .retain(|_, pending| !same_item(&pending.item, &item));
         self.pending.insert(
@@ -1547,6 +1557,25 @@ impl Orchestrator {
                 .is_none_or(|conflict| conflict.resolved)
                 || crate::conflicts::resolvable(&file.local, &file.remote))
         {
+            // Ambiguous Inventory lookup can produce an anonymous local candidate while an
+            // ancestor is being relocated. Preserve conflict attention, but no unique pair
+            // exists to bind a new durable record. Complete normalized rounds own its lifetime.
+            if file.inventory_lookup == crate::inventory::models::InventoryLookupStatus::Ambiguous
+                && file.identity.item_id.is_none()
+                && file.identity.remote_id.is_none()
+                && file.association_candidates.is_empty()
+                && file.prior_conflict.is_none()
+            {
+                self.block(
+                    item.clone(),
+                    issue(SynchronizationIssueKind::Conflict, false),
+                );
+                if self.pending.contains_key(&key(&item)) {
+                    self.reconciliation.track_unbound_ambiguity(&item);
+                }
+                self.settle();
+                return outcome;
+            }
             let attributes = decision.conflict_attributes();
             let reason = if attributes.is_empty() {
                 decision.reason.clone()

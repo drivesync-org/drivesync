@@ -2450,3 +2450,49 @@ async fn uncertain_effect_retires_unstarted_conflicting_plans_and_preserves_reco
     assert!(worker.next_step(waiting).await.is_err());
     assert_eq!(calls.requests.lock().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn anonymous_lookup_conflict_preserves_attention_without_attempting_an_unbindable_record() {
+    let (operator, calls) = mock(OperationResultStatus::Succeeded);
+    let (mut worker, _stop) = direct(operator);
+    let mut file = changed_file();
+    file.identity.item_id = None;
+    file.identity.remote_id = None;
+    file.inventory_lookup = crate::inventory::models::InventoryLookupStatus::Ambiguous;
+    file.baseline = crate::inventory::models::Baseline::unavailable();
+    file.inventory_revision = None;
+    file.association_candidates.clear();
+    file.prior_conflict = None;
+    let result = worker.process(file).await;
+    assert_eq!(result.decision, DecisionStatus::Conflict);
+    assert!(calls.requests.lock().unwrap().is_empty());
+    assert_eq!(
+        worker.pending.values().next().unwrap().issue.kind,
+        SynchronizationIssueKind::Conflict
+    );
+}
+
+#[test]
+fn anonymous_conflict_cannot_replace_the_durable_owner_or_its_age() {
+    let (operator, _) = mock(OperationResultStatus::Succeeded);
+    let (mut worker, _stop) = direct(operator);
+    let item = SynchronizationItem {
+        item_id: Some(crate::models::ItemId("durable".into())),
+        remote_id: Some(crate::models::RemoteId("remote".into())),
+        local_path: Some("path".into()),
+        display_name: None,
+    };
+    worker.block(
+        item.clone(),
+        issue(SynchronizationIssueKind::Conflict, false),
+    );
+    let since = worker.pending.values().next().unwrap().since;
+    let mut anonymous = item.clone();
+    anonymous.item_id = None;
+    anonymous.remote_id = None;
+    worker.block(anonymous, issue(SynchronizationIssueKind::Conflict, false));
+    assert_eq!(worker.pending.len(), 1);
+    let pending = worker.pending.values().next().unwrap();
+    assert_eq!(pending.item, item);
+    assert_eq!(pending.since, since);
+}
