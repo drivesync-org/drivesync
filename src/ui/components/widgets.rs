@@ -8,6 +8,8 @@ pub(crate) fn row(title: &str, subtitle: &str, icon: &str) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .title(title)
         .subtitle(subtitle)
+        .title_lines(0)
+        .subtitle_lines(0)
         .use_markup(false)
         .subtitle_selectable(true)
         .build();

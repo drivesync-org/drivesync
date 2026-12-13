@@ -182,6 +182,7 @@ fn build_with_accounts(
     ));
     history_breakpoint.add_setter(&history_split, "collapsed", Some(&true.to_value()));
     let history_bin = adw::BreakpointBin::new();
+    history_bin.set_size_request(320, 320);
     history_bin.set_child(Some(&history_split));
     history_bin.add_breakpoint(history_breakpoint);
     let pages = gtk::Stack::new();

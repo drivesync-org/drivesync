@@ -44,6 +44,7 @@ impl RemoteFolderPicker {
             &gtk::Label::builder()
                 .label(gettext("Select remote folder"))
                 .xalign(0.0)
+                .wrap(true)
                 .css_classes(["title-1"])
                 .build(),
         );
@@ -72,6 +73,7 @@ impl RemoteFolderPicker {
         let provider = crate::ui::components::svg_icon(&config.provider_icon_svg, 40);
         account.append(&provider);
         let identity = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        identity.set_hexpand(true);
         identity.append(
             &gtk::Label::builder()
                 .label(&config.provider_name)
@@ -81,6 +83,8 @@ impl RemoteFolderPicker {
         );
         identity.append(
             &gtk::Label::builder()
+                .wrap(true)
+                .wrap_mode(gtk::pango::WrapMode::WordChar)
                 .label(&config.account_label)
                 .xalign(0.0)
                 .selectable(true)
@@ -93,7 +97,7 @@ impl RemoteFolderPicker {
         content.append(&browser.root);
         toolbar.set_content(Some(&content));
         let footer = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        margins(&footer, 24);
+        footer.set_halign(gtk::Align::End);
         let selected = gtk::Box::new(gtk::Orientation::Vertical, 6);
         selected.set_hexpand(true);
         selected.append(
@@ -106,19 +110,20 @@ impl RemoteFolderPicker {
         path_row.append(&gtk::Image::from_icon_name("folder-symbolic"));
         path_row.append(&browser.selected_path);
         selected.append(&path_row);
-        footer.append(&selected);
+        let footer_content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        margins(&footer_content, 24);
+        footer_content.append(&selected);
         let cancel = gtk::Button::with_label(&gettext("Cancel"));
         cancel.set_valign(gtk::Align::Center);
-        cancel.set_height_request(44);
         footer.append(&cancel);
         let confirm = gtk::Button::with_label(&gettext("Select folder"));
         confirm.add_css_class("suggested-action");
         confirm.set_valign(gtk::Align::Center);
-        confirm.set_height_request(44);
         footer.append(&confirm);
         let bottom = gtk::Box::new(gtk::Orientation::Vertical, 0);
         bottom.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        bottom.append(&footer);
+        footer_content.append(&footer);
+        bottom.append(&footer_content);
         toolbar.add_bottom_bar(&bottom);
         window.set_content(Some(&toolbar));
         let keys = gtk::EventControllerKey::new();

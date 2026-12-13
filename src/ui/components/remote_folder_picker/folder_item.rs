@@ -12,6 +12,8 @@ pub(super) fn factory() -> gtk::SignalListItemFactory {
         tile.append(&icon);
         let label = gtk::Label::builder()
             .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .max_width_chars(18)
             .justify(gtk::Justification::Center)
             .build();
         tile.append(&label);
@@ -43,6 +45,8 @@ pub(super) fn factory() -> gtk::SignalListItemFactory {
             .downcast::<gtk::Label>()
             .unwrap()
             .set_label(&folder.name);
+        overlay.update_property(&[gtk::accessible::Property::Label(&folder.name)]);
+        tile.set_tooltip_text(Some(&folder.name));
         overlay
             .last_child()
             .unwrap()

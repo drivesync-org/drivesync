@@ -25,15 +25,15 @@ impl ConnectionPage {
             "Connect your Google account to allow DriveSync to access your files on Google Drive."));
         let provider = header.title().clone();
         root.append(header.widget());
-        let identity = gtk::Label::builder().wrap(true).selectable(true).build();
-        let spinner = adw::Spinner::new();
-        let connect = gtk::Button::builder()
-            .halign(gtk::Align::Center)
-            .width_request(260)
-            .height_request(44)
+        let identity = gtk::Label::builder()
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .selectable(true)
             .build();
+        let spinner = adw::Spinner::new();
+        let connect = gtk::Button::builder().halign(gtk::Align::Center).build();
         connect.set_widget_name("setup-connect");
-        connect.add_css_class("setup-google-sign-in");
+        connect.add_css_class("pill");
         let button_content = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         button_content.set_halign(gtk::Align::Center);
         let sign_in_icon = crate::ui::components::svg_icon(
@@ -42,7 +42,7 @@ impl ConnectionPage {
         );
         let connect_label = gtk::Label::new(Some(&gettext("Sign in with Google")));
         connect_label.set_widget_name("setup-connect-label");
-        connect_label.add_css_class("heading");
+        connect_label.set_wrap(true);
         button_content.append(&sign_in_icon);
         button_content.append(&connect_label);
         connect.set_child(Some(&button_content));
@@ -59,7 +59,7 @@ impl ConnectionPage {
         security.append(&shield);
         security.append(&gtk::Label::builder()
             .label(gettext("You will be redirected to Google to authorize access.\nDriveSync does not have access to your Google password. Credentials and tokens are stored on your device."))
-            .wrap(true).xalign(0.0).max_width_chars(48).css_classes(["caption"]).build());
+            .wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).xalign(0.0).max_width_chars(48).css_classes(["caption"]).build());
         root.append(&identity);
         root.append(&spinner);
         let actions = gtk::Box::new(gtk::Orientation::Vertical, 6);

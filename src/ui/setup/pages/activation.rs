@@ -30,10 +30,7 @@ impl ActivationPage {
             .tooltip_text(gettext("Open the activation page in your browser"))
             .build();
         open.set_widget_name("setup-activate-api");
-        let button = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        button.append(&gtk::Label::new(Some(&gettext("Open Google Cloud"))));
-        button.append(&gtk::Image::from_icon_name("adw-external-link-symbolic"));
-        open.set_child(Some(&button));
+        open.set_icon_name("adw-external-link-symbolic");
         open.update_property(&[gtk::accessible::Property::Label(&gettext(
             "Open Google Cloud",
         ))]);

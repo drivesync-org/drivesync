@@ -63,7 +63,11 @@ impl Browser {
         root.append(&bar);
         let feedback = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let spinner = adw::Spinner::new();
-        let status = gtk::Label::builder().wrap(true).xalign(0.0).build();
+        let status = gtk::Label::builder()
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .xalign(0.0)
+            .build();
         let error = adw::Banner::new("");
         error.set_use_markup(false);
         error.set_button_label(Some(&gettext("Try again")));
@@ -95,6 +99,7 @@ impl Browser {
         let selected_path = gtk::Label::builder()
             .xalign(0.0)
             .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
             .selectable(true)
             .build();
         let location = RemoteFolderLocation {

@@ -1,55 +1,36 @@
-//! Independently styled provider selector with a semantic selection event.
+//! Native provider selector with a semantic selection event.
 use crate::services::setup::RegisteredProvider;
 use adw::{gtk, prelude::*};
 use drivesync_engine::ProviderId;
 
 pub(in crate::ui::setup) struct ProviderChoice {
-    root: gtk::Box,
+    root: gtk::ListBox,
     choice: gtk::CheckButton,
     id: ProviderId,
 }
 impl ProviderChoice {
     pub(crate) fn new(provider: &RegisteredProvider, group: Option<&Self>) -> Self {
-        let root = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        root.add_css_class("card");
-        root.add_css_class("setup-provider-choice");
-        root.set_margin_top(4);
-        root.set_margin_bottom(4);
+        let row = adw::ActionRow::builder()
+            .title(&provider.name)
+            .use_markup(false)
+            .title_lines(0)
+            .margin_top(4)
+            .margin_bottom(4)
+            .build();
         let choice = gtk::CheckButton::builder()
             .valign(gtk::Align::Center)
-            .margin_end(12)
             .build();
         choice.update_property(&[gtk::accessible::Property::Label(&provider.name)]);
         if let Some(group) = group {
             choice.set_group(Some(&group.choice));
         }
-        let image = crate::ui::components::svg_icon(provider.icon_svg, 32);
-        image.set_margin_start(16);
-        root.append(&image);
-        let label = gtk::Label::builder()
-            .label(&provider.name)
-            .xalign(0.0)
-            .hexpand(true)
-            .margin_top(16)
-            .margin_bottom(16)
-            .css_classes(["heading"])
-            .build();
-        root.append(&label);
-        root.append(&choice);
-        let click = gtk::GestureClick::new();
-        let button = choice.clone();
-        click.connect_released(move |_, _, _, _| button.set_active(true));
-        root.add_controller(click);
-        let card = root.downgrade();
-        choice.connect_toggled(move |button| {
-            if let Some(card) = card.upgrade() {
-                if button.is_active() {
-                    card.add_css_class("selected");
-                } else {
-                    card.remove_css_class("selected");
-                }
-            }
-        });
+        row.add_prefix(&crate::ui::components::svg_icon(provider.icon_svg, 32));
+        row.add_suffix(&choice);
+        row.set_activatable_widget(Some(&choice));
+        let root = gtk::ListBox::new();
+        root.set_selection_mode(gtk::SelectionMode::None);
+        root.add_css_class("boxed-list");
+        root.append(&row);
         Self {
             root,
             choice,

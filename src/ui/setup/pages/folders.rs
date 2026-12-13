@@ -58,7 +58,7 @@ impl FolderSelectionPage {
         root.append(&remote);
         let local = FolderChoice::new();
         root.append(local.widget());
-        let note = gtk::Label::builder().label(gettext("Folder choices are saved when you finish setup. Closing this window keeps your connected account.")).wrap(true).css_classes(["dim-label"]).build();
+        let note = gtk::Label::builder().label(gettext("Folder choices are saved when you finish setup. Closing this window keeps your connected account.")).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).css_classes(["dim-label"]).build();
         root.append(&note);
         Self {
             root,

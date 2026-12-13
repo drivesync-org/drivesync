@@ -1167,3 +1167,86 @@ fn existing_account_folder_editor_preserves_saved_configuration_on_cancel() {
     assert!(accounts.accounts.iter().any(|item| item.id == account.id));
     host.close();
 }
+
+#[test]
+#[ignore = "requires an isolated GTK display"]
+fn setup_adapts_to_narrow_windows_and_large_text() {
+    if let Ok(directory) = std::env::var("DRIVESYNC_UI_LOCALE_DIR") {
+        crate::core::i18n::init();
+        gettextrs::bindtextdomain("drivesync", directory).unwrap();
+    }
+    adw::init().unwrap();
+    let settings = gtk::Settings::default().unwrap();
+    settings.set_gtk_enable_animations(false);
+    let providers = crate::services::setup::list_providers();
+    let window = adw::Window::new();
+    let view = SetupDialog::new(window.upcast_ref(), &providers);
+    window.set_content(Some(view.widget()));
+    let mut state = SetupState {
+        provider: Some(providers[0].clone()),
+        account: Some(Account {
+            id: drivesync_engine::AccountId("adaptive-fixture".into()),
+            provider: providers[0].id.clone(),
+            provider_user_id: "fixture".into(),
+            email: Some("a-long-account-name-for-layout-testing@example.com".into()),
+            display_name: None,
+            state: drivesync_engine::AccountState::Connected,
+            created_at: drivesync_engine::Timestamp { unix_millis: 0 },
+            updated_at: drivesync_engine::Timestamp { unix_millis: 0 },
+        }),
+        ..Default::default()
+    };
+    for (scheme, theme) in [
+        (adw::ColorScheme::ForceLight, "light"),
+        (adw::ColorScheme::ForceDark, "dark"),
+    ] {
+        adw::StyleManager::default().set_color_scheme(scheme);
+        for (width, font) in [(360, "Sans 11"), (480, "Sans 16"), (1024, "Sans 11")] {
+            settings.set_gtk_font_name(Some(font));
+            window.set_default_size(width, 600);
+            window.present();
+            for step in [
+                Step::Provider,
+                Step::Credentials,
+                Step::Activation,
+                Step::Folders,
+                Step::Preferences,
+                Step::Review,
+            ] {
+                state.step = step;
+                view.render(&state);
+                capture_setup_page(
+                    &window,
+                    &format!("adaptive-{theme}-{width}-{}", step.name()),
+                );
+                assert!(
+                    window.width() <= width,
+                    "{} requires {}px at {width}px",
+                    step.name(),
+                    window.width()
+                );
+                let next = find(window.upcast_ref(), "setup-continue");
+                if next.is_visible() {
+                    let bounds = next.compute_bounds(&window).unwrap();
+                    assert!(
+                        bounds.x() >= 0.0 && bounds.x() + bounds.width() <= window.width() as f32
+                    );
+                }
+            }
+            state.step = Step::Provider;
+            view.render(&state);
+            let mut checks = Vec::new();
+            collect_checks(
+                find(window.upcast_ref(), "setup-provider-page").upcast_ref(),
+                &mut checks,
+            );
+            assert!(checks[0].grab_focus());
+            let focus = gtk::prelude::GtkWindowExt::focus(&window).unwrap();
+            assert!(focus == checks[0] || focus.is_ancestor(&checks[0]));
+            checks[0].set_active(false);
+            checks[0].activate();
+            assert!(checks[0].is_active());
+        }
+    }
+    window.destroy();
+}

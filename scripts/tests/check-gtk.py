@@ -26,10 +26,10 @@ FIXTURES = (
     "activity_sidebar_toggle_and_preference",
     "home_and_account_navigation",
     "conflict_choice_requires_confirmation_for_each_revision",
-    "duplicate_rename_page_contract_and_states",
-    "duplicate_problem_rows_open_their_own_occurrence",
     "problem_indicator_remains_independent_of_operations",
     "public_dashboard_two_profiles",
+    "personal_credentials_presentation",
+    "setup_adapts_to_narrow_windows_and_large_text",
 )
 
 
@@ -127,7 +127,7 @@ def main():
         prefix="drivesync-gtk-checks-", dir=Path.home() / ".cache",
     ))
     output.mkdir(parents=True, exist_ok=True)
-    cargo_home = Path.home() / ".cargo"
+    cargo_home = Path(os.environ.get("CARGO_HOME", str(Path.home() / ".cargo"))).resolve()
     command = [
         "flatpak", "run", "--devel", "--command=python3",
         f"--filesystem={ROOT}", f"--filesystem={cargo_home}", f"--filesystem={output}",

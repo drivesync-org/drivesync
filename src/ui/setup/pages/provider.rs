@@ -5,7 +5,7 @@ use adw::{gtk, prelude::*};
 use drivesync_engine::ProviderId;
 use std::{cell::Cell, rc::Rc};
 pub(in crate::ui::setup) struct ProviderPage {
-    root: gtk::Box,
+    root: adw::BreakpointBin,
     choices: Vec<ProviderChoice>,
     updating: Rc<Cell<bool>>,
 }
@@ -31,13 +31,12 @@ impl ProviderPage {
                 gtk::IconLookupFlags::empty(),
             );
         let image = gtk::Picture::for_paintable(&paintable);
-        image.set_size_request(220, 288);
+        image.set_size_request(-1, 288);
         image.set_can_shrink(true);
         image.set_valign(gtk::Align::Center);
         image.set_hexpand(true);
         root.append(&image);
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        content.set_size_request(340, -1);
         content.set_valign(gtk::Align::Center);
         content.set_hexpand(true);
         content.append(
@@ -72,8 +71,23 @@ impl ProviderPage {
                 "No providers are registered.",
             ))));
         }
+        let adaptive = adw::BreakpointBin::new();
+        adaptive.set_size_request(320, 400);
+        adaptive.set_child(Some(&root));
+        let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+            adw::BreakpointConditionLengthType::MaxWidth,
+            600.0,
+            adw::LengthUnit::Sp,
+        ));
+        narrow.add_setter(
+            &root,
+            "orientation",
+            Some(&gtk::Orientation::Vertical.to_value()),
+        );
+        narrow.add_setter(&image, "visible", Some(&false.to_value()));
+        adaptive.add_breakpoint(narrow);
         Self {
-            root,
+            root: adaptive,
             choices,
             updating: Rc::new(Cell::new(false)),
         }

@@ -158,6 +158,7 @@ pub(super) fn option(
     row.set_use_markup(false);
     let check = gtk::CheckButton::new();
     check.set_group(group);
+    check.update_property(&[gtk::accessible::Property::Label(title)]);
     check.set_valign(gtk::Align::Center);
     row.add_prefix(&check);
     row.set_activatable_widget(Some(&check));

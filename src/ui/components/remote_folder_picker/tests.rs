@@ -141,6 +141,16 @@ fn native_picker_selection_cancel_and_preview() {
     assert_eq!(selection.n_items(), 7);
     selection.set_selected(0);
     context.block_on(gtk::glib::timeout_future(Duration::from_millis(100)));
+    for width in [360, 480, 900] {
+        window.set_default_size(width, 600);
+        context.block_on(gtk::glib::timeout_future(Duration::from_millis(150)));
+        assert!(
+            window.width() <= width,
+            "picker requires {}px at {width}px",
+            window.width()
+        );
+        assert!(grid.grab_focus());
+    }
     if let Some(path) = std::env::var_os("DRIVESYNC_PICKER_PREVIEW") {
         let paintable = gtk::WidgetPaintable::new(Some(&window));
         let snapshot = gtk::Snapshot::new();

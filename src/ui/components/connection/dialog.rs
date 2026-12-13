@@ -181,7 +181,6 @@ pub(super) fn build(parent: Option<&gtk::Window>) -> ConnectionView {
         .default_width(420)
         .width_request(300)
         .height_request(300)
-        .resizable(false)
         .build();
     window.set_widget_name("google-account-connection");
     window.set_transient_for(parent);

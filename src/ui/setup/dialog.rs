@@ -62,8 +62,7 @@ impl SetupDialog {
         });
         window.set_widget_name("drivesync-account-setup");
         let toolbar = adw::ToolbarView::new();
-        // Keep the setup minimum local to its content when the main window is reused.
-        toolbar.set_size_request(900, 720);
+        // Let scrollable pages adapt to the available window size.
         let header = adw::HeaderBar::new();
         let title = adw::WindowTitle::new("DriveSync", "");
         header.set_title_widget(Some(&title));
@@ -124,13 +123,11 @@ impl SetupDialog {
         body.append(&feedback);
         let next = gtk::Button::builder()
             .label(gettextrs::gettext("Continue"))
-            .width_request(100)
             .css_classes(["suggested-action"])
             .build();
         next.set_widget_name("setup-continue");
         let disconnect = gtk::Button::builder()
             .label(gettextrs::gettext("Cancel"))
-            .width_request(100)
             .build();
         disconnect.set_widget_name("setup-disconnect");
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 12);
@@ -145,7 +142,22 @@ impl SetupDialog {
         actions.append(&back);
         actions.append(&next);
         body.append(&actions);
-        toolbar.set_content(Some(&body));
+        let adaptive = adw::BreakpointBin::new();
+        adaptive.set_size_request(360, 360);
+        adaptive.set_child(Some(&body));
+        let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+            adw::BreakpointConditionLengthType::MaxWidth,
+            480.0,
+            adw::LengthUnit::Sp,
+        ));
+        narrow.add_setter(
+            &actions,
+            "orientation",
+            Some(&gtk::Orientation::Vertical.to_value()),
+        );
+        narrow.add_setter(&spacer, "visible", Some(&false.to_value()));
+        adaptive.add_breakpoint(narrow);
+        toolbar.set_content(Some(&adaptive));
         Self {
             root: toolbar,
             window: window.downgrade(),
