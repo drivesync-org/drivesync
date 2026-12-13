@@ -14,7 +14,7 @@ pub(in crate::ui::setup) struct ConnectionPage {
     create: gtk::Button,
     import: gtk::Button,
     guide: crate::ui::components::google_setup_guide::GoogleSetupGuide,
-    spinner: gtk::Spinner,
+    spinner: adw::Spinner,
 }
 impl ConnectionPage {
     pub(crate) fn new() -> Self {
@@ -26,7 +26,7 @@ impl ConnectionPage {
         let provider = header.title().clone();
         root.append(header.widget());
         let identity = gtk::Label::builder().wrap(true).selectable(true).build();
-        let spinner = gtk::Spinner::new();
+        let spinner = adw::Spinner::new();
         let connect = gtk::Button::builder()
             .halign(gtk::Align::Center)
             .width_request(260)
@@ -147,7 +147,6 @@ impl ConnectionPage {
         self.copy
             .set_visible(has_url && (identity.is_none() || reauthorize));
         self.copy.set_sensitive(has_url);
-        self.spinner.set_spinning(busy);
         self.spinner.set_visible(busy);
     }
     pub(crate) fn on_create(&self, callback: impl Fn() + 'static) {

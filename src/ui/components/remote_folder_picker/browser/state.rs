@@ -76,10 +76,12 @@ impl State {
         }
         if let Some(spinner) = self.spinner.upgrade() {
             spinner.set_visible(true);
-            spinner.start();
         }
         if let Some(status) = self.status.upgrade() {
             status.set_label(&gettext("Loading folders…"));
+        }
+        if let Some(refresh) = self.refresh.upgrade() {
+            refresh.set_sensitive(false);
         }
         if let Some(retry) = self.retry.upgrade() {
             retry.set_visible(false);
@@ -138,8 +140,10 @@ impl State {
             feedback.set_visible(error.is_some() || self.store.n_items() == 0);
         }
         if let Some(spinner) = self.spinner.upgrade() {
-            spinner.stop();
             spinner.set_visible(false);
+        }
+        if let Some(refresh) = self.refresh.upgrade() {
+            refresh.set_sensitive(true);
         }
         if let Some(retry) = self.retry.upgrade() {
             retry.set_visible(error.is_some());

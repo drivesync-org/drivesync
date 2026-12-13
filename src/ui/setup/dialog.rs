@@ -226,7 +226,7 @@ impl SetupDialog {
             state.step != Step::Review && (state.step != Step::Connection || state.authorized()),
         );
         self.next.set_sensitive(state.can_continue());
-        self.disconnect.set_visible(true);
+        self.disconnect.set_visible(state.account.is_some());
         self.disconnect.set_sensitive(!state.busy);
 
         self.feedback.set_label(&state.feedback);

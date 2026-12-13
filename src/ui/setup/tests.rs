@@ -837,21 +837,21 @@ fn contains(widget: &gtk::Widget, name: &str) -> bool {
     }
     false
 }
-fn confirmation() -> adw::MessageDialog {
-    gtk::Window::list_toplevels()
-        .into_iter()
-        .filter_map(|window| window.downcast::<adw::MessageDialog>().ok())
-        .find(|dialog| {
-            dialog.widget_name() == "disconnect-account-confirmation" && dialog.is_visible()
-        })
-        .expect("account disconnect confirmation")
-}
-
 fn answer_confirmation(response: &str) {
-    let dialog = confirmation();
-    // The response API only emits a signal; emulate the button's dismissal too.
-    dialog.response(response);
-    dialog.destroy();
+    let (window, dialog) = gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|window| window.downcast::<adw::Window>().ok())
+        .find_map(|window| {
+            let dialog = window
+                .visible_dialog()?
+                .downcast::<adw::AlertDialog>()
+                .ok()?;
+            Some((window, dialog))
+        })
+        .expect("account disconnect confirmation");
+    dialog.emit_by_name::<()>("response", &[&response]);
+    dialog.force_close();
+    wait_until(|| window.visible_dialog().is_none());
 }
 
 fn remote_picker() -> gtk::Window {

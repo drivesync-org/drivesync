@@ -12,7 +12,7 @@ pub(super) struct ConnectionView {
     import: gtk::Button,
     copy: gtk::Button,
     subtitle: gtk::Label,
-    spinner: gtk::Spinner,
+    spinner: adw::Spinner,
     feedback: gtk::Label,
 }
 
@@ -101,7 +101,7 @@ pub(super) struct ConnectionHandle {
     guide: crate::ui::components::google_setup_guide::GuideHandle,
     copy: gtk::glib::WeakRef<gtk::Button>,
     subtitle: gtk::glib::WeakRef<gtk::Label>,
-    spinner: gtk::glib::WeakRef<gtk::Spinner>,
+    spinner: gtk::glib::WeakRef<adw::Spinner>,
     feedback: gtk::glib::WeakRef<gtk::Label>,
 }
 impl ConnectionHandle {
@@ -154,7 +154,7 @@ impl ConnectionHandle {
 fn set_waiting(
     connect: &gtk::Button,
     subtitle: &gtk::Label,
-    spinner: &gtk::Spinner,
+    spinner: &adw::Spinner,
     feedback: &gtk::Label,
     waiting: bool,
 ) {
@@ -169,8 +169,7 @@ fn set_waiting(
     } else {
         gettext("Sign in to Google using your web browser.")
     });
-    spinner.set_opacity(if waiting { 1.0 } else { 0.0 });
-    spinner.set_spinning(waiting);
+    spinner.set_visible(waiting);
     feedback.set_visible(false);
 }
 
@@ -218,9 +217,9 @@ pub(super) fn build(parent: Option<&gtk::Window>) -> ConnectionView {
         .build();
     subtitle.set_widget_name("connection-subtitle");
     content.append(&subtitle);
-    let spinner = gtk::Spinner::builder()
+    let spinner = adw::Spinner::builder()
         .halign(gtk::Align::Center)
-        .opacity(0.0)
+        .visible(false)
         .build();
     spinner.set_widget_name("connection-spinner");
     content.append(&spinner);

@@ -94,11 +94,10 @@ fn account_only_layout_and_initial_name_editor() {
     second_menu
         .activate_action("account-menu.sign-out", None)
         .unwrap();
-    let dialog = gtk::Window::list_toplevels()
-        .into_iter()
-        .find(|widget| widget.widget_name() == "disconnect-account-confirmation")
+    let dialog = window
+        .visible_dialog()
         .unwrap()
-        .downcast::<adw::MessageDialog>()
+        .downcast::<adw::AlertDialog>()
         .unwrap();
     assert_eq!(
         dialog
@@ -109,7 +108,7 @@ fn account_only_layout_and_initial_name_editor() {
             .text(),
         "work@example.invalid"
     );
-    dialog.response("cancel");
+    dialog.emit_by_name::<()>("response", &[&"cancel"]);
     dialog.close();
     assert!(second_menu.is_sensitive());
     assert_eq!(title.subtitle(), "fixture@example.invalid");

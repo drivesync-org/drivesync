@@ -7,7 +7,7 @@ pub(in crate::ui::setup) struct ActivationPage {
     open: gtk::Button,
     status: gtk::Box,
     feedback: gtk::Label,
-    spinner: gtk::Spinner,
+    spinner: adw::Spinner,
 }
 impl ActivationPage {
     pub(crate) fn new() -> Self {
@@ -77,7 +77,7 @@ impl ActivationPage {
         let status = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         status.set_widget_name("setup-activation-status");
         status.add_css_class("setup-activation-status");
-        let spinner = gtk::Spinner::new();
+        let spinner = adw::Spinner::new();
         status.append(&spinner);
         let feedback = gtk::Label::builder()
             .wrap(true)
@@ -105,7 +105,6 @@ impl ActivationPage {
     }
     pub(crate) fn update(&self, busy: bool, feedback: &str) {
         self.open.set_sensitive(!busy);
-        self.spinner.set_spinning(busy);
         self.spinner.set_visible(busy);
         self.feedback.set_label(feedback);
         self.status.set_visible(!feedback.is_empty());

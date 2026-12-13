@@ -24,11 +24,12 @@ struct State {
     selection: gtk::glib::WeakRef<gtk::SingleSelection>,
     breadcrumbs: gtk::glib::WeakRef<gtk::Box>,
     status: gtk::glib::WeakRef<gtk::Label>,
-    spinner: gtk::glib::WeakRef<gtk::Spinner>,
+    spinner: gtk::glib::WeakRef<adw::Spinner>,
     back: gtk::glib::WeakRef<gtk::Button>,
     forward: gtk::glib::WeakRef<gtk::Button>,
     selected_path: gtk::glib::WeakRef<gtk::Label>,
     retry: gtk::glib::WeakRef<gtk::Button>,
+    refresh: gtk::glib::WeakRef<gtk::Button>,
     feedback: gtk::glib::WeakRef<gtk::Box>,
 }
 impl Browser {
@@ -59,7 +60,7 @@ impl Browser {
         bar.append(&refresh);
         root.append(&bar);
         let feedback = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let spinner = gtk::Spinner::new();
+        let spinner = adw::Spinner::new();
         let status = gtk::Label::builder().wrap(true).xalign(0.0).build();
         let retry = gtk::Button::with_label(&gettext("Try again"));
         retry.set_visible(false);
@@ -108,6 +109,7 @@ impl Browser {
             forward: forward.downgrade(),
             selected_path: selected_path.downgrade(),
             retry: retry.downgrade(),
+            refresh: refresh.downgrade(),
             feedback: feedback.downgrade(),
         });
         selection.connect_selected_item_notify({

@@ -93,7 +93,10 @@ fn activities_rows_remain_allocated_across_states() {
         for (expected, row) in rows.iter().zip(&group.rows) {
             assert_eq!(expected, &row.row);
             assert!(row.row.is_mapped());
-            assert_eq!(row.spinner.is_spinning(), state == ActivityStatus::Running);
+            assert_eq!(
+                row.indicator.visible_child_name().as_deref() == Some("spinner"),
+                state == ActivityStatus::Running
+            );
         }
     }
     group.update(&[
@@ -123,9 +126,9 @@ fn activities_rows_remain_allocated_across_states() {
         },
     ]);
     settle();
-    assert!(group.rows[0].spinner.is_spinning());
-    assert!(!group.rows[1].spinner.is_spinning());
-    assert!(!group.rows[2].spinner.is_spinning());
+    assert!(group.rows[0].indicator.visible_child_name().as_deref() == Some("spinner"));
+    assert!(group.rows[1].indicator.visible_child_name().as_deref() != Some("spinner"));
+    assert!(group.rows[2].indicator.visible_child_name().as_deref() != Some("spinner"));
     assert_eq!(
         group.rows[1].image.icon_name().as_deref(),
         Some("object-select-symbolic")

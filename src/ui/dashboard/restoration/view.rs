@@ -9,7 +9,7 @@ use gettextrs::gettext;
 pub(super) struct RestorationView {
     pub(super) panel: gtk::Box,
     pub(super) status: gtk::Label,
-    pub(super) spinner: gtk::Spinner,
+    pub(super) spinner: adw::Spinner,
     pub(super) retry: gtk::Button,
 }
 
@@ -23,7 +23,7 @@ pub(super) fn build() -> RestorationView {
         .wrap(true)
         .max_width_chars(48)
         .build();
-    let spinner = gtk::Spinner::new();
+    let spinner = adw::Spinner::new();
     let retry = gtk::Button::with_label(&gettext("Try Again"));
     retry.set_visible(false);
     panel.append(&spinner);

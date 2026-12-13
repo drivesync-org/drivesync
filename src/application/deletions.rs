@@ -41,7 +41,9 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
                     continue;
                 }
                 let ids: Vec<_> = pending.iter().map(|entry| entry.id.clone()).collect();
-                if notified.get(&key) != Some(&ids) {
+                let can_review =
+                    window.is_visible() && window.widget_name() != "drivesync-account-setup";
+                if !can_review && notified.get(&key) != Some(&ids) {
                     let notice = gio::Notification::new(&gettext("Confirm deletions"));
                     let identity = account
                         .email
@@ -58,9 +60,11 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
                     app.send_notification(Some(&key), &notice);
                     notified.insert(key.clone(), ids);
                 }
-                if !window.is_visible() || window.widget_name() == "drivesync-account-setup" {
+                if !can_review {
                     continue;
                 }
+                app.withdraw_notification(&key);
+                notified.remove(&key);
                 // Each response covers exactly the displayed account, target and IDs.
                 for target in [DeletionTarget::Computer, DeletionTarget::Remote] {
                     let batch: Vec<_> = pending
@@ -77,8 +81,8 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
                         .as_deref()
                         .or(account.display_name.as_deref())
                         .unwrap_or("DriveSync");
-                    let dialog = build_dialog(&window, identity, target, &batch);
-                    let response = dialog.choose_future().await;
+                    let dialog = build_dialog(identity, target, &batch);
+                    let response = dialog.choose_future(Some(&window)).await;
                     let ids = batch.into_iter().map(|entry| entry.id).collect();
                     match engine
                         .answer_deletions(account.id.clone(), ids, response == "yes")
@@ -111,11 +115,10 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
 }
 
 fn build_dialog(
-    parent: &gtk::Window,
     identity: &str,
     target: DeletionTarget,
     batch: &[DeletionRequest],
-) -> adw::MessageDialog {
+) -> adw::AlertDialog {
     let count = batch.len() as u32;
     let title = gettextrs::ngettext("Move File to Trash?", "Move {} Files to Trash?", count)
         .replace("{}", &count.to_string());
@@ -135,10 +138,8 @@ fn build_dialog(
         "{body}\n\n{}",
         gettext("Keeping these items restores the deleted copies and preserves both sides.")
     );
-    let dialog = adw::MessageDialog::new(Some(parent), Some(&title), Some(&body));
+    let dialog = adw::AlertDialog::new(Some(&title), Some(&body));
     dialog.set_widget_name("deletion-confirmation");
-    dialog.set_modal(true);
-    dialog.set_destroy_with_parent(true);
     dialog.set_body_use_markup(false);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
     let account = adw::ActionRow::builder()
@@ -198,20 +199,14 @@ pub(super) fn exercise(parent: &gtk::Window, capture: impl Fn(&gtk::Window, &str
         display_name: "<literal>&file.txt".into(),
         is_directory: false,
     }];
-    let dialog = build_dialog(
-        parent,
-        "fixture@example.invalid",
-        DeletionTarget::Remote,
-        &requests,
-    );
+    let dialog = build_dialog("fixture@example.invalid", DeletionTarget::Remote, &requests);
     assert_eq!(dialog.default_response().as_deref(), Some("no"));
     assert_eq!(dialog.close_response().as_str(), "no");
     assert_eq!(dialog.response_label("yes"), gettext("Move to trash"));
     assert!(!dialog.is_body_use_markup());
-    dialog.present();
-    capture(dialog.upcast_ref(), "deletion-confirmation");
-    dialog.response("no");
-    dialog.destroy();
+    dialog.present(Some(parent));
+    capture(parent, "deletion-confirmation");
+    dialog.close();
     let requests: Vec<_> = (0..12)
         .map(|index| DeletionRequest {
             id: format!("fixture-{index}"),
@@ -222,7 +217,6 @@ pub(super) fn exercise(parent: &gtk::Window, capture: impl Fn(&gtk::Window, &str
         })
         .collect();
     let dialog = build_dialog(
-        parent,
         "fixture@example.invalid",
         DeletionTarget::Computer,
         &requests,
@@ -243,10 +237,9 @@ pub(super) fn exercise(parent: &gtk::Window, capture: impl Fn(&gtk::Window, &str
         dialog.response_appearance("yes"),
         adw::ResponseAppearance::Destructive
     );
-    dialog.present();
-    capture(dialog.upcast_ref(), "deletion-confirmation-multiple");
-    dialog.response("no");
-    dialog.destroy();
+    dialog.present(Some(parent));
+    capture(parent, "deletion-confirmation-multiple");
+    dialog.close();
 }
 
 /// Renders the real confirmations without installing the deletion controller.
@@ -264,8 +257,8 @@ pub(crate) fn screenshot_dialogs(parent: &gtk::Window, capture: &crate::screensh
         .into(),
         is_directory: false,
     }];
-    let dialog = build_dialog(parent, "alex.silva@example.com", target, &batch);
-    dialog.present();
-    capture.dialog(parent, dialog.upcast_ref(), "09-deletion-confirmation");
-    dialog.destroy();
+    let dialog = build_dialog("alex.silva@example.com", target, &batch);
+    dialog.present(Some(parent));
+    capture.window(parent, "09-deletion-confirmation");
+    dialog.close();
 }

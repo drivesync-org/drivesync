@@ -35,9 +35,7 @@ pub(crate) fn install(app: &adw::Application, window: &adw::ApplicationWindow) {
     let weak_window = window.downgrade();
     action.connect_activate(move |_, _| {
         if let Some(window) = weak_window.upgrade() {
-            let about = adw::AboutWindow::builder()
-                .transient_for(&window)
-                .modal(true)
+            let about = adw::AboutDialog::builder()
                 .application_name("DriveSync")
                 .application_icon(crate::application::APP_ID)
                 .version(crate::core::build_info::VERSION)
@@ -61,7 +59,7 @@ pub(crate) fn install(app: &adw::Application, window: &adw::ApplicationWindow) {
                 &gettext("Privacy Policy"),
                 "https://drivesync-org.github.io/privacidade/",
             );
-            about.present();
+            about.present(Some(&window));
         }
     });
     app.add_action(&action);

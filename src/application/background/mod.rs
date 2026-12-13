@@ -72,18 +72,17 @@ pub(crate) fn install(app: &adw::Application, window: &adw::ApplicationWindow) {
                 window.set_visible(false);
                 publish_status();
             } else {
-                let dialog = adw::MessageDialog::new(Some(&window), Some("Keep DriveSync open?"), Some("Background execution was not allowed or is unavailable. Keep this window open to continue using DriveSync, or quit the application."));
+                let dialog = adw::AlertDialog::new( Some("Keep DriveSync open?"), Some("Background execution was not allowed or is unavailable. Keep this window open to continue using DriveSync, or quit the application."));
                 dialog.add_responses(&[("keep", "Keep Open"), ("quit", "Quit")]);
                 dialog.set_default_response(Some("keep"));
                 dialog.set_close_response("keep");
-                dialog.connect_response(None, |dialog, response| {
+                let app = window.application().map(|app| app.downgrade());
+                dialog.connect_response(None, move |_, response| {
                     if response == "quit" {
-                        if let Some(window) = dialog.transient_for() {
-                            if let Some(app) = window.application() { app.quit(); }
-                        }
+                        if let Some(app) = app.as_ref().and_then(|app| app.upgrade()) { app.quit(); }
                     }
                 });
-                dialog.present();
+                dialog.present(Some(&window));
             }
         });
         glib::Propagation::Stop

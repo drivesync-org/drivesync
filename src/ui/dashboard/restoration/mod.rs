@@ -34,7 +34,6 @@ pub(crate) fn build(
         if busy.replace(true) {
             return;
         }
-        spinner.start();
         spinner.set_visible(true);
         retry.set_visible(false);
         status.set_label(&gettextrs::gettext("Checking saved accounts…"));
@@ -49,7 +48,6 @@ pub(crate) fn build(
         gtk::glib::spawn_future_local(async move {
             let result = crate::application::restore_engine(config, &context).await;
             busy.set(false);
-            spinner.stop();
             spinner.set_visible(false);
             let (Some(nav), Some(toasts)) = (nav.upgrade(), toasts.upgrade()) else {
                 return;

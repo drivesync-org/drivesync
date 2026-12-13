@@ -35,7 +35,7 @@ struct ActivityRow {
     row: adw::ActionRow,
     indicator: gtk::Stack,
     image: gtk::Image,
-    spinner: gtk::Spinner,
+    spinner: adw::Spinner,
     last: Rc<Cell<Option<ActivityData>>>,
 }
 impl ActivityRow {
@@ -52,7 +52,7 @@ impl ActivityRow {
         indicator.set_size_request(16, 16);
         let image = gtk::Image::new();
         image.set_pixel_size(16);
-        let spinner = gtk::Spinner::new();
+        let spinner = adw::Spinner::new();
         spinner.add_css_class("accent");
         indicator.add_named(&image, Some("image"));
         indicator.add_named(&spinner, Some("spinner"));
@@ -97,7 +97,6 @@ impl ActivityRow {
             ),
         };
         let running = data.status == ActivityStatus::Running;
-        self.spinner.set_spinning(running);
         if !running {
             self.image.set_icon_name(Some(icon));
         }
