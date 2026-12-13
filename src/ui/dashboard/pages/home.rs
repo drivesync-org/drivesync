@@ -8,8 +8,8 @@ use crate::{
             sync_operations_group::SyncOperationsGroup, sync_status_card::SyncStatusCard,
         },
         presentation::{
-            activities::ActivitiesTracker, health as health_adapter,
-            operations as operations_adapter,
+            activities::{ActivitiesTracker, ActivityStatus, SyncActivitiesData},
+            health as health_adapter, operations as operations_adapter,
         },
     },
 };
@@ -38,8 +38,10 @@ pub(in crate::ui::dashboard) fn build(
     let card = SyncStatusCard::new();
     content.append(&card.widget);
     let activities = Rc::new(SyncActivitiesGroup::new());
+    activities.widget.set_visible(false);
     content.append(&activities.widget);
     let operations = Rc::new(SyncOperationsGroup::new());
+    operations.widget.set_visible(false);
     content.append(&operations.widget);
     let list = AccountsGroup::new(navigate);
     content.append(&list.widget);
@@ -52,12 +54,9 @@ pub(in crate::ui::dashboard) fn build(
         let update_list = update_list.clone();
         let operations = operations.clone();
         move |accounts| {
-            update_list(health_adapter::accounts(
-                &accounts,
-                latest.borrow().as_deref(),
-            ));
+            update_list(home_accounts(&accounts, latest.borrow().as_deref()));
             if let Some(view) = latest.borrow().as_deref() {
-                operations.update(operations_adapter::global(view, &accounts));
+                update_operations(&operations, view, &accounts);
             }
             *roster.borrow_mut() = Some(accounts);
         }
@@ -83,12 +82,17 @@ pub(in crate::ui::dashboard) fn build(
         });
         let mut cursor = engine.subscribe_synchronization_view();
         let current = cursor.current();
-        card.update(current.state.summary, can_review(&current));
-        activities.update(&activity_data.borrow_mut().global(&current));
-        operations.update(operations_adapter::global(
+        card.update(home_summary(&current), can_review(&current));
+        update_activities(
+            &activities,
+            home_summary(&current),
+            &activity_data.borrow_mut().global(&current),
+        );
+        update_operations(
+            &operations,
             &current,
             roster.borrow().as_deref().unwrap_or(&[]),
-        ));
+        );
         *latest.borrow_mut() = Some(current.clone());
         let mut ids: Vec<_> = current.accounts.keys().cloned().collect();
         let update = card.weak_updater();
@@ -98,18 +102,23 @@ pub(in crate::ui::dashboard) fn build(
         let weak_operations = Rc::downgrade(&operations);
         task.set(gtk::glib::spawn_future_local(async move {
             while let Some(view) = cursor.changed().await {
-                if !update(view.state.summary, can_review(&view)) {
+                if !update(home_summary(&view), can_review(&view)) {
                     return;
                 }
                 let Some(activities) = weak_activities.upgrade() else {
                     return;
                 };
-                activities.update(&activity_data.borrow_mut().global(&view));
+                update_activities(
+                    &activities,
+                    home_summary(&view),
+                    &activity_data.borrow_mut().global(&view),
+                );
                 if let Some(operations) = weak_operations.upgrade() {
-                    operations.update(operations_adapter::global(
+                    update_operations(
+                        &operations,
                         &view,
                         roster.borrow().as_deref().unwrap_or(&[]),
-                    ));
+                    );
                 }
                 let next_ids: Vec<_> = view.accounts.keys().cloned().collect();
                 if ids != next_ids {
@@ -120,10 +129,7 @@ pub(in crate::ui::dashboard) fn build(
                 }
                 *latest.borrow_mut() = Some(view);
                 if let Some(accounts) = roster.borrow().as_ref() {
-                    if !update_list(health_adapter::accounts(
-                        accounts,
-                        latest.borrow().as_deref(),
-                    )) {
+                    if !update_list(home_accounts(accounts, latest.borrow().as_deref())) {
                         return;
                     }
                 }
@@ -131,9 +137,11 @@ pub(in crate::ui::dashboard) fn build(
             update(Summary::Unavailable, false);
             if let Some(activities) = weak_activities.upgrade() {
                 activities.update(&Default::default());
+                activities.widget.set_visible(false);
             }
             if let Some(operations) = weak_operations.upgrade() {
                 operations.clear();
+                operations.widget.set_visible(false);
             }
             *latest.borrow_mut() = None;
             if let Some(accounts) = roster.borrow().as_ref() {
@@ -159,6 +167,51 @@ pub(in crate::ui::dashboard) fn build(
         set_accounts,
         set_unavailable,
     }
+}
+
+fn home_summary(view: &EngineView) -> Summary {
+    if can_review(view) {
+        Summary::NeedsAttention
+    } else {
+        view.state.summary
+    }
+}
+
+fn home_accounts(
+    accounts: &[Account],
+    view: Option<&EngineView>,
+) -> Vec<health_adapter::models::AccountHealthData> {
+    let mut result = health_adapter::accounts(accounts, view);
+    result.sort_by_key(|account| {
+        !view.is_some_and(|view| {
+            view.accounts
+                .iter()
+                .any(|(id, value)| id.0 == account.id && health_adapter::can_review(&value.state))
+        })
+    });
+    result
+}
+
+fn update_activities(group: &SyncActivitiesGroup, summary: Summary, data: &SyncActivitiesData) {
+    group.update(data);
+    group.show_relevant_rows(data);
+    group.widget.set_visible(show_activities(summary, data));
+}
+
+fn show_activities(summary: Summary, data: &SyncActivitiesData) -> bool {
+    summary != Summary::Synchronized
+        && data.iter().any(|activity| {
+            matches!(
+                activity.status,
+                ActivityStatus::Running | ActivityStatus::Interrupted
+            )
+        })
+}
+
+fn update_operations(group: &SyncOperationsGroup, view: &EngineView, accounts: &[Account]) {
+    let operations = operations_adapter::global(view, accounts);
+    group.widget.set_visible(!operations.is_empty());
+    group.update(operations);
 }
 
 fn can_review(view: &EngineView) -> bool {
@@ -263,4 +316,41 @@ fn show_problems(navigation: &adw::NavigationView, engine: &Engine) {
             group.remove(&feedback);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::dashboard::presentation::activities::ActivityData;
+
+    #[test]
+    #[ignore = "requires an isolated GTK display"]
+    fn home_activity_visibility_follows_state() {
+        adw::init().unwrap();
+        let group = SyncActivitiesGroup::new();
+        let mut data = [ActivityData::default(); 3];
+        update_activities(&group, Summary::Checking, &data);
+        assert!(!group.widget.is_visible());
+        data[0].status = ActivityStatus::Running;
+        update_activities(&group, Summary::Checking, &data);
+        assert!(group.widget.is_visible());
+        update_activities(&group, Summary::Synchronized, &data);
+        assert!(!group.widget.is_visible());
+        data[0].status = ActivityStatus::Interrupted;
+        update_activities(&group, Summary::NeedsAttention, &data);
+        assert!(group.widget.is_visible());
+    }
+
+    #[test]
+    fn home_only_shows_relevant_activities() {
+        let mut data = [ActivityData::default(); 3];
+        assert!(!show_activities(Summary::Checking, &data));
+        data[0].status = ActivityStatus::Idle;
+        assert!(!show_activities(Summary::Checking, &data));
+        data[1].status = ActivityStatus::Running;
+        assert!(show_activities(Summary::Checking, &data));
+        assert!(!show_activities(Summary::Synchronized, &data));
+        data[1].status = ActivityStatus::Interrupted;
+        assert!(show_activities(Summary::NeedsAttention, &data));
+    }
 }

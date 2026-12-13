@@ -140,6 +140,15 @@ impl SyncActivitiesGroup {
         }
         Self { widget, rows }
     }
+    /// Keep only activities that are running or interrupted on the global dashboard.
+    pub(in crate::ui::dashboard) fn show_relevant_rows(&self, data: &SyncActivitiesData) {
+        for (row, activity) in self.rows.iter().zip(data) {
+            row.row.set_visible(matches!(
+                activity.status,
+                ActivityStatus::Running | ActivityStatus::Interrupted
+            ));
+        }
+    }
     /// Render local observation, remote observation and analysis in that order.
     /// Activity completion is not evidence of functional convergence.
     pub(in crate::ui::dashboard) fn update(&self, data: &SyncActivitiesData) {

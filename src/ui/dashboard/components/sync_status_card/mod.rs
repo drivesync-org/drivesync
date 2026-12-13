@@ -20,8 +20,8 @@ impl SyncStatusCard {
     pub(in crate::ui::dashboard) fn new() -> Self {
         let widget = adw::PreferencesGroup::new();
         let row = adw::ActionRow::builder().use_markup(false).build();
-        row.set_title_lines(1);
-        row.set_subtitle_lines(1);
+        row.set_title_lines(0);
+        row.set_subtitle_lines(0);
         row.set_widget_name("sync-health-card");
         let icon = gtk::Image::new();
         icon.set_pixel_size(24);
