@@ -186,18 +186,16 @@ fn home_accounts(
 
 fn update_activities(group: &SyncActivitiesGroup, summary: Summary, data: &SyncActivitiesData) {
     group.update(data);
-    group.show_relevant_rows(data);
+    // Keep a stable layout while observation and analysis alternate.
+    // Completed activities remain visible until the verification finishes.
     group.widget.set_visible(show_activities(summary, data));
 }
 
 fn show_activities(summary: Summary, data: &SyncActivitiesData) -> bool {
     summary != Summary::Synchronized
-        && data.iter().any(|activity| {
-            matches!(
-                activity.status,
-                ActivityStatus::Running | ActivityStatus::Interrupted
-            )
-        })
+        && data
+            .iter()
+            .any(|activity| activity.status != ActivityStatus::Unknown)
 }
 
 fn update_operations(group: &SyncOperationsGroup, view: &EngineView, accounts: &[Account]) {
@@ -326,6 +324,9 @@ mod tests {
         data[0].status = ActivityStatus::Running;
         update_activities(&group, Summary::Checking, &data);
         assert!(group.widget.is_visible());
+        data[0].status = ActivityStatus::Idle;
+        update_activities(&group, Summary::Checking, &data);
+        assert!(group.widget.is_visible());
         update_activities(&group, Summary::Synchronized, &data);
         assert!(!group.widget.is_visible());
         data[0].status = ActivityStatus::Interrupted;
@@ -338,7 +339,7 @@ mod tests {
         let mut data = [ActivityData::default(); 3];
         assert!(!show_activities(Summary::Checking, &data));
         data[0].status = ActivityStatus::Idle;
-        assert!(!show_activities(Summary::Checking, &data));
+        assert!(show_activities(Summary::Checking, &data));
         data[1].status = ActivityStatus::Running;
         assert!(show_activities(Summary::Checking, &data));
         assert!(!show_activities(Summary::Synchronized, &data));
