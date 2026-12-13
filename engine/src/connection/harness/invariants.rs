@@ -188,35 +188,34 @@ pub(crate) fn check_expected_files(
     out
 }
 
-/// Invariants that must hold once an account has converged and no impediment is expected.
-pub(crate) fn check(h: &Harness, label: &str) -> Vec<Violation> {
-    check_with_observation_boundary(h, label, || {})
+#[cfg(test)]
+pub(super) fn check(h: &Harness, label: &str) -> Vec<Violation> {
+    h.violations(label)
 }
 
-// The callback permits deterministic testing of an independent change between observations.
+#[cfg(test)]
 fn check_with_observation_boundary(
     h: &Harness,
     label: &str,
     between: impl FnOnce(),
 ) -> Vec<Violation> {
-    let observation_started_at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_millis())
-        .unwrap_or_default();
+    h.audit_with_boundary(label, between)
+        .expect("audit evidence available")
+        .violations
+}
+
+/// All cross-source assertions consume the same captured evidence.
+pub(super) fn check_observation(
+    h: &Harness,
+    label: &str,
+    observed: &super::observation::Observation,
+) -> Vec<Violation> {
     let acct = h.acct(label);
     let mut out = Vec::new();
-
-    // Content integrity and absence of silent loss or unplanned duplication.
-    let local = acct.local.tree();
-    let remote = acct.remote.tree(&acct.remote_root);
-    let inventory = match h.observe_inventory(label) {
-        Ok(inventory) => inventory,
-        Err(error) => {
-            out.push(violation("inventory-observation-unavailable", error));
-            return out;
-        }
-    };
-    let expected = h.projected_remote_tree(label, &inventory);
+    let local = &observed.local;
+    let remote = observed.remote.tree(&acct.remote_root);
+    let inventory = &observed.inventory;
+    let expected = &observed.expected;
     if local != expected {
         let l: BTreeSet<_> = local.iter().collect();
         let r: BTreeSet<_> = expected.iter().collect();
@@ -245,8 +244,8 @@ fn check_with_observation_boundary(
     // Inventory: every durable fact agrees with the two real worlds.
 
     let root = acct.local.root.clone();
-    let private_before = acct.local.private_entries();
-    let owners = stage_owners(&inventory);
+    let private_before = &observed.private;
+    let owners = stage_owners(inventory);
     for artifact in private_before.iter().filter(|entry| {
         entry
             .path
@@ -279,7 +278,7 @@ fn check_with_observation_boundary(
             .into_owned()
     };
     let mut by_remote: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for item in &inventory {
+    for item in inventory {
         if let Some(op) = unfinished(item) {
             out.push(violation(
                 "no-unconfirmed-operations",
@@ -316,19 +315,24 @@ fn check_with_observation_boundary(
         }
     }
     // Deletion is only ever trashing: whatever the Inventory ever paired must still exist remotely.
-    for item in &inventory {
+    for item in inventory {
         if let Some(id) = &item.identity.remote_id {
-            if !acct.remote.exists(&id.0) {
+            if !observed.remote.exists(&id.0) {
                 out.push(violation(
                     "no-permanent-deletion",
                     format!("remote {} vanished", id.0),
                 ));
             }
             if item.confirmed_trash_tombstone()
-                && (!acct.remote.is_trashed(&id.0)
+                && (!observed.remote.is_trashed(&id.0)
                     || local.iter().any(|entry| {
-                        crate::models::Evidence::Known(acct.local.identity(&entry.path))
-                            == item.identity.local_identity
+                        observed
+                            .identities
+                            .get(&entry.path)
+                            .cloned()
+                            .map(crate::models::Evidence::Known)
+                            .as_ref()
+                            == Some(&item.identity.local_identity)
                     }))
             {
                 out.push(violation(
@@ -338,7 +342,7 @@ fn check_with_observation_boundary(
             }
         }
     }
-    let index = acct.remote.index(&acct.remote_root);
+    let index = observed.remote.index(&acct.remote_root);
     for (path, id) in &index {
         match by_remote.get(id) {
             None => out.push(violation(
@@ -353,7 +357,7 @@ fn check_with_observation_boundary(
                             && ((s.baseline.projection == Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut)
                                 && paths[0] == format!("{path}.dsync"))
                                 || (s.baseline.projection == Some(crate::inventory::models::ProjectionKind::GoogleWorkspaceShortcut)
-                                    && super::native_suffix(&acct.remote.mime(id)).is_some_and(|suffix| paths[0] == format!("{path}.{suffix}"))))
+                                    && super::native_suffix(observed.remote.mime(id)).is_some_and(|suffix| paths[0] == format!("{path}.{suffix}"))))
                         })) =>
             {
                 out.push(violation(
@@ -366,7 +370,7 @@ fn check_with_observation_boundary(
     }
     let live: BTreeSet<_> = index.iter().map(|(_, id)| id.clone()).collect();
     for (id, paths) in &by_remote {
-        if !live.contains(id) && paths.iter().any(|p| acct.local.exists(p)) {
+        if !live.contains(id) && paths.iter().any(|p| observed.identities.contains_key(p)) {
             out.push(violation(
                 "identity-correspondence",
                 format!("Inventory pairs vanished remote {id} with existing local {paths:?}"),
@@ -374,7 +378,7 @@ fn check_with_observation_boundary(
         }
     }
     // Local identity recorded in the baseline must be the file that is actually there.
-    for item in &inventory {
+    for item in inventory {
         if item.confirmed_trash_tombstone() {
             continue;
         }
@@ -383,57 +387,22 @@ fn check_with_observation_boundary(
         };
         let rel = relative(path);
         if let crate::models::Evidence::Known(identity) = &local_state.identity {
-            if acct.local.exists(&rel) && acct.local.inode(&rel) != identity.inode {
+            if let Some(actual) = observed
+                .identities
+                .get(&rel)
+                .filter(|actual| actual.inode != identity.inode)
+            {
                 out.push(violation(
                     "local-identity",
                     format!(
                         "{rel} inode {} differs from baseline {}",
-                        acct.local.inode(&rel),
-                        identity.inode
+                        actual.inode, identity.inode
                     ),
                 ));
             }
         }
     }
-    // The filesystem, provider and Inventory cannot be read atomically together. Re-read the
-    // observable snapshots so a mixed-time result cannot pass; keep any violations already seen.
-    between();
-    let local_after = acct.local.tree();
-    let remote_after = acct.remote.tree(&acct.remote_root);
-    let inventory_after = match h.observe_inventory(label) {
-        Ok(inventory) => inventory,
-        Err(error) => {
-            out.push(violation("inventory-observation-unavailable", error));
-            return out;
-        }
-    };
-    let private_after = acct.local.private_entries();
-    let observation_finished_at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_millis())
-        .unwrap_or_default();
-    if local_after != local
-        || remote_after != remote
-        || inventory_after != inventory
-        || private_after != private_before
-    {
-        h.trace.finding(format!("[{label}] temporally incompatible observations; first local={local:?} remote={remote:?} inventory={inventory:?} private={private_before:?}; second local={local_after:?} remote={remote_after:?} inventory={inventory_after:?} private={private_after:?}; first violations retained={out:?}; cross-source conclusions inconclusive"));
-        retain_temporal_evidence(&mut out,
-            format!(
-                "started_at_unix_ms={observation_started_at} finished_at_unix_ms={observation_finished_at} local_changed={} remote_changed={} inventory_changed={} private_entries_changed={}",
-                local_after != local,
-                remote_after != remote,
-                inventory_after != inventory,
-                private_after != private_before
-            ),
-        );
-    }
     out
-}
-
-/// A raced collection adds an inconclusive observation without erasing earlier evidence.
-fn retain_temporal_evidence(violations: &mut Vec<Violation>, detail: String) {
-    violations.push(violation("observation-raced", detail));
 }
 
 /// Counts of work already done, to prove later that monitoring produced none.
@@ -560,7 +529,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn temporal_recollection_detects_change_and_preserves_first_violation_suite_regular() {
         use crate::connection::harness::{Mode, Scenario, Seed};
         let h = Scenario::new("diagnostic-race")

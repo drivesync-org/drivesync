@@ -2,7 +2,7 @@
 use super::super::*;
 use std::time::{Duration, Instant};
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn demand_open_latency_matrix_suite_extended() {
     for size in [4096, 1024 * 1024, 16 * 1024 * 1024] {
         for (workers, background_download) in
@@ -82,7 +82,7 @@ async fn demand_open_latency_matrix_suite_extended() {
             let completed_background = h.requests("a", endpoint) - before_count;
             download.release();
             // Bound publication sampling error to one heartbeat plus executor delay.
-            tokio::time::timeout(h.remaining(), async {
+            tokio::time::timeout(h.remaining().min(TIMEOUT), async {
                 while !h.local("a").exists("target.bin") {
                     tokio::time::sleep(Duration::from_millis(2)).await;
                 }
@@ -90,7 +90,7 @@ async fn demand_open_latency_matrix_suite_extended() {
             .await
             .unwrap();
             let published = started.elapsed();
-            let path = tokio::time::timeout(Duration::from_secs(30), request)
+            let path = tokio::time::timeout(Duration::from_secs(30).min(h.remaining()), request)
                 .await
                 .unwrap()
                 .unwrap()
@@ -137,7 +137,7 @@ async fn demand_open_latency_matrix_suite_extended() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn demand_priority_preserves_regular_progress_suite_regular() {
     let seed = (0..6).fold(Seed::new(), |seed, i| {
         seed.remote_file(&format!("target-{i}.bin"), b"demand")

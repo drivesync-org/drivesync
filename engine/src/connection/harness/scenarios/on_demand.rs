@@ -2,7 +2,7 @@
 use super::super::*;
 use crate::{models::ContentAvailability, placeholder::Placeholder, sync_view::ItemState};
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn on_demand_initial_sync_is_remote_only_without_media_requests_suite_regular() {
     let h = Scenario::new("on-demand-initial")
         .account(
@@ -41,7 +41,7 @@ async fn on_demand_initial_sync_is_remote_only_without_media_requests_suite_regu
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn on_demand_materialization_coalesces_and_then_syncs_conventionally_suite_regular() {
     let h = Scenario::new("on-demand-materialize")
         .account(
@@ -54,12 +54,15 @@ async fn on_demand_materialization_coalesces_and_then_syncs_conventionally_suite
     let descriptor = Placeholder::decode(&h.local("a").read("report.pdf.dsync")).unwrap();
     let account = h.acct("a").account.id.clone();
     let item = descriptor.identity().item_id.clone();
-    let (first, second) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        tokio::join!(
-            h.engine.materialize(account.clone(), item.clone()),
-            h.engine.materialize(account.clone(), item.clone())
-        )
-    })
+    let (first, second) = tokio::time::timeout(
+        std::time::Duration::from_secs(30).min(h.remaining()),
+        async {
+            tokio::join!(
+                h.engine.materialize(account.clone(), item.clone()),
+                h.engine.materialize(account.clone(), item.clone())
+            )
+        },
+    )
     .await
     .unwrap_or_else(|_| h.fail("materialization requests did not complete"));
     assert_eq!(first.unwrap(), h.local("a").path("report.pdf"));
@@ -77,7 +80,7 @@ async fn on_demand_materialization_coalesces_and_then_syncs_conventionally_suite
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn on_demand_policy_changes_preserve_local_content_and_materialize_remaining_items_suite_regular(
 ) {
     let h = Scenario::new("on-demand-policy")
@@ -125,7 +128,7 @@ async fn on_demand_policy_changes_preserve_local_content_and_materialize_remaini
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn on_demand_weak_metadata_and_remote_changes_never_fetch_deferred_content_suite_regular() {
     let mut h = Scenario::new("on-demand-weak-metadata")
         .account("a", Seed::new().remote_file("source.txt", b"first"))
@@ -145,7 +148,7 @@ async fn on_demand_weak_metadata_and_remote_changes_never_fetch_deferred_content
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn on_demand_copies_and_destination_collisions_preserve_user_data_suite_regular() {
     let h = Scenario::new("on-demand-copy-collision")
         .account("a", Seed::new().remote_file("source.txt", b"remote"))
@@ -176,7 +179,7 @@ async fn on_demand_copies_and_destination_collisions_preserve_user_data_suite_re
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn on_demand_local_location_edits_preserve_remote_identity_without_upload_suite_regular() {
     let h = Scenario::new("on-demand-location")
         .account(
@@ -201,7 +204,7 @@ async fn on_demand_local_location_edits_preserve_remote_identity_without_upload_
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn on_demand_interrupted_materialization_recovers_the_durable_request_suite_regular() {
     let mut h = Scenario::new("on-demand-recovery")
         .account(
@@ -243,7 +246,7 @@ async fn on_demand_interrupted_materialization_recovers_the_durable_request_suit
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn on_demand_deletions_use_the_existing_recoverable_trash_policy_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -278,7 +281,7 @@ async fn on_demand_deletions_use_the_existing_recoverable_trash_policy_suite_reg
     .await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn on_demand_location_conflicts_use_existing_choices_without_fetching_content_suite_regular()
 {
     use crate::conflicts::{ConflictChoice, ResolveConflictRequest};
@@ -326,7 +329,7 @@ async fn on_demand_location_conflicts_use_existing_choices_without_fetching_cont
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn on_demand_cold_activation_waits_for_scoped_identity_after_restart_suite_regular() {
     let mut h = Scenario::new("on-demand-cold-activation")
         .account("a", Seed::new().remote_file("source.txt", b"content"))
@@ -335,7 +338,7 @@ async fn on_demand_cold_activation_waits_for_scoped_identity_after_restart_suite
     h.converge("a").await;
     h.restart_engine().await;
     let target = tokio::time::timeout(
-        std::time::Duration::from_secs(30),
+        std::time::Duration::from_secs(30).min(h.remaining()),
         h.engine
             .materialize_path(h.local("a").path("source.txt.dsync")),
     )
@@ -353,7 +356,7 @@ async fn on_demand_cold_activation_waits_for_scoped_identity_after_restart_suite
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn on_demand_initial_collision_never_creates_a_second_representation_suite_regular() {
     let h = Scenario::new("on-demand-existing-content")
         .account(
@@ -372,7 +375,7 @@ async fn on_demand_initial_collision_never_creates_a_second_representation_suite
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn on_demand_duplicate_names_keep_the_representation_suffix_local_only_suite_regular() {
     let h = Scenario::new("on-demand-duplicate-names")
         .account(

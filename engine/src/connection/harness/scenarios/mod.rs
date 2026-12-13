@@ -81,7 +81,7 @@ async fn scenario_deadlines_are_independent_suite_regular() {
 #[tokio::test]
 async fn child_supervisor_kills_and_reaps_a_stuck_process_suite_regular() {
     let mut child = std::process::Command::new("sh")
-        .args(["-c", "sleep 30"])
+        .args(["-c", "exec sleep 30"])
         .spawn()
         .expect("test child starts");
     let result = super::supervise_child(
@@ -101,7 +101,7 @@ fn isolated_child_check_rejects_zero_tests_suite_regular() {
     .is_err());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn locked_inventory_is_unavailable_until_a_real_snapshot_can_be_read_suite_regular() {
     use sha2::{Digest, Sha256};
     let h = super::Scenario::new("inventory-observation-lock")
@@ -150,3 +150,100 @@ async fn locked_inventory_is_unavailable_until_a_real_snapshot_can_be_read_suite
 }
 
 mod preferences;
+
+#[tokio::test]
+async fn condition_cannot_succeed_after_its_individual_deadline_suite_regular() {
+    let h = super::Scenario::new("late-condition").prepare().await;
+    tokio::time::pause();
+    let error = h
+        .try_wait("late success", &mut |_| {
+            // The condition itself may consume its entire budget.
+            let mut advance = std::pin::pin!(tokio::time::advance(
+                super::TIMEOUT + std::time::Duration::from_millis(1)
+            ));
+            let _ = std::future::Future::poll(
+                advance.as_mut(),
+                &mut std::task::Context::from_waker(std::task::Waker::noop()),
+            );
+            true
+        })
+        .await
+        .unwrap_err();
+    assert!(error.contains("deadline expired while evaluating"));
+    tokio::time::resume();
+    h.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn blocking_condition_keeps_the_async_worker_available_suite_regular() {
+    tokio::spawn(async {
+        let h = super::Scenario::new("blocking-condition-worker")
+            .prepare()
+            .await;
+        h.wait_until("worker executes during a blocking observation", |_| {
+            let (sent, received) = std::sync::mpsc::channel();
+            tokio::spawn(async move {
+                sent.send(()).unwrap();
+            });
+            received
+                .recv_timeout(std::time::Duration::from_secs(1))
+                .expect("async worker stays available");
+            true
+        })
+        .await;
+        h.finish().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn unreadable_material_evidence_never_counts_as_empty_convergence_suite_regular() {
+    let h = super::Scenario::new("unavailable-material")
+        .account("a", super::Seed::new())
+        .launch(super::Mode::Plain)
+        .await;
+    h.converge("a").await;
+    h.stop("a").await;
+    let root = h.local("a").root;
+    let moved = root.with_extension("temporarily-unavailable");
+    std::fs::rename(&root, &moved).unwrap();
+    assert!(!h.data_converged("a"));
+    assert!(!h.converged("a"));
+    assert!(h
+        .violations("a")
+        .iter()
+        .any(|v| v.invariant == "observation-unavailable"));
+    std::fs::rename(moved, root).unwrap();
+    assert!(h.data_converged("a"));
+    h.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn unchanged_bytes_and_identity_do_not_hide_a_local_observation_change_suite_regular() {
+    let h = super::Scenario::new("local-observation-fence")
+        .account("a", super::Seed::new().local_file("f", b"content"))
+        .launch(super::Mode::Plain)
+        .await;
+    h.converge("a").await;
+    h.stop("a").await;
+    let path = h.local("a").path("f");
+    let before = std::fs::metadata(&path).unwrap().modified().unwrap();
+    let audit = h
+        .audit_with_boundary("a", || {
+            let times =
+                std::fs::FileTimes::new().set_modified(before + std::time::Duration::from_secs(1));
+            std::fs::File::open(&path)
+                .unwrap()
+                .set_times(times)
+                .unwrap();
+        })
+        .unwrap();
+    assert!(audit
+        .violations
+        .iter()
+        .any(|v| v.invariant == "observation-raced"));
+    assert!(!audit.data_converged());
+    assert!(h.data_converged("a"));
+    h.finish().await;
+}

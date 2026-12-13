@@ -4,7 +4,7 @@ use crate::sync_view::{
     ActionKind, ActivityState, Convergence, Coverage, Lifecycle, StepKind, Summary, Unit,
 };
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn empty_and_configured_unstarted_engine_publish_inactive_roster_suite_regular() {
     let empty = Scenario::new("public-empty").prepare().await;
     let view = empty.engine.synchronization_view();
@@ -33,7 +33,7 @@ async fn empty_and_configured_unstarted_engine_publish_inactive_roster_suite_reg
     configured.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn public_subscriptions_follow_start_convergence_stop_and_restart_suite_regular() {
     let mut h = Scenario::new("public-subscriptions")
         .account(
@@ -100,7 +100,7 @@ async fn public_subscriptions_follow_start_convergence_stop_and_restart_suite_re
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn public_latest_value_subscriptions_are_independent_and_survive_unobserved_work_suite_extended(
 ) {
     let mut h = Scenario::new("public-subscription-fanout")
@@ -155,7 +155,7 @@ async fn public_latest_value_subscriptions_are_independent_and_survive_unobserve
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn public_audit_agrees_with_material_and_inventory_after_convergence_suite_regular() {
     let contents = vec![9; 73_000];
     let h = Scenario::new("public-audit")
@@ -184,7 +184,7 @@ async fn public_audit_agrees_with_material_and_inventory_after_convergence_suite
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn public_audit_reports_provider_outage_and_recovers_after_availability_returns_suite_extended(
 ) {
     let h = Scenario::new("public-audit-outage")
@@ -222,7 +222,7 @@ async fn public_audit_reports_provider_outage_and_recovers_after_availability_re
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn public_operation_view_scopes_a_held_upload_and_exposes_stage_progress_suite_regular() {
     let mut h = Scenario::new("public-operation")
         .account("a", Seed::new().local_file("large.bin", &vec![5; 350_000]))
@@ -349,7 +349,7 @@ async fn public_operation_view_scopes_a_held_upload_and_exposes_stage_progress_s
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn public_operation_view_scopes_a_held_download_and_confirms_received_bytes_suite_regular() {
     let contents = vec![17; 350_000];
     let mut h = Scenario::new("public-download")
@@ -404,7 +404,7 @@ async fn public_operation_view_scopes_a_held_download_and_confirms_received_byte
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_operation_suite_extended(
 ) {
     let contents = vec![23; 90_000];
@@ -499,7 +499,7 @@ async fn public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_oper
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn per_item_states_preserve_independent_proofs_and_aggregate_folders_suite_regular() {
     use crate::sync_view::ItemState;
     let h = Scenario::new("per-item-conflicts")
@@ -542,23 +542,26 @@ async fn per_item_states_preserve_independent_proofs_and_aggregate_folders_suite
     h.observe_cycles("a", 3).await;
     // A subscription boundary is not an atomic per-item catalog sample. Wait for the
     // unchanged sibling's current evidence; a transient Unverified sample is correct.
-    let view = tokio::time::timeout_at(h.deadline, async {
-        loop {
-            let sample = h
-                .engine
-                .item_synchronization_states(account.clone())
-                .await
-                .unwrap()
-                .unwrap();
-            if sample.items.iter().any(|i| {
-                i.item.local_path.as_deref() == Some(std::path::Path::new("d/safe.txt"))
-                    && i.state == ItemState::Synchronized
-            }) {
-                break sample;
+    let view = tokio::time::timeout_at(
+        h.deadline.min(tokio::time::Instant::now() + TIMEOUT),
+        async {
+            loop {
+                let sample = h
+                    .engine
+                    .item_synchronization_states(account.clone())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                if sample.items.iter().any(|i| {
+                    i.item.local_path.as_deref() == Some(std::path::Path::new("d/safe.txt"))
+                        && i.state == ItemState::Synchronized
+                }) {
+                    break sample;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
             }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
+        },
+    )
     .await
     .expect("current independent item proof within the Harness deadline");
     let get = |path: &str| {
@@ -593,7 +596,7 @@ async fn per_item_states_preserve_independent_proofs_and_aggregate_folders_suite
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn per_item_query_is_passive_and_never_confirms_a_running_effect_suite_regular() {
     use crate::sync_view::ItemState;
     let mut h = Scenario::new("per-item-held-effect")
@@ -659,7 +662,7 @@ async fn per_item_query_is_passive_and_never_confirms_a_running_effect_suite_reg
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn content_availability_tracks_download_without_using_filename_suffix_suite_regular() {
     use crate::models::ContentAvailability;
     let mut h = Scenario::new("content-availability-download")
@@ -719,7 +722,7 @@ async fn content_availability_tracks_download_without_using_filename_suffix_suit
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn execution_failure_details_are_scoped_and_cleared_with_session_suite_regular() {
     let mut h = Scenario::new("public-failure-details")
         .account("a", Seed::new().remote_file("file.bin", b"remote bytes"))

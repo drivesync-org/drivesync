@@ -99,8 +99,7 @@ fault counts, not timing. Debounce and the Engine's schedules are untouched.
 `Gate::held` reports when a matching request has reached a barrier; `arrivals` and `is_released` expose its
 arrival count and release state. `Hold` stops a request before provider effects, while `HoldAfterApply` stops
 its response after effects. Active gates are tracked separately from one-shot fault rules, so `clear_faults`
-releases even a gate whose rule has already been consumed; gate waits remain bounded by the scenario's global
-deadline.
+releases even a gate whose rule has already been consumed; gate waits use the same individual and global deadlines as condition waits.
 
 `DriveSim` assigns a monotonically increasing causal marker under its state lock when a remote mutation is
 committed and when a provider request enters the simulator. Each completed request retains its start marker;
@@ -119,7 +118,7 @@ and never notify the Engine. Provider outage recovery also retries on the Engine
 
 Convergence (`Harness::converged`) is the conjunction of: equal local and remote trees (content hashes), no
 unfinished operation in the Inventory, an idle worker, and the Engine's own published proof. The published proof is
-never trusted alone (see [F1 and F3 diagnostics](ENGINE_HARNESS_DIAGNOSTICS.md#named-regressions-and-investigations)). `converge_data` waits for the invariants only, for scenarios about the data outcome.
+never trusted alone (see [F1 and F3 diagnostics](ENGINE_HARNESS_DIAGNOSTICS.md#named-regressions-and-investigations)). `converge_data` explicitly requires material equality, no unfinished Inventory operation and the complete invariant audit from one fenced observation, without requiring a published convergence proof.
 
 ## Invariants (`invariants::check`)
 
@@ -149,8 +148,32 @@ creates and local inodes for post-convergence idempotence checks; it does not co
 work. Public activity/status subscriptions may coalesce intermediate states, so they are evidence for absence
 checks and diagnostics, not a complete operation history.
 
-Local and remote trees, Inventory and private files cannot be snapshotted atomically. `check` records the start
-time, reads them, performs the comparisons, then reads them again and records the finish time. If any snapshot
-changed, it reports `observation-raced` and which views changed; violations from the first observation are
-retained. This detects instability without claiming global atomicity. A later clean observation therefore cannot
-erase a violation already recorded.
+Local and remote trees, Inventory and private files cannot be snapshotted atomically. The shared audit captures
+read-only Inventory, local bytes and identities, immutable provider metadata, private artifacts, status,
+publication revisions and direct Orchestrator activity. Every invariant and convergence predicate uses this
+same evidence, including placeholder/native projection. Recollection fences the complete audit; changes in
+material evidence, local timestamps (including ctime), publication or activity revisions prevent success.
+Initial violations survive a raced or unavailable recollection and remain in diagnostics. Boundary agreement
+is a temporal fence, not a globally atomic transaction or proof against every possible external filesystem ABA.
+Unavailable filesystem or SQLite reads never become an empty tree or Inventory.
+
+Functional async scenarios use a one-worker multithread Tokio runtime so `block_in_place` can hand synchronous
+condition evaluation and SQLite observations off the async worker. This changes neither libtest parallelism nor
+Engine operation limits. Paused-clock infrastructure tests retain their current-thread runtime. Audit SQLite
+reads do not wait for a lock; explicit assertion/diagnostic reads retain the bounded 100 ms busy budget outside
+the worker. Native process supervision remains the hard bound for synchronous I/O that cannot be preempted.
+Condition waits check both deadlines before and after evaluation, yield cooperatively, and prioritize timeout
+notification. Gates register all observers before checking arrival and wake every observer.
+
+`settle` requires inactive, coherent observations on both sides of a causally subsequent provider cycle and
+compares full durable/material state and published blockers. It waits for processing to finish before requesting
+another cycle, uses one finite settling budget, and does not equate a provider response with completed analysis.
+Explicitly tracked, unbound Inventory ambiguity retains conflict attention without attempting to record an
+unbindable conflict. Ordinary anonymous and identified conflicts remain protected. Tracked ambiguity can retire only after both complete normalized rounds cover the effect epoch and prove that its path has
+no candidate or owner; identified conflicts and recovery evidence remain durable. Path-only observations
+cannot replace an already published durable conflict owner or reset its age.
+
+The simulator listener is owned by external simulator/request handles, never by its own accept thread.
+Dropping the final handle closes a private control socket, wakes the listener through `poll` and joins it.
+Requests remain concurrently admitted without a polling cadence; socket I/O uses the condition budget.
+This releases each scenario's listener and retained remote world before the surrounding test process exits.

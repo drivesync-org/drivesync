@@ -185,14 +185,14 @@ async fn replay(trace: Vec<Action>, workers: usize) {
 
 /// A failing seed is replayed after chunk deletion. Only failures are retained;
 /// the result is a smaller reproducible witness, not a claim of global minimality.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn seeded_tree_actions_match_independent_reference_suite_extended() {
     super::super::run_isolated_trash_test(
         concat!(
             module_path!(),
             "::seeded_tree_actions_match_independent_reference_suite_extended"
         ),
-        tokio::task::LocalSet::new().run_until(campaign()),
+        campaign(),
     )
     .await;
 }
@@ -200,10 +200,7 @@ async fn campaign() {
     for workers in [1, 2, 4] {
         for seed in [1, 0xdecafbad] {
             let mut trace = actions(seed, 24);
-            if tokio::task::spawn_local(replay(trace.clone(), workers))
-                .await
-                .is_ok()
-            {
+            if tokio::spawn(replay(trace.clone(), workers)).await.is_ok() {
                 continue;
             }
             let mut attempts = 0;
@@ -214,7 +211,7 @@ async fn campaign() {
                     attempts += 1;
                     let mut candidate = trace.clone();
                     candidate.drain(start..start + chunk);
-                    if tokio::task::spawn_local(replay(candidate.clone(), workers))
+                    if tokio::spawn(replay(candidate.clone(), workers))
                         .await
                         .is_err()
                     {

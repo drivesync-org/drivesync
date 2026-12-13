@@ -6,14 +6,35 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Content digests keyed by path, size, mtime and inode, so unchanged files are hashed once.
-type DigestCache = HashMap<(PathBuf, u64, i64, u64), String>;
+/// Content digests keyed by path, size, mtime, inode, ctime and device; unchanged files hash once.
+type DigestCache = HashMap<(PathBuf, u64, i64, u64, i64, u64), String>;
 
 /// A synchronized local root inside the harness' private temporary directory.
 #[derive(Clone)]
 pub(crate) struct Local {
     pub root: PathBuf,
     digests: std::sync::Arc<std::sync::Mutex<DigestCache>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FileStamp {
+    size: u64,
+    modified_ns: i128,
+    changed_ns: i128,
+}
+fn stamp(metadata: &std::fs::Metadata) -> FileStamp {
+    FileStamp {
+        size: metadata.len(),
+        modified_ns: i128::from(metadata.mtime()) * 1_000_000_000
+            + i128::from(metadata.mtime_nsec()),
+        changed_ns: i128::from(metadata.ctime()) * 1_000_000_000
+            + i128::from(metadata.ctime_nsec()),
+    }
+}
+pub(crate) struct LocalObservation {
+    pub tree: Vec<Entry>,
+    pub identities: std::collections::BTreeMap<String, crate::models::LocalIdentity>,
+    pub stamps: std::collections::BTreeMap<String, FileStamp>,
 }
 
 /// A private filesystem entry observed with the metadata needed to classify recovery staging.
@@ -124,73 +145,76 @@ impl Local {
         std::fs::read(self.path(rel)).unwrap()
     }
     pub fn exists(&self, rel: &str) -> bool {
-        self.path(rel).symlink_metadata().is_ok()
+        match self.path(rel).symlink_metadata() {
+            Ok(_) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => panic!("cannot observe local existence for {rel}: {error}"),
+        }
     }
     /// Inode of an existing entry, to prove that a rename or move preserved identity.
     pub fn inode(&self, rel: &str) -> u64 {
         use std::os::unix::fs::MetadataExt;
         std::fs::metadata(self.path(rel)).unwrap().ino()
     }
-    pub fn identity(&self, rel: &str) -> crate::models::LocalIdentity {
-        let metadata = std::fs::symlink_metadata(self.path(rel)).unwrap();
-        crate::models::LocalIdentity {
-            device_id: metadata.dev(),
-            inode: metadata.ino(),
-            mount_id: None,
-            birth_ns: crate::models::birth_ns(&metadata),
-        }
-    }
     /// User-visible tree rendered like the remote one; Engine bookkeeping is excluded.
     pub fn tree(&self) -> Vec<Entry> {
-        let mut out = Vec::new();
-        walk(self, &self.root, "", &mut out);
-        out.sort();
-        out
+        self.observation().expect("read complete local tree").tree
     }
-    /// Names of Engine bookkeeping entries currently present inside the root.
-    pub fn private_entries(&self) -> Vec<PrivateEntry> {
+    pub fn observation(&self) -> std::io::Result<LocalObservation> {
+        let mut observed = LocalObservation {
+            tree: Vec::new(),
+            identities: std::collections::BTreeMap::new(),
+            stamps: std::collections::BTreeMap::new(),
+        };
+        walk(self, &self.root, "", &mut observed)?;
+        observed.tree.sort();
+        Ok(observed)
+    }
+    /// Complete private-artifact evidence; unavailable reads cannot prove absence.
+    pub fn try_private_entries(&self) -> std::io::Result<Vec<PrivateEntry>> {
         let mut entries = Vec::new();
-        collect_private(self, &self.root, &mut entries);
+        collect_private(self, &self.root, &mut entries)?;
         entries.sort_by(|a, b| a.path.cmp(&b.path));
-        entries
+        Ok(entries)
     }
 }
 
-fn collect_private(local: &Local, directory: &Path, out: &mut Vec<PrivateEntry>) {
-    let Ok(entries) = std::fs::read_dir(directory) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
+fn collect_private(
+    local: &Local,
+    directory: &Path,
+    out: &mut Vec<PrivateEntry>,
+) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(directory)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
         let path = entry.path();
         let relative = path
             .strip_prefix(&local.root)
             .unwrap_or(&path)
             .to_path_buf();
         if private(&entry.file_name()) {
-            let Ok(metadata) = std::fs::symlink_metadata(&path) else {
-                continue;
-            };
+            let metadata = std::fs::symlink_metadata(&path)?;
             let checksum = if file_type.is_file() && !file_type.is_symlink() {
                 let key = (
                     path.clone(),
                     metadata.len(),
                     metadata.mtime_nsec() + metadata.mtime() * 1_000_000_000,
                     metadata.ino(),
+                    metadata.ctime_nsec() + metadata.ctime() * 1_000_000_000,
+                    metadata.dev(),
                 );
                 let cached = local.digests.lock().unwrap().get(&key).cloned();
-                cached
-                    .or_else(|| {
-                        let digest = sha256_hex(&std::fs::read(&path).ok()?);
-                        local.digests.lock().unwrap().insert(key, digest.clone());
-                        Some(digest)
-                    })
-                    .map(|value| crate::models::Checksum {
-                        algorithm: "sha256".into(),
-                        value,
-                    })
+                let value = if let Some(cached) = cached {
+                    cached
+                } else {
+                    let digest = sha256_hex(&std::fs::read(&path)?);
+                    local.digests.lock().unwrap().insert(key, digest.clone());
+                    digest
+                };
+                Some(crate::models::Checksum {
+                    algorithm: "sha256".into(),
+                    value,
+                })
             } else {
                 None
             };
@@ -211,16 +235,24 @@ fn collect_private(local: &Local, directory: &Path, out: &mut Vec<PrivateEntry>)
             continue;
         }
         if file_type.is_dir() {
-            collect_private(local, &path, out);
+            collect_private(local, &path, out)?;
         }
     }
+    Ok(())
 }
 
-fn walk(local: &Local, directory: &Path, prefix: &str, out: &mut Vec<Entry>) {
-    let Ok(entries) = std::fs::read_dir(directory) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
+fn walk(
+    local: &Local,
+    directory: &Path,
+    prefix: &str,
+    observed: &mut LocalObservation,
+) -> std::io::Result<()> {
+    observed.stamps.insert(
+        prefix.to_owned(),
+        stamp(&std::fs::symlink_metadata(directory)?),
+    );
+    for entry in std::fs::read_dir(directory)? {
+        let entry = entry?;
         if private(&entry.file_name()) {
             continue;
         }
@@ -230,32 +262,45 @@ fn walk(local: &Local, directory: &Path, prefix: &str, out: &mut Vec<Entry>) {
         } else {
             format!("{prefix}/{name}")
         };
-        let Ok(kind) = entry.file_type() else {
-            continue;
-        };
+        let kind = entry.file_type()?;
+        let metadata = entry.metadata()?;
+        observed.stamps.insert(path.clone(), stamp(&metadata));
+        observed.identities.insert(
+            path.clone(),
+            crate::models::LocalIdentity {
+                device_id: metadata.dev(),
+                inode: metadata.ino(),
+                mount_id: None,
+                birth_ns: crate::models::birth_ns(&metadata),
+            },
+        );
         if kind.is_dir() {
-            out.push(Entry {
+            observed.tree.push(Entry {
                 path: path.clone(),
                 directory: true,
                 sha256: None,
                 size: None,
             });
-            walk(local, &entry.path(), &path, out);
+            walk(local, &entry.path(), &path, observed)?;
         } else if kind.is_file() {
-            let Ok(meta) = entry.metadata() else { continue };
+            let meta = metadata;
             let key = (
                 entry.path(),
                 meta.len(),
                 meta.mtime_nsec() + meta.mtime() * 1_000_000_000,
                 meta.ino(),
+                meta.ctime_nsec() + meta.ctime() * 1_000_000_000,
+                meta.dev(),
             );
             let cached = local.digests.lock().unwrap().get(&key).cloned();
-            let sha = cached.unwrap_or_else(|| {
-                let digest = sha256_hex(&std::fs::read(entry.path()).unwrap_or_default());
+            let sha = if let Some(cached) = cached {
+                cached
+            } else {
+                let digest = sha256_hex(&std::fs::read(entry.path())?);
                 local.digests.lock().unwrap().insert(key, digest.clone());
                 digest
-            });
-            out.push(Entry {
+            };
+            observed.tree.push(Entry {
                 path,
                 directory: false,
                 sha256: Some(sha),
@@ -263,4 +308,5 @@ fn walk(local: &Local, directory: &Path, prefix: &str, out: &mut Vec<Entry>) {
             });
         }
     }
+    Ok(())
 }

@@ -9,6 +9,7 @@
 pub(crate) mod drive;
 mod invariants;
 mod local;
+mod observation;
 mod report;
 #[cfg(test)]
 mod scenarios;
@@ -23,6 +24,7 @@ use drive::{DriveSim, Entry, Remote};
 pub(crate) use drive::{Endpoint, Fault, Gate};
 pub(crate) use invariants::Violation;
 pub(crate) use local::Local;
+use std::os::unix::process::CommandExt;
 use std::{
     future::Future,
     os::unix::ffi::OsStrExt,
@@ -239,38 +241,45 @@ pub(crate) async fn run_isolated_trash_test(
         test_name,
         "child initialization; completion not yet observed",
     );
-    let mut child = Command::new(std::env::current_exe().expect("test executable path"))
-        .arg("--include-ignored")
-        .arg("--exact")
-        .arg(filter)
-        .arg("--format=terse")
-        .env(CHILD, "1")
-        .env("XDG_DATA_HOME", &data_home)
-        .env("HOME", &home)
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap_or_else(|error| {
-            child_diagnostic(
-                &environment,
-                test_name,
-                &format!("Harness infrastructure: child spawn failed: {error}"),
-            );
-            panic!(
-                "isolated scenario spawn failed: {error}; diagnostics: {}",
-                environment.display()
-            );
-        });
-    let output = capture_child_output(&mut child);
-    let status = supervise_child(&mut child, tokio::time::Instant::now() + SCENARIO_TIMEOUT)
-        .await
-        .unwrap_or_else(|reason| {
-            child_diagnostic(&environment, test_name, &reason);
-            panic!(
-                "isolated scenario {test_name}: {reason}; diagnostics retained at {}",
-                environment.display()
-            )
-        });
-    let output = output.join().expect("test output reader completes");
+    let mut child = OwnedChild(
+        Command::new(std::env::current_exe().expect("test executable path"))
+            .arg("--include-ignored")
+            .arg("--exact")
+            .arg(filter)
+            .arg("--format=terse")
+            .env(CHILD, "1")
+            .env("XDG_DATA_HOME", &data_home)
+            .env("HOME", &home)
+            .env("TMPDIR", &environment)
+            .process_group(0)
+            .stdout(child_log(&environment))
+            .stderr(child_log(&environment))
+            .spawn()
+            .unwrap_or_else(|error| {
+                child_diagnostic(
+                    &environment,
+                    test_name,
+                    &format!("Harness infrastructure: child spawn failed: {error}"),
+                );
+                panic!(
+                    "isolated scenario spawn failed: {error}; diagnostics: {}",
+                    environment.display()
+                );
+            }),
+    );
+    let status = supervise_child(
+        &mut child,
+        tokio::time::Instant::now() + SCENARIO_TIMEOUT + SHUTDOWN_TIMEOUT,
+    )
+    .await
+    .unwrap_or_else(|reason| {
+        child_diagnostic(&environment, test_name, &reason);
+        panic!(
+            "isolated scenario {test_name}: {reason}; diagnostics retained at {}",
+            environment.display()
+        )
+    });
+    let output = std::fs::read_to_string(environment.join("child.log")).expect("read child output");
     if !status.success() || !output.contains("test result: ok. 1 passed; 0 failed") {
         child_diagnostic(
             &environment,
@@ -319,7 +328,7 @@ pub(crate) async fn run_parallel_isolated_trash_tests(test_name: &'static str) {
             "parallel child initialization; completion not yet observed",
         );
         environments.push(environment);
-        children.push(
+        children.push(OwnedChild(
             Command::new(&executable)
                 .arg("--include-ignored")
                 .arg("--exact")
@@ -328,23 +337,19 @@ pub(crate) async fn run_parallel_isolated_trash_tests(test_name: &'static str) {
                 .env(CHILD, "1")
                 .env("XDG_DATA_HOME", data_home)
                 .env("HOME", home)
-                .stdout(std::process::Stdio::piped())
+                .env("TMPDIR", environments.last().unwrap())
+                .process_group(0)
+                .stdout(child_log(environments.last().unwrap()))
+                .stderr(child_log(environments.last().unwrap()))
                 .spawn()
                 .expect("parallel trash scenario starts"),
-        );
+        ));
     }
-    let mut children: Vec<_> = children
-        .into_iter()
-        .map(|mut child| {
-            let output = capture_child_output(&mut child);
-            (child, output)
-        })
-        .collect();
-    let deadline = tokio::time::Instant::now() + SCENARIO_TIMEOUT;
+    let deadline = tokio::time::Instant::now() + SCENARIO_TIMEOUT + SHUTDOWN_TIMEOUT;
     loop {
         let mut all_done = true;
         let mut failed = false;
-        for (child, _) in &mut children {
+        for child in &mut children {
             match child.try_wait() {
                 Ok(Some(status)) => failed |= !status.success(),
                 Ok(None) => all_done = false,
@@ -355,7 +360,7 @@ pub(crate) async fn run_parallel_isolated_trash_tests(test_name: &'static str) {
             for environment in &environments {
                 child_diagnostic(environment, test_name, "Harness infrastructure: parallel child failed or group deadline expired; children killed and reaped");
             }
-            for (child, _) in &mut children {
+            for child in &mut children {
                 let _ = child.kill();
                 let _ = child.wait();
             }
@@ -369,13 +374,14 @@ pub(crate) async fn run_parallel_isolated_trash_tests(test_name: &'static str) {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    for ((mut child, output), environment) in children.into_iter().zip(environments) {
+    for (mut child, environment) in children.into_iter().zip(environments) {
         let status = child
             .try_wait()
             .expect("child status is available")
             .expect("child completed");
         if status.success() {
-            let output = output.join().expect("test output reader completes");
+            let output =
+                std::fs::read_to_string(environment.join("child.log")).expect("read child output");
             assert_child_ran_test(&output, test_name);
             std::fs::remove_dir_all(environment).expect("successful trash fixture is removed");
         } else {
@@ -402,14 +408,35 @@ fn assert_child_ran_test(output: &str, test_name: &str) {
     );
 }
 
-fn capture_child_output(child: &mut std::process::Child) -> std::thread::JoinHandle<String> {
-    let mut stdout = child.stdout.take().expect("child stdout is piped");
-    std::thread::spawn(move || {
-        use std::io::Read;
-        let mut output = String::new();
-        let _ = stdout.read_to_string(&mut output);
-        output
-    })
+/// The private process group is retired on every exit path, including panic and cancellation.
+struct OwnedChild(std::process::Child);
+impl std::ops::Deref for OwnedChild {
+    type Target = std::process::Child;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for OwnedChild {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+impl Drop for OwnedChild {
+    fn drop(&mut self) {
+        // The group was created by this child and is never the caller's process group.
+        unsafe {
+            libc::kill(-(self.0.id() as i32), libc::SIGKILL);
+        }
+        let _ = self.0.wait();
+    }
+}
+fn child_log(directory: &std::path::Path) -> std::process::Stdio {
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(directory.join("child.log"))
+        .expect("incremental child stdout/stderr log")
+        .into()
 }
 
 async fn supervise_child(
@@ -975,39 +1002,59 @@ impl Harness {
     /// Waits for a scripted provider gate without outliving this scenario's deadline.
     pub async fn wait_gate(&self, gate: &Gate) {
         self.stage("waiting for provider Gate");
-        tokio::time::timeout_at(self.deadline, gate.held())
+        let deadline = self.deadline.min(tokio::time::Instant::now() + TIMEOUT);
+        if tokio::time::Instant::now() >= deadline {
+            self.fail("scenario deadline expired before provider Gate wait");
+        }
+        tokio::time::timeout_at(deadline, gate.held())
             .await
-            .unwrap_or_else(|_| {
-                self.fail("global scenario deadline expired waiting for provider Gate")
-            });
+            .unwrap_or_else(|_| self.fail("condition deadline expired waiting for provider Gate"));
+        if tokio::time::Instant::now() >= deadline {
+            self.fail("condition deadline expired during provider Gate wait");
+        }
     }
     pub async fn try_wait(
         &self,
         what: &str,
-        condition: &mut dyn FnMut(&Self) -> bool,
+        condition: &mut impl FnMut(&Self) -> bool,
     ) -> Result<(), String> {
         let mut provider = self.sim.activity();
         let mut published = self.trace.changes();
         let deadline = self.deadline.min(tokio::time::Instant::now() + TIMEOUT);
         loop {
-            if tokio::time::Instant::now() >= self.deadline {
+            if tokio::time::Instant::now() >= deadline {
+                let kind = if tokio::time::Instant::now() >= self.deadline {
+                    "global scenario deadline"
+                } else {
+                    "individual condition timeout"
+                };
                 return Err(format!(
-                    "global scenario deadline expired while waiting for: {what}; scenario limit {:?}, elapsed {:?}",
+                    "{kind} expired while waiting for: {what}; scenario limit {:?}, elapsed {:?}",
                     self.limit,
                     self.limit.saturating_sub(self.remaining())
                 ));
             }
-            if condition(self) {
+            let satisfied = observation::blocking(|| condition(self));
+            if tokio::time::Instant::now() >= deadline {
+                return Err(format!(
+                    "condition deadline expired while evaluating: {what}"
+                ));
+            }
+            if satisfied {
                 return Ok(());
             }
+            // Ready watch notifications must not monopolize an outer deadline or another task.
+            tokio::task::yield_now().await;
             tokio::select! {
-                _ = provider.changed() => {}
-                _ = published.changed() => {}
-                _ = tokio::time::sleep(HEARTBEAT) => {}
+                biased;
                 _ = tokio::time::sleep_until(deadline) => {
                     let kind = if tokio::time::Instant::now() >= self.deadline { "global scenario deadline" } else { "individual condition timeout" };
                     return Err(format!("{kind} expired while waiting for: {what}; scenario limit {:?}, elapsed {:?}", self.limit, self.limit.saturating_sub(self.remaining())));
                 }
+                _ = provider.changed() => {}
+                _ = published.changed() => {}
+                _ = tokio::time::sleep(HEARTBEAT) => {}
+
             }
         }
     }
@@ -1015,95 +1062,54 @@ impl Harness {
     /// True when the real trees agree and the Inventory holds no unfinished operation.
     /// Independent of anything the Engine publishes.
     pub fn data_converged(&self, label: &str) -> bool {
-        self.observe_inventory(label)
-            .is_ok_and(|inventory| self.data_converged_with(label, &inventory))
+        observation::blocking(|| self.audit(label).is_ok_and(|a| a.data_converged()))
     }
 
-    fn data_converged_with(
-        &self,
-        label: &str,
-        inventory: &[crate::inventory::models::InventorySnapshot],
-    ) -> bool {
-        let acct = self.acct(label);
-        acct.local.tree() == self.projected_remote_tree(label, inventory)
-            && inventory
-                .iter()
-                .all(|item| invariants::unfinished(item).is_none())
-    }
-
-    /// `data_converged`, with an idle worker and a current convergence proof published by the Engine.
-    ///
-    /// The published proof alone is not trusted: whenever it claims convergence while the
-    /// Inventory still records unfinished work, the discrepancy is kept as a finding.
+    /// Material convergence, invariant integrity and a stable published proof with no active work.
     pub fn converged(&self, label: &str) -> bool {
-        let acct = self.acct(label);
-        let Ok(inventory) = self.observe_inventory(label) else {
-            return false;
-        };
-        let data = self.data_converged_with(label, &inventory);
-        let Some(view) = self.engine.account_synchronization_view(&acct.account.id) else {
-            return false;
-        };
-        let Some(root) = &view.root else { return false };
-        let published = root.audit.as_ref().is_some_and(|a| {
-            a.current
-                && a.complete
-                && a.coverage_complete
-                && a.unconfirmed_operations == 0
-                && a.unresolved_conflicts == 0
-        }) && root.state.convergence == Convergence::Confirmed
-            && root.pending.is_empty();
-        let idle = self
-            .status(label)
-            .is_some_and(|s| s.state == SynchronizationState::Idle);
-        if published && !data && acct.local.tree() == acct.remote.tree(&acct.remote_root) {
-            let unfinished: Vec<_> = inventory
-                .iter()
-                .filter_map(|item| {
-                    invariants::unfinished(item)
-                        .map(|op| format!("{:?}:{:?} {:?}", op.action, op.state, item.local_path))
-                })
-                .collect();
-            self.trace.finding(format!(
-                "[{label}] published Confirmed convergence with equal trees while work was unfinished: operations={unfinished:?}"
-            ));
-        }
-        published && data && idle
+        observation::blocking(|| self.audit(label).is_ok_and(|a| a.converged()))
     }
 
-    /// Everything that must stop changing for an account to count as at rest.
-    fn signature(&self, label: &str) -> String {
-        let acct = self.acct(label);
-        let revisions: Vec<_> = self
-            .inventory(label)
-            .iter()
-            .map(|i| (i.revision, i.pending_operations.len()))
-            .collect();
-        let status = self
-            .status(label)
-            .map(|s| (s.state, s.issue.map(|i| i.kind), s.pending.is_some()));
-        format!(
-            "{:?}|{:?}|{revisions:?}|{status:?}",
-            acct.local.tree(),
-            acct.remote.tree(&acct.remote_root)
-        )
-    }
-
-    /// Waits until the account is at rest, whether converged or deliberately blocked: the worker
-    /// is not running and a full monitoring cycle changes neither trees, Inventory nor status.
+    /// Waits for two coherent, inactive observations across a causally subsequent provider cycle.
+    /// A blocked account may settle without being converged.
     pub async fn settle(&self, label: &str) {
         self.stage(format!("settling account {label}"));
-        let mut previous = None;
-        loop {
-            self.observe_cycles(label, 1).await;
-            let running = self
-                .status(label)
-                .is_none_or(|s| s.state == SynchronizationState::Running);
-            let now = self.signature(label);
-            if !running && previous.as_ref() == Some(&now) {
-                return;
+        let deadline = self.deadline.min(tokio::time::Instant::now() + TIMEOUT);
+        let settled = tokio::time::timeout_at(deadline, async {
+            let mut previous = None;
+            loop {
+                if tokio::time::Instant::now() >= deadline {
+                    return false;
+                }
+                self.observe_cycles(label, 1).await;
+                let mut current = None;
+                self.wait_until("coherent inactive observation after monitoring", |h| {
+                    if let Ok(audit) = h.audit(label) {
+                        if audit.observation.inactive()
+                            && !audit
+                                .violations
+                                .iter()
+                                .any(|v| v.invariant == "observation-raced")
+                        {
+                            current = Some(audit.observation.rest_signature());
+                            return true;
+                        }
+                    }
+                    false
+                })
+                .await;
+                if tokio::time::Instant::now() >= deadline {
+                    return false;
+                }
+                if previous == current {
+                    return true;
+                }
+                previous = current;
             }
-            previous = Some(now);
+        })
+        .await;
+        if !matches!(settled, Ok(true)) {
+            self.fail(&format!("timeout settling account {label}"));
         }
     }
 
@@ -1147,18 +1153,17 @@ impl Harness {
         self.refresh(label).await;
         let label = label.to_owned();
         self.wait_until(&format!("convergence of account {label}"), |h| {
-            h.converged(&label) && h.violations(&label).is_empty()
+            h.converged(&label)
         })
         .await;
     }
-    /// Waits until every invariant holds, without requiring the Engine's published proof. For
-    /// scenarios whose subject is the data outcome. Inventory facts such as child paths after a
-    /// directory rename settle after the trees do, so the invariants are awaited, not sampled.
+    /// Waits for material equality, no unfinished work and every invariant in one coherent audit,
+    /// without requiring the Engine's published convergence proof.
     pub async fn converge_data(&self, label: &str) {
         self.refresh(label).await;
         let label = label.to_owned();
         self.wait_until(&format!("invariants of account {label} to hold"), |h| {
-            h.violations(&label).is_empty()
+            h.data_converged(&label)
         })
         .await;
     }
@@ -1192,7 +1197,7 @@ impl Harness {
         )
         .await;
         self.wait_until(&format!("autonomous convergence of account {label}"), |h| {
-            h.converged(&label) && h.violations(&label).is_empty()
+            h.converged(&label)
         })
         .await;
     }
@@ -1202,15 +1207,18 @@ impl Harness {
         }
     }
 
-    /// Checks the invariant set and fails with a report if any is violated.
-    pub fn verify(&self, label: &str) {
-        let violations = self.violations(label);
-        if !violations.is_empty() {
-            self.fail(&format!("invariants violated for {label}: {violations:?}"));
-        }
-    }
     pub fn violations(&self, label: &str) -> Vec<Violation> {
-        invariants::check(self, label)
+        observation::blocking(|| match self.audit(label) {
+            Ok(audit) => audit.violations,
+            Err(error) => vec![Violation {
+                invariant: if error.contains("Inventory") {
+                    "inventory-observation-unavailable"
+                } else {
+                    "observation-unavailable"
+                },
+                detail: error,
+            }],
+        })
     }
 
     /// Reads the account's persisted Inventory without going through the production open path,
@@ -1226,7 +1234,7 @@ impl Harness {
         &self,
         label: &str,
     ) -> Result<Vec<crate::inventory::models::InventorySnapshot>, String> {
-        let observed = self.try_inventory(label);
+        let observed = observation::blocking(|| self.read_inventory(label, Duration::ZERO));
         if let Err(error) = &observed {
             self.trace.finding(format!(
                 "[{label}] Inventory observation unavailable: {error}"
@@ -1239,6 +1247,14 @@ impl Harness {
         &self,
         label: &str,
     ) -> Result<Vec<crate::inventory::models::InventorySnapshot>, String> {
+        observation::blocking(|| self.read_inventory(label, Duration::from_millis(100)))
+    }
+
+    fn read_inventory(
+        &self,
+        label: &str,
+        busy: Duration,
+    ) -> Result<Vec<crate::inventory::models::InventorySnapshot>, String> {
         use sha2::{Digest, Sha256};
         let acct = self.acct(label);
         let scope = synchronization::root_id(&acct.request());
@@ -1249,7 +1265,7 @@ impl Harness {
                 &path,
                 rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
             )?;
-            connection.busy_timeout(Duration::from_millis(100))?;
+            connection.busy_timeout(busy)?;
             let mut statement = connection.prepare("SELECT snapshot_json FROM inventory_items WHERE account_id = ?1 AND sync_root_id = ?2 ORDER BY record_id")?;
             let rows = statement
                 .query_map(rusqlite::params![acct.account.id.0, scope.0], |row| {
@@ -1261,7 +1277,7 @@ impl Harness {
             }
             Ok(snapshots)
         };
-        read().map_err(|error| format!("{}: {error}", path.display()))
+        read().map_err(|error| format!("Inventory {}: {error}", path.display()))
     }
 
     pub fn status(&self, label: &str) -> Option<crate::SynchronizationStatus> {
@@ -1346,22 +1362,18 @@ impl Harness {
     /// Each cycle is requested through the Engine's own refresh path.
     pub async fn observe_cycles(&self, label: &str, count: usize) {
         self.stage(format!("observing {count} monitoring cycles for {label}"));
-        let progress = |h: &Self| {
-            let subject = &h.acct(label).subject;
-            h.sim
-                .log()
-                .iter()
-                .filter(|l| {
+        for _ in 0..count {
+            let marker = self.sim.causal_marker();
+            self.refresh(label).await;
+            self.wait_until("a causally subsequent monitoring cycle", |h| {
+                let subject = &h.acct(label).subject;
+                h.sim.log().iter().any(|l| {
                     l.subject.as_deref() == Some(subject)
+                        && l.started_causal > marker
                         && (l.endpoint == Endpoint::Changes || l.status >= 500 || l.fault.is_some())
                 })
-                .count()
-        };
-        for _ in 0..count {
-            let seen = progress(self);
-            self.refresh(label).await;
-            self.wait_until("a monitoring cycle", |h| progress(h) > seen)
-                .await;
+            })
+            .await;
         }
     }
 
@@ -1543,29 +1555,35 @@ pub(super) async fn download_cursor_contract() {
         .orchestrator
         .clone();
     let mut updates = worker.subscribe_snapshots();
-    let confirmed = tokio::time::timeout(std::time::Duration::from_secs(3), async {
-        let mut snapshot = updates.latest();
-        loop {
-            if snapshot.queued_commands == Some(0)
-                && snapshot
-                    .audit
-                    .as_ref()
-                    .is_some_and(|proof| proof.audit.initial_complete)
-            {
-                break snapshot;
+    let confirmed = tokio::time::timeout(
+        std::time::Duration::from_secs(3).min(h.remaining()),
+        async {
+            let mut snapshot = updates.latest();
+            loop {
+                if snapshot.queued_commands == Some(0)
+                    && snapshot
+                        .audit
+                        .as_ref()
+                        .is_some_and(|proof| proof.audit.initial_complete)
+                {
+                    break snapshot;
+                }
+                snapshot = updates.changed().await.unwrap();
             }
-            snapshot = updates.changed().await.unwrap();
-        }
-    })
+        },
+    )
     .await
     .expect("positive audit was not consolidated");
     assert_eq!(confirmed.audit.as_ref().unwrap().audit.converged_items, 1);
     let mut views = h.engine.subscribe_synchronization_view();
-    tokio::time::timeout(std::time::Duration::from_secs(3), async {
-        while views.current().state.convergence != crate::sync_view::Convergence::Confirmed {
-            views.changed().await.unwrap();
-        }
-    })
+    tokio::time::timeout(
+        std::time::Duration::from_secs(3).min(h.remaining()),
+        async {
+            while views.current().state.convergence != crate::sync_view::Convergence::Confirmed {
+                views.changed().await.unwrap();
+            }
+        },
+    )
     .await
     .expect("consumer did not receive the audited horizon");
     assert_eq!(
@@ -1625,10 +1643,11 @@ impl Harness {
         &self,
         label: &str,
         inventory: &[crate::inventory::models::InventorySnapshot],
+        remote: &drive::RemoteObservation,
     ) -> Vec<drive::Entry> {
         let acct = self.acct(label);
-        let mut tree = acct.remote.tree(&acct.remote_root);
-        let index = acct.remote.index(&acct.remote_root);
+        let mut tree = remote.tree(&acct.remote_root);
+        let index = remote.index(&acct.remote_root);
         for item in inventory.iter().filter(|item| {
             item.baseline.projection
                 == Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut)
@@ -1652,8 +1671,8 @@ impl Harness {
         // Native content has no local content digest. Independently assemble the exact wire
         // contract from simulator identity and test Inventory keys, not Analyzer decisions.
         for (path, id) in &index {
-            let mime = acct.remote.mime(id);
-            let Some(suffix) = native_suffix(&mime) else {
+            let mime = remote.mime(id);
+            let Some(suffix) = native_suffix(mime) else {
                 continue;
             };
             let Some(item) = inventory
@@ -1665,7 +1684,7 @@ impl Harness {
             let Some(entry) = tree.iter_mut().find(|entry| &entry.path == path) else {
                 continue;
             };
-            let bytes = expected_native_bytes(&item.identity, &mime);
+            let bytes = expected_native_bytes(&item.identity, mime);
             entry.path = format!("{path}.{suffix}");
             entry.size = Some(bytes.len() as u64);
             entry.sha256 = Some(drive::sha256_hex(&bytes));

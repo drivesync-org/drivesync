@@ -22,7 +22,7 @@ async fn assert_held(h: &Harness) {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn same_file_modified_on_both_sides_keeps_both_versions_suite_regular() {
     let h = Scenario::new("both-modified")
         .account("a", Seed::new().local_file("f.txt", b"base"))
@@ -44,7 +44,7 @@ async fn same_file_modified_on_both_sides_keeps_both_versions_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn local_trash_versus_remote_modification_keeps_the_remote_edit_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -78,7 +78,7 @@ async fn local_trash_versus_remote_modification_keeps_the_remote_edit_suite_regu
     .await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn local_modification_versus_remote_trash_keeps_the_local_edit_suite_regular() {
     let h = Scenario::new("modify-vs-trash")
         .account("a", Seed::new().local_file("f.txt", b"base"))
@@ -103,7 +103,7 @@ async fn local_modification_versus_remote_trash_keeps_the_local_edit_suite_regul
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn name_collision_between_new_items_keeps_both_after_convergence_suite_regular() {
     let h = Scenario::new("collision-later")
         .account("a", Seed::new().local_file("base.txt", b"base"))
@@ -127,7 +127,7 @@ async fn name_collision_between_new_items_keeps_both_after_convergence_suite_reg
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn name_collision_at_initial_synchronization_keeps_both_suite_regular() {
     let h = Scenario::new("collision-initial")
         .account(
@@ -145,7 +145,7 @@ async fn name_collision_at_initial_synchronization_keeps_both_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn duplicate_remote_names_are_renamed_and_projected_individually_suite_regular() {
     let h = Scenario::new("duplicates")
         .account(
@@ -200,7 +200,7 @@ async fn duplicate_remote_names_are_renamed_and_projected_individually_suite_reg
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn remote_duplicates_without_local_paths_converge_in_both_modes_suite_regular() {
     for mode in [Mode::Plain, Mode::OnDemand] {
         let h = Scenario::new("unprojected-duplicates")
@@ -237,7 +237,7 @@ async fn remote_duplicates_without_local_paths_converge_in_both_modes_suite_regu
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_duplicate_created_after_convergence_keeps_its_association_suite_regular() {
     let h = Scenario::new("duplicate-later")
         .account("a", Seed::new().remote_file("dup.txt", b"first"))
@@ -269,7 +269,7 @@ async fn a_duplicate_created_after_convergence_keeps_its_association_suite_regul
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn three_remote_duplicates_receive_distinct_sequential_suffixes_suite_regular() {
     let h = Scenario::new("three-remote-duplicates")
         .account(
@@ -312,7 +312,7 @@ async fn three_remote_duplicates_receive_distinct_sequential_suffixes_suite_regu
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn existing_suffixes_are_preserved_and_skipped_suite_regular() {
     let h = Scenario::new("duplicate-with-reserved-suffix")
         .account(
@@ -339,7 +339,7 @@ async fn existing_suffixes_are_preserved_and_skipped_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn identical_remote_contents_still_keep_both_remote_identities_suite_regular() {
     let h = Scenario::new("identical-duplicate-content")
         .account(
@@ -371,7 +371,7 @@ async fn identical_remote_contents_still_keep_both_remote_identities_suite_regul
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn local_directory_rename_and_remote_addition_inside_merge_suite_extended() {
     let h = Scenario::new("dir-rename-vs-add")
         .account("a", Seed::new().local_file("A/one.txt", b"1"))
@@ -393,7 +393,7 @@ async fn local_directory_rename_and_remote_addition_inside_merge_suite_extended(
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn remote_directory_rename_and_local_addition_inside_merge_suite_extended() {
     let h = Scenario::new("remote-dir-rename-vs-add")
         .account("a", Seed::new().local_file("A/one.txt", b"1"))
@@ -415,7 +415,7 @@ async fn remote_directory_rename_and_local_addition_inside_merge_suite_extended(
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn held_old_remote_snapshot_interleaves_with_local_addition_and_remote_rename_suite_extended()
 {
     let h = Scenario::new("held-old-snapshot-rename-add")
@@ -469,7 +469,7 @@ async fn held_old_remote_snapshot_interleaves_with_local_addition_and_remote_ren
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_directory_moved_to_different_parents_on_each_side_is_held_back_suite_extended() {
     let h = Scenario::new("dir-moves")
         .account(
@@ -497,7 +497,7 @@ async fn a_directory_moved_to_different_parents_on_each_side_is_held_back_suite_
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_local_edit_of_a_read_only_remote_file_is_kept_and_not_uploaded_suite_regular() {
     let h = Scenario::new("read-only")
         .account("a", Seed::new().remote_file("ro.txt", b"original"))
@@ -522,17 +522,29 @@ async fn a_local_edit_of_a_read_only_remote_file_is_kept_and_not_uploaded_suite_
 
 /// Hold old remote evidence while a local child is observed, then change its parent
 /// and reuse the old path for another identity. Missing paths never prove old effects.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn causal_rename_move_atomic_save_and_path_reuse_retire_only_obsolete_waits_suite_extended() {
-    causal_path_reuse(false).await;
+    causal_path_reuse(false, 1).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn demand_intake_during_ancestor_moves_retires_queued_obsolete_plans_suite_extended() {
-    causal_path_reuse(true).await;
+    causal_path_reuse(true, 2).await;
 }
 
-async fn causal_path_reuse(demand: bool) {
+macro_rules! causal_path_case {
+    ($name:ident, $demand:expr, $workers:expr) => {
+        #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+        async fn $name() {
+            causal_path_reuse($demand, $workers).await;
+        }
+    };
+}
+causal_path_case!(causal_path_reuse_workers_2_suite_extended, false, 2);
+causal_path_case!(causal_path_reuse_workers_4_suite_extended, false, 4);
+causal_path_case!(causal_path_reuse_demand_workers_4_suite_extended, true, 4);
+
+async fn causal_path_reuse(demand: bool, workers: usize) {
     let seed = Seed::new().local_file("A/one.txt", b"one").local_dir("T");
     let seed = if demand {
         seed.remote_file("demand.bin", b"demand")
@@ -540,7 +552,7 @@ async fn causal_path_reuse(demand: bool) {
         seed
     };
     let mut h = Scenario::new("f4-causal-path-reuse")
-        .concurrency(if demand { 2 } else { 1 })
+        .concurrency(workers)
         .account("a", seed)
         .launch(if demand { Mode::OnDemand } else { Mode::Plain })
         .await;
@@ -592,11 +604,14 @@ async fn causal_path_reuse(demand: bool) {
         })
         .await;
         gate.release();
-        let path = tokio::time::timeout(std::time::Duration::from_secs(30), request)
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
+        let path = tokio::time::timeout(
+            std::time::Duration::from_secs(30).min(h.remaining()),
+            request,
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
         assert_eq!(std::fs::read(path).unwrap(), b"demand");
     }
     h.converge_data("a").await;
@@ -621,7 +636,7 @@ async fn causal_path_reuse(demand: bool) {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn concurrent_ancestor_moves_are_held_before_creating_a_cycle_suite_regular() {
     for workers in [1, 2, 4] {
         let mut h = Scenario::new("ancestor-cycle")

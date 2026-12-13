@@ -5,7 +5,7 @@ use crate::{
 };
 
 async fn proposals(h: &Harness, label: &str, count: usize) -> Vec<DeletionRequest> {
-    tokio::time::timeout(Duration::from_secs(15), async {
+    tokio::time::timeout(Duration::from_secs(15).min(h.remaining()), async {
         loop {
             let entries = h
                 .engine
@@ -22,7 +22,7 @@ async fn proposals(h: &Harness, label: &str, count: usize) -> Vec<DeletionReques
     .expect("current deletion proposals")
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn configured_deletions_require_exact_account_consent_and_do_not_block_other_files_suite_regular(
 ) {
     super::super::run_isolated_trash_test(concat!(module_path!(), "::configured_deletions_require_exact_account_consent_and_do_not_block_other_files_suite_regular"), async {
@@ -50,7 +50,7 @@ async fn configured_deletions_require_exact_account_consent_and_do_not_block_oth
     }).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn declining_remote_deletion_restores_provider_copy_and_survives_restart_suite_regular() {
     let mut h = Scenario::new("declined-deletion")
         .account("a", Seed::new().remote_file("gone.txt", b"keep"))
@@ -86,7 +86,7 @@ async fn declining_remote_deletion_restores_provider_copy_and_survives_restart_s
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn local_trash_waits_for_yes_before_remote_effect_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -118,7 +118,7 @@ async fn local_trash_waits_for_yes_before_remote_effect_suite_regular() {
     .await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn one_way_accounts_copy_only_the_selected_source_suite_regular() {
     for direction in [Direction::DownloadOnly, Direction::UploadOnly] {
         let h = Scenario::new("one-way-policy")
@@ -159,7 +159,7 @@ async fn one_way_accounts_copy_only_the_selected_source_suite_regular() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn disabled_deletion_propagation_preserves_destination_without_consent_prompts_suite_regular()
 {
     let h = Scenario::new("deletions-disabled")
@@ -178,7 +178,7 @@ async fn disabled_deletion_propagation_preserves_destination_without_consent_pro
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn batch_consent_never_approves_an_undisplayed_deletion_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -233,7 +233,7 @@ async fn batch_consent_never_approves_an_undisplayed_deletion_suite_regular() {
     .await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn confirmed_scope_exit_still_requires_yes_and_respects_download_only_suite_regular() {
     for direction in [Direction::Bidirectional, Direction::DownloadOnly] {
         let h = Scenario::new("scope-exit-policy")
@@ -279,7 +279,7 @@ async fn confirmed_scope_exit_still_requires_yes_and_respects_download_only_suit
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn declining_local_tree_deletion_restores_ancestors_and_files_suite_regular() {
     let h = Scenario::new("refuse-local-tree")
         .with_timeout(std::time::Duration::from_secs(20))
@@ -324,7 +324,7 @@ async fn declining_local_tree_deletion_restores_ancestors_and_files_suite_regula
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn declining_remote_tree_deletion_restores_parent_and_explicitly_trashed_child_suite_regular()
 {
     let h = Scenario::new("refuse-remote-tree")
@@ -358,7 +358,7 @@ async fn declining_remote_tree_deletion_restores_parent_and_explicitly_trashed_c
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn declining_on_demand_tree_deletion_recreates_placeholders_without_downloading_suite_regular(
 ) {
     let h = Scenario::new("refuse-placeholders")
@@ -394,7 +394,7 @@ async fn declining_on_demand_tree_deletion_recreates_placeholders_without_downlo
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn declining_deletion_is_explicit_undo_even_with_one_way_sync_suite_regular() {
     for direction in [Direction::DownloadOnly, Direction::UploadOnly] {
         let h = Scenario::new("refuse-one-way")
@@ -441,7 +441,7 @@ async fn declining_deletion_is_explicit_undo_even_with_one_way_sync_suite_regula
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn declining_deletion_recovers_lost_untrash_response_without_replaying_effect_suite_extended()
 {
     let h = Scenario::new("refuse-lost-receipt")

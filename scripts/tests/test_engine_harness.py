@@ -5,7 +5,6 @@ import tempfile
 import sys
 import subprocess
 import io
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -70,19 +69,42 @@ class OutcomeTests(unittest.TestCase):
     def test_spawn_failure_is_infrastructure_failure(self):
         self.assertEqual(harness.outcome_for(101, True, "child spawn failed"), "infrastructure_failure")
 
+    def test_actual_native_supervisor_errors_are_infrastructure_failures(self):
+        for message in (
+            "isolated scenario spawn failed", "parallel trash scenario starts",
+            "read child output", "cannot inspect subprocess", "subprocess exceeded global limit",
+            "subprocess did not successfully execute exactly one requested test",
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(harness.outcome_for(101, True, message), "infrastructure_failure")
+
     def test_regular_failure_remains_a_failure(self):
         self.assertEqual(harness.outcome_for(101, True, "assertion failed"), "failed")
+
+
+class CompilationTests(unittest.TestCase):
+    def test_build_timeout_prevents_native_execution(self):
+        with patch.object(harness, "supervise", return_value=(-9, "partial build", True, 1.0)), \
+                patch.object(sys, "stderr", io.StringIO()):
+            status, binary, _ = harness.compile_binary("/unused")
+        self.assertEqual(status, 124)
+        self.assertIsNone(binary)
+
+    def test_duplicate_artifacts_are_rejected(self):
+        record = harness.json.dumps({"reason": "compiler-artifact", "executable": "/unused",
+                                     "target": {"name": "drivesync_engine"}})
+        with patch.object(harness, "supervise", return_value=(0, record + "\n" + record, False, 0.1)):
+            with self.assertRaises(RuntimeError):
+                harness.compile_binary("/unused")
 
 
 class SupervisionTests(unittest.TestCase):
     def test_external_timeout_is_explicit_in_json_and_shell_status(self):
         with tempfile.TemporaryDirectory() as directory:
             target = pathlib.Path(directory) / "result.json"
-            build = SimpleNamespace(returncode=0, stdout=harness.json.dumps({
-                "reason": "compiler-artifact", "executable": "/unused",
-                "target": {"name": "drivesync_engine"}}))
+
             with patch.object(sys, "argv", ["engine-harness", "regular", "--output", str(target)]), \
-                 patch.object(harness.subprocess, "run", return_value=build), \
+                 patch.object(harness, "compile_binary", return_value=(0, "/unused", 0.1)), \
                  patch.object(harness, "inventory", return_value={"regular": {"fixture"}}), \
                  patch.object(harness, "supervise", return_value=(-9, "partial output", True, 1.0)), \
                  patch.object(sys, "stdout", io.StringIO()):
@@ -94,11 +116,9 @@ class SupervisionTests(unittest.TestCase):
 
     def test_resolved_selection_runs_without_ignore_and_preserves_success(self):
         name = harness.PREFIX + "scenarios::known_issues::" + harness.REGRESSIONS["F4"]
-        build = SimpleNamespace(returncode=0, stdout=harness.json.dumps({
-            "reason": "compiler-artifact", "executable": "/unused",
-            "target": {"name": "drivesync_engine"}}))
+
         with patch.object(sys, "argv", ["engine-harness", "known", "F4"]), \
-             patch.object(harness.subprocess, "run", return_value=build), \
+             patch.object(harness, "compile_binary", return_value=(0, "/unused", 0.1)), \
              patch.object(harness, "inventory", return_value={"known": set(), "regressions": {name}}), \
              patch.object(harness, "supervise", return_value=(0, "test result: ok. 1 passed; 0 failed; 0 ignored", False, 1.0)) as run, \
              patch.object(sys, "stdout", io.StringIO()):
@@ -145,6 +165,23 @@ class SupervisionTests(unittest.TestCase):
         self.assertEqual(status, -9)
         self.assertIn("ready", output)
         self.assertLess(elapsed, 5)
+
+    def test_timeout_kills_descendant_in_its_own_process_group(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pidfile = pathlib.Path(directory) / "pid"
+            code = ("import subprocess,time,pathlib; "
+                    "p=subprocess.Popen(['sleep','60'],process_group=0); "
+                    f"pathlib.Path({str(pidfile)!r}).write_text(str(p.pid)); "
+                    "print('private group ready',flush=True); time.sleep(60)")
+            _, output, forced, _ = harness.supervise([sys.executable, "-c", code], 0.3)
+            self.assertTrue(forced)
+            self.assertIn("private group ready", output)
+            pid = int(pidfile.read_text())
+            try:
+                state = pathlib.Path(f"/proc/{pid}/stat").read_text().split()[2]
+            except FileNotFoundError:
+                state = None
+            self.assertIn(state, (None, "Z"))
 
     def test_timeout_preserves_output_and_kills_descendant(self):
         with tempfile.TemporaryDirectory() as directory:

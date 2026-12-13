@@ -10,6 +10,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     io::{Read, Write},
     net::{Shutdown, TcpListener, TcpStream},
+    os::{fd::AsRawFd, unix::net::UnixStream},
     sync::{Arc, Condvar, Mutex},
     time::Duration,
 };
@@ -150,7 +151,7 @@ impl Gate {
         let mut state = self.state.lock().unwrap();
         state.0 += 1;
         state.2.get_or_insert_with(std::time::Instant::now);
-        self.arrived.notify_one();
+        self.arrived.notify_waiters();
         while !state.1 {
             state = self.open.wait(state).unwrap();
         }
@@ -158,10 +159,13 @@ impl Gate {
     /// Completes once a request is held by the gate.
     pub async fn held(&self) {
         loop {
+            let arrived = self.arrived.notified();
+            tokio::pin!(arrived);
+            arrived.as_mut().enable();
             if self.state.lock().unwrap().0 > 0 {
                 return;
             }
-            self.arrived.notified().await;
+            arrived.await;
         }
     }
     pub fn release(&self) {
@@ -275,9 +279,27 @@ struct Inner {
     started: std::time::Instant,
 }
 
+/// Owns the listener lifetime without a strong reference from its own thread.
+struct ServerLifetime {
+    stop: Mutex<Option<UnixStream>>,
+    listener: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+impl Drop for ServerLifetime {
+    fn drop(&mut self) {
+        // Closing the control endpoint wakes poll immediately, including an idle listener.
+        self.stop.get_mut().unwrap().take();
+        if let Some(listener) = self.listener.get_mut().unwrap().take() {
+            if listener.thread().id() != std::thread::current().id() && listener.join().is_err() {
+                eprintln!("Harness infrastructure: simulator listener panicked");
+            }
+        }
+    }
+}
+
 /// Handle to the shared simulator. Cloning shares the same remote world.
 #[derive(Clone)]
 pub(crate) struct DriveSim {
+    server: Arc<ServerLifetime>,
     inner: Arc<Mutex<Inner>>,
     activity: Arc<tokio::sync::watch::Sender<u64>>,
     pub base: String,
@@ -288,11 +310,23 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 impl DriveSim {
+    pub fn causal_marker(&self) -> u64 {
+        self.inner.lock().unwrap().causal_seq
+    }
+
     pub fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
         let base = format!("http://{}", listener.local_addr().unwrap());
         let (activity, _) = tokio::sync::watch::channel(0);
+        let (stop, control) = UnixStream::pair().expect("simulator listener control channel");
+        listener
+            .set_nonblocking(true)
+            .expect("nonblocking simulator listener");
         let sim = Self {
+            server: Arc::new(ServerLifetime {
+                stop: Mutex::new(Some(stop)),
+                listener: Mutex::new(None),
+            }),
             inner: Arc::new(Mutex::new(Inner {
                 drives: BTreeMap::new(),
                 rules: Vec::new(),
@@ -308,14 +342,66 @@ impl DriveSim {
             activity: Arc::new(activity),
             base,
         };
-        let server = sim.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { return };
-                let server = server.clone();
+        let owner = Arc::downgrade(&sim.server);
+        let inner = sim.inner.clone();
+        let activity = sim.activity.clone();
+        let base = sim.base.clone();
+        let thread = std::thread::spawn(move || {
+            let mut descriptors = [
+                libc::pollfd {
+                    fd: listener.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                },
+                libc::pollfd {
+                    fd: control.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                },
+            ];
+            loop {
+                // Both connection admission and shutdown are observable OS events; no polling delay.
+                let ready = unsafe {
+                    libc::poll(
+                        descriptors.as_mut_ptr(),
+                        descriptors.len() as libc::nfds_t,
+                        -1,
+                    )
+                };
+                if ready < 0 {
+                    if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                        continue;
+                    }
+                    eprintln!("Harness infrastructure: simulator listener poll failed");
+                    return;
+                }
+                if descriptors[1].revents != 0 {
+                    return;
+                }
+                if descriptors[0].revents & libc::POLLIN == 0 {
+                    continue;
+                }
+                let stream = match listener.accept() {
+                    Ok((stream, _)) => stream,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
+                    Err(error) => {
+                        eprintln!("Harness infrastructure: simulator accept failed: {error}");
+                        return;
+                    }
+                };
+                let Some(server) = owner.upgrade() else {
+                    return;
+                };
+                let server = Self {
+                    server,
+                    inner: inner.clone(),
+                    activity: activity.clone(),
+                    base: base.clone(),
+                };
                 std::thread::spawn(move || server.serve(stream));
             }
         });
+        *sim.server.listener.lock().unwrap() = Some(thread);
         sim
     }
     /// Notifies on every handled request; lets tests wait without polling blindly.
@@ -452,6 +538,12 @@ impl DriveSim {
     }
 
     fn serve(&self, mut stream: TcpStream) {
+        stream
+            .set_read_timeout(Some(super::TIMEOUT))
+            .expect("simulator request read budget");
+        stream
+            .set_write_timeout(Some(super::TIMEOUT))
+            .expect("simulator response write budget");
         let Some(request) = read_request(&mut stream) else {
             return;
         };
@@ -1471,7 +1563,115 @@ pub(crate) struct Entry {
     pub size: Option<u64>,
 }
 
+/// Immutable provider metadata; content digests avoid copying file payloads on each observation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RemoteItem {
+    name: String,
+    parents: Vec<String>,
+    mime: String,
+    size: u64,
+    sha256: String,
+    trashed: bool,
+    version: u64,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RemoteObservation {
+    nodes: BTreeMap<String, RemoteItem>,
+    revision: u64,
+}
+impl RemoteObservation {
+    pub fn exists(&self, id: &str) -> bool {
+        self.nodes.contains_key(id)
+    }
+    pub fn is_trashed(&self, id: &str) -> bool {
+        let mut next = Some(id);
+        for _ in 0..64 {
+            let Some(current) = next else {
+                return false;
+            };
+            let Some(node) = self.nodes.get(current) else {
+                return false;
+            };
+            if node.trashed {
+                return true;
+            }
+            next = node.parents.first().map(String::as_str);
+        }
+        false
+    }
+    pub fn mime(&self, id: &str) -> &str {
+        &self.nodes[id].mime
+    }
+    pub fn index(&self, root: &str) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        let mut stack = vec![(root.to_owned(), String::new())];
+        while let Some((parent, prefix)) = stack.pop() {
+            for (id, node) in self
+                .nodes
+                .iter()
+                .filter(|(id, n)| n.parents.contains(&parent) && !self.is_trashed(id))
+            {
+                let path = if prefix.is_empty() {
+                    node.name.clone()
+                } else {
+                    format!("{prefix}/{}", node.name)
+                };
+                out.push((path.clone(), id.clone()));
+                if node.mime == FOLDER {
+                    stack.push((id.clone(), path));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+    pub fn tree(&self, root: &str) -> Vec<Entry> {
+        let mut out: Vec<_> = self
+            .index(root)
+            .into_iter()
+            .map(|(path, id)| {
+                let node = &self.nodes[&id];
+                let directory = node.mime == FOLDER;
+                Entry {
+                    path,
+                    directory,
+                    sha256: (!directory).then(|| node.sha256.clone()),
+                    size: (!directory).then_some(node.size),
+                }
+            })
+            .collect();
+        out.sort();
+        out
+    }
+}
+
 impl Remote {
+    pub fn observation(&self) -> RemoteObservation {
+        let inner = self.sim.inner.lock().unwrap();
+        let drive = &inner.drives[&self.subject];
+        RemoteObservation {
+            nodes: drive
+                .nodes
+                .iter()
+                .map(|(id, n)| {
+                    (
+                        id.clone(),
+                        RemoteItem {
+                            name: n.name.clone(),
+                            parents: n.parents.clone(),
+                            mime: n.mime.clone(),
+                            size: n.content.len() as u64,
+                            sha256: n.sha256.clone(),
+                            trashed: n.trashed,
+                            version: n.version,
+                        },
+                    )
+                })
+                .collect(),
+            revision: drive.seq,
+        }
+    }
+
     pub fn revision(&self) -> u64 {
         self.sim
             .inner
@@ -1528,9 +1728,6 @@ impl Remote {
             );
             id
         })
-    }
-    pub fn mime(&self, id: &str) -> String {
-        self.with(|d| d.nodes[id].mime.clone())
     }
     pub fn create_file(&self, parent: &str, name: &str, content: &[u8]) -> String {
         self.create_file_marked(parent, name, content).0
@@ -1620,60 +1817,11 @@ impl Remote {
     }
     /// Every untrashed descendant of the root, rendered by path.
     pub fn tree(&self, root: &str) -> Vec<Entry> {
-        self.with(|d| {
-            let mut out = Vec::new();
-            let mut stack = vec![(root.to_owned(), String::new())];
-            while let Some((parent, prefix)) = stack.pop() {
-                for n in d
-                    .nodes
-                    .values()
-                    .filter(|n| n.parents.contains(&parent) && !d.effectively_trashed(&n.id))
-                {
-                    let path = if prefix.is_empty() {
-                        n.name.clone()
-                    } else {
-                        format!("{prefix}/{}", n.name)
-                    };
-                    out.push(Entry {
-                        path: path.clone(),
-                        directory: n.folder(),
-                        sha256: (!n.folder()).then(|| n.sha256.clone()),
-                        size: (!n.folder()).then_some(n.content.len() as u64),
-                    });
-                    if n.folder() {
-                        stack.push((n.id.clone(), path));
-                    }
-                }
-            }
-            out.sort();
-            out
-        })
+        self.observation().tree(root)
     }
     /// Path to identity map of every untrashed descendant; duplicate paths keep every identity.
     pub fn index(&self, root: &str) -> Vec<(String, String)> {
-        self.with(|d| {
-            let mut out = Vec::new();
-            let mut stack = vec![(root.to_owned(), String::new())];
-            while let Some((parent, prefix)) = stack.pop() {
-                for n in d
-                    .nodes
-                    .values()
-                    .filter(|n| n.parents.contains(&parent) && !d.effectively_trashed(&n.id))
-                {
-                    let path = if prefix.is_empty() {
-                        n.name.clone()
-                    } else {
-                        format!("{prefix}/{}", n.name)
-                    };
-                    out.push((path.clone(), n.id.clone()));
-                    if n.folder() {
-                        stack.push((n.id.clone(), path));
-                    }
-                }
-            }
-            out.sort();
-            out
-        })
+        self.observation().index(root)
     }
     /// Trashed items below the root, by id, for loss and permanent-deletion checks.
     pub fn trashed(&self) -> Vec<(String, String)> {
@@ -1691,5 +1839,29 @@ impl Remote {
     /// Model a valid binary whose metadata exposes MD5 but not a strong content digest.
     pub fn omit_sha256(&self, id: &str) {
         self.with(|drive| drive.nodes.get_mut(id).unwrap().omit_sha256 = true);
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+
+    #[test]
+    fn simulator_last_handle_releases_listener_and_retained_world_suite_regular() {
+        let sim = DriveSim::start();
+        let world = Arc::downgrade(&sim.inner);
+        let server = Arc::downgrade(&sim.server);
+        let other = sim.clone();
+        drop(sim);
+        assert!(
+            world.upgrade().is_some(),
+            "other handles still own the provider"
+        );
+        drop(other);
+        assert!(server.upgrade().is_none());
+        assert!(
+            world.upgrade().is_none(),
+            "the listener cannot retain its provider world"
+        );
     }
 }

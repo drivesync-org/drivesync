@@ -94,6 +94,18 @@ struct Restored {
     conflicts: Vec<SynchronizationPending>,
 }
 
+#[cfg(test)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct HarnessActivity {
+    pub session: u64,
+    pub publication: u64,
+    pub analyzer: u64,
+    pub operations: u64,
+    pub detectors: u64,
+    pub inventory: u64,
+    pub busy: bool,
+}
+
 /// Producer handle to a bounded per-account File queue. It exposes no Analyzer or Operator.
 pub(crate) struct OrchestratorHandle {
     pub(crate) consent: Arc<preferences::Consent>,
@@ -213,6 +225,36 @@ impl OrchestratorHandle {
 
     pub(crate) fn snapshot(&self) -> Arc<consolidation::RootSnapshot> {
         self.snapshots.latest()
+    }
+
+    /// Direct activity revisions for temporally fenced Harness observations.
+    #[cfg(test)]
+    pub(crate) fn harness_activity(&self) -> HarnessActivity {
+        let root = self.snapshot();
+        let analyzer = self.analyzer_activities.snapshot();
+        let operations = self.operation_activities.snapshot();
+        let detectors = self.detector_activities.snapshot();
+        let inventory = self.inventory_activities.snapshot();
+        HarnessActivity {
+            session: root.session,
+            publication: root.revision,
+            analyzer: analyzer.revision,
+            operations: operations.as_ref().map_or(0, |s| s.revision),
+            detectors: detectors.revision,
+            inventory: inventory.revision,
+            busy: root.work.active_plans > 0
+                || root.work.queued_plans > 0
+                || root.queued_commands.is_some_and(|n| n > 0)
+                || root.audit_running
+                || analyzer.state == crate::orchestrator::analyzer::activity::State::Running
+                || operations.is_some_and(|s| !s.current.is_empty())
+                || detectors
+                    .scans
+                    .iter()
+                    .flatten()
+                    .any(|s| s.state == crate::SynchronizationScanState::Reading)
+                || !inventory.current.is_empty(),
+        }
     }
 
     #[cfg(test)]

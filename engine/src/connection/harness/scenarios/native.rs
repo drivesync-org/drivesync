@@ -10,7 +10,7 @@ const TYPES: [(&str, &str); 5] = [
     ("application/vnd.google-apps.drawing", "dsgdraw"),
 ];
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn nat01_all_native_types_and_real_html_in_both_modes_suite_regular() {
     for mode in [Mode::Plain, Mode::OnDemand] {
         for n in [1, 2, 4] {
@@ -57,7 +57,7 @@ async fn nat01_all_native_types_and_real_html_in_both_modes_suite_regular() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn nat02_native_activation_is_scoped_and_never_transfers_suite_regular() {
     let mut h = Scenario::new("nat02-open")
         .with_timeout(std::time::Duration::from_secs(30))
@@ -115,7 +115,7 @@ async fn nat02_native_activation_is_scoped_and_never_transfers_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn nat03_native_local_and_remote_location_changes_keep_identity_suite_regular() {
     for mode in [Mode::Plain, Mode::OnDemand] {
         let h = Scenario::new("nat03-location")
@@ -149,7 +149,7 @@ async fn nat03_native_local_and_remote_location_changes_keep_identity_suite_regu
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn nat05_native_copies_tampering_and_removed_suffix_never_upload_suite_regular() {
     let h = Scenario::new("nat05-tamper")
         .with_timeout(std::time::Duration::from_secs(30))
@@ -195,7 +195,7 @@ async fn nat05_native_copies_tampering_and_removed_suffix_never_upload_suite_reg
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn nat04_native_conflicts_use_existing_revision_bound_choices_suite_regular() {
     use crate::conflicts::{ConflictChoice, ResolveConflictRequest};
     for choice in [ConflictChoice::KeepLocal, ConflictChoice::KeepRemote] {
@@ -237,7 +237,7 @@ async fn nat04_native_conflicts_use_existing_revision_bound_choices_suite_regula
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn nat04_native_deletions_reuse_recoverable_trash_policy_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -272,7 +272,7 @@ async fn nat04_native_deletions_reuse_recoverable_trash_policy_suite_regular() {
     .await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn nat08_native_metadata_and_materializations_share_existing_limit_suite_extended() {
     for n in [1, 2, 4] {
         let mut seed = Seed::new();
@@ -329,7 +329,7 @@ async fn nat08_native_metadata_and_materializations_share_existing_limit_suite_e
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn nat09_native_metadata_denial_and_remote_outage_recover_without_transfer_suite_regular() {
     let mut h = Scenario::new("nat09-recovery")
         .with_timeout(std::time::Duration::from_secs(30))

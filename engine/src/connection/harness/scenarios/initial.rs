@@ -15,7 +15,7 @@ fn sizes() -> Vec<(&'static str, Vec<u8>)> {
     ]
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn empty_local_and_remote_converge_without_any_effect_suite_regular() {
     let h = Scenario::new("empty")
         .account("a", Seed::new())
@@ -27,7 +27,7 @@ async fn empty_local_and_remote_converge_without_any_effect_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn remote_only_files_of_every_size_are_downloaded_suite_regular() {
     let mut seed = Seed::new();
     for (path, content) in sizes() {
@@ -48,7 +48,7 @@ async fn remote_only_files_of_every_size_are_downloaded_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn local_only_files_of_every_size_are_uploaded_suite_regular() {
     let mut seed = Seed::new();
     for (path, content) in sizes() {
@@ -71,7 +71,7 @@ async fn local_only_files_of_every_size_are_uploaded_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn nested_directories_are_created_in_both_directions_suite_regular() {
     let h = Scenario::new("nested")
         .account(
@@ -102,7 +102,7 @@ async fn nested_directories_are_created_in_both_directions_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn disjoint_files_on_both_sides_are_merged_suite_regular() {
     let h = Scenario::new("disjoint")
         .account(
@@ -122,7 +122,7 @@ async fn disjoint_files_on_both_sides_are_merged_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn equivalent_files_on_both_sides_are_associated_only_when_authorized_suite_regular() {
     let seed = || {
         Seed::new()
@@ -143,7 +143,7 @@ async fn equivalent_files_on_both_sides_are_associated_only_when_authorized_suit
 }
 
 /// An unrelated creation is deferred; it cannot cancel an existing remote transfer.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn initial_remote_pass_defers_independent_local_work_suite_extended() {
     let mut h = Scenario::new("initial-remote-priority")
         .account("a", Seed::new().remote_file("remote.bin", b"remote"))
@@ -167,7 +167,7 @@ async fn initial_remote_pass_defers_independent_local_work_suite_extended() {
 
 /// The old GET stays held until the renamed tree has converged. Releasing it afterward
 /// must not recreate the old path or duplicate any remote identity.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn initial_download_replans_a_renamed_parent_before_old_response_suite_extended() {
     let mut h = Scenario::new("initial-parent-rename")
         .account(
@@ -210,7 +210,7 @@ async fn initial_download_replans_a_renamed_parent_before_old_response_suite_ext
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn initial_download_follows_a_move_into_a_new_local_parent_suite_extended() {
     let mut h = Scenario::new("initial-parent-move")
         .account("a", Seed::new().remote_file("source/file.bin", b"payload"))
@@ -234,7 +234,7 @@ async fn initial_download_follows_a_move_into_a_new_local_parent_suite_extended(
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn initial_download_never_overwrites_a_new_local_occupant_suite_extended() {
     let mut h = Scenario::new("initial-local-occupant")
         .account("a", Seed::new().remote_file("file.bin", b"remote"))
@@ -305,7 +305,7 @@ async fn initial_download_never_overwrites_a_new_local_occupant_suite_extended()
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn initial_parent_trash_preserves_unseen_children_and_releases_independent_work_suite_extended(
 ) {
     super::super::run_isolated_trash_test(concat!(module_path!(), "::initial_parent_trash_preserves_unseen_children_and_releases_independent_work_suite_extended"), async {
@@ -337,7 +337,7 @@ async fn initial_parent_trash_preserves_unseen_children_and_releases_independent
 }
 
 /// A definitive refusal is attention, not an endless first-pass barrier for unrelated work.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn initial_download_refusal_releases_independent_uploads_suite_extended() {
     let mut h = Scenario::new("initial-download-refusal")
         .account(
@@ -367,7 +367,7 @@ async fn initial_download_refusal_releases_independent_uploads_suite_extended() 
 }
 
 /// Run unchanged against native roots and a separately granted Document Portal root.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn filesystem_initial_modes_publish_and_reopen_safely_suite_regular() {
     use crate::placeholder::Placeholder;
     for mode in [Mode::Plain, Mode::OnDemand] {

@@ -10,7 +10,7 @@ async fn established(seed: Seed, mode: Mode) -> Harness {
     h
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn local_creation_reaches_the_remote_suite_regular() {
     let h = established(Seed::new().remote_file("base.txt", b"base"), Mode::Plain).await;
     h.note("local: create dir/new.txt");
@@ -23,7 +23,7 @@ async fn local_creation_reaches_the_remote_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn remote_creation_reaches_the_local_tree_suite_regular() {
     let h = established(Seed::new().local_file("base.txt", b"base"), Mode::Plain).await;
     h.note("remote: create dir/new.txt");
@@ -35,7 +35,7 @@ async fn remote_creation_reaches_the_local_tree_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn local_modification_reaches_the_remote_as_the_same_item_suite_regular() {
     let h = established(Seed::new().local_file("doc.txt", b"v1"), Mode::Plain).await;
     let id = h.remote_id("a", "doc.txt");
@@ -52,7 +52,7 @@ async fn local_modification_reaches_the_remote_as_the_same_item_suite_regular() 
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn remote_modification_reaches_the_local_file_in_place_suite_regular() {
     let h = established(Seed::new().remote_file("doc.txt", b"v1"), Mode::Plain).await;
     let id = h.remote_id("a", "doc.txt");
@@ -69,7 +69,7 @@ async fn remote_modification_reaches_the_local_file_in_place_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn local_rename_preserves_remote_identity_suite_regular() {
     let h = established(Seed::new().local_file("old.txt", b"content"), Mode::Plain).await;
     let id = h.remote_id("a", "old.txt");
@@ -85,7 +85,7 @@ async fn local_rename_preserves_remote_identity_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn remote_rename_preserves_local_identity_suite_regular() {
     let h = established(Seed::new().remote_file("old.txt", b"content"), Mode::Plain).await;
     let inode = h.local("a").inode("old.txt");
@@ -102,7 +102,7 @@ async fn remote_rename_preserves_local_identity_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn local_move_preserves_remote_identity_suite_regular() {
     let h = established(
         Seed::new()
@@ -120,7 +120,7 @@ async fn local_move_preserves_remote_identity_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn remote_move_preserves_local_identity_suite_regular() {
     let h = established(
         Seed::new()
@@ -139,7 +139,7 @@ async fn remote_move_preserves_local_identity_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn local_deletion_trashes_the_remote_item_recoverably_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -175,7 +175,7 @@ async fn local_deletion_trashes_the_remote_item_recoverably_suite_regular() {
     .await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn permanent_local_removal_propagates_only_to_provider_trash_suite_regular() {
     let content = bytes(13, 3000);
     let h = established(
@@ -192,7 +192,7 @@ async fn permanent_local_removal_propagates_only_to_provider_trash_suite_regular
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn moving_a_local_tree_out_propagates_confirmed_scope_absence_suite_regular() {
     let h = Scenario::new("local-tree-exit")
         .with_timeout(std::time::Duration::from_secs(20))
@@ -220,7 +220,7 @@ async fn moving_a_local_tree_out_propagates_confirmed_scope_absence_suite_regula
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn remote_trash_moves_the_local_file_to_recoverable_trash_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -251,7 +251,7 @@ async fn remote_trash_moves_the_local_file_to_recoverable_trash_suite_regular() 
     .await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn trashing_an_empty_directory_propagates_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -277,7 +277,7 @@ async fn trashing_an_empty_directory_propagates_suite_regular() {
 
 /// Current behavior: a directory trashed with its content, as file managers do, cannot be
 /// verified because the children's parents vanish too. The Engine must hold back without loss.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn trashing_a_whole_directory_at_once_is_held_back_without_loss_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -314,7 +314,7 @@ async fn trashing_a_whole_directory_at_once_is_held_back_without_loss_suite_regu
     .await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn simultaneous_changes_to_independent_files_all_propagate_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -362,7 +362,7 @@ async fn simultaneous_changes_to_independent_files_all_propagate_suite_regular()
     .await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn local_internal_moves_and_renames_never_become_deletions_suite_regular() {
     let h = established(
         Seed::new()
@@ -385,7 +385,7 @@ async fn local_internal_moves_and_renames_never_become_deletions_suite_regular()
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn unavailable_local_root_suspends_deletions_until_access_recovers_suite_regular() {
     let h = established(
         Seed::new().local_file("file.txt", b"must survive"),
@@ -409,7 +409,7 @@ async fn unavailable_local_root_suspends_deletions_until_access_recovers_suite_r
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn local_scope_exit_with_remote_edits_is_a_conflict_not_deletion_suite_regular() {
     let mut h = established(
         Seed::new().local_file("file.txt", b"baseline"),
@@ -439,7 +439,7 @@ async fn local_scope_exit_with_remote_edits_is_a_conflict_not_deletion_suite_reg
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn moved_out_tree_recovers_lost_trash_response_without_replaying_effects_suite_extended() {
     let h = established(
         Seed::new().local_file("tree/file.txt", b"retained outside"),

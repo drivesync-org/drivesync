@@ -16,7 +16,7 @@ async fn established(seed: Seed, mode: Mode) -> Harness {
 }
 
 /// Confirmed descendant tombstones remain durable history without blocking legitimate trash.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn emptied_directory_trash_ignores_confirmed_child_tombstones_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -44,7 +44,7 @@ async fn emptied_directory_trash_ignores_confirmed_child_tombstones_suite_regula
 }
 
 /// Original desired-behavior reproduction for F2.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn emptied_directory_trash_should_converge_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -71,7 +71,7 @@ async fn emptied_directory_trash_should_converge_suite_regular() {
 
 /// F1: the published view says Confirmed/Synchronized while an operation is deterministically in
 /// flight (held after the provider applied it, before any response).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn published_convergence_is_withdrawn_while_an_upload_is_in_flight_suite_regular() {
     let h = Scenario::new("f1")
         .account("a", Seed::new().local_file("base.txt", b"base"))
@@ -117,7 +117,7 @@ async fn published_convergence_is_withdrawn_while_an_upload_is_in_flight_suite_r
 }
 
 /// F3: an unresolved conflict, with different content on each side, is published as converged.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn published_convergence_is_withdrawn_during_an_unresolved_conflict_suite_regular() {
     let h = Scenario::new("f3")
         .account("a", Seed::new().local_file("f.txt", b"base"))
@@ -157,7 +157,7 @@ async fn published_convergence_is_withdrawn_during_an_unresolved_conflict_suite_
 /// F4: a local file added inside a directory that the remote renames concurrently can leave a
 /// published pending item for the pre-rename path after data converges. Preserve
 /// this historical uncontrolled schedule in addition to the deterministic gated oracle.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_concurrent_rename_and_addition_leaves_no_stale_pending_item_suite_extended() {
     for round in 0..80 {
         let h = Scenario::new("f4")
@@ -179,7 +179,7 @@ async fn a_concurrent_rename_and_addition_leaves_no_stale_pending_item_suite_ext
 }
 
 /// F5: a lost upload start must recover conclusively without losing its durable item identity.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_lost_upload_start_should_recover_and_converge_suite_regular() {
     let content = vec![7u8; 90_000];
     let mut h = Scenario::new("f5")
@@ -194,7 +194,7 @@ async fn a_lost_upload_start_should_recover_and_converge_suite_regular() {
 }
 
 /// Material dispatch must withdraw the proof before provider effects, across action kinds.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn material_dispatch_withdraws_account_and_global_proofs_suite_extended() {
     for case in ["update", "rename", "move", "download"] {
         let h = established(
@@ -237,7 +237,7 @@ async fn material_dispatch_withdraws_account_and_global_proofs_suite_extended() 
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn held_trash_response_cannot_confirm_convergence_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -282,7 +282,7 @@ async fn held_trash_response_cannot_confirm_convergence_suite_regular() {
     .await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn simultaneous_held_uploads_do_not_confirm_either_account_suite_extended() {
     let h = Scenario::new("f1-simultaneous")
         .account("a", Seed::new().local_file("base.txt", b"a"))
@@ -331,7 +331,7 @@ async fn simultaneous_held_uploads_do_not_confirm_either_account_suite_extended(
 }
 
 /// Durable conflicts survive restart, remain account-scoped and retire only with proof.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn conflict_counts_survive_restart_and_retire_after_resolution_suite_extended() {
     use crate::conflicts::{ConflictChoice, ResolveConflictRequest};
     let mut h = Scenario::new("f3-restart-resolution")
@@ -405,7 +405,7 @@ async fn conflict_counts_survive_restart_and_retire_after_resolution_suite_exten
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn nested_directory_trash_progresses_across_tombstones_restart_and_lost_response_suite_extended(
 ) {
     super::super::run_isolated_trash_test(
@@ -446,7 +446,7 @@ async fn nested_directory_trash_progresses_across_tombstones_restart_and_lost_re
     ).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_new_remote_descendant_blocks_parent_trash_despite_old_tombstones_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -493,7 +493,7 @@ async fn a_new_remote_descendant_blocks_parent_trash_despite_old_tombstones_suit
 /// probe. Then change the parent on both replicas and hold the child's applied
 /// upload before its receipt. A verified parent change must already have retired
 /// obsolete descendant work; waiting for a later queue seal would deadlock here.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn gated_parent_change_during_creation_retires_obsolete_work_suite_regular() {
     for workers in [1, 2, 4] {
         let h = Scenario::new("gated-parent-change")

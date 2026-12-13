@@ -65,6 +65,8 @@ checks, and ignored Harness tests are rejected.
 `--measure-individual` runs selected tests in separate native invocations to obtain preliminary
 individual durations; it is optional measurement, not the normal execution path.
 
+Compilation and native inventory discovery are supervised under finite budgets too. Build and inventory logs,
+and native logs without an explicit `--output`, are retained under `_build/harness-logs/`.
 The helper compiles once with Cargo's JSON artifact discovery, then uses that executable's native
 `--list`, `--ignored`, `--exact` and `--test-threads` options. It does not schedule scenarios, change
 process-global test environment, or rebuild while child processes are running. Do not start a separate
@@ -87,7 +89,9 @@ an exact isolated trash scenario to run without selecting other ignored tests.
 
 A passing run is silent. A failing one prints a bounded failure message and the diagnostics directory.
 The files retain the scenario script, findings, observed activity, material trees, public views, full Inventory
-snapshots, provider mutations, invariant evidence and request lifecycle records.
+snapshots, provider mutations, invariant evidence and request lifecycle records. Isolated child fixtures include
+incremental `child.log` with stdout and stderr and keep HOME, XDG data and TMPDIR private. Their process groups
+are retired on panic/cancellation as well as timeout; the Python supervisor tracks nested private groups too.
 
 ## Writing a scenario
 
@@ -117,9 +121,12 @@ Use `prepare()` plus `start()` to inject faults before work begins, `inject`/`Ga
 - Autonomous scenarios observe successful changes requests causally following remote mutations and
   then check material state, identity, Inventory and convergence. Refresh-driven cases do not prove
   autonomous polling. Real Engine poll/retry intervals remain unchanged.
-- Local trees, remote state and Inventory are sequential observations, not a globally atomic snapshot.
-  Recollection detects changes and retains initial violations. SQLite unavailability never counts as
-  an empty converged Inventory; condition checks remain pending and retain the read error.
+- The shared audit fences sequential local, provider, Inventory, publication and direct worker-activity
+  evidence. It does not claim global atomicity. Recollection detects changes and retains initial violations;
+  unavailable filesystem/SQLite evidence keeps conditions pending and retains the read error.
+- Metadata recovery cases are individually selectable by action and operation limit; causal path reuse
+  covers independent limits with and without held demand. Repetition campaigns are explicit validation,
+  never an automatic retry of a failed scenario.
 - Crash scenarios drop/reopen the Engine; they do not kill a process or simulate torn disk writes.
   Public activity is coalesced and cannot provide a complete operation history. Progress coverage is
   bounded to the stages asserted by executable scenarios.

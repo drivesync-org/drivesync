@@ -7,7 +7,7 @@ use drive::Mutation;
 
 const QUIET_CYCLES: usize = 4;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn configured_scope_propagates_remote_trash_after_restart_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -43,7 +43,7 @@ async fn configured_scope_propagates_remote_trash_after_restart_suite_regular() 
     .await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn configured_scope_propagates_local_trash_after_restart_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -79,7 +79,7 @@ async fn configured_scope_propagates_local_trash_after_restart_suite_regular() {
     .await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn converged_state_stays_quiet_across_monitoring_cycles_suite_regular() {
     let h = Scenario::new("quiet")
         .account(
@@ -103,7 +103,7 @@ async fn converged_state_stays_quiet_across_monitoring_cycles_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn converged_state_stays_quiet_across_autonomous_provider_polls_suite_extended() {
     let h = Scenario::new("autonomous-quiet")
         .account("a", Seed::new().remote_file("kept.txt", b"stable"))
@@ -130,29 +130,27 @@ async fn converged_state_stays_quiet_across_autonomous_provider_polls_suite_exte
     let before_inventory = h.inventory("a");
     let before_downloads = h.requests("a", Endpoint::Download);
     h.observe_autonomous_cycles("a", 2).await;
-    h.verify("a");
+    // A provider response precedes Engine consumption and publication. Preserve the
+    // complete invariant audit and its published sample in the same successful predicate.
+    let mut after = None;
+    h.wait_until(
+        "the final autonomous poll to settle with verified data",
+        |h| {
+            let Ok(audit) = h.audit("a") else {
+                return false;
+            };
+            if !audit.converged() {
+                return false;
+            }
+            after = audit.published_view();
+            true
+        },
+    )
+    .await;
     assert_eq!(Work::capture(&h, "a"), before_work);
     assert_eq!(h.inventory("a"), before_inventory);
     assert_eq!(h.requests("a", Endpoint::Download), before_downloads);
     assert!(h.api_mutations("a").is_empty());
-    // A completed provider request can precede publication of the settled observation.
-    // Capture the idle sample itself instead of racing the final poll's continuation.
-    let mut after = None;
-    h.wait_until("the final autonomous poll to settle", |h| {
-        let sample = h.engine.account_synchronization_view(&id).unwrap();
-        if sample.root.as_ref().is_some_and(|root| {
-            matches!(
-                root.state.operational,
-                Operational::Idle | Operational::Waiting
-            )
-        }) {
-            after = Some(sample);
-            true
-        } else {
-            false
-        }
-    })
-    .await;
     let after = after.unwrap();
     let after_root = after
         .root
@@ -171,7 +169,7 @@ async fn converged_state_stays_quiet_across_autonomous_provider_polls_suite_exte
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn remote_creation_and_modification_are_detected_without_refresh_suite_extended() {
     let h = Scenario::new("autonomous-create-modify")
         .account("a", Seed::new().remote_file("base.txt", b"v1"))
@@ -202,7 +200,7 @@ async fn remote_creation_and_modification_are_detected_without_refresh_suite_ext
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn changes_request_started_before_remote_edit_does_not_satisfy_autonomous_wait_suite_extended(
 ) {
     let h = Scenario::new("autonomous-causal-poll")
@@ -227,7 +225,7 @@ async fn changes_request_started_before_remote_edit_does_not_satisfy_autonomous_
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn remote_rename_and_move_preserve_local_identity_without_content_transfer_suite_extended() {
     let h = Scenario::new("autonomous-rename-move")
         .account(
@@ -258,7 +256,7 @@ async fn remote_rename_and_move_preserve_local_identity_without_content_transfer
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn remote_change_burst_converges_to_the_explicit_final_state_autonomously_suite_extended() {
     let h = Scenario::new("autonomous-remote-burst")
         .account(
@@ -292,7 +290,7 @@ async fn remote_change_burst_converges_to_the_explicit_final_state_autonomously_
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn remote_trash_is_detected_autonomously_and_keeps_a_recovery_copy_suite_extended() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -328,7 +326,7 @@ async fn remote_trash_is_detected_autonomously_and_keeps_a_recovery_copy_suite_e
     .await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn remote_change_during_outage_is_found_after_autonomous_recovery_suite_extended() {
     let h = Scenario::new("autonomous-outage-recovery")
         .account("a", Seed::new().remote_file("base.txt", b"base"))
@@ -351,7 +349,7 @@ async fn remote_change_during_outage_is_found_after_autonomous_recovery_suite_ex
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn simultaneous_accounts_monitor_remotely_and_recover_independently_suite_extended() {
     let h = Scenario::new("autonomous-multi-account")
         .account("a", Seed::new().remote_file("a.txt", b"a0"))
@@ -387,12 +385,15 @@ async fn simultaneous_accounts_monitor_remotely_and_recover_independently_suite_
     assert_ne!(h.local("a").root, h.local("b").root);
     assert_eq!(h.inventory("a").len(), h.local("a").tree().len());
     assert_eq!(h.inventory("b").len(), h.local("b").tree().len());
-    h.verify("a");
-    h.verify("b");
+    h.wait_until(
+        "both autonomous accounts finish their invariant audits",
+        |h| h.converged("a") && h.converged("b"),
+    )
+    .await;
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_change_after_convergence_is_detected_and_converges_again_suite_regular() {
     let h = Scenario::new("after-convergence")
         .account("a", Seed::new().remote_file("base.txt", b"base"))
@@ -424,7 +425,7 @@ async fn a_change_after_convergence_is_detected_and_converges_again_suite_regula
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn downloads_do_not_trigger_uploads_or_further_remote_writes_suite_regular() {
     let h = Scenario::new("no-echo-down")
         .account(
@@ -449,7 +450,7 @@ async fn downloads_do_not_trigger_uploads_or_further_remote_writes_suite_regular
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn uploads_do_not_trigger_downloads_or_rewrites_suite_regular() {
     let h = Scenario::new("no-echo-up")
         .account(
@@ -482,7 +483,7 @@ async fn uploads_do_not_trigger_downloads_or_rewrites_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn bursts_of_local_events_are_debounced_into_few_effects_suite_extended() {
     let h = Scenario::new("local-burst")
         .account("a", Seed::new().local_file("hot.txt", b"v0"))
@@ -534,7 +535,7 @@ async fn bursts_of_local_events_are_debounced_into_few_effects_suite_extended() 
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn bursts_of_remote_events_converge_without_duplicate_transfers_suite_extended() {
     let h = Scenario::new("remote-burst")
         .account("a", Seed::new().remote_file("hot.txt", b"v0"))
@@ -582,7 +583,7 @@ async fn bursts_of_remote_events_converge_without_duplicate_transfers_suite_exte
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn an_editor_style_atomic_save_updates_the_same_remote_item_suite_regular() {
     let h = Scenario::new("atomic-save")
         .account("a", Seed::new().local_file("doc.txt", b"v1"))
@@ -604,7 +605,7 @@ async fn an_editor_style_atomic_save_updates_the_same_remote_item_suite_regular(
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn appending_to_a_file_is_detected_as_a_modification_suite_regular() {
     let h = Scenario::new("append")
         .account("a", Seed::new().local_file("log.txt", b"line 1\n"))
@@ -618,7 +619,7 @@ async fn appending_to_a_file_is_detected_as_a_modification_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn initial_and_restarted_source_reads_never_raise_problem_attention_suite_regular() {
     let mut h = Scenario::new("startup-health")
         .account(

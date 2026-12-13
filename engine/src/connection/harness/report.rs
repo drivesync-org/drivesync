@@ -217,7 +217,11 @@ pub(crate) fn render(h: &Harness, why: &str) -> String {
             break;
         }
         let label = &acct.label;
-        let local_before = acct.local.tree();
+        let local_before = acct
+            .local
+            .observation()
+            .map(|s| s.tree)
+            .map_err(|e| e.to_string());
         let remote_before = acct.remote.tree(&acct.remote_root);
         let inventory_before = h.try_inventory(label);
         let _ = writeln!(
@@ -228,25 +232,32 @@ pub(crate) fn render(h: &Harness, why: &str) -> String {
             acct.local.root
         );
         let _ = writeln!(out, "\n-- account {label} --");
-        let _ = writeln!(
-            out,
-            "material differences (path, size, full digest): only local={:?}; only remote={:?}",
-            local_before
-                .iter()
-                .filter(|entry| !remote_before.contains(entry))
-                .collect::<Vec<_>>(),
-            remote_before
-                .iter()
-                .filter(|entry| !local_before.contains(entry))
-                .collect::<Vec<_>>()
-        );
+        if let Ok(local) = &local_before {
+            let _ = writeln!(
+                out,
+                "material differences (path, size, full digest): only local={:?}; only remote={:?}",
+                local
+                    .iter()
+                    .filter(|entry| !remote_before.contains(entry))
+                    .collect::<Vec<_>>(),
+                remote_before
+                    .iter()
+                    .filter(|entry| !local.contains(entry))
+                    .collect::<Vec<_>>()
+            );
+        } else {
+            let _ = writeln!(out, "material comparison unavailable: {local_before:?}");
+        }
         let _ = writeln!(
             out,
             "remote identity index: {:?}",
             acct.remote.index(&acct.remote_root)
         );
         let _ = writeln!(out, "local tree:");
-        for e in &local_before {
+        if let Err(error) = &local_before {
+            let _ = writeln!(out, "  unavailable: {error}");
+        }
+        for e in local_before.iter().flatten() {
             let _ = writeln!(
                 out,
                 "  {} dir={} size={:?} sha={}",
@@ -270,7 +281,7 @@ pub(crate) fn render(h: &Harness, why: &str) -> String {
         let _ = writeln!(
             out,
             "engine-private local entries: {:?}",
-            acct.local.private_entries()
+            acct.local.try_private_entries().map_err(|e| e.to_string())
         );
         let _ = writeln!(out, "published status: {:?}", h.status(label));
         if let Some(view) = h.engine.account_synchronization_view(&acct.account.id) {
@@ -322,13 +333,17 @@ pub(crate) fn render(h: &Harness, why: &str) -> String {
             "provider mutations by the Engine: {:?}",
             h.api_mutations(label)
         );
-        let local_after = acct.local.tree();
+        let local_after = acct
+            .local
+            .observation()
+            .map(|s| s.tree)
+            .map_err(|e| e.to_string());
         let remote_after = acct.remote.tree(&acct.remote_root);
         let inventory_after = h.try_inventory(label);
         let changed = local_before != local_after
             || remote_before != remote_after
             || inventory_before != inventory_after;
-        let _ = writeln!(out, "temporal evidence: {}. First observation retained; one bounded re-read only. Changes: local={} remote={} inventory={}. Conclusions from mixed sources are inconclusive; previous violations remain recorded. Second material sample: local={local_after:?} remote={remote_after:?}; end={:?}", if changed { "concurrent change detected" } else { "stable across boundary samples (not atomic)" }, local_before != local_after, remote_before != remote_after, inventory_before != inventory_after, std::time::SystemTime::now());
+        let _ = writeln!(out, "temporal evidence: {}. First observation retained; one bounded re-read only. Changes: local={} remote={} inventory={}. Conclusions from mixed sources are inconclusive; previous violations remain recorded. Second material sample: local={local_after:?} remote={remote_after:?}; end={:?}", if local_before.is_err() || local_after.is_err() || inventory_before.is_err() || inventory_after.is_err() { "unavailable evidence; comparison inconclusive" } else if changed { "concurrent change detected" } else { "stable across boundary samples (not atomic)" }, local_before != local_after, remote_before != remote_after, inventory_before != inventory_after, std::time::SystemTime::now());
         let violations = invariants::check(h, label);
         let _ = writeln!(out, "invariant violations: {}", violations.len());
         for v in violations {
@@ -427,7 +442,29 @@ mod tests {
         assert_eq!(classify("individual condition timeout"), "timeout");
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn unavailable_local_tree_keeps_other_diagnostics_and_never_becomes_an_empty_tree_suite_regular(
+    ) {
+        let h = Scenario::new("diagnostic-unavailable-tree")
+            .account("a", Seed::new())
+            .launch(super::super::Mode::Plain)
+            .await;
+        h.converge("a").await;
+        h.stop("a").await;
+        let root = h.local("a").root;
+        let moved = root.with_extension("unavailable");
+        std::fs::rename(&root, &moved).unwrap();
+        let report = render(&h, "controlled unavailable tree");
+        assert!(report.contains("material comparison unavailable"));
+        assert!(report.contains("comparison inconclusive"));
+        assert!(report.contains("published status:"));
+        assert!(report.contains("provider request log"));
+        assert!(report.contains("observation-unavailable"));
+        std::fs::rename(moved, root).unwrap();
+        h.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn direct_assertion_preserves_artifacts_and_original_panic_suite_regular() {
         let h = Scenario::new("diagnostic-assertion").prepare().await;
         let path = h.directory.clone();
@@ -442,7 +479,7 @@ mod tests {
         std::fs::remove_dir_all(path).unwrap();
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn parallel_reports_are_isolated_and_success_is_cleaned_suite_regular() {
         let (a, b) = tokio::join!(
             Scenario::new("diagnostic-parallel").prepare(),
@@ -468,7 +505,7 @@ mod tests {
         assert!(paths.iter().all(|p| !p.exists()));
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn collection_failure_preserves_original_reason_suite_regular() {
         let h = Scenario::new("diagnostic-write-failure").prepare().await;
         std::fs::write(h.directory.join("diagnostics"), b"blocks directory").unwrap();
@@ -481,7 +518,7 @@ mod tests {
         h.finish().await;
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn active_barrier_is_recorded_before_cleanup_suite_regular() {
         let h = Scenario::new("diagnostic-barrier")
             .account("a", Seed::new())
@@ -501,7 +538,7 @@ mod tests {
         h.clear_faults();
         h.finish().await;
     }
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn invariant_report_contains_real_material_difference_suite_regular() {
         let h = Scenario::new("diagnostic-invariant")
             .account("a", Seed::new())
@@ -520,7 +557,7 @@ mod tests {
         h.finish().await;
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn applied_unconfirmed_effect_and_fault_are_reported_suite_regular() {
         use crate::connection::harness::{Endpoint, Fault, Mode};
         let mut h = Scenario::new("diagnostic-unconfirmed")
@@ -579,7 +616,7 @@ mod tests {
         assert!(report.contains("controlled impossible condition"));
         std::fs::remove_dir_all(path).unwrap();
     }
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn provider_headers_payloads_and_query_values_are_not_artifacts_suite_regular() {
         let h = Scenario::new("diagnostic-secrets")
             .account("a", Seed::new())
@@ -608,7 +645,7 @@ mod tests {
         h.finish().await;
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn supervisor_partial_report_exists_without_a_child_engine_suite_regular() {
         let h = Scenario::new("diagnostic-supervisor").prepare().await;
         crate::connection::harness::child_diagnostic(
@@ -621,7 +658,7 @@ mod tests {
         assert!(text.contains("Partial report"));
         h.finish().await;
     }
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn remote_read_observations_are_not_reported_as_mutations_suite_regular() {
         let h = Scenario::new("diagnostic-remote-read")
             .account("a", Seed::new().remote_file("base.txt", b"base"))

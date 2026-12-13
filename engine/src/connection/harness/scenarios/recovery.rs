@@ -5,6 +5,19 @@
 use super::{super::*, bytes};
 use drive::Mutation;
 
+macro_rules! isolated_recovery_case {
+    ($name:ident, $scenario:expr) => {
+        #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+        async fn $name() {
+            super::super::run_isolated_trash_test(
+                concat!(module_path!(), "::", stringify!($name)),
+                $scenario,
+            )
+            .await;
+        }
+    };
+}
+
 fn creates(h: &Harness, label: &str) -> usize {
     h.api_mutations(label)
         .iter()
@@ -19,7 +32,7 @@ fn named(h: &Harness, label: &str, name: &str) -> usize {
         .count()
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_failed_download_leaves_no_partial_file_and_is_retried_suite_regular() {
     let content = bytes(1, 90_000);
     let h = Scenario::new("download-fails")
@@ -45,7 +58,7 @@ async fn a_failed_download_leaves_no_partial_file_and_is_retried_suite_regular()
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_truncated_download_is_never_published_suite_regular() {
     let content = bytes(2, 90_000);
     let mut h = Scenario::new("download-truncated")
@@ -65,7 +78,7 @@ async fn a_truncated_download_is_never_published_suite_regular() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_failed_upload_is_retried_without_duplicating_the_remote_item_suite_regular() {
     let content = bytes(3, 90_000);
     let mut h = Scenario::new("upload-fails")
@@ -92,7 +105,7 @@ async fn a_failed_upload_is_retried_without_duplicating_the_remote_item_suite_re
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_provider_outage_defers_work_and_resumes_after_recovery_suite_extended() {
     let mut h = Scenario::new("outage")
         .account("a", Seed::new().remote_file("base.txt", b"base"))
@@ -137,7 +150,7 @@ async fn a_provider_outage_defers_work_and_resumes_after_recovery_suite_extended
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_lost_upload_response_is_reconciled_without_duplicates_suite_extended() {
     let content = bytes(4, 90_000);
     let mut h = Scenario::new("lost-response")
@@ -159,7 +172,7 @@ async fn a_lost_upload_response_is_reconciled_without_duplicates_suite_extended(
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn restart_after_an_unconfirmed_effect_recovers_without_replay_suite_extended() {
     let content = bytes(5, 90_000);
     let mut h = Scenario::new("restart-unconfirmed")
@@ -178,7 +191,7 @@ async fn restart_after_an_unconfirmed_effect_recovers_without_replay_suite_exten
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_crash_during_an_upload_resumes_without_duplicates_suite_extended() {
     let content = bytes(6, 600_000);
     let mut h = Scenario::new("crash-upload")
@@ -204,7 +217,7 @@ async fn a_crash_during_an_upload_resumes_without_duplicates_suite_extended() {
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_crash_during_a_download_never_leaves_a_corrupt_file_suite_extended() {
     let content = bytes(7, 600_000);
     let mut h = Scenario::new("crash-download")
@@ -224,7 +237,7 @@ async fn a_crash_during_a_download_never_leaves_a_corrupt_file_suite_extended() 
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_failing_item_does_not_block_independent_items_and_recovers_when_the_fault_clears_suite_extended(
 ) {
     let (good, bad) = (bytes(8, 5_000), bytes(9, 90_000));
@@ -260,7 +273,7 @@ async fn a_failing_item_does_not_block_independent_items_and_recovers_when_the_f
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_slow_provider_delays_but_never_corrupts_suite_regular() {
     let (down, up) = (bytes(10, 90_000), bytes(11, 90_000));
     let mut h = Scenario::new("slow")
@@ -285,7 +298,7 @@ async fn a_slow_provider_delays_but_never_corrupts_suite_regular() {
 }
 
 /// A changed source invalidates an uncertain initial upload; retain both the intent and new bytes.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_changed_source_after_a_lost_upload_start_remains_protected_suite_extended() {
     let content = bytes(12, 90_000);
     let mut h = Scenario::new("lost-request")
@@ -321,7 +334,7 @@ async fn a_changed_source_after_a_lost_upload_start_remains_protected_suite_exte
     h.finish().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn unrecorded_upload_sessions_recover_with_the_reserved_identity_suite_extended() {
     for (fault, restart, size, expired_replacement) in [
         (Fault::Drop, false, 0, false),
@@ -371,62 +384,63 @@ async fn unrecorded_upload_sessions_recover_with_the_reserved_identity_suite_ext
     }
 }
 
-#[tokio::test]
-async fn lost_metadata_and_trash_responses_recover_without_replaying_effects_suite_extended() {
-    super::super::run_isolated_trash_test(
-        concat!(
-            module_path!(),
-            "::lost_metadata_and_trash_responses_recover_without_replaying_effects_suite_extended"
-        ),
-        async {
-            for case in ["rename", "move", "trash"] {
-                let mut h = Scenario::new("f5-metadata-recovery")
-                    .account(
-                        "a",
-                        Seed::new().local_file("f.txt", b"preserved").local_dir("T"),
-                    )
-                    .launch(Mode::TrashPropagation)
-                    .await;
-                h.converge("a").await;
-                let id = h.remote_id("a", "f.txt");
-                let gate = Gate::new();
-                h.inject_for(
-                    "a",
-                    Endpoint::Update,
-                    &id,
-                    Fault::HoldAfterApply(gate.clone()),
-                    Some(1),
-                );
-                match case {
-                    "rename" => h.local("a").rename("f.txt", "renamed.txt"),
-                    "move" => h.local("a").rename("f.txt", "T/f.txt"),
-                    "trash" => h.local("a").trash("f.txt"),
-                    _ => unreachable!(),
-                }
-                h.wait_gate(&gate).await;
-                h.crash_engine().await;
-                gate.release();
-                h.converge("a").await;
-                match case {
-                    "rename" => assert_eq!(h.remote_id("a", "renamed.txt"), id),
-                    "move" => assert_eq!(h.remote_id("a", "T/f.txt"), id),
-                    "trash" => {
-                        assert!(h.remote("a").is_trashed(&id));
-                        assert!(h.in_local_trash("a", "f.txt", b"preserved"));
-                    }
-                    _ => unreachable!(),
-                }
-                assert_eq!(h.requests("a", Endpoint::Update), 1, "{case}");
-                h.finish().await;
-            }
-        },
-    )
-    .await;
+isolated_recovery_case!(
+    lost_metadata_and_trash_responses_recover_without_replaying_effects_suite_extended,
+    recovered_metadata_response("rename")
+);
+isolated_recovery_case!(
+    lost_move_response_recovers_without_replaying_effects_suite_extended,
+    recovered_metadata_response("move")
+);
+isolated_recovery_case!(
+    lost_trash_response_recovers_without_replaying_effects_suite_extended,
+    recovered_metadata_response("trash")
+);
+
+async fn recovered_metadata_response(case: &str) {
+    let mut h = Scenario::new("f5-metadata-recovery")
+        .account(
+            "a",
+            Seed::new().local_file("f.txt", b"preserved").local_dir("T"),
+        )
+        .launch(Mode::TrashPropagation)
+        .await;
+    h.converge("a").await;
+    let id = h.remote_id("a", "f.txt");
+    let gate = Gate::new();
+    h.inject_for(
+        "a",
+        Endpoint::Update,
+        &id,
+        Fault::HoldAfterApply(gate.clone()),
+        Some(1),
+    );
+    match case {
+        "rename" => h.local("a").rename("f.txt", "renamed.txt"),
+        "move" => h.local("a").rename("f.txt", "T/f.txt"),
+        "trash" => h.local("a").trash("f.txt"),
+        _ => unreachable!(),
+    }
+    h.wait_gate(&gate).await;
+    h.crash_engine().await;
+    gate.release();
+    h.converge("a").await;
+    match case {
+        "rename" => assert_eq!(h.remote_id("a", "renamed.txt"), id),
+        "move" => assert_eq!(h.remote_id("a", "T/f.txt"), id),
+        "trash" => {
+            assert!(h.remote("a").is_trashed(&id));
+            assert!(h.in_local_trash("a", "f.txt", b"preserved"));
+        }
+        _ => unreachable!(),
+    }
+    assert_eq!(h.requests("a", Endpoint::Update), 1, "{case}");
+    h.finish().await;
 }
 
 /// Stop a partial initial sync, reorganize only the remote while stopped,
 /// then reopen. Material equality must not leave waits owned by the old wrapper path.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn remote_reparenting_after_partial_initial_download_retires_old_paths_suite_extended() {
     super::super::run_isolated_trash_test(
         concat!(
@@ -527,201 +541,243 @@ async fn remote_reparenting_after_partial_initial_download_retires_old_paths_sui
     .await;
 }
 
-#[tokio::test]
-async fn a_metadata_request_held_before_apply_is_not_proven_absent_after_crash_suite_extended() {
-    super::super::run_isolated_trash_test(concat!(module_path!(), "::a_metadata_request_held_before_apply_is_not_proven_absent_after_crash_suite_extended"), metadata_requests_in_flight()).await;
-}
-async fn metadata_requests_in_flight() {
-    for workers in [1, 2, 4] {
-        for action in ["rename", "move", "trash"] {
-            let mut h = Scenario::new("metadata-request-in-flight")
-                .concurrency(workers)
-                .account(
-                    "a",
-                    Seed::new().local_file("f.txt", b"content").local_dir("dst"),
-                )
-                .launch(Mode::TrashPropagation)
-                .await;
-            h.converge("a").await;
-            let identity = h.remote_id("a", "f.txt");
-            let before = h.remote("a").revision();
-            let writes_before = h.api_mutations("a").len();
-            let old_request = Gate::new();
-            h.inject(
-                "a",
-                Endpoint::Update,
-                Fault::Hold(old_request.clone()),
-                Some(1),
-            );
-            let destination = if action == "move" {
-                "dst/f.txt"
-            } else {
-                "renamed.txt"
-            };
-            if action == "trash" {
-                h.local("a").trash("f.txt");
-            } else {
-                h.local("a").rename("f.txt", destination);
-            }
-            h.refresh("a").await;
-            h.wait_gate(&old_request).await;
-            h.stop_sources("a").await;
-            let capture = Gate::new();
-            let retry = Gate::new();
-            h.inject("a", Endpoint::List, Fault::Hold(capture.clone()), Some(1));
-            h.inject("a", Endpoint::Update, Fault::Hold(retry.clone()), None);
-            h.crash_engine().await;
-            h.wait_until(
-                "the recovery probe completed or conditionally resumed the intent",
-                |h| {
-                    retry.arrivals() > 0
-                        || h.inventory("a")
-                            .iter()
-                            .flat_map(|s| &s.pending_operations)
-                            .any(|op| op.recovery_diagnostic.is_some())
-                },
+macro_rules! metadata_in_flight_case {
+    ($name:ident, $workers:expr, $action:literal) => {
+        #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+        async fn $name() {
+            super::super::run_isolated_trash_test(
+                concat!(module_path!(), "::", stringify!($name)),
+                metadata_requests_in_flight($workers, $action),
             )
             .await;
-            assert!(
-                retry.arrivals() > 0,
-                "unchanged metadata must resume the same conditional intent"
-            );
-            let retained = h
-                .inventory("a")
-                .iter()
-                .flat_map(|s| &s.pending_operations)
-                .any(|op| {
-                    matches!(
-                        op.action,
-                        crate::models::OperationAction::RenameRemote
-                            | crate::models::OperationAction::MoveRemote
-                            | crate::models::OperationAction::TrashRemote
-                    ) && matches!(
-                        op.state,
-                        crate::inventory::models::OperationState::Pending
-                            | crate::inventory::models::OperationState::Running
-                            | crate::inventory::models::OperationState::AppliedUnconfirmed
-                    )
-                });
-            assert!(retained || h.remote("a").revision() > before,
-                "an unchanged remote observation cannot retire an intent while its original request can still apply");
-            assert_ne!(
-                h.view("a").unwrap().state.convergence,
-                Convergence::Confirmed
-            );
-            old_request.release();
-            retry.release();
-            capture.release();
-            h.converge("a").await;
-            assert_eq!(
-                h.api_mutations("a").len(),
-                writes_before + 1,
-                "at most one conditional mutation succeeds"
-            );
-            if action == "trash" {
-                assert!(h.remote("a").is_trashed(&identity));
-                assert_eq!(h.remote("a").read(&identity), b"content");
-            } else {
-                assert_eq!(h.remote_id("a", destination), identity);
-                assert_eq!(h.local("a").read(destination), b"content");
-            }
-            h.finish().await;
         }
-    }
+    };
 }
+metadata_in_flight_case!(
+    metadata_rename_held_before_apply_workers_1_suite_extended,
+    1,
+    "rename"
+);
+metadata_in_flight_case!(
+    metadata_move_held_before_apply_workers_1_suite_extended,
+    1,
+    "move"
+);
+metadata_in_flight_case!(
+    metadata_trash_held_before_apply_workers_1_suite_extended,
+    1,
+    "trash"
+);
+metadata_in_flight_case!(
+    metadata_rename_held_before_apply_workers_2_suite_extended,
+    2,
+    "rename"
+);
+metadata_in_flight_case!(
+    metadata_move_held_before_apply_workers_2_suite_extended,
+    2,
+    "move"
+);
+metadata_in_flight_case!(
+    metadata_trash_held_before_apply_workers_2_suite_extended,
+    2,
+    "trash"
+);
+metadata_in_flight_case!(
+    metadata_rename_held_before_apply_workers_4_suite_extended,
+    4,
+    "rename"
+);
+metadata_in_flight_case!(
+    metadata_move_held_before_apply_workers_4_suite_extended,
+    4,
+    "move"
+);
+metadata_in_flight_case!(
+    metadata_trash_held_before_apply_workers_4_suite_extended,
+    4,
+    "trash"
+);
 
-/// A failed transport does not authorize a new execution identity for a conditional write.
-#[tokio::test]
-async fn dropped_metadata_requests_resume_the_original_intent_suite_extended() {
-    super::super::run_isolated_trash_test(
-        concat!(
-            module_path!(),
-            "::dropped_metadata_requests_resume_the_original_intent_suite_extended"
-        ),
-        dropped_metadata_requests(),
-    )
-    .await;
-}
-async fn dropped_metadata_requests() {
-    for action in ["rename", "move", "trash"] {
-        let mut h = Scenario::new("metadata-request-dropped")
-            .concurrency(2)
-            .account(
-                "a",
-                Seed::new().local_file("f.txt", b"content").local_dir("dst"),
-            )
-            .launch(Mode::TrashPropagation)
-            .await;
-        h.converge("a").await;
-        let identity = h.remote_id("a", "f.txt");
-        let writes = h.api_mutations("a").len();
-        h.inject("a", Endpoint::Update, Fault::Drop, Some(1));
-        let retry = Gate::new();
-        h.inject("a", Endpoint::Update, Fault::Hold(retry.clone()), None);
-        let destination = if action == "move" {
-            "dst/f.txt"
-        } else {
-            "renamed.txt"
-        };
-        if action == "trash" {
-            h.local("a").trash("f.txt");
-        } else {
-            h.local("a").rename("f.txt", destination);
-        }
-        h.refresh("a").await;
-        h.wait_until("the request was dropped before its effect", |h| {
-            h.faults_hit("a") >= 1
-        })
+async fn metadata_requests_in_flight(workers: usize, action: &str) {
+    let mut h = Scenario::new("metadata-request-in-flight")
+        .concurrency(workers)
+        .account(
+            "a",
+            Seed::new().local_file("f.txt", b"content").local_dir("dst"),
+        )
+        .launch(Mode::TrashPropagation)
         .await;
-        h.crash_engine().await;
-        h.wait_gate(&retry).await;
-        let executions: Vec<_> = h
-            .inventory("a")
-            .iter()
-            .flat_map(|s| &s.pending_operations)
-            .filter(|op| {
-                matches!(
-                    op.action,
-                    crate::models::OperationAction::RenameRemote
-                        | crate::models::OperationAction::MoveRemote
-                        | crate::models::OperationAction::TrashRemote
-                )
-            })
-            .map(|op| op.id.clone())
-            .collect();
-        assert_eq!(
-            executions.len(),
-            1,
-            "resumption must reuse the durable intent"
-        );
-        retry.release();
-        h.converge("a").await;
-        let after: Vec<_> = h
-            .inventory("a")
-            .iter()
-            .flat_map(|s| &s.pending_operations)
-            .filter(|op| {
-                matches!(
-                    op.action,
-                    crate::models::OperationAction::RenameRemote
-                        | crate::models::OperationAction::MoveRemote
-                        | crate::models::OperationAction::TrashRemote
-                )
-            })
-            .map(|op| op.id.clone())
-            .collect();
-        assert_eq!(after, executions);
-        assert_eq!(h.api_mutations("a").len(), writes + 1);
-        if action == "trash" {
-            assert!(h.remote("a").is_trashed(&identity));
-        } else {
-            assert_eq!(h.remote_id("a", destination), identity);
-        }
-        h.finish().await;
+    h.converge("a").await;
+    let identity = h.remote_id("a", "f.txt");
+    let before = h.remote("a").revision();
+    let writes_before = h.api_mutations("a").len();
+    let old_request = Gate::new();
+    h.inject(
+        "a",
+        Endpoint::Update,
+        Fault::Hold(old_request.clone()),
+        Some(1),
+    );
+    let destination = if action == "move" {
+        "dst/f.txt"
+    } else {
+        "renamed.txt"
+    };
+    if action == "trash" {
+        h.local("a").trash("f.txt");
+    } else {
+        h.local("a").rename("f.txt", destination);
     }
+    h.refresh("a").await;
+    h.wait_gate(&old_request).await;
+    h.stop_sources("a").await;
+    let capture = Gate::new();
+    let retry = Gate::new();
+    h.inject("a", Endpoint::List, Fault::Hold(capture.clone()), Some(1));
+    h.inject("a", Endpoint::Update, Fault::Hold(retry.clone()), None);
+    h.crash_engine().await;
+    // Recovery diagnostics are intermediate evidence, not proof that the resumed
+    // conditional request reached the provider. The gate is the causal assertion barrier.
+    h.wait_gate(&retry).await;
+    assert!(
+        retry.arrivals() > 0,
+        "unchanged metadata must resume the same conditional intent"
+    );
+    let retained = h
+        .inventory("a")
+        .iter()
+        .flat_map(|s| &s.pending_operations)
+        .any(|op| {
+            matches!(
+                op.action,
+                crate::models::OperationAction::RenameRemote
+                    | crate::models::OperationAction::MoveRemote
+                    | crate::models::OperationAction::TrashRemote
+            ) && matches!(
+                op.state,
+                crate::inventory::models::OperationState::Pending
+                    | crate::inventory::models::OperationState::Running
+                    | crate::inventory::models::OperationState::AppliedUnconfirmed
+            )
+        });
+    assert!(retained || h.remote("a").revision() > before,
+                "an unchanged remote observation cannot retire an intent while its original request can still apply");
+    assert_ne!(
+        h.view("a").unwrap().state.convergence,
+        Convergence::Confirmed
+    );
+    old_request.release();
+    retry.release();
+    capture.release();
+    h.converge("a").await;
+    assert_eq!(
+        h.api_mutations("a").len(),
+        writes_before + 1,
+        "at most one conditional mutation succeeds"
+    );
+    if action == "trash" {
+        assert!(h.remote("a").is_trashed(&identity));
+        assert_eq!(h.remote("a").read(&identity), b"content");
+    } else {
+        assert_eq!(h.remote_id("a", destination), identity);
+        assert_eq!(h.local("a").read(destination), b"content");
+    }
+    h.finish().await;
 }
 
-#[tokio::test]
+// A failed transport does not authorize a new execution identity for a conditional write.
+isolated_recovery_case!(
+    dropped_metadata_requests_resume_the_original_intent_suite_extended,
+    dropped_metadata_request("rename")
+);
+isolated_recovery_case!(
+    dropped_move_request_resumes_the_original_intent_suite_extended,
+    dropped_metadata_request("move")
+);
+isolated_recovery_case!(
+    dropped_trash_request_resumes_the_original_intent_suite_extended,
+    dropped_metadata_request("trash")
+);
+
+async fn dropped_metadata_request(action: &str) {
+    let mut h = Scenario::new("metadata-request-dropped")
+        .concurrency(2)
+        .account(
+            "a",
+            Seed::new().local_file("f.txt", b"content").local_dir("dst"),
+        )
+        .launch(Mode::TrashPropagation)
+        .await;
+    h.converge("a").await;
+    let identity = h.remote_id("a", "f.txt");
+    let writes = h.api_mutations("a").len();
+    h.inject("a", Endpoint::Update, Fault::Drop, Some(1));
+    let retry = Gate::new();
+    h.inject("a", Endpoint::Update, Fault::Hold(retry.clone()), None);
+    let destination = if action == "move" {
+        "dst/f.txt"
+    } else {
+        "renamed.txt"
+    };
+    if action == "trash" {
+        h.local("a").trash("f.txt");
+    } else {
+        h.local("a").rename("f.txt", destination);
+    }
+    h.refresh("a").await;
+    h.wait_until("the request was dropped before its effect", |h| {
+        h.faults_hit("a") >= 1
+    })
+    .await;
+    h.crash_engine().await;
+    h.wait_gate(&retry).await;
+    let executions: Vec<_> = h
+        .inventory("a")
+        .iter()
+        .flat_map(|s| &s.pending_operations)
+        .filter(|op| {
+            matches!(
+                op.action,
+                crate::models::OperationAction::RenameRemote
+                    | crate::models::OperationAction::MoveRemote
+                    | crate::models::OperationAction::TrashRemote
+            )
+        })
+        .map(|op| op.id.clone())
+        .collect();
+    assert_eq!(
+        executions.len(),
+        1,
+        "resumption must reuse the durable intent"
+    );
+    retry.release();
+    h.converge("a").await;
+    let after: Vec<_> = h
+        .inventory("a")
+        .iter()
+        .flat_map(|s| &s.pending_operations)
+        .filter(|op| {
+            matches!(
+                op.action,
+                crate::models::OperationAction::RenameRemote
+                    | crate::models::OperationAction::MoveRemote
+                    | crate::models::OperationAction::TrashRemote
+            )
+        })
+        .map(|op| op.id.clone())
+        .collect();
+    assert_eq!(after, executions);
+    assert_eq!(h.api_mutations("a").len(), writes + 1);
+    if action == "trash" {
+        assert!(h.remote("a").is_trashed(&identity));
+    } else {
+        assert_eq!(h.remote_id("a", destination), identity);
+    }
+    h.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_changed_source_during_metadata_recovery_never_advances_baseline_suite_extended() {
     let mut h = Scenario::new("metadata-recovery-source-changed")
         .account("a", Seed::new().local_file("f.txt", b"original"))

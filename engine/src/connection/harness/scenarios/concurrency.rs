@@ -1,7 +1,7 @@
 //! Resource/permit acceptance uses held HTTP effects and admitted queued work.
 use super::super::*;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn independent_effects_share_the_session_limit_suite_regular() {
     for workers in [1, 2, 4] {
         for upload in [false, true] {
@@ -68,7 +68,7 @@ async fn independent_effects_share_the_session_limit_suite_regular() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn materializations_and_mixed_effects_share_the_limit_suite_extended() {
     for workers in [1, 2, 4] {
         for mixed in [false, true] {
@@ -148,7 +148,7 @@ async fn materializations_and_mixed_effects_share_the_limit_suite_extended() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn failed_effects_release_slots_and_new_evidence_can_retry_suite_extended() {
     for workers in [1, 2, 4] {
         let seed = (0..workers + 2).fold(Seed::new(), |seed, i| {
@@ -201,7 +201,7 @@ async fn failed_effects_release_slots_and_new_evidence_can_retry_suite_extended(
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn concurrent_applied_effects_recover_after_crash_without_duplicate_creates_suite_extended() {
     for workers in [1, 2, 4] {
         let seed = (0..workers).fold(Seed::new(), |seed, i| {
@@ -242,7 +242,7 @@ async fn concurrent_applied_effects_recover_after_crash_without_duplicate_create
 }
 
 /// Every account owns capacity; no Engine-wide permit pool restricts the fifth session.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn five_accounts_each_admit_four_independent_effects_suite_extended() {
     let mut scenario = Scenario::new("five-account-capacity").concurrency(4);
     for index in 0..5 {

@@ -14,13 +14,24 @@ import sys
 import time
 
 PREFIX = "connection::harness::"
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+
+def diagnostic_log(kind):
+    directory = ROOT / "_build/harness-logs"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory / f"{kind}-{os.getpid()}-{time.monotonic_ns()}.log"
+
+
 REGRESSIONS = {
     "F4": "gated_parent_change_during_creation_retires_obsolete_work_suite_regular",
 }
 
 
 def listing(binary, *flags):
-    output = subprocess.check_output([binary, PREFIX, "--list", *flags], text=True)
+    status, output, forced, _ = supervise([binary, PREFIX, "--list", *flags], 60, diagnostic_log("inventory"))
+    if status or forced or "Harness infrastructure:" in output:
+        raise RuntimeError(f"Native inventory failed (status={status}, timeout={forced}): {output}")
     return {line.removesuffix(": test") for line in output.splitlines() if line.endswith(": test")}
 
 
@@ -47,7 +58,9 @@ def outcome_for(returncode, valid, output):
         return "infrastructure_failure"
     if any(marker in output for marker in (
         "Harness infrastructure:", "child spawn failed", "test executable path",
-        "test output reader completes",
+        "read child output", "isolated scenario spawn failed", "parallel trash scenario starts",
+        "cannot inspect subprocess", "subprocess exceeded global limit",
+        "subprocess did not successfully execute exactly one requested test",
     )):
         return "infrastructure_failure"
     return "passed" if returncode == 0 else "failed"
@@ -71,19 +84,53 @@ def active_group_members(group):
     return members
 
 
-def supervise(command, seconds, log_path=None):
+def descendant_identities(parent, owned):
+    """Track private child groups too; PID start times prevent signalling a reused PID."""
+    records = {}
+    for path in pathlib.Path("/proc").glob("[0-9]*/stat"):
+        try:
+            data = path.read_text()
+            fields = data[data.rfind(")") + 2:].split()
+            records[int(path.parent.name)] = (int(fields[1]), fields[19], fields[0])
+        except (OSError, ValueError, IndexError):
+            continue
+    live = {pid for pid, stamp in owned.items() if pid in records and records[pid][1] == stamp}
+    live.add(parent)
+    while True:
+        expanded = live | {pid for pid, (ppid, _, _) in records.items() if ppid in live}
+        if expanded == live:
+            break
+        live = expanded
+    for pid in live - {parent}:
+        if pid in records:
+            owned[pid] = records[pid][1]
+    return [pid for pid in live - {parent} if pid in records and records[pid][2] != "Z"]
+
+
+def supervise(command, seconds, log_path=None, *, cwd=None, capture_stderr=True):
     """Stream output to disk and bound only this invocation's process group."""
     started = time.monotonic()
     forced = False
     with (open(log_path, "w+") if log_path else tempfile.TemporaryFile(mode="w+")) as log:
-        child = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
-                                 start_new_session=True)
+        child = subprocess.Popen(command, stdout=log,
+                                 stderr=subprocess.STDOUT if capture_stderr else None,
+                                 cwd=cwd, start_new_session=True)
+        owned = {}
         try:
-            child.wait(timeout=max(0, started + seconds - time.monotonic()))
-        except subprocess.TimeoutExpired:
-            forced = True
+            while True:
+                descendant_identities(child.pid, owned)
+                remaining = started + seconds - time.monotonic()
+                if remaining <= 0:
+                    forced = True
+                    break
+                try:
+                    child.wait(timeout=min(0.05, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
         finally:
-            residual = active_group_members(child.pid) if child.poll() is not None else []
+            descendants = descendant_identities(child.pid, owned)
+            residual = (active_group_members(child.pid) + descendants) if child.poll() is not None else []
             if forced:
                 log.write("\nHarness supervision: external deadline expired; terminating invocation group\n")
             elif residual:
@@ -92,6 +139,11 @@ def supervise(command, seconds, log_path=None):
                 log.write("\nHarness supervision: interrupted; terminating invocation group\n")
             log.flush()
             # Also retire descendants left behind by a normally exited parent.
+            for pid in descendants:
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
             try:
                 os.killpg(child.pid, signal.SIGTERM)
             except ProcessLookupError:
@@ -100,6 +152,11 @@ def supervise(command, seconds, log_path=None):
                 child.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 pass
+            for pid in descendant_identities(child.pid, owned):
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
             try:
                 os.killpg(child.pid, signal.SIGKILL)
             except ProcessLookupError:
@@ -109,6 +166,26 @@ def supervise(command, seconds, log_path=None):
         log.seek(0)
         output = log.read()
     return child.returncode, output, forced, time.monotonic() - started
+
+
+def compile_binary(root):
+    """Compilation and discovery are supervised before any scenario is started."""
+    status, output, forced, seconds = supervise(
+        ["cargo", "test", "-p", "drivesync-engine", "--lib", "--offline", "--no-run", "--message-format=json"],
+        610, diagnostic_log("build"), cwd=root, capture_stderr=False)
+    if status or forced or "Harness infrastructure:" in output:
+        print(output, end="", file=sys.stderr)
+        return 124 if forced else (shell_status(status) or 2), None, seconds
+    try:
+        records = [json.loads(line) for line in output.splitlines()]
+    except ValueError as error:
+        raise RuntimeError("Invalid Cargo artifact stream; inspect the retained build log") from error
+    binaries = [record["executable"] for record in records
+                if record.get("reason") == "compiler-artifact" and record.get("executable")
+                and record["target"]["name"] == "drivesync_engine"]
+    if len(binaries) != 1:
+        raise RuntimeError(f"Expected one Engine test executable, got {binaries}")
+    return 0, binaries[0], seconds
 
 
 class RunInterrupted(Exception):
@@ -129,15 +206,9 @@ def main():
     if args.threads < 1 or (args.selection and args.mode not in {"known", "scenario"}):
         parser.error("Invalid selection or thread count")
     root = pathlib.Path(__file__).resolve().parents[2]
-    started = time.monotonic()
-    build = subprocess.run(["cargo", "test", "-p", "drivesync-engine", "--lib", "--offline", "--no-run", "--message-format=json"], cwd=root, text=True, stdout=subprocess.PIPE)
-    if build.returncode:
-        return shell_status(build.returncode)
-    binaries = [record["executable"] for line in build.stdout.splitlines() if (record := json.loads(line)).get("reason") == "compiler-artifact" and record.get("executable") and record["target"]["name"] == "drivesync_engine"]
-    if len(binaries) != 1:
-        raise RuntimeError(f"Expected one Engine test executable, got {binaries}")
-    build_seconds = time.monotonic() - started
-    binary = binaries[0]
+    status, binary, build_seconds = compile_binary(root)
+    if status:
+        return status
     suites = inventory(binary)
     if args.mode == "list":
         for suite in ["regular", "extended", "known"]:
@@ -172,7 +243,7 @@ def main():
         limit = execution_limit(len(names), args.threads)
         timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
         returncode, output, forced, seconds = supervise(
-            command, limit, args.output.with_suffix(f".{index}.log") if args.output else None)
+            command, limit, args.output.with_suffix(f".{index}.log") if args.output else diagnostic_log("native"))
         print(output, end="", flush=True)
         counts = re.findall(r"test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored", output)
         valid = len(counts) == 1 and sum(map(int, counts[0][:2])) == len(names) and counts[0][2] == "0"
