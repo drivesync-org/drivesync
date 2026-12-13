@@ -159,13 +159,13 @@ fn public_dashboard_two_profiles() {
         );
         assert_eq!(
             page.folder_shortcuts.widget.next_sibling().unwrap(),
-            page.operations.widget
-        );
-        assert_eq!(
-            page.operations.widget.next_sibling().unwrap(),
             page.activities.widget
         );
-        assert!(page.activities.widget.next_sibling().is_none());
+        assert_eq!(
+            page.activities.widget.next_sibling().unwrap(),
+            page.operations.widget
+        );
+        assert!(page.operations.widget.next_sibling().is_none());
         for _ in 0..32 {
             for account in &accounts {
                 page.select(&context, &navigation, Some(account));

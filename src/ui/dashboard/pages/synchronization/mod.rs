@@ -94,8 +94,8 @@ impl SynchronizationView {
         widget.append(&health.widget);
         widget.append(&problems);
         widget.append(&folder_shortcuts.widget);
-        widget.append(&operations.widget);
         widget.append(&activities.widget);
+        widget.append(&operations.widget);
         widget.set_visible(false);
         Self {
             widget,
