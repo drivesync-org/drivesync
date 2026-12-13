@@ -1,5 +1,6 @@
 //! Presentation and application action for global preferences.
 pub(crate) use crate::services::preferences::{ColorScheme, Preferences};
+mod desktop;
 mod dialog;
 #[cfg(test)]
 pub(crate) use dialog::build as test_build;

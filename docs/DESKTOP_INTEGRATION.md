@@ -23,6 +23,26 @@ query providers or read Inventory.
 
 For file opening and installed-desktop acceptance, read [file activation](FILE_ACTIVATION.md).
 
+## Extension availability
+
+Installation, activation and permission to share synchronization details are independent.
+The sharing switch controls publication privacy; it does not establish whether a consumer
+is installed, enabled or connected. DriveSync works without desktop extensions.
+
+When accessible with existing session permissions, preferences query GNOME Shell's
+[GetExtensionInfo API](https://github.com/GNOME/gnome-shell/blob/main/data/dbus-interfaces/org.gnome.Shell.Extensions.xml)
+for the DriveSync UUID. Only reported stable states are presented. Queries do not start
+Shell, enable extensions or request additional Flatpak permissions. A denied request,
+missing service, malformed reply or transitional state means unverified, not absent.
+Observations refresh while the preferences row is visible and are not persisted.
+GSettings enabled lists and filesystem paths are not used as proof of live activation.
+
+The [Nautilus extension API](https://gnome.pages.gitlab.gnome.org/nautilus/) provides
+in-process extension interfaces, not an external installed/active status query.
+DriveSync therefore presents Nautilus installation and activation as unverified.
+Neither a running file manager nor access to DriveSync's public D-Bus service proves
+that its extension is loaded. Other desktops retain the same independent operation.
+
 ## Bus contract
 
 | Item | Value |

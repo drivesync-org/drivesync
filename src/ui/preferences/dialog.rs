@@ -197,7 +197,7 @@ fn build_with_context(
     desktop_page.add(&desktop);
     let extensions = adw::PreferencesGroup::builder()
         .title(gettext("Extensions"))
-        .description(gettext("Install extensions separately, then activate GNOME Shell or restart Nautilus. Status is available while DriveSync is running."))
+        .description(gettext("Install extensions separately and enable them in your desktop. Sharing authorization does not confirm installation or activation."))
         .build();
     for (title, subtitle, icon, uri) in [
         (
@@ -215,9 +215,13 @@ fn build_with_context(
     ] {
         let row = adw::ActionRow::builder()
             .title(title)
-            .subtitle(gettext(subtitle))
+            .subtitle(gettext("Installation and activation not verified"))
+            .tooltip_text(gettext(subtitle))
             .activatable(true)
             .build();
+        if title == "GNOME Shell" {
+            super::desktop::observe_shell(&row);
+        }
         row.add_prefix(&gtk::Image::from_icon_name(icon));
         row.add_suffix(&gtk::Image::from_icon_name("adw-external-link-symbolic"));
         row.connect_activated(move |row| {

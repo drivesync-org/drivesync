@@ -29,6 +29,7 @@ fn home_and_account_navigation() {
         created_at: drivesync_engine::Timestamp { unix_millis: 0 },
         updated_at: drivesync_engine::Timestamp { unix_millis: 0 },
     };
+    sidebar::exercise(&account);
     let navigation = adw::NavigationView::new();
     let mut second = account.clone();
     second.id = drivesync_engine::AccountId("home-second".into());
@@ -64,7 +65,18 @@ fn home_and_account_navigation() {
         let page = build_with_accounts(&context, &navigation, vec![account, second]);
         navigation.add(&page);
         let window = gtk::Window::builder().child(&navigation).build();
+        window.set_default_size(360, 700);
         window.present();
+        gtk::glib::timeout_future(std::time::Duration::from_millis(100)).await;
+        let split = find(page.upcast_ref(), "dashboard-split")
+            .unwrap()
+            .downcast::<adw::OverlaySplitView>()
+            .unwrap();
+        assert!(split.is_collapsed());
+        assert!(window.width() <= 360);
+        window.set_default_size(1200, 800);
+        gtk::glib::timeout_future(std::time::Duration::from_millis(100)).await;
+        assert!(!split.is_collapsed());
         let accounts = find(page.upcast_ref(), "dashboard-accounts")
             .unwrap()
             .downcast::<gtk::ListBox>()

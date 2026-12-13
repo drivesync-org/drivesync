@@ -2168,3 +2168,24 @@ msgstr "Os detalhes do diagnóstico estão temporariamente indisponíveis"
 
 msgid "Loading diagnostics…"
 msgstr "Carregando diagnóstico…"
+
+msgid "Installation and activation not verified"
+msgstr "Instalação e ativação não verificadas"
+
+msgid "Not listed by GNOME Shell"
+msgstr "Não listada pelo GNOME Shell"
+
+msgid "Installed · Active"
+msgstr "Instalada · Ativa"
+
+msgid "Installed · Inactive"
+msgstr "Instalada · Inativa"
+
+msgid "Installed · Error"
+msgstr "Instalada · Erro"
+
+msgid "Installed · Incompatible"
+msgstr "Instalada · Incompatível"
+
+msgid "Install extensions separately and enable them in your desktop. Sharing authorization does not confirm installation or activation."
+msgstr "Instale as extensões separadamente e ative-as no seu ambiente gráfico. A autorização de compartilhamento não confirma a instalação nem a ativação."
