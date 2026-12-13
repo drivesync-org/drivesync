@@ -21,7 +21,7 @@ pub(crate) fn build(
     let weak_nav = navigation.downgrade();
     let weak_toasts = toasts.downgrade();
     let context = context.clone();
-    let status = view.status.downgrade();
+    let status = view.panel.downgrade();
     let spinner = view.spinner.downgrade();
     let retry = view.retry.downgrade();
     let busy = Rc::new(Cell::new(false));
@@ -36,7 +36,9 @@ pub(crate) fn build(
         }
         spinner.set_visible(true);
         retry.set_visible(false);
-        status.set_label(&gettextrs::gettext("Checking saved accounts…"));
+        status.set_title(&gettextrs::gettext("Checking saved accounts…"));
+        status.set_description(None);
+        status.set_icon_name(None);
         let config = config.clone();
         let context = context.clone();
         let nav = weak_nav.clone();
@@ -60,7 +62,10 @@ pub(crate) fn build(
                     );
                 }
                 Err(error) => {
-                    status.set_label(&crate::core::error_messages::engine_error(&error));
+                    status.set_title(&gettextrs::gettext("Accounts are unavailable."));
+                    status
+                        .set_description(Some(&crate::core::error_messages::engine_error(&error)));
+                    status.set_icon_name(Some("dialog-warning-symbolic"));
                     retry.set_visible(true);
                 }
             }

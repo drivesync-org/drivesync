@@ -53,6 +53,9 @@ pub(in crate::ui::dashboard) fn populate(
     navigation: Option<adw::NavigationView>,
     empty_state: bool,
 ) {
+    let spinner = adw::Spinner::new();
+    spinner.set_halign(gtk::Align::Start);
+    body.prepend(&spinner);
     let navigation = navigation.map(|navigation| navigation.downgrade());
     let body = body.downgrade();
     let feedback = feedback.downgrade();
@@ -71,6 +74,7 @@ pub(in crate::ui::dashboard) fn populate(
         let (Some(body), Some(feedback)) = (body.upgrade(), feedback.upgrade()) else {
             return;
         };
+        body.remove(&spinner);
         let group = body
             .ancestor(adw::PreferencesGroup::static_type())
             .and_downcast::<adw::PreferencesGroup>();
@@ -86,9 +90,12 @@ pub(in crate::ui::dashboard) fn populate(
         let conflicts = match result {
             Ok(rows) => rows,
             Err(_) => {
-                feedback.set_label(&gettext(
+                feedback.set_visible(false);
+                let banner = adw::Banner::new(&gettext(
                     "Conflicts could not be loaded. Check that synchronization is running.",
                 ));
+                banner.set_revealed(true);
+                body.append(&banner);
                 return;
             }
         };
@@ -189,15 +196,28 @@ pub(in crate::ui::dashboard) fn populate(
                     let path = conflict.archive_path.clone();
                     let message = message.downgrade();
                     move |button| {
+                        if !button.is_sensitive() {
+                            return;
+                        }
+                        button.set_sensitive(false);
+                        let spinner = adw::Spinner::new();
+                        spinner.update_property(&[gtk::accessible::Property::Label(&gettext(
+                            "Activity in progress",
+                        ))]);
+                        button.set_child(Some(&spinner));
+                        let weak_button = button.downgrade();
                         let file = gtk::gio::File::for_path(&path);
                         let parent = button.root().and_downcast::<gtk::Window>();
                         let message = message.clone();
                         gtk::glib::spawn_future_local(async move {
-                            if gtk::FileLauncher::new(Some(&file))
+                            let result = gtk::FileLauncher::new(Some(&file))
                                 .launch_future(parent.as_ref())
-                                .await
-                                .is_err()
-                            {
+                                .await;
+                            if let Some(button) = weak_button.upgrade() {
+                                button.set_label(&gettext("Open preserved copies"));
+                                button.set_sensitive(true);
+                            }
+                            if result.is_err() {
                                 if let Some(label) = message.upgrade() {
                                     label.set_label(&gettext(
                                         "Preserved copies could not be opened.",

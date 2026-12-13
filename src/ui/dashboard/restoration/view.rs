@@ -7,32 +7,27 @@ use gettextrs::gettext;
 
 /// Handles for the status and controls of the startup restoration panel.
 pub(super) struct RestorationView {
-    pub(super) panel: gtk::Box,
-    pub(super) status: gtk::Label,
+    pub(super) panel: adw::StatusPage,
     pub(super) spinner: adw::Spinner,
     pub(super) retry: gtk::Button,
 }
 
 /// Creates a restoration-status panel without starting any I/O.
 pub(super) fn build() -> RestorationView {
-    let panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    panel.set_halign(gtk::Align::Center);
-    panel.set_valign(gtk::Align::Center);
-    let status = gtk::Label::builder()
-        .label(gettext("Checking saved accounts…"))
-        .wrap(true)
-        .max_width_chars(48)
+    let panel = adw::StatusPage::builder()
+        .title(gettext("Checking saved accounts…"))
+        .vexpand(true)
         .build();
+    let controls = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    controls.set_halign(gtk::Align::Center);
     let spinner = adw::Spinner::new();
     let retry = gtk::Button::with_label(&gettext("Try Again"));
     retry.set_visible(false);
-    panel.append(&spinner);
-    panel.append(&status);
-    panel.append(&retry);
-
+    controls.append(&spinner);
+    controls.append(&retry);
+    panel.set_child(Some(&controls));
     RestorationView {
         panel,
-        status,
         spinner,
         retry,
     }

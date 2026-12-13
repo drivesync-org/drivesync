@@ -11,7 +11,9 @@ type Rows = Rc<RefCell<HashMap<String, AccountHealthRow>>>;
 pub(in crate::ui::dashboard) struct AccountsGroup {
     pub(in crate::ui::dashboard) widget: gtk::Box,
     list: gtk::ListBox,
-    empty: gtk::Label,
+    empty: adw::StatusPage,
+    unavailable: adw::Banner,
+    spinner: adw::Spinner,
     rows: Rows,
 }
 
@@ -46,27 +48,45 @@ impl AccountsGroup {
         });
         list.set_widget_name("account-health-list");
         list.set_visible(false);
-        let empty = gtk::Label::builder()
-            .label(gettext("Loading accounts…"))
-            .xalign(0.0)
-            .wrap(true)
-            .css_classes(["dim-label"])
+        let empty = adw::StatusPage::builder()
+            .icon_name("avatar-default-symbolic")
+            .title(gettext("No accounts are linked."))
+            .visible(false)
             .build();
+        let unavailable = adw::Banner::new(&gettext("Accounts are unavailable."));
+        let loading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let spinner = adw::Spinner::new();
+        loading.append(&spinner);
+        loading.append(&gtk::Label::new(Some(&gettext("Loading accounts…"))));
+        widget.append(&unavailable);
+        widget.append(&loading);
         widget.append(&list);
         widget.append(&empty);
         Self {
             widget,
             list,
             empty,
+            unavailable,
+            spinner,
             rows,
         }
     }
 
     pub(in crate::ui::dashboard) fn weak_unavailable(&self) -> impl Fn() + 'static {
+        let banner = self.unavailable.downgrade();
         let empty = self.empty.downgrade();
+        let spinner = self.spinner.downgrade();
         move || {
+            if let Some(banner) = banner.upgrade() {
+                banner.set_revealed(true);
+            }
             if let Some(empty) = empty.upgrade() {
-                empty.set_label(&gettext("Accounts are unavailable."));
+                empty.set_visible(false);
+            }
+            if let Some(spinner) = spinner.upgrade() {
+                if let Some(loading) = spinner.parent() {
+                    loading.set_visible(false);
+                }
             }
         }
     }
@@ -79,17 +99,25 @@ impl AccountsGroup {
         let widget = self.widget.downgrade();
         let list = self.list.downgrade();
         let empty = self.empty.downgrade();
+        let unavailable = self.unavailable.downgrade();
+        let spinner = self.spinner.downgrade();
         let rows = self.rows.clone();
         move |snapshot| {
-            let (Some(widget), Some(list), Some(empty)) =
-                (widget.upgrade(), list.upgrade(), empty.upgrade())
-            else {
+            let (Some(widget), Some(list), Some(empty), Some(unavailable), Some(spinner)) = (
+                widget.upgrade(),
+                list.upgrade(),
+                empty.upgrade(),
+                unavailable.upgrade(),
+                spinner.upgrade(),
+            ) else {
                 return false;
             };
             Self {
                 widget,
                 list,
                 empty,
+                unavailable,
+                spinner,
                 rows: rows.clone(),
             }
             .update(snapshot);
@@ -122,7 +150,10 @@ impl AccountsGroup {
                 self.list.insert(&row.widget, index as i32);
             }
         }
-        self.empty.set_label(&gettext("No accounts are linked."));
+        self.unavailable.set_revealed(false);
+        if let Some(loading) = self.spinner.parent() {
+            loading.set_visible(false);
+        }
         self.empty.set_visible(rows.is_empty());
         self.list.set_visible(!rows.is_empty());
     }

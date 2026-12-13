@@ -74,6 +74,15 @@ impl State {
         if let Some(feedback) = self.feedback.upgrade() {
             feedback.set_visible(true);
         }
+        if let Some(error) = self.error.upgrade() {
+            error.set_revealed(false);
+        }
+        if let Some(empty) = self.empty.upgrade() {
+            empty.set_visible(false);
+        }
+        if let Some(scroll) = self.scroll.upgrade() {
+            scroll.set_visible(true);
+        }
         if let Some(spinner) = self.spinner.upgrade() {
             spinner.set_visible(true);
         }
@@ -82,9 +91,6 @@ impl State {
         }
         if let Some(refresh) = self.refresh.upgrade() {
             refresh.set_sensitive(false);
-        }
-        if let Some(retry) = self.retry.upgrade() {
-            retry.set_visible(false);
         }
         let weak = Rc::downgrade(self);
         let source = self.source.clone();
@@ -136,8 +142,9 @@ impl State {
         *self.query.borrow_mut() = Some(query);
     }
     pub(super) fn finish(&self, error: Option<FolderSourceError>) {
+        let empty = error.is_none() && self.store.n_items() == 0;
         if let Some(feedback) = self.feedback.upgrade() {
-            feedback.set_visible(error.is_some() || self.store.n_items() == 0);
+            feedback.set_visible(false);
         }
         if let Some(spinner) = self.spinner.upgrade() {
             spinner.set_visible(false);
@@ -145,20 +152,26 @@ impl State {
         if let Some(refresh) = self.refresh.upgrade() {
             refresh.set_sensitive(true);
         }
-        if let Some(retry) = self.retry.upgrade() {
-            retry.set_visible(error.is_some());
+        if let Some(page) = self.empty.upgrade() {
+            page.set_visible(empty);
         }
-        if let Some(status) = self.status.upgrade() {
-            status.set_label(&match error {
-                Some(FolderSourceError::Unauthorized) => gettext(
-                    "Access is not authorized. Close this dialog and reconnect your account.",
-                ),
-                Some(FolderSourceError::NotFound) => gettext("Folder not found."),
-                Some(FolderSourceError::Other(message)) => message,
-                Some(_) => gettext("Unable to load folders. Try again."),
-                None if self.store.n_items() == 0 => gettext("This folder has no subfolders."),
-                None => String::new(),
-            });
+        if let Some(scroll) = self.scroll.upgrade() {
+            scroll.set_visible(!empty);
+        }
+        if let Some(banner) = self.error.upgrade() {
+            if let Some(error) = error {
+                banner.set_title(&match error {
+                    FolderSourceError::Unauthorized => gettext(
+                        "Access is not authorized. Close this dialog and reconnect your account.",
+                    ),
+                    FolderSourceError::NotFound => gettext("Folder not found."),
+                    FolderSourceError::Other(message) => message,
+                    _ => gettext("Unable to load folders. Try again."),
+                });
+                banner.set_revealed(true);
+            } else {
+                banner.set_revealed(false);
+            }
         }
     }
 }

@@ -28,9 +28,11 @@ struct State {
     back: gtk::glib::WeakRef<gtk::Button>,
     forward: gtk::glib::WeakRef<gtk::Button>,
     selected_path: gtk::glib::WeakRef<gtk::Label>,
-    retry: gtk::glib::WeakRef<gtk::Button>,
     refresh: gtk::glib::WeakRef<gtk::Button>,
     feedback: gtk::glib::WeakRef<gtk::Box>,
+    error: gtk::glib::WeakRef<adw::Banner>,
+    empty: gtk::glib::WeakRef<adw::StatusPage>,
+    scroll: gtk::glib::WeakRef<gtk::ScrolledWindow>,
 }
 impl Browser {
     pub(crate) fn location(&self) -> RemoteFolderLocation {
@@ -62,11 +64,12 @@ impl Browser {
         let feedback = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let spinner = adw::Spinner::new();
         let status = gtk::Label::builder().wrap(true).xalign(0.0).build();
-        let retry = gtk::Button::with_label(&gettext("Try again"));
-        retry.set_visible(false);
+        let error = adw::Banner::new("");
+        error.set_use_markup(false);
+        error.set_button_label(Some(&gettext("Try again")));
+        root.append(&error);
         feedback.append(&spinner);
         feedback.append(&status);
-        feedback.append(&retry);
         root.append(&feedback);
         let store = gtk::gio::ListStore::new::<gtk::glib::BoxedAnyObject>();
         let selection = gtk::SingleSelection::new(Some(store.clone()));
@@ -82,6 +85,13 @@ impl Browser {
             .child(&grid)
             .build();
         root.append(&scroll);
+        let empty = adw::StatusPage::builder()
+            .icon_name("folder-symbolic")
+            .title(gettext("This folder has no subfolders."))
+            .vexpand(true)
+            .visible(false)
+            .build();
+        root.append(&empty);
         let selected_path = gtk::Label::builder()
             .xalign(0.0)
             .wrap(true)
@@ -108,9 +118,11 @@ impl Browser {
             back: back.downgrade(),
             forward: forward.downgrade(),
             selected_path: selected_path.downgrade(),
-            retry: retry.downgrade(),
             refresh: refresh.downgrade(),
             feedback: feedback.downgrade(),
+            error: error.downgrade(),
+            empty: empty.downgrade(),
+            scroll: scroll.downgrade(),
         });
         selection.connect_selected_item_notify({
             let state = state.clone();
@@ -144,12 +156,14 @@ impl Browser {
                 }
             });
         }
-        for button in [refresh, retry] {
-            button.connect_clicked({
-                let state = state.clone();
-                move |_| state.load()
-            });
-        }
+        refresh.connect_clicked({
+            let state = state.clone();
+            move |_| state.load()
+        });
+        error.connect_button_clicked({
+            let state = state.clone();
+            move |_| state.load()
+        });
         // Closing/destroying the browser invalidates all outstanding page responses.
         root.connect_unrealize({
             let state = state.clone();
@@ -209,8 +223,15 @@ pub(super) async fn exercise_browser() {
     browser.state.visit(path);
     gtk::glib::timeout_future(std::time::Duration::from_millis(30)).await;
     assert_eq!(browser.state.store.n_items(), 0);
+    assert!(browser
+        .state
+        .empty
+        .upgrade()
+        .unwrap()
+        .property::<bool>("visible"));
+    assert!(!browser.state.error.upgrade().unwrap().is_revealed());
     assert_eq!(
-        browser.state.status.upgrade().unwrap().label(),
+        browser.state.empty.upgrade().unwrap().title(),
         gettext("This folder has no subfolders.")
     );
     browser.state.navigation.borrow_mut().step(false);
@@ -229,7 +250,7 @@ pub(super) async fn exercise_browser() {
         gtk::glib::timeout_future(std::time::Duration::from_millis(300)).await;
         assert_eq!(browser.state.store.n_items(), expected);
         assert_eq!(
-            browser.state.retry.upgrade().unwrap().is_visible(),
+            browser.state.error.upgrade().unwrap().is_revealed(),
             expected == 0
         );
     }

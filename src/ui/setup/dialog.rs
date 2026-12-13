@@ -36,6 +36,7 @@ pub(super) struct SetupDialog {
     next: gtk::Button,
     disconnect: gtk::Button,
     feedback: gtk::Label,
+    spinner: adw::Spinner,
     provider: ProviderPage,
     connection: ConnectionPage,
     folders: FolderSelectionPage,
@@ -116,6 +117,10 @@ impl SetupDialog {
             .margin_end(24)
             .build();
         feedback.set_widget_name("setup-feedback");
+        let spinner = adw::Spinner::new();
+        spinner.set_halign(gtk::Align::Center);
+        spinner.set_visible(false);
+        body.append(&spinner);
         body.append(&feedback);
         let next = gtk::Button::builder()
             .label(gettextrs::gettext("Continue"))
@@ -151,6 +156,7 @@ impl SetupDialog {
             next,
             disconnect,
             feedback,
+            spinner,
             provider,
             connection,
             folders,
@@ -229,6 +235,8 @@ impl SetupDialog {
         self.disconnect.set_visible(state.account.is_some());
         self.disconnect.set_sensitive(!state.busy);
 
+        self.spinner
+            .set_visible(state.busy && !matches!(state.step, Step::Connection | Step::Activation));
         self.feedback.set_label(&state.feedback);
         self.feedback
             .set_visible(state.step != Step::Activation && !state.feedback.is_empty());

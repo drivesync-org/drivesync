@@ -49,6 +49,7 @@ pub(in crate::ui::dashboard) struct ConflictResolver {
     remote_metadata: components::VersionMetadata,
     result: gtk::Label,
     feedback: gtk::Label,
+    spinner: adw::Spinner,
     pub(in crate::ui::dashboard) local: gtk::CheckButton,
     pub(in crate::ui::dashboard) remote: gtk::CheckButton,
     pub(in crate::ui::dashboard) confirm: gtk::Button,
@@ -137,6 +138,9 @@ impl ConflictResolver {
         let result = components::text(&gettext("Select a version to see the expected result."));
         preview_body.append(&result);
         let feedback = components::text("");
+        let spinner = adw::Spinner::new();
+        spinner.set_halign(gtk::Align::Start);
+        preview_body.append(&spinner);
         preview_body.append(&feedback);
         let footer = gtk::Box::new(gtk::Orientation::Vertical, 0);
         preview.set_margin_start(24);
@@ -182,6 +186,7 @@ impl ConflictResolver {
             remote_metadata,
             result,
             feedback,
+            spinner,
             local,
             remote,
             confirm,
@@ -237,6 +242,7 @@ impl ConflictResolver {
             let local = value.local.downgrade();
             let remote = value.remote.downgrade();
             let feedback = value.feedback.downgrade();
+            let spinner = value.spinner.downgrade();
             let later = value.later.downgrade();
             move |confirm| {
                 if *state.borrow() != ConflictResolverState::Confirming {
@@ -254,6 +260,9 @@ impl ConflictResolver {
                 }
                 for button in [local.upgrade(), remote.upgrade()].into_iter().flatten() {
                     button.set_sensitive(false);
+                }
+                if let Some(spinner) = spinner.upgrade() {
+                    spinner.set_visible(true);
                 }
                 if let Some(feedback) = feedback.upgrade() {
                     feedback.set_label(&ConflictResolver::state_text(
@@ -304,6 +313,12 @@ impl ConflictResolver {
     }
     pub(in crate::ui::dashboard) fn set_state(&self, state: ConflictResolverState) {
         *self.state.borrow_mut() = state;
+        self.spinner.set_visible(matches!(
+            state,
+            ConflictResolverState::Loading
+                | ConflictResolverState::Submitting
+                | ConflictResolverState::Applying
+        ));
         self.local.set_sensitive(matches!(
             state,
             ConflictResolverState::Reviewing | ConflictResolverState::Confirming
@@ -481,6 +496,7 @@ mod tests {
         dialog.confirm.emit_clicked();
         assert_eq!(choices.get(), 1);
         assert_eq!(dialog.state(), ConflictResolverState::Submitting);
+        assert!(dialog.spinner.property::<bool>("visible"));
         assert!(!dialog.later.is_sensitive());
         dialog.set_conflict(ConflictView {
             id: "conflict-1".into(),
@@ -491,6 +507,7 @@ mod tests {
             remote: version(Some(128_000), Some(1_765_191_900_000)),
             differences: "Conteúdo".into(),
         });
+        assert!(!dialog.spinner.property::<bool>("visible"));
         assert!(!dialog.local_metadata.size.has_css_class("accent"));
         assert!(!dialog.remote_metadata.modified.has_css_class("accent"));
         assert_eq!(

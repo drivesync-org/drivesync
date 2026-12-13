@@ -4,7 +4,10 @@ use crate::application::Context;
 use adw::{gtk, prelude::*};
 use drivesync_engine::{Account, Engine};
 use gettextrs::gettext;
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 /// Saves the local nickname independently of folder access or authorization checks.
 pub(super) fn nickname_editor(
@@ -14,6 +17,7 @@ pub(super) fn nickname_editor(
     heading: &adw::ActionRow,
     selected: Rc<RefCell<Account>>,
     desktop: crate::services::desktop_integration::Slot,
+    toasts: &adw::ToastOverlay,
 ) -> adw::EntryRow {
     let row = adw::EntryRow::builder()
         .title(gettext("Account nickname (optional)"))
@@ -21,11 +25,20 @@ pub(super) fn nickname_editor(
         .show_apply_button(true)
         .build();
     row.set_widget_name("preferences-account-nickname");
+    let spinner = adw::Spinner::new();
+    spinner.set_visible(false);
+    row.add_suffix(&spinner);
+    let busy = Rc::new(Cell::new(false));
+    let toasts = toasts.downgrade();
     let engine = engine.clone();
     let id = account.id.clone();
     let summary = summary.downgrade();
     let heading = heading.downgrade();
     row.connect_apply(move |row| {
+        if busy.replace(true) {
+            return;
+        }
+        spinner.set_visible(true);
         let name = row.text().trim().to_owned();
         let name = if name.is_empty() { None } else { Some(name) };
         row.set_sensitive(false);
@@ -36,6 +49,9 @@ pub(super) fn nickname_editor(
         let summary = summary.clone();
         let heading = heading.clone();
         let desktop = desktop.clone();
+        let busy = busy.clone();
+        let spinner = spinner.downgrade();
+        let toasts = toasts.clone();
         gtk::glib::spawn_future_local(async move {
             let result = crate::services::accounts::rename(&engine, id, name).await;
             if result.is_ok() {
@@ -46,6 +62,10 @@ pub(super) fn nickname_editor(
                 for label in [summary.upgrade(), heading.upgrade()].into_iter().flatten() {
                     label.set_title(account_label(account));
                 }
+            }
+            busy.set(false);
+            if let Some(spinner) = spinner.upgrade() {
+                spinner.set_visible(false);
             }
             let Some(row) = weak.upgrade() else {
                 return;
@@ -59,7 +79,11 @@ pub(super) fn nickname_editor(
                 }
                 Err(error) => {
                     row.add_css_class("error");
-                    row.set_tooltip_text(Some(&crate::core::error_messages::engine_error(&error)));
+                    let message = crate::core::error_messages::engine_error(&error);
+                    row.set_tooltip_text(Some(&message));
+                    if let Some(toasts) = toasts.upgrade() {
+                        toasts.add_toast(adw::Toast::new(&message));
+                    }
                 }
             }
         });
@@ -109,6 +133,9 @@ pub(super) fn account_actions(
         .title(gettext("Disconnect account…"))
         .build();
     disconnect.add_css_class("destructive-action");
+    let spinner = adw::Spinner::new();
+    spinner.set_visible(false);
+    disconnect.add_suffix(&spinner);
     group.add(&disconnect);
     let owner = context.clone();
     let id = account.id.clone();
@@ -124,6 +151,9 @@ pub(super) fn account_actions(
     let nav = navigation.downgrade();
     let overlay = toasts.downgrade();
     disconnect.connect_activated(move |row| {
+        if !row.is_sensitive() {
+            return;
+        }
         let Some(nav_widget) = nav.upgrade() else {
             return;
         };
@@ -131,6 +161,8 @@ pub(super) fn account_actions(
             return;
         };
         row.set_sensitive(false);
+        spinner.set_visible(true);
+        let spinner = spinner.downgrade();
         let row = row.downgrade();
         let nav = nav.clone();
         let overlay = overlay.clone();
@@ -140,6 +172,9 @@ pub(super) fn account_actions(
             &parent,
             &account,
             Rc::new(move |event| {
+                if let Some(spinner) = spinner.upgrade() {
+                    spinner.set_visible(false);
+                }
                 if let Some(row) = row.upgrade() {
                     row.set_sensitive(true);
                 }

@@ -16,6 +16,7 @@ pub(super) fn editor(
     engine: &Engine,
     account: &Account,
     value: Configuration,
+    toasts: &adw::ToastOverlay,
 ) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
         .title(gettext("Synchronization"))
@@ -44,16 +45,15 @@ pub(super) fn editor(
     let save = gtk::Button::with_label(&gettext("Save"));
     save.set_widget_name("preferences-save-configuration");
     save.add_css_class("suggested-action");
+    let spinner = adw::Spinner::new();
+    spinner.set_visible(false);
+    spinner.set_valign(gtk::Align::Center);
+    actions.append(&spinner);
     actions.append(&cancel);
     actions.append(&save);
     group.set_header_suffix(Some(&actions));
-    let feedback = gtk::Label::builder()
-        .wrap(true)
-        .xalign(0.0)
-        .margin_top(12)
-        .build();
-    feedback.set_visible(false);
-    feedback.connect_label_notify(|label| label.set_visible(!label.label().is_empty()));
+    let feedback = adw::Banner::new("");
+    feedback.set_use_markup(false);
     group.add(&feedback);
     let render: Rc<dyn Fn()> = {
         let group = group.downgrade();
@@ -61,6 +61,7 @@ pub(super) fn editor(
         let remote = remote.downgrade();
         let save = save.downgrade();
         let cancel = cancel.downgrade();
+        let spinner = spinner.downgrade();
         let current = current.clone();
         let saved = saved.clone();
         let busy = busy.clone();
@@ -68,6 +69,9 @@ pub(super) fn editor(
         Rc::new(move || {
             if let Some(group) = group.upgrade() {
                 group.set_sensitive(!busy.get());
+            }
+            if let Some(spinner) = spinner.upgrade() {
+                spinner.set_visible(busy.get());
             }
             let value = current.borrow();
             if let Some(local) = local.upgrade() {
@@ -107,7 +111,7 @@ pub(super) fn editor(
         move |_| {
             *current.borrow_mut() = saved.borrow().clone();
             if let Some(label) = feedback.upgrade() {
-                label.set_label("");
+                label.set_revealed(false);
             }
             render();
         }
@@ -119,9 +123,13 @@ pub(super) fn editor(
         let busy = busy.clone();
         let render = render.clone();
         let feedback = feedback.downgrade();
+        let toasts = toasts.downgrade();
         move |_| {
             if busy.replace(true) {
                 return;
+            }
+            if let Some(banner) = feedback.upgrade() {
+                banner.set_revealed(false);
             }
             let value = current.borrow().clone();
             render();
@@ -131,19 +139,27 @@ pub(super) fn editor(
             let busy = busy.clone();
             let render = render.clone();
             let feedback = feedback.clone();
+            let toasts = toasts.clone();
             gtk::glib::spawn_future_local(async move {
                 let result = configuration::save_checked(&engine, value).await;
                 busy.set(false);
-                let message = match result {
+                match result {
                     Ok(value) => {
                         *saved.borrow_mut() = value.clone();
                         *current.borrow_mut() = value;
-                        gettext("Configuration saved.")
+                        if let Some(banner) = feedback.upgrade() {
+                            banner.set_revealed(false);
+                        }
+                        if let Some(toasts) = toasts.upgrade() {
+                            toasts.add_toast(adw::Toast::new(&gettext("Configuration saved.")));
+                        }
                     }
-                    Err(e) => e,
-                };
-                if let Some(label) = feedback.upgrade() {
-                    label.set_label(&message);
+                    Err(message) => {
+                        if let Some(banner) = feedback.upgrade() {
+                            banner.set_title(&message);
+                            banner.set_revealed(true);
+                        }
+                    }
                 }
                 render();
             });
@@ -219,6 +235,9 @@ pub(super) fn editor(
             if busy.replace(true) {
                 return;
             }
+            if let Some(banner) = feedback.upgrade() {
+                banner.set_revealed(false);
+            }
             render();
             let group = group.clone();
             let engine = engine.clone();
@@ -288,7 +307,8 @@ pub(super) fn editor(
                         }
                         busy.set(false);
                         if let Some(label) = feedback.upgrade() {
-                            label.set_label(&message);
+                            label.set_title(&message);
+                            label.set_revealed(true);
                         }
                         render();
                     }

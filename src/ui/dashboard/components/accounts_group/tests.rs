@@ -27,13 +27,14 @@ fn account_health_list_visual_fixture() {
         .child(&list.widget)
         .build();
     window.present();
-    assert_eq!(list.empty.label(), gettext("Loading accounts…"));
+    assert!(list.spinner.is_visible());
     list.weak_unavailable()();
-    assert_eq!(list.empty.label(), gettext("Accounts are unavailable."));
+    assert!(list.unavailable.is_revealed());
     for theme in [adw::ColorScheme::ForceLight, adw::ColorScheme::ForceDark] {
         adw::StyleManager::default().set_color_scheme(theme);
         list.update(vec![]);
-        assert_eq!(list.empty.label(), gettext("No accounts are linked."));
+        assert_eq!(list.empty.title(), gettext("No accounts are linked."));
+        assert!(!list.unavailable.is_revealed());
         assert!(list.empty.is_visible());
         assert!(!list.list.is_visible());
         let mut first = account(
@@ -64,6 +65,11 @@ fn account_health_list_visual_fixture() {
         let mut second = second;
         second.provider_icon_svg = Some("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\"><circle cx=\"16\" cy=\"16\" r=\"12\" fill=\"blue\"/></svg>".into());
         list.update(vec![first.clone()]);
+        list.weak_unavailable()();
+        assert!(list.unavailable.is_revealed());
+        assert!(list.list.is_visible());
+        list.update(vec![first.clone()]);
+        assert!(!list.unavailable.is_revealed());
         let original = list.rows.borrow()["a"].widget.clone();
         list.update(vec![
             first.clone(),

@@ -13,6 +13,7 @@ pub(crate) struct FolderShortcuts {
     pub(crate) widget: gtk::Box,
     cards: gtk::Box,
     feedback: gtk::Label,
+    spinner: adw::Spinner,
     generation: Rc<Cell<u64>>,
 }
 
@@ -34,12 +35,17 @@ impl FolderShortcuts {
             .visible(false)
             .build();
         feedback.set_widget_name("folder-shortcuts-feedback");
+        let spinner = adw::Spinner::new();
+        spinner.set_halign(gtk::Align::Start);
+        spinner.set_visible(false);
+        widget.append(&spinner);
         widget.append(&cards);
         widget.append(&feedback);
         Self {
             widget,
             cards,
             feedback,
+            spinner,
             generation: Rc::default(),
         }
     }
@@ -53,10 +59,14 @@ impl FolderShortcuts {
         }
         self.feedback.set_label("");
         self.feedback.set_visible(false);
+        self.spinner.set_visible(false);
         let Some(account) = account else {
             self.widget.set_visible(false);
             return;
         };
+        self.widget.set_visible(true);
+        self.spinner.set_visible(true);
+        let spinner = self.spinner.downgrade();
         let id = account.id.clone();
         let provider = account.provider.clone();
         let generations = self.generation.clone();
@@ -73,6 +83,9 @@ impl FolderShortcuts {
             else {
                 return;
             };
+            if let Some(spinner) = spinner.upgrade() {
+                spinner.set_visible(false);
+            }
             match result {
                 Ok(Some(configuration)) => {
                     render(&cards, &feedback, &configuration, &provider);
@@ -97,7 +110,7 @@ fn render(
     configuration: &Configuration,
     provider: &ProviderId,
 ) {
-    let remote = card(
+    let (remote, remote_spinner) = card(
         "folder-remote-symbolic",
         "adw-external-link-symbolic",
         &gettext("Folder in Drive"),
@@ -109,11 +122,16 @@ fn render(
     let feedback = feedback.downgrade();
     let remote_feedback = feedback.clone();
     remote.connect_clicked(move |button| {
-        launch(button, Target::Remote(id.clone()), remote_feedback.clone());
+        launch(
+            button,
+            &remote_spinner,
+            Target::Remote(id.clone()),
+            remote_feedback.clone(),
+        );
     });
     cards.append(&remote);
 
-    let local = card(
+    let (local, local_spinner) = card(
         "folder-symbolic",
         "folder-open-symbolic",
         &gettext("Folder on this computer"),
@@ -122,12 +140,17 @@ fn render(
     local.set_widget_name("folder-shortcut-local");
     let uri = configuration.local_uri.clone();
     local.connect_clicked(move |button| {
-        launch(button, Target::Local(uri.clone()), feedback.clone());
+        launch(
+            button,
+            &local_spinner,
+            Target::Local(uri.clone()),
+            feedback.clone(),
+        );
     });
     cards.append(&local);
 }
 
-fn card(icon: &str, suffix: &str, title: &str, subtitle: &str) -> gtk::Button {
+fn card(icon: &str, suffix: &str, title: &str, subtitle: &str) -> (gtk::Button, adw::Spinner) {
     let layout = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     layout.set_margin_top(12);
     layout.set_margin_bottom(12);
@@ -160,6 +183,9 @@ fn card(icon: &str, suffix: &str, title: &str, subtitle: &str) -> gtk::Button {
     trailing.set_valign(gtk::Align::Center);
     trailing.add_css_class("dim-label");
     layout.append(&trailing);
+    let spinner = adw::Spinner::new();
+    spinner.set_visible(false);
+    layout.append(&spinner);
     let button = gtk::Button::builder()
         .hexpand(true)
         .halign(gtk::Align::Fill)
@@ -170,7 +196,7 @@ fn card(icon: &str, suffix: &str, title: &str, subtitle: &str) -> gtk::Button {
     button.update_property(&[gtk::accessible::Property::Label(&format!(
         "{title}: {subtitle}"
     ))]);
-    button
+    (button, spinner)
 }
 
 enum Target {
@@ -178,11 +204,21 @@ enum Target {
     Remote(String),
 }
 
-fn launch(button: &gtk::Button, target: Target, feedback: glib::WeakRef<gtk::Label>) {
+fn launch(
+    button: &gtk::Button,
+    spinner: &adw::Spinner,
+    target: Target,
+    feedback: glib::WeakRef<gtk::Label>,
+) {
+    if !button.is_sensitive() {
+        return;
+    }
     let Some(parent) = button.root().and_downcast::<gtk::Window>() else {
         return;
     };
     button.set_sensitive(false);
+    spinner.set_visible(true);
+    let spinner = spinner.downgrade();
     let button = button.downgrade();
     glib::spawn_future_local(async move {
         let result = match target {
@@ -197,6 +233,9 @@ fn launch(button: &gtk::Button, target: Target, feedback: glib::WeakRef<gtk::Lab
                     .await
             }
         };
+        if let Some(spinner) = spinner.upgrade() {
+            spinner.set_visible(false);
+        }
         if let Some(button) = button.upgrade() {
             button.set_sensitive(true);
         }

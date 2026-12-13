@@ -24,7 +24,11 @@ pub(super) fn build(
         .build();
     status.set_header_suffix(Some(&crate::ui::components::main_menu::add_account_button()));
     page.add(&status);
+    let spinner = adw::Spinner::new();
+    spinner.set_halign(gtk::Align::Start);
+    status.add(&spinner);
     let Some(engine) = context.engine.borrow().clone() else {
+        spinner.set_visible(false);
         status.set_description(Some(&gettext(
             "The account service is unavailable. Try again.",
         )));
@@ -41,10 +45,19 @@ pub(super) fn build(
         let Some(page) = weak.upgrade() else {
             return;
         };
+        status.remove(&spinner);
         match accounts {
             Ok(accounts) => {
                 let count = accounts.accounts.len();
                 status.set_description(Some(&gettext("Manage your accounts and sync folders.")));
+                if count == 0 {
+                    status.add(
+                        &adw::StatusPage::builder()
+                            .icon_name("avatar-default-symbolic")
+                            .title(gettext("No connected accounts"))
+                            .build(),
+                    );
+                }
                 let mut requested_row = None;
                 for account in accounts.accounts {
                     let row = adw::ActionRow::builder()
@@ -92,8 +105,15 @@ pub(super) fn build(
                                 &heading,
                                 selected,
                                 context.desktop.clone(),
+                                &toasts,
                             ));
                             detail.add(&identification);
+                            let loading = adw::PreferencesGroup::new();
+                            loading.set_description(Some(&gettext("Loading saved configuration…")));
+                            let spinner = adw::Spinner::new();
+                            spinner.set_halign(gtk::Align::Start);
+                            loading.add(&spinner);
+                            detail.add(&loading);
                             let toolbar = adw::ToolbarView::new();
                             toolbar.add_top_bar(&adw::HeaderBar::new());
                             toolbar.set_content(Some(&detail));
@@ -108,11 +128,18 @@ pub(super) fn build(
                             gtk::glib::spawn_future_local(async move {
                                 let result = configuration::load(&account.id).await;
                                 let (Some(detail), Some(nav)) = (weak.upgrade(), nav.upgrade()) else { return; };
+                                detail.remove(&loading);
                                 let incomplete = matches!(result, Ok(None));
                                 match result {
-                                    Ok(Some(value)) => detail.add(&editor(&engine, &account, value)),
+                                    Ok(Some(value)) => detail.add(&editor(&engine, &account, value, &toasts)),
                                     Ok(None) => (),
-                                    Err(_) => toasts.add_toast(adw::Toast::new(&gettext("Saved configuration could not be read. Your account has been preserved."))),
+                                    Err(_) => {
+                                        let group = adw::PreferencesGroup::new();
+                                        let banner = adw::Banner::new(&gettext("Saved configuration could not be read. Your account has been preserved."));
+                                        banner.set_revealed(true);
+                                        group.add(&banner);
+                                        detail.add(&group);
+                                    },
                                 }
                                 detail.add(&account_actions(&context, &account, &nav, &toasts, incomplete));
                             });
@@ -140,7 +167,14 @@ pub(super) fn build(
                     }
                 }
             }
-            Err(e) => status.set_description(Some(&crate::core::error_messages::engine_error(&e))),
+            Err(e) => {
+                status.set_description(None);
+                let banner = adw::Banner::new("");
+                banner.set_use_markup(false);
+                banner.set_title(&crate::core::error_messages::engine_error(&e));
+                banner.set_revealed(true);
+                status.add(&banner);
+            }
         }
     });
     page

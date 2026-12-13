@@ -2083,3 +2083,6 @@ msgstr "Sim"
 
 msgid "Your copies differ"
 msgstr "As cópias são diferentes"
+
+msgid "No connected accounts"
+msgstr "Nenhuma conta conectada"
