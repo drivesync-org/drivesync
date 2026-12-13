@@ -61,15 +61,7 @@ pub(in crate::ui::dashboard) fn build(
             *roster.borrow_mut() = Some(accounts);
         }
     });
-    let set_unavailable: Rc<dyn Fn()> = Rc::new({
-        let roster = roster.clone();
-        let unavailable = list.weak_unavailable();
-        move || {
-            if roster.borrow().is_none() {
-                unavailable();
-            }
-        }
-    });
+    let set_unavailable: Rc<dyn Fn()> = Rc::new(list.weak_unavailable());
     if let Some(engine) = context.engine.borrow().clone() {
         card.connect_activated({
             let navigation = navigation.downgrade();

@@ -15,7 +15,8 @@ fn recent_signature(view: &AccountView) -> Option<Vec<(ActivityKey, Outcome)>> {
 /// Latest global activity data consumed by the sidebar timer.
 #[derive(Default)]
 struct GlobalHistory {
-    activities: Vec<RecentActivityEntry>,
+    failed: bool,
+    activities: Option<Vec<RecentActivityEntry>>,
     operations: Vec<operations_adapter::Operation>,
 }
 
@@ -35,7 +36,9 @@ fn account_name(account: &Account) -> String {
 impl SynchronizationView {
     /// Presents active and durable operations from every account while Home is selected.
     pub(super) fn show_global(&self, context: &Context) {
+        self.history.loading();
         let Some(engine) = context.engine.borrow().clone() else {
+            self.history.show(None, &[], gtk::glib::real_time() / 1000);
             return;
         };
         let mut cursor = engine.subscribe_synchronization_view();
@@ -44,7 +47,8 @@ impl SynchronizationView {
         let generations = self.generation.clone();
         let roster = self.roster.clone();
         let state = Rc::new(RefCell::new(GlobalHistory {
-            activities: Vec::new(),
+            failed: false,
+            activities: None,
             operations: {
                 let roster = roster.borrow();
                 operations_adapter::global(&initial, &roster)
@@ -56,7 +60,13 @@ impl SynchronizationView {
         if visible.get() {
             let now = gtk::glib::real_time() / 1000;
             let state = state.borrow();
-            history.show(Some(&state.activities), &state.operations, now);
+            if state.failed {
+                history.show(None, &state.operations, now);
+            } else if let Some(entries) = &state.activities {
+                history.show(Some(entries), &state.operations, now);
+            } else {
+                history.loading();
+            }
         }
         self.history_task.set(gtk::glib::spawn_future_local({
             let shared = state.clone();
@@ -78,11 +88,21 @@ impl SynchronizationView {
                                 state.activities.clone(),
                                 state.operations.clone(),
                                 now / 60_000,
+                                state.failed,
                             )
                         };
                         if rendered.as_ref() != Some(&current) {
                             let state = shared.borrow();
-                            history.show(Some(&state.activities), &state.operations, now);
+                            if state.failed {
+                                if let Some(entries) = &state.activities {
+                                    history.show(Some(entries), &state.operations, now);
+                                }
+                                history.show(None, &state.operations, now);
+                            } else if let Some(entries) = &state.activities {
+                                history.show(Some(entries), &state.operations, now);
+                            } else {
+                                history.loading();
+                            }
                             rendered = Some(current);
                         }
                     } else {
@@ -93,13 +113,16 @@ impl SynchronizationView {
             }
         }));
         let weak = self.history.widget.downgrade();
+        let history_timer = self.history_task.clone();
         self.global_task
             .set(gtk::glib::spawn_future_local(async move {
                 let mut view = initial;
                 let mut cached = BTreeMap::<AccountId, Vec<RecentActivityEntry>>::new();
                 let mut previous =
                     BTreeMap::<AccountId, Option<Vec<(ActivityKey, Outcome)>>>::new();
+                let mut failures = std::collections::BTreeSet::new();
                 loop {
+                    failures.retain(|id| view.accounts.contains_key(id));
                     let mut fetch = Vec::new();
                     previous.retain(|id, _| view.accounts.contains_key(id));
                     cached.retain(|id, _| view.accounts.contains_key(id));
@@ -122,6 +145,7 @@ impl SynchronizationView {
                             return;
                         }
                         if let Some(entries) = entries {
+                            failures.remove(&id);
                             let name = roster
                                 .borrow()
                                 .iter()
@@ -140,11 +164,10 @@ impl SynchronizationView {
                                     .collect(),
                             );
                         } else {
-                            // Keep any previous history and avoid retrying an unavailable scope
-                            // until its published results change.
-                            cached.entry(id).or_default();
+                            failures.insert(id);
                         }
                     }
+                    let failed = !failures.is_empty();
                     let mut activities: Vec<_> = cached.values().flatten().cloned().collect();
                     activities.sort_unstable_by(|left, right| {
                         right
@@ -167,14 +190,20 @@ impl SynchronizationView {
                     };
                     {
                         let mut state = state.borrow_mut();
-                        state.activities = activities;
+                        state.failed = failed;
+                        state.activities = Some(activities);
+                        if failed {
+                            history.show(None, &operations, gtk::glib::real_time() / 1000);
+                        }
                         state.operations = operations;
                     }
                     let Some(next) = cursor.changed().await else {
                         let mut state = state.borrow_mut();
-                        state.activities.clear();
                         state.operations.clear();
-                        break;
+                        state.failed = true;
+                        history_timer.abort();
+                        history.unavailable();
+                        return;
                     };
                     if generation != generations.get() || weak.upgrade().is_none() {
                         break;

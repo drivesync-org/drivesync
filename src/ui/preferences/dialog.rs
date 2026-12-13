@@ -98,9 +98,11 @@ fn build_with_context(
         .build();
     list.set_widget_name("preferences-list");
     sidebar_content.append(&list);
-    let no_results = gtk::Label::builder()
-        .label(gettext("No matching preferences"))
-        .css_classes(["dim-label"])
+    let no_results = adw::StatusPage::builder()
+        .title(gettext("No matching preferences"))
+        .css_classes(["compact"])
+        .icon_name("system-search-symbolic")
+        .description(gettext("Try a different search."))
         .margin_top(12)
         .visible(false)
         .build();

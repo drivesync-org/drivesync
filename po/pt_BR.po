@@ -2129,3 +2129,42 @@ msgstr "Crie um aplicativo para computador no Google Cloud e importe seu JSON. J
 
 msgid "Sign in in your browser, then return to DriveSync to continue."
 msgstr "Entre na sua conta pelo navegador e volte ao DriveSync para continuar."
+
+msgid "Loading recent activity…"
+msgstr "Carregando atividade recente…"
+
+msgid "Previously loaded activity is shown when available."
+msgstr "A atividade carregada anteriormente é exibida quando disponível."
+
+msgid "Recent activity could not be loaded"
+msgstr "Não foi possível carregar a atividade recente"
+
+msgid "Recent activity is temporarily unavailable"
+msgstr "A atividade recente está temporariamente indisponível"
+
+msgid "Conflicts could not be loaded"
+msgstr "Não foi possível carregar os conflitos"
+
+msgid "Check that synchronization is running and reopen this page to try again."
+msgstr "Verifique se a sincronização está em execução e reabra esta página para tentar novamente."
+
+msgid "Accounts are temporarily unavailable"
+msgstr "As contas estão temporariamente indisponíveis"
+
+msgid "Accounts could not be loaded"
+msgstr "Não foi possível carregar as contas"
+
+msgid "Try a different search."
+msgstr "Tente outra pesquisa."
+
+msgid "Folders are temporarily unavailable"
+msgstr "As pastas estão temporariamente indisponíveis"
+
+msgid "Folders could not be loaded"
+msgstr "Não foi possível carregar as pastas"
+
+msgid "Diagnostic details are temporarily unavailable"
+msgstr "Os detalhes do diagnóstico estão temporariamente indisponíveis"
+
+msgid "Loading diagnostics…"
+msgstr "Carregando diagnóstico…"

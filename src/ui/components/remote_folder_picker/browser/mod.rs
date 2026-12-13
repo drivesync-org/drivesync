@@ -18,6 +18,7 @@ struct State {
     navigation: RefCell<Navigation>,
     selected: RefCell<RemoteFolderLocation>,
     generation: Cell<u64>,
+    displayed_parent: RefCell<Option<RemoteFolderId>>,
     query: RefCell<Option<gtk::glib::JoinHandle<()>>>,
     store: gtk::gio::ListStore,
     #[cfg(test)]
@@ -113,6 +114,7 @@ impl Browser {
             navigation: RefCell::new(navigation),
             selected: RefCell::new(location),
             generation: Cell::new(0),
+            displayed_parent: RefCell::new(None),
             query: RefCell::new(None),
             store,
             #[cfg(test)]
@@ -210,6 +212,11 @@ pub(super) async fn exercise_browser() {
     browser
         .state
         .visit(vec![root.clone(), projects.clone(), drive]);
+    gtk::glib::timeout_future(std::time::Duration::from_millis(80)).await;
+    assert_eq!(browser.state.store.n_items(), 7);
+    browser.state.load();
+    assert_eq!(browser.state.store.n_items(), 7);
+    assert!(!browser.state.empty.upgrade().unwrap().is_visible());
     gtk::glib::timeout_future(std::time::Duration::from_millis(80)).await;
     assert_eq!(browser.state.store.n_items(), 7);
     assert_eq!(browser.location().folder.name, "DriveSync");

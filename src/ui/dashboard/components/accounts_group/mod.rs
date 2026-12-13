@@ -53,7 +53,7 @@ impl AccountsGroup {
             .title(gettext("No accounts are linked."))
             .visible(false)
             .build();
-        let unavailable = adw::Banner::new(&gettext("Accounts are unavailable."));
+        let unavailable = adw::Banner::new(&gettext("Accounts are temporarily unavailable"));
         let loading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let spinner = adw::Spinner::new();
         loading.append(&spinner);

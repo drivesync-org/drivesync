@@ -136,17 +136,36 @@ pub(in crate::ui::dashboard) fn show(
     {
         add(
             &needs_attention,
-            &adw::ActionRow::builder()
+            &adw::StatusPage::builder()
+                .icon_name("network-offline-symbolic")
+                .css_classes(["compact"])
                 .title(gettext("Problem details are unavailable"))
-                .subtitle(gettext("Reopen this page to try again."))
+                .description(gettext("Reopen this page to try again."))
                 .build(),
         );
+    }
+    if view.root.is_none() || !view.state.available {
+        let state = adw::StatusPage::builder()
+            .icon_name("network-offline-symbolic")
+            .css_classes(["compact"])
+            .title(gettext("Diagnostic details are temporarily unavailable"))
+            .description(gettext("Reopen this page to try again."))
+            .build();
+        if view.state.summary == drivesync_engine::sync_view::Summary::Starting {
+            state.set_title(&gettext("Loading diagnostics…"));
+            state.set_icon_name(None);
+            state.set_description(None);
+            let spinner = adw::Spinner::new();
+            spinner.set_size_request(24, 24);
+            spinner.set_halign(gtk::Align::Center);
+            state.set_child(Some(&spinner));
+        }
+        add(&information, &state);
     }
     let groups = [&needs_attention, &automatic, &information, &history];
     let group = adw::PreferencesGroup::builder()
         .title(gettext("Synchronization conflicts"))
         .build();
-    group.set_visible(false);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
     let feedback = gtk::Label::builder()
         .label(gettext("Loading conflicts…"))

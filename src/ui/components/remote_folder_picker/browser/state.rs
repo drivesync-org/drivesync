@@ -32,8 +32,12 @@ impl State {
         }
         let generation = self.generation.get() + 1;
         self.generation.set(generation);
-        self.store.remove_all();
         let path = self.navigation.borrow().path();
+        let parent = path.last().unwrap().id.clone();
+        if self.displayed_parent.borrow().as_ref() != Some(&parent) {
+            self.store.remove_all();
+        }
+        self.displayed_parent.replace(Some(parent));
         self.select(RemoteFolderLocation {
             folder: path.last().unwrap().clone(),
             path: path.clone(),
@@ -96,6 +100,7 @@ impl State {
         let source = self.source.clone();
         let parent = path.last().unwrap().id.clone();
         let query = gtk::glib::spawn_future_local(async move {
+            let mut folders = Vec::new();
             let mut token: Option<String> = None;
             let mut seen = HashSet::new();
             let mut tokens = HashSet::new();
@@ -113,7 +118,7 @@ impl State {
                             if folder.parent_id.as_ref() == Some(&parent)
                                 && seen.insert(folder.id.clone())
                             {
-                                state.store.append(&gtk::glib::BoxedAnyObject::new(folder));
+                                folders.push(gtk::glib::BoxedAnyObject::new(folder));
                             }
                         }
                         if let Some(next) = page.next_page_token {
@@ -129,6 +134,7 @@ impl State {
                             ))));
                             return;
                         }
+                        state.store.splice(0, state.store.n_items(), &folders);
                         state.finish(None);
                         return;
                     }
@@ -153,10 +159,25 @@ impl State {
             refresh.set_sensitive(true);
         }
         if let Some(page) = self.empty.upgrade() {
-            page.set_visible(empty);
+            let failed = error.is_some() && self.store.n_items() == 0;
+            page.set_visible(empty || failed);
+            page.set_icon_name(Some(if failed {
+                "dialog-error-symbolic"
+            } else {
+                "folder-symbolic"
+            }));
+            page.set_title(&gettext(
+                if matches!(error, Some(FolderSourceError::Unavailable)) {
+                    "Folders are temporarily unavailable"
+                } else if failed {
+                    "Folders could not be loaded"
+                } else {
+                    "This folder has no subfolders."
+                },
+            ));
         }
         if let Some(scroll) = self.scroll.upgrade() {
-            scroll.set_visible(!empty);
+            scroll.set_visible(self.store.n_items() > 0);
         }
         if let Some(banner) = self.error.upgrade() {
             if let Some(error) = error {

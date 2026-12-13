@@ -29,9 +29,14 @@ pub(super) fn build(
     status.add(&spinner);
     let Some(engine) = context.engine.borrow().clone() else {
         spinner.set_visible(false);
-        status.set_description(Some(&gettext(
-            "The account service is unavailable. Try again.",
-        )));
+        status.set_description(None);
+        status.add(
+            &adw::StatusPage::builder()
+                .icon_name("network-offline-symbolic")
+                .title(gettext("Accounts are temporarily unavailable"))
+                .description(gettext("Reopen this page to try again."))
+                .build(),
+        );
         return page;
     };
     let weak = page.downgrade();
@@ -169,11 +174,13 @@ pub(super) fn build(
             }
             Err(e) => {
                 status.set_description(None);
-                let banner = adw::Banner::new("");
-                banner.set_use_markup(false);
-                banner.set_title(&crate::core::error_messages::engine_error(&e));
-                banner.set_revealed(true);
-                status.add(&banner);
+                status.add(
+                    &adw::StatusPage::builder()
+                        .icon_name("dialog-error-symbolic")
+                        .title(gettext("Accounts could not be loaded"))
+                        .description(crate::core::error_messages::engine_error(&e))
+                        .build(),
+                );
             }
         }
     });

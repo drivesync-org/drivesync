@@ -168,21 +168,30 @@ impl SynchronizationView {
         };
         self.global.set(false);
         let Some(engine) = context.engine.borrow().clone() else {
+            self.history.unavailable();
+            self.inline_history.unavailable();
             self.widget.set_visible(false);
             return;
         };
         let Some(mut cursor) = engine.subscribe_account_synchronization_view(&account.id) else {
+            self.history.unavailable();
+            self.inline_history.unavailable();
             self.widget.set_visible(false);
             return;
         };
+        self.history.loading();
+        self.inline_history.loading();
         let generation = self.generation.get();
         let history = self.history.clone();
         let task_history = self.history.clone();
         let inline_history = self.inline_history.clone();
+        let refresh_inline_history = self.inline_history.clone();
         let visible = self.history_visible.clone();
         let history_visible = visible.clone();
         let task_visible = visible.clone();
         let cached = Rc::new(RefCell::new(None::<Vec<RecentActivityEntry>>));
+        let failed = Rc::new(Cell::new(false));
+        let history_failed = failed.clone();
         let history_cache = cached.clone();
         let active = Rc::new(RefCell::new(Vec::<operations_adapter::Operation>::new()));
         let history_active = active.clone();
@@ -197,9 +206,17 @@ impl SynchronizationView {
                         break;
                     }
                     let now = gtk::glib::real_time() / 1000;
-                    let inline_state = (history_cache.borrow().clone(), now / 60_000);
+                    let inline_state = (
+                        history_cache.borrow().clone(),
+                        now / 60_000,
+                        history_failed.get(),
+                    );
                     if inline_rendered.as_ref() != Some(&inline_state) {
-                        inline_history.show(inline_state.0.as_deref(), &[], now);
+                        if inline_state.2 {
+                            inline_history.show(None, &[], now);
+                        } else if let Some(entries) = inline_state.0.as_deref() {
+                            inline_history.show(Some(entries), &[], now);
+                        }
                         inline_rendered = Some(inline_state);
                     }
                     if history_visible.get() {
@@ -207,9 +224,14 @@ impl SynchronizationView {
                             history_cache.borrow().clone(),
                             history_active.borrow().clone(),
                             now / 60_000,
+                            history_failed.get(),
                         );
                         if rendered.as_ref() != Some(&state) {
-                            history.show(state.0.as_deref(), &state.1, now);
+                            if state.3 {
+                                history.show(None, &state.1, now);
+                            } else if let Some(entries) = state.0.as_deref() {
+                                history.show(Some(entries), &state.1, now);
+                            }
                             rendered = Some(state);
                         }
                     } else {
@@ -255,11 +277,6 @@ impl SynchronizationView {
         let initial_operations = operations_adapter::account(&initial, None);
         active.borrow_mut().clone_from(&initial_operations);
         self.operations.update(initial_operations);
-        if visible.get() {
-            let now = gtk::glib::real_time() / 1000;
-            self.history
-                .show(cached.borrow().as_deref(), &active.borrow(), now);
-        }
         self.activity_data.borrow_mut().account(&initial);
         self.activities.update(
             &self
@@ -276,6 +293,7 @@ impl SynchronizationView {
         let activity_data = self.activity_data.clone();
         let global_activity_data = self.global_activity_data.clone();
         let widget = self.widget.downgrade();
+        let history_timer = self.history_task.clone();
         let generations = self.generation.clone();
         self.task.set(gtk::glib::spawn_future_local(async move {
             let mut view = initial;
@@ -302,16 +320,22 @@ impl SynchronizationView {
                     if generation != generations.get() || widget.upgrade().is_none() {
                         break;
                     }
-                    cached.replace(entries);
+                    failed.set(entries.is_none());
+                    if let Some(entries) = entries {
+                        cached.replace(Some(entries));
+                    } else {
+                        let now = gtk::glib::real_time() / 1000;
+                        task_history.show(None, &active.borrow(), now);
+                        refresh_inline_history.show(None, &[], now);
+                    }
                 }
                 let Some(next) = cursor.changed().await else {
+                    history_timer.abort();
                     problem_indicator.set_visible(false);
                     operations.clear();
                     active.borrow_mut().clear();
-                    if task_visible.get() {
-                        let now = gtk::glib::real_time() / 1000;
-                        task_history.show(cached.borrow().as_deref(), &active.borrow(), now);
-                    }
+                    task_history.unavailable();
+                    refresh_inline_history.unavailable();
                     if widget.upgrade().is_some() {
                         health.update(drivesync_engine::sync_view::Summary::Unavailable, false);
                         activities.update(&Default::default());
@@ -327,7 +351,11 @@ impl SynchronizationView {
                 operations.update(next_operations);
                 if task_visible.get() {
                     let now = gtk::glib::real_time() / 1000;
-                    task_history.show(cached.borrow().as_deref(), &active.borrow(), now);
+                    if failed.get() {
+                        task_history.show(None, &active.borrow(), now);
+                    } else {
+                        task_history.show(cached.borrow().as_deref(), &active.borrow(), now);
+                    }
                 }
                 activity_data.borrow_mut().account(&next);
                 activities.update(

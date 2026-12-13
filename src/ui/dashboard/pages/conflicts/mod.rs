@@ -91,11 +91,11 @@ pub(in crate::ui::dashboard) fn populate(
             Ok(rows) => rows,
             Err(_) => {
                 feedback.set_visible(false);
-                let banner = adw::Banner::new(&gettext(
-                    "Conflicts could not be loaded. Check that synchronization is running.",
-                ));
-                banner.set_revealed(true);
-                body.append(&banner);
+                body.append(&adw::StatusPage::builder()
+                    .icon_name("dialog-error-symbolic")
+                    .title(gettext("Conflicts could not be loaded"))
+                    .description(gettext("Check that synchronization is running and reopen this page to try again."))
+                    .build());
                 return;
             }
         };
