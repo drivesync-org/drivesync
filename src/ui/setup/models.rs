@@ -42,6 +42,9 @@ impl Step {
 #[derive(Default)]
 pub(super) struct SetupState {
     pub(crate) step: Step,
+    pub(crate) folders_only: bool,
+    pub(crate) configuration_unavailable: bool,
+    pub(crate) saved_configuration: Option<crate::services::configuration::Configuration>,
     pub(crate) credential_file: Option<std::path::PathBuf>,
     pub(crate) activation_url: Option<String>,
     pub(crate) on_demand: bool,
@@ -128,9 +131,13 @@ impl SetupState {
         self.busy = false;
         if let RemoteFolderPickerResult::Selected(location) = result {
             self.remote_folder = Some(location);
-            self.feedback = gettextrs::gettext(
-                "Remote folder selected. Nothing is saved until setup is completed.",
-            );
+            self.feedback = if self.folders_only {
+                gettextrs::gettext("Changes are checked before they are saved.")
+            } else {
+                gettextrs::gettext(
+                    "Remote folder selected. Nothing is saved until setup is completed.",
+                )
+            };
         }
     }
     pub(crate) fn remote_response_is_current(
@@ -145,6 +152,10 @@ impl SetupState {
     }
     /// Existing identity-only registrations must explicitly grant Drive metadata access.
     pub(crate) fn require_remote_authorization(&mut self) {
+        if self.folders_only {
+            self.feedback = gettextrs::gettext("Sign in again");
+            return;
+        }
         self.remote_authorization_required = true;
         self.remote_folder = None;
         self.step = Step::Connection;
@@ -161,7 +172,8 @@ impl SetupState {
         })
     }
     pub(crate) fn can_finish(&self) -> bool {
-        self.step == Step::Review
+        (self.step == Step::Review || (self.folders_only && self.step == Step::Folders))
+            && !self.configuration_unavailable
             && !self.busy
             && !self.closed
             && !self.closing
@@ -212,7 +224,7 @@ impl SetupState {
         }
     }
     pub(crate) fn back(&mut self) {
-        if self.busy {
+        if self.busy || self.folders_only {
             return;
         }
         self.step = match self.step {
@@ -265,6 +277,20 @@ mod tests {
             parent_id: None,
         }));
         assert_eq!(state.step, Step::Folders);
+    }
+    #[test]
+    fn folder_editor_never_navigates_to_account_setup() {
+        let mut state = SetupState {
+            folders_only: true,
+            step: Step::Folders,
+            ..Default::default()
+        };
+        state.back();
+        assert_eq!(state.step, Step::Folders);
+        state.require_remote_authorization();
+        assert_eq!(state.step, Step::Folders);
+        assert!(!state.remote_authorization_required);
+        assert!(!state.feedback.is_empty());
     }
     #[test]
     fn changing_provider_discards_dependent_choices() {

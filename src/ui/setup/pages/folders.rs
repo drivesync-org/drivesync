@@ -6,6 +6,8 @@ use std::{cell::Cell, rc::Rc};
 pub(in crate::ui::setup) struct FolderSelectionPage {
     root: gtk::Box,
     nickname: adw::EntryRow,
+    account: adw::PreferencesGroup,
+    note: gtk::Label,
     updating_nickname: Rc<Cell<bool>>,
     local: FolderChoice,
     remote: adw::ActionRow,
@@ -56,10 +58,13 @@ impl FolderSelectionPage {
         root.append(&remote);
         let local = FolderChoice::new();
         root.append(local.widget());
-        root.append(&gtk::Label::builder().label(gettext("Folder choices are saved when you finish setup. Closing this window keeps your connected account.")).wrap(true).css_classes(["dim-label"]).build());
+        let note = gtk::Label::builder().label(gettext("Folder choices are saved when you finish setup. Closing this window keeps your connected account.")).wrap(true).css_classes(["dim-label"]).build();
+        root.append(&note);
         Self {
             root,
             nickname,
+            account,
+            note,
             updating_nickname: Rc::new(Cell::new(false)),
             local,
             remote: remote_location,
@@ -68,6 +73,10 @@ impl FolderSelectionPage {
     }
     pub(crate) fn widget(&self) -> &impl IsA<gtk::Widget> {
         &self.root
+    }
+    pub(crate) fn set_folders_only(&self, folders_only: bool) {
+        self.account.set_visible(!folders_only);
+        self.note.set_visible(!folders_only);
     }
     pub(crate) fn update(
         &self,

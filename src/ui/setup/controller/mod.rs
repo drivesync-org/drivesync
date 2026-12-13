@@ -60,6 +60,69 @@ impl Controller {
     ) -> gtk::Window {
         Self::build_mode(context, navigation, toasts, account, true).0
     }
+    pub(crate) fn attach_folders(
+        context: &Context,
+        navigation: &adw::NavigationView,
+        toasts: &adw::ToastOverlay,
+        account: Account,
+    ) -> gtk::Window {
+        let (window, owner) =
+            Self::build_mode(context, navigation, toasts, Some(account.clone()), true);
+        window.set_title(Some(&gettext("Choose folders")));
+        {
+            let mut state = owner.state.borrow_mut();
+            state.folders_only = true;
+            state.step = Step::Folders;
+            state.busy = true;
+        }
+        owner.render();
+        gtk::glib::spawn_future_local(async move {
+            let result = crate::services::configuration::load(&account.id).await;
+            let mut state = owner.state.borrow_mut();
+            if state.closed || state.closing {
+                return;
+            }
+            match result {
+                Ok(Some(value)) => {
+                    state.saved_configuration = Some(value.clone());
+                    state.draft.local_uri = Some(value.local_uri);
+                    state.on_demand = value.on_demand;
+                    state.preferences = value.preferences;
+                    let folder = crate::ui::components::remote_folder_picker::RemoteFolder {
+                        id: crate::ui::components::remote_folder_picker::RemoteFolderId(
+                            value.remote_id,
+                        ),
+                        name: value.remote_path,
+                        parent_id: None,
+                    };
+                    state.remote_folder = Some(
+                        crate::ui::components::remote_folder_picker::RemoteFolderLocation {
+                            folder: folder.clone(),
+                            path: vec![folder],
+                        },
+                    );
+                }
+                Ok(None) => (),
+                Err(_) => {
+                    state.feedback = gettext(
+                        "Saved configuration could not be read. Your account has been preserved.",
+                    );
+                    state.busy = false;
+                    state.configuration_unavailable = true;
+                    drop(state);
+                    owner.render();
+                    return;
+                }
+            }
+            state.busy = false;
+            if !state.authorized() {
+                state.feedback = gettext("Sign in again");
+            }
+            drop(state);
+            owner.render();
+        });
+        window
+    }
     fn build_mode(
         context: &Context,
         navigation: &adw::NavigationView,
@@ -189,6 +252,10 @@ impl Controller {
             Event::Nickname(text) => self.state.borrow_mut().account_nickname = text,
             Event::Back => self.state.borrow_mut().back(),
             Event::Continue => {
+                if self.state.borrow().folders_only {
+                    self.finish_setup();
+                    return;
+                }
                 if !self.state.borrow().can_continue() {
                     return;
                 }
@@ -243,6 +310,10 @@ impl Controller {
                 return;
             }
             Event::Disconnect => {
+                if self.state.borrow().folders_only {
+                    self.request_close();
+                    return;
+                }
                 if self.state.borrow().account.is_none() {
                     self.request_close();
                     return;

@@ -725,12 +725,9 @@ fn new_host() -> (adw::Window, adw::NavigationView, adw::ToastOverlay) {
 }
 fn new_context(accounts: &[Account]) -> Context {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let context = Context::default();
-    let directory = gtk::glib::user_data_dir().join(format!(
-        "setup-fixture-{}",
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
+    let directory = gtk::glib::user_data_dir()
+        .join(format!("setup-fixture-{}", gtk::glib::uuid_string_random()));
     std::fs::DirBuilder::new()
         .mode(0o700)
         .create(&directory)
@@ -1100,4 +1097,73 @@ fn personal_credentials_presentation() {
         }
     }
     window.destroy();
+}
+
+#[test]
+#[ignore = "Requires an isolated GTK display and data directory"]
+fn existing_account_folder_editor_preserves_saved_configuration_on_cancel() {
+    use drivesync_engine::{AccountId, AccountState, ProviderId, Timestamp};
+    adw::init().unwrap();
+    let account = Account {
+        id: AccountId(format!(
+            "folder-editor-fixture-{}",
+            gtk::glib::uuid_string_random()
+        )),
+        provider: ProviderId("google".into()),
+        provider_user_id: "folder-editor".into(),
+        display_name: Some("Fixture".into()),
+        email: None,
+        state: AccountState::Connected,
+        created_at: Timestamp { unix_millis: 0 },
+        updated_at: Timestamp { unix_millis: 0 },
+    };
+    let saved = crate::services::configuration::Configuration {
+        account_id: account.id.clone(),
+        local_uri: "file:///tmp/folder-editor".into(),
+        local_display_path: "/tmp/folder-editor".into(),
+        remote_id: "remote-folder".into(),
+        remote_path: "My Drive / Existing".into(),
+        on_demand: true,
+        preferences: Default::default(),
+    };
+    gtk::glib::MainContext::default()
+        .block_on(crate::services::configuration::seed_for_test(&saved));
+    let (host, nav, toasts) = new_host();
+    let context = new_context(std::slice::from_ref(&account));
+    let editor = super::show_folders(&context, &nav, &toasts, account.clone());
+    let remote = find(&editor, "setup-remote-folder")
+        .downcast::<adw::ActionRow>()
+        .unwrap();
+    wait_until(|| remote.subtitle().as_deref() == Some(saved.remote_path.as_str()));
+    assert!(!find(&editor, "setup-back").is_visible());
+    assert!(!find(&editor, "setup-account-nickname").is_visible());
+    let save = find(&editor, "setup-continue")
+        .downcast::<gtk::Button>()
+        .unwrap();
+    assert_eq!(
+        save.label().as_deref(),
+        Some(gettextrs::gettext("Save").as_str())
+    );
+    assert!(save.is_sensitive());
+    find(&editor, "setup-disconnect")
+        .downcast::<gtk::Button>()
+        .unwrap()
+        .emit_clicked();
+    wait_until(|| !editor.is_visible());
+    let current = gtk::glib::MainContext::default()
+        .block_on(crate::services::configuration::load(&account.id))
+        .unwrap();
+    assert_eq!(current, Some(saved));
+    let accounts = gtk::glib::MainContext::default()
+        .block_on(
+            context
+                .engine
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .list_accounts(drivesync_engine::ListAccountsRequest { provider: None }),
+        )
+        .unwrap();
+    assert!(accounts.accounts.iter().any(|item| item.id == account.id));
+    host.close();
 }

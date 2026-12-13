@@ -214,16 +214,20 @@ impl SetupDialog {
             } else {
                 state.step.name()
             });
-        self.title
-            .set_subtitle(&if matches!(state.step, Step::Provider) {
+        self.title.set_subtitle(
+            &if state.folders_only || matches!(state.step, Step::Provider) {
                 String::new()
             } else {
                 state.step.title()
-            });
-        self.back.set_visible(state.step != Step::Provider);
+            },
+        );
+        self.back
+            .set_visible(!state.folders_only && state.step != Step::Provider);
         self.back.set_sensitive(!state.busy);
         self.activation.update(state.busy, &state.feedback);
-        self.next.set_label(&if state.step == Step::Activation {
+        self.next.set_label(&if state.folders_only {
+            gettextrs::gettext("Save")
+        } else if state.step == Step::Activation {
             gettextrs::gettext("I've enabled it — verify")
         } else {
             gettextrs::gettext("Continue")
@@ -231,8 +235,13 @@ impl SetupDialog {
         self.next.set_visible(
             state.step != Step::Review && (state.step != Step::Connection || state.authorized()),
         );
-        self.next.set_sensitive(state.can_continue());
-        self.disconnect.set_visible(state.account.is_some());
+        self.next.set_sensitive(if state.folders_only {
+            state.can_finish()
+        } else {
+            state.can_continue()
+        });
+        self.disconnect
+            .set_visible(state.folders_only || state.account.is_some());
         self.disconnect.set_sensitive(!state.busy);
 
         self.spinner
@@ -264,8 +273,16 @@ impl SetupDialog {
                 state.step == Step::Credentials,
             ),
         );
-        let path = state.draft.local_uri.as_deref().map(setup::display_path);
+        let path = state.draft.local_uri.as_deref().map(|uri| {
+            state
+                .saved_configuration
+                .as_ref()
+                .filter(|saved| saved.local_uri == uri)
+                .map(|saved| saved.local_display_path.clone())
+                .unwrap_or_else(|| setup::display_path(uri))
+        });
         let remote = state.remote_path();
+        self.folders.set_folders_only(state.folders_only);
         self.folders.update(
             path.as_deref(),
             remote.as_deref(),

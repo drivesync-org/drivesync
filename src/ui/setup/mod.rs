@@ -49,5 +49,24 @@ pub(crate) fn show(
     window.present();
     window
 }
+/// Opens the folder editor for an existing account without entering account setup.
+pub(crate) fn show_folders(
+    context: &Context,
+    navigation: &adw::NavigationView,
+    toasts: &adw::ToastOverlay,
+    account: Account,
+) -> gtk::Window {
+    if let Some(window) = gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|window| window.downcast::<gtk::Window>().ok())
+        .find(|window| window.widget_name() == "drivesync-account-setup")
+    {
+        window.present();
+        return window;
+    }
+    let window = controller::Controller::attach_folders(context, navigation, toasts, account);
+    window.present();
+    window
+}
 #[cfg(test)]
 pub(crate) mod tests;

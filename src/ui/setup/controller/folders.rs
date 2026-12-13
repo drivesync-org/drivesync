@@ -63,10 +63,11 @@ impl Controller {
                     );
                 }
                 Err(error) => {
-                    let recovery = if error.kind
-                        == drivesync_engine::EngineErrorKind::RemoteFolder(
-                            drivesync_engine::RemoteFolderErrorKind::ApiDisabled,
-                        ) {
+                    let recovery = if !owner.state.borrow().folders_only
+                        && error.kind
+                            == drivesync_engine::EngineErrorKind::RemoteFolder(
+                                drivesync_engine::RemoteFolderErrorKind::ApiDisabled,
+                            ) {
                         error.recovery_url.clone()
                     } else {
                         None
@@ -189,10 +190,15 @@ impl Controller {
                         owner.state.borrow_mut().feedback =
                             gettext("The selected folder is unavailable. Choose another folder.");
                     } else {
-                        owner.state.borrow_mut().draft.local_uri = Some(uri);
-                        owner.state.borrow_mut().feedback = gettext(
-                            "Local folder selected. Nothing is saved until setup is completed.",
-                        );
+                        let mut state = owner.state.borrow_mut();
+                        state.draft.local_uri = Some(uri);
+                        state.feedback = if state.folders_only {
+                            gettext("Changes are checked before they are saved.")
+                        } else {
+                            gettext(
+                                "Local folder selected. Nothing is saved until setup is completed.",
+                            )
+                        };
                     }
                 }
                 Err(error)

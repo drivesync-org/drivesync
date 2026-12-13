@@ -18,12 +18,22 @@ impl Controller {
                 preferences: state.preferences,
                 account_id: state.account.as_ref().unwrap().id.clone(),
                 local_uri: state.draft.local_uri.clone().unwrap(),
-                local_display_path: setup::display_path(state.draft.local_uri.as_deref().unwrap()),
+                local_display_path: state
+                    .saved_configuration
+                    .as_ref()
+                    .filter(|saved| {
+                        Some(saved.local_uri.as_str()) == state.draft.local_uri.as_deref()
+                    })
+                    .map(|saved| saved.local_display_path.clone())
+                    .unwrap_or_else(|| {
+                        setup::display_path(state.draft.local_uri.as_deref().unwrap())
+                    }),
                 remote_id: state.remote_folder.as_ref().unwrap().folder.id.0.clone(),
                 remote_path: state.remote_path().unwrap(),
             }
         };
         let nickname = self.state.borrow().account_nickname.clone();
+        let folders_only = self.state.borrow().folders_only;
         self.finishing.set(true);
         self.state.borrow_mut().busy = true;
         self.state.borrow_mut().feedback = gettext("Checking and saving configuration…");
@@ -41,6 +51,8 @@ impl Controller {
                         "The selected folder is unavailable. Choose another folder.",
                     )),
                 }
+            } else if folders_only {
+                crate::services::configuration::save_checked(&engine, value).await
             } else {
                 crate::services::configuration::save_checked_with_nickname(
                     &engine, value, &nickname,
@@ -48,10 +60,14 @@ impl Controller {
                 .await
             };
             #[cfg(not(test))]
-            let result = crate::services::configuration::save_checked_with_nickname(
-                &engine, value, &nickname,
-            )
-            .await;
+            let result = if folders_only {
+                crate::services::configuration::save_checked(&engine, value).await
+            } else {
+                crate::services::configuration::save_checked_with_nickname(
+                    &engine, value, &nickname,
+                )
+                .await
+            };
             owner.finishing.set(false);
             match result {
                 Ok(_value) => {

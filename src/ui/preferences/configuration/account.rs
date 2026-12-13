@@ -117,7 +117,7 @@ pub(super) fn account_actions(
             let toasts = toasts.downgrade();
             move |_| {
                 if let (Some(navigation), Some(toasts)) = (navigation.upgrade(), toasts.upgrade()) {
-                    crate::ui::setup::show(&context, &navigation, &toasts, Some(account.clone()));
+                    crate::ui::setup::show_folders(&context, &navigation, &toasts, account.clone());
                 }
             }
         });
