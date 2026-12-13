@@ -561,10 +561,6 @@ msgstr "A operação falhou"
 msgid "Transferring file"
 msgstr "Transferindo arquivo"
 
-#: src/ui/dashboard/pages/diagnostic.rs:25
-msgid "Problems found"
-msgstr "Problemas encontrados"
-
 #: src/ui/dashboard/pages/conflicts/mod.rs:301
 msgid "Modification time unavailable"
 msgstr "Data de modificação indisponível"
@@ -748,10 +744,6 @@ msgstr "As cópias têm tipos de arquivo incompatíveis."
 msgid "One copy is missing or trashed while the other changed."
 msgstr "Uma cópia está ausente ou na lixeira, enquanto a outra foi alterada."
 
-#: src/ui/dashboard/pages/conflicts/mod.rs:140
-msgid "The copies cannot be associated safely from the available evidence."
-msgstr "As informações disponíveis não permitem associar as cópias com segurança."
-
 #: src/ui/dashboard/pages/conflicts/resolver.rs:341
 msgid "Confirm choice"
 msgstr "Confirmar escolha"
@@ -791,14 +783,6 @@ msgstr "Versão {version}"
 msgid "Moving to trash…"
 msgstr "Movendo para a lixeira…"
 
-#: src/ui/dashboard/pages/diagnostic.rs:47
-msgid "Move to trash refused"
-msgstr "Envio para a lixeira recusado"
-
-#: src/ui/dashboard/pages/diagnostic.rs:49
-msgid "Trash recovery needs verification"
-msgstr "O resultado do envio para a lixeira precisa de verificação"
-
 #: src/ui/dashboard/presentation/synchronization/mod.rs:39
 msgid "Creating Workspace shortcut…"
 msgstr "Criando atalho do Google Workspace…"
@@ -810,10 +794,6 @@ msgstr "Atualizando atalho do Google Workspace…"
 #: src/ui/dashboard/presentation/synchronization/mod.rs:24
 msgid "Checking what the interrupted operation changed."
 msgstr "Verificando o que a operação interrompida alterou."
-
-#: src/ui/dashboard/pages/diagnostic.rs:48
-msgid "Interrupted operation needs verification"
-msgstr "Operação interrompida precisa de verificação"
 
 #: src/ui/dashboard/pages/diagnostic.rs:46
 msgid "Item could not be synchronized"
@@ -845,10 +825,6 @@ msgstr "O DriveSync não sincroniza este tipo de arquivo do Google Drive."
 
 msgid "DriveSync is resolving duplicate names automatically while preserving each file."
 msgstr "O DriveSync está resolvendo nomes duplicados automaticamente e preservando cada arquivo."
-
-#: src/ui/dashboard/pages/diagnostic.rs:43
-msgid "Duplicate names need attention"
-msgstr "Nomes duplicados precisam de atenção"
 
 #: src/ui/dashboard/presentation/synchronization/mod.rs:155
 msgid "An existing local file occupies the Google Workspace shortcut path."
@@ -1431,10 +1407,6 @@ msgstr[1] "{count} análises realizadas"
 msgid "Synchronization problems"
 msgstr "Problemas de sincronização"
 
-#: src/ui/dashboard/pages/diagnostic.rs:112
-msgid "Problem details are unavailable. Reopen this page to try again."
-msgstr "Os detalhes do problema estão indisponíveis. Reabra esta página para tentar novamente."
-
 #: src/ui/dashboard/pages/conflicts/mod.rs:93
 msgid "No synchronization pending items"
 msgstr "Nenhuma pendência de sincronização"
@@ -1551,10 +1523,6 @@ msgstr "Baixar arquivos remotos somente quando forem abertos."
 #: src/application/activation.rs:55
 msgid "The file could not be opened"
 msgstr "Não foi possível abrir o arquivo"
-
-#: src/ui/dashboard/pages/diagnostic.rs:218
-msgid "Recent synchronization failure: {name}"
-msgstr "Erro recente de sincronização: {name}"
 
 #: src/ui/components/synchronization_options.rs:19
 #: src/ui/setup/pages/review.rs:83
@@ -2029,3 +1997,108 @@ msgstr "Sincronização indisponível"
 
 msgid "View synchronization problems"
 msgstr "Ver problemas de sincronização"
+
+msgid "A change could not be synchronized"
+msgstr "Não foi possível sincronizar uma alteração"
+
+msgid "A move to the trash needs checking"
+msgstr "Um envio à lixeira precisa ser verificado"
+
+msgid "An interrupted change needs checking"
+msgstr "Uma alteração interrompida precisa ser verificada"
+
+msgid "Check that the synchronization folder and your Drive account are accessible."
+msgstr "Verifique se você consegue acessar a pasta sincronizada e sua conta do Drive."
+
+msgid "Copy details"
+msgstr "Copiar detalhes"
+
+msgid "Could not show the item in Files"
+msgstr "Não foi possível mostrar o item no aplicativo Arquivos"
+
+msgid "Deletion needs confirmation"
+msgstr "Confirme o envio à lixeira"
+
+msgid "Details"
+msgstr "Detalhes"
+
+msgid "Details copied"
+msgstr "Detalhes copiados"
+
+msgid "DriveSync can try again automatically"
+msgstr "O DriveSync pode tentar novamente por conta própria"
+
+msgid "DriveSync could not tell whether these copies are the same item."
+msgstr "O DriveSync não conseguiu confirmar se essas cópias são do mesmo item."
+
+msgid "File checks are incomplete"
+msgstr "A verificação dos arquivos está incompleta"
+
+msgid "File information does not match"
+msgstr "As informações do arquivo não coincidem"
+
+msgid "Files share the same name"
+msgstr "Há arquivos com o mesmo nome"
+
+msgid "Information"
+msgstr "Informações"
+
+msgid "Issue type"
+msgstr "Tipo de problema"
+
+msgid "Item could not be moved to the trash"
+msgstr "Não foi possível mover o item para a lixeira"
+
+msgid "Item kept"
+msgstr "Item mantido"
+
+msgid "Matching copies need confirmation"
+msgstr "Confirme quais cópias correspondem"
+
+msgid "Needs attention"
+msgstr "Requer atenção"
+
+msgid "No"
+msgstr "Não"
+
+msgid "Open the details to see what happened during this attempt."
+msgstr "Abra os detalhes para ver o que aconteceu nessa tentativa."
+
+msgid "Problem details are unavailable"
+msgstr "Os detalhes do problema estão indisponíveis"
+
+msgid "Recent failures"
+msgstr "Falhas recentes"
+
+msgid "Rename the item on Drive so it can be saved on this computer."
+msgstr "Renomeie o item no Drive para que ele possa ser salvo neste computador."
+
+msgid "Rename the item on this computer so DriveSync can try again."
+msgstr "Renomeie o item neste computador para que o DriveSync possa tentar novamente."
+
+msgid "Reopen this page to try again."
+msgstr "Reabra esta página para tentar novamente."
+
+msgid "Retryable"
+msgstr "Permite nova tentativa"
+
+msgid "Show in Files"
+msgstr "Mostrar no aplicativo Arquivos"
+
+msgid "Synchronization could not start"
+msgstr "Não foi possível iniciar a sincronização"
+
+msgid "Synchronization was interrupted"
+msgstr "A sincronização foi interrompida"
+
+msgid "Technical details"
+msgstr "Detalhes técnicos"
+
+msgid "These failures were recorded earlier and may already be resolved."
+msgstr "Estas falhas foram registradas em tentativas anteriores e podem já ter sido resolvidas."
+
+msgid "Yes"
+msgstr "Sim"
+
+msgid "Your copies differ"
+msgstr "As cópias são diferentes"

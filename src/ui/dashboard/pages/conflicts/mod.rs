@@ -120,14 +120,26 @@ pub(in crate::ui::dashboard) fn populate(
                 .as_ref()
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_else(|| gettext("Unidentified item"));
-            row.append(
+            let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let (icon, style) = if conflict.resolution_pending {
+                ("emblem-synchronizing-symbolic", "accent")
+            } else {
+                ("dialog-warning-symbolic", "warning")
+            };
+            let icon = gtk::Image::from_icon_name(icon);
+            icon.add_css_class(style);
+            heading.append(&icon);
+            heading.append(
                 &gtk::Label::builder()
                     .label(&path)
                     .xalign(0.0)
                     .wrap(true)
+                    .wrap_mode(gtk::pango::WrapMode::WordChar)
                     .selectable(true)
+                    .css_classes(["heading"])
                     .build(),
             );
+            row.append(&heading);
             let descriptions = [
                 ("Content", gettext("The copies have different content.")),
                 ("Name", gettext("The copies were renamed differently.")),
@@ -147,7 +159,7 @@ pub(in crate::ui::dashboard) fn populate(
                 .map(|(_, text)| text.as_str())
                 .collect::<Vec<_>>();
             let reason = if reasons.is_empty() {
-                gettext("The copies cannot be associated safely from the available evidence.")
+                gettext("DriveSync could not tell whether these copies are the same item.")
             } else {
                 reasons.join(" ")
             };
@@ -160,6 +172,11 @@ pub(in crate::ui::dashboard) fn populate(
             );
             let message = gtk::Label::builder().xalign(0.0).wrap(true).build();
             row.append(&message);
+            let details = gtk::Expander::new(Some(&gettext("Technical details")));
+            details.set_child(Some(&super::diagnostic::details_panel(&format!(
+                "{path}\n{}",
+                conflict.reason,
+            ))));
             if !conflict.can_resolve {
                 message.set_label(&gettext(
                     "Restore compatible file types and access before choosing a version.",
@@ -283,6 +300,7 @@ pub(in crate::ui::dashboard) fn populate(
                     }
                 });
             }
+            row.append(&details);
             body.append(&row);
         }
     });
