@@ -14,7 +14,7 @@ pub(crate) fn install(
     adw::StyleManager::default()
         .set_color_scheme(super::appearance(Preferences::load().color_scheme));
     for (name, section) in [
-        ("preferences", "accounts"),
+        ("preferences", "general"),
         ("desktop-integration", "desktop"),
     ] {
         let action = gtk::gio::SimpleAction::new(name, None);
@@ -52,7 +52,7 @@ pub(crate) fn build(
         navigation,
         toasts,
         None,
-        "accounts",
+        "general",
     )
 }
 fn build_with_context(
@@ -125,10 +125,10 @@ fn build_with_context(
     let pages = gtk::Stack::new();
     pages.set_widget_name("preferences-pages");
     toolbar.set_content(Some(&pages));
-    let content = adw::NavigationPage::new(&toolbar, &gettext("Appearance"));
+    let content = adw::NavigationPage::new(&toolbar, &gettext("General"));
     split.set_content(Some(&content));
 
-    let appearance_page = adw::PreferencesPage::new();
+    let general_page = adw::PreferencesPage::new();
     let appearance = adw::PreferencesGroup::builder()
         .title(gettext("Appearance"))
         .build();
@@ -148,10 +148,8 @@ fn build_with_context(
             .unwrap_or(0) as u32,
     );
     appearance.add(&theme);
-    appearance_page.add(&appearance);
-    pages.add_named(&appearance_page, Some("appearance"));
+    general_page.add(&appearance);
 
-    let background_page = adw::PreferencesPage::new();
     let background = adw::PreferencesGroup::builder()
         .title(gettext("Background"))
         .description(gettext("DriveSync can continue running after the window is closed when background execution is allowed."))
@@ -172,10 +170,13 @@ fn build_with_context(
         .sensitive(current.keep_running)
         .build();
     notify.set_widget_name("preferences-notify");
-    background.add(&notify);
-    background_page.add(&background);
-
-    pages.add_named(&background_page, Some("background"));
+    general_page.add(&background);
+    let notifications = adw::PreferencesGroup::builder()
+        .title(gettext("Notifications"))
+        .build();
+    notifications.add(&notify);
+    general_page.add(&notifications);
+    pages.add_named(&general_page, Some("general"));
 
     let desktop_page = adw::PreferencesPage::new();
     let desktop = adw::PreferencesGroup::builder()
@@ -224,9 +225,6 @@ fn build_with_context(
         extensions.add(&row);
     }
     desktop_page.add(&extensions);
-    let home = adw::PreferencesGroup::builder()
-        .title(gettext("Home"))
-        .build();
     let show_banner = adw::SwitchRow::builder()
         .title(gettext("Show Extensions Suggestion"))
         .subtitle(gettext(
@@ -235,8 +233,7 @@ fn build_with_context(
         .active(current.show_extensions_banner)
         .build();
     show_banner.set_widget_name("preferences-show-extensions-banner");
-    home.add(&show_banner);
-    desktop_page.add(&home);
+    extensions.add(&show_banner);
     pages.add_named(&desktop_page, Some("desktop"));
 
     pages.add_named(
@@ -244,15 +241,16 @@ fn build_with_context(
         Some("accounts"),
     );
     let sections = [
-        ("accounts", "Accounts", "avatar-default-symbolic", "accounts nickname name local remote folder configuration"),
-        ("appearance", "Appearance", "preferences-desktop-appearance-symbolic", "color scheme choose between the system setting follow system light or dark"),
-        ("background", "Background", "application-x-executable-symbolic", "drivesync continues running after the window is closed notify when running in background show a notification when the window is closed"),
-        ("desktop", "Desktop Integration", "application-x-addon-symbolic", "share synchronization details extensions gnome shell nautilus files folders accounts privacy"),
+        ("general", "General", "preferences-system-symbolic"),
+        ("accounts", "Accounts", "avatar-default-symbolic"),
+        (
+            "desktop",
+            "Desktop Integration",
+            "application-x-addon-symbolic",
+        ),
     ];
-    for (_, title, icon, _) in sections {
-        let row = adw::ActionRow::builder()
-            .title(gettextrs::gettext(title))
-            .build();
+    for (_, title, icon) in sections {
+        let row = adw::ActionRow::builder().title(gettext(title)).build();
         row.add_prefix(&gtk::Image::from_icon_name(icon));
         list.append(&row);
     }
@@ -263,7 +261,7 @@ fn build_with_context(
         if let (Some(row), Some(pages), Some(content)) =
             (row, weak_pages.upgrade(), weak_content.upgrade())
         {
-            if let Some((name, title, _, _)) = sections.get(row.index() as usize) {
+            if let Some((name, title, _)) = sections.get(row.index() as usize) {
                 pages.set_visible_child_name(name);
                 content.set_title(&gettextrs::gettext(*title));
             }
@@ -272,7 +270,7 @@ fn build_with_context(
     list.select_row(
         sections
             .iter()
-            .position(|(name, _, _, _)| *name == selected_section)
+            .position(|(name, _, _)| *name == selected_section)
             .and_then(|index| list.row_at_index(index as i32))
             .as_ref(),
     );
@@ -286,16 +284,23 @@ fn build_with_context(
     });
     let weak_list = list.downgrade();
     let weak_no_results = no_results.downgrade();
+    let weak_pages = pages.downgrade();
     search.connect_search_changed(move |entry| {
-        if let (Some(list), Some(no_results)) = (weak_list.upgrade(), weak_no_results.upgrade()) {
+        if let (Some(list), Some(no_results), Some(pages)) = (
+            weak_list.upgrade(),
+            weak_no_results.upgrade(),
+            weak_pages.upgrade(),
+        ) {
             let query = entry.text().to_lowercase();
             let query = query.trim();
             let mut first_match = None;
-            for (index, (_, title, _, terms)) in sections.iter().enumerate() {
-                let title = gettext(*title).to_lowercase();
-                let matches = query
-                    .split_whitespace()
-                    .all(|word| title.contains(word) || terms.contains(word));
+            for (index, (name, title, _)) in sections.iter().enumerate() {
+                let mut terms = gettext(*title);
+                if let Some(page) = pages.child_by_name(name) {
+                    append_search_text(&page, &mut terms);
+                }
+                let terms = terms.to_lowercase();
+                let matches = query.split_whitespace().all(|word| terms.contains(word));
                 if let Some(row) = list.row_at_index(index as i32) {
                     row.set_visible(matches);
                     if matches && first_match.is_none() {
@@ -304,6 +309,7 @@ fn build_with_context(
                 }
             }
             no_results.set_visible(first_match.is_none());
+            pages.set_visible(first_match.is_some());
             if list
                 .selected_row()
                 .is_none_or(|row| !row.property::<bool>("visible"))
@@ -451,4 +457,31 @@ pub(crate) fn show_account(
         Some(account),
         "accounts",
     ));
+}
+
+/// Reads the displayed, translated copy instead of maintaining a second keyword list.
+fn append_search_text(widget: &gtk::Widget, text: &mut String) {
+    if let Some(row) = widget.downcast_ref::<adw::PreferencesRow>() {
+        text.push(' ');
+        text.push_str(&row.title());
+    }
+    if let Some(row) = widget.downcast_ref::<adw::ActionRow>() {
+        text.push(' ');
+        if let Some(subtitle) = row.subtitle() {
+            text.push_str(&subtitle);
+        }
+    }
+    if let Some(group) = widget.downcast_ref::<adw::PreferencesGroup>() {
+        text.push(' ');
+        text.push_str(&group.title());
+        if let Some(description) = group.description() {
+            text.push(' ');
+            text.push_str(&description);
+        }
+    }
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        append_search_text(&current, text);
+        child = current.next_sibling();
+    }
 }

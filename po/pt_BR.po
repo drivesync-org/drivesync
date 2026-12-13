@@ -2092,3 +2092,9 @@ msgstr "Baixando a seu pedido"
 
 msgid "Downloaded at your request"
 msgstr "Baixado a seu pedido"
+
+msgid "General"
+msgstr "Geral"
+
+msgid "Notifications"
+msgstr "Notificações"

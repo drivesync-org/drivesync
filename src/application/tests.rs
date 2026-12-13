@@ -137,8 +137,41 @@ fn account_only_layout_and_initial_name_editor() {
         .downcast::<gtk::ListBox>()
         .unwrap();
     assert!(sections.row_at_index(2).is_some());
-    assert!(sections.row_at_index(3).is_some());
-    assert!(sections.row_at_index(4).is_none());
+    assert!(sections.row_at_index(3).is_none());
+    let search = find(preferences.upcast_ref(), "preferences-search")
+        .unwrap()
+        .downcast::<gtk::SearchEntry>()
+        .unwrap();
+    let pages = find(preferences.upcast_ref(), "preferences-pages")
+        .unwrap()
+        .downcast::<gtk::Stack>()
+        .unwrap();
+    for (query, expected) in [
+        (gettextrs::gettext("Color Scheme"), "general"),
+        (
+            gettextrs::gettext("Show a notification when the window is closed"),
+            "general",
+        ),
+        (gettextrs::gettext("Show Extensions Suggestion"), "desktop"),
+        (
+            gettextrs::gettext("Show a banner about desktop extensions on the home page."),
+            "desktop",
+        ),
+    ] {
+        search.set_text(&query);
+        search.emit_by_name::<()>("search-changed", &[]);
+        assert_eq!(pages.visible_child_name().as_deref(), Some(expected));
+        assert!(pages.is_visible());
+    }
+    search.set_text("no-preference-matches-this-query");
+    search.emit_by_name::<()>("search-changed", &[]);
+    assert!(!pages.is_visible());
+    assert!(sections.selected_row().is_none());
+    search.set_text("");
+    search.emit_by_name::<()>("search-changed", &[]);
+    assert!(pages.is_visible());
+    assert!((0..3).all(|index| sections.row_at_index(index).unwrap().is_visible()));
+
     assert!(find(preferences.upcast_ref(), "preferences-keep-running").is_some());
     assert!(find(preferences.upcast_ref(), "preferences-interval").is_none());
     let keep = find(preferences.upcast_ref(), "preferences-keep-running")
