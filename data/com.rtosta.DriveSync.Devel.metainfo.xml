@@ -87,6 +87,7 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
+    <release version="0.1.1-alpha.1" date="2026-12-13" type="development"/>
     <release version="0.1.1-alpha" date="2026-12-12" type="development">
       <description>
         <p>Improved account setup with separate steps for personal credentials, Google sign-in and Google Drive API activation.</p>
