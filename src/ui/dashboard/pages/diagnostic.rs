@@ -47,7 +47,7 @@ pub(in crate::ui::dashboard) fn show(
                     I::TrashRefused => gettext("Move to trash refused"),
                     I::RecoveryRequired => gettext("Interrupted operation needs verification"),
                     I::TrashRecoveryRequired => gettext("Trash recovery needs verification"),
-                    _ => gettext("Synchronization needs attention"),
+                    _ => gettext("Attention required"),
                 }
             };
             let description =
@@ -91,7 +91,7 @@ pub(in crate::ui::dashboard) fn show(
                 continue;
             }
             let row = adw::ActionRow::builder()
-                .title(gettext("Synchronization needs attention"))
+                .title(gettext("Attention required"))
                 .subtitle(&description)
                 .use_markup(false)
                 .build();
@@ -107,7 +107,7 @@ pub(in crate::ui::dashboard) fn show(
     if descriptions.is_empty() && view.state.attention.has_problem() {
         problems.add(
             &adw::ActionRow::builder()
-                .title(gettext("Synchronization needs attention"))
+                .title(gettext("Attention required"))
                 .subtitle(gettext(
                     "Problem details are unavailable. Reopen this page to try again.",
                 ))

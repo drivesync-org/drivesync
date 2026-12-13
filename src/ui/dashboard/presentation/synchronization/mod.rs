@@ -14,9 +14,7 @@ pub(in crate::ui::dashboard) fn description(status: &SynchronizationStatus) -> S
     if status.state == SynchronizationState::Running && status.issue.is_none() {
         let procedure = match status.activity {
             SynchronizationActivity::Scanning => gettext("Checking local files…"),
-            SynchronizationActivity::ScanningRemote => {
-                gettext("Reading files and folders on Drive…")
-            }
+            SynchronizationActivity::ScanningRemote => gettext("Checking files on Drive…"),
             SynchronizationActivity::Observing => {
                 gettext("Checking local files and Drive for changes…")
             }
@@ -41,7 +39,7 @@ pub(in crate::ui::dashboard) fn description(status: &SynchronizationStatus) -> S
                     _ => gettext("Updating Workspace shortcut…"),
                 }
             }
-            SynchronizationActivity::CreatingDirectory => gettext("Creating directory…"),
+            SynchronizationActivity::CreatingDirectory => gettext("Creating folder…"),
             SynchronizationActivity::Renaming => gettext("Renaming…"),
             SynchronizationActivity::Moving => gettext("Moving…"),
             _ => gettext("Applying changes…"),
@@ -59,9 +57,9 @@ pub(in crate::ui::dashboard) fn description(status: &SynchronizationStatus) -> S
         SynchronizationState::Idle => gettext("No pending operations."),
         SynchronizationState::Failed => gettext("Synchronization failed."),
         _ if status.activity == SynchronizationActivity::Observing => {
-            gettext("Waiting for the computer and Drive scans to finish.")
+            gettext("Waiting for file checks on the computer and Drive.")
         }
-        _ => gettext("Waiting for observations."),
+        _ => gettext("Waiting for file checks to finish."),
     }
 }
 
@@ -71,31 +69,62 @@ pub(in crate::ui::dashboard) fn issue_description(
     verification: Option<drivesync_engine::SynchronizationVerification>,
 ) -> String {
     match issue.kind {
-            SynchronizationIssueKind::Deferred => gettext("Waiting for confirmation of the current state before making changes."),
-            SynchronizationIssueKind::DeferredFor(reason) => match reason {
-                SynchronizationWait::LocalObservation if observing && issue.retryable =>
-                    gettext("The computer scan did not finish. DriveSync will try again."),
-                SynchronizationWait::RemoteObservation if observing && issue.retryable =>
-                    gettext("The Drive scan did not finish. DriveSync will try again."),
-                SynchronizationWait::LocalObservation => gettext("Waiting for a complete scan of the computer."),
-                SynchronizationWait::RemoteObservation => gettext("Waiting for a complete scan on Drive."),
-                SynchronizationWait::FreshObservations => verification_description(verification),
-                SynchronizationWait::CompleteObservations => gettext("Waiting for complete scans of the computer and Drive before applying changes."),
-                SynchronizationWait::ItemVerification { source, confirmed_action } => item_verification(source, confirmed_action),
-            },
-            SynchronizationIssueKind::Conflict => gettext("Review the local and Drive versions to resolve the conflict."),
-            SynchronizationIssueKind::DeletionConfirmation => gettext("A deletion is waiting for your Yes or No confirmation."),
-            SynchronizationIssueKind::DeletionDeclined => gettext("The destination file was kept because you declined this deletion."),
-            SynchronizationIssueKind::AdoptionRequired => gettext("Initial association needs confirmation before this item can continue."),
-            SynchronizationIssueKind::Unsupported(reason) => projection_message(reason),
-            SynchronizationIssueKind::InvalidInput => gettext("The synchronization information is inconsistent. Refresh observations before continuing."),
-            SynchronizationIssueKind::OperationFailed => gettext("A synchronization operation failed."),
-            SynchronizationIssueKind::PreconditionFailed => gettext("The item changed before execution. Waiting for a fresh observation."),
-            SynchronizationIssueKind::RecoveryRequired => gettext("An operation needs verification before synchronization can continue."),
-            SynchronizationIssueKind::TrashRefused => gettext("DriveSync could not move the item to trash."),
-            SynchronizationIssueKind::TrashRecoveryRequired => gettext("DriveSync needs to verify the result of the move to trash."),
-            SynchronizationIssueKind::WorkerFailed => gettext("Synchronization could not continue. Stop and restart it before trying again."),
+        SynchronizationIssueKind::Deferred => {
+            gettext("DriveSync will check the files before applying changes.")
         }
+        SynchronizationIssueKind::DeferredFor(reason) => match reason {
+            SynchronizationWait::LocalObservation if observing && issue.retryable => {
+                gettext("The computer scan did not finish. DriveSync will try again.")
+            }
+            SynchronizationWait::RemoteObservation if observing && issue.retryable => {
+                gettext("The Drive scan did not finish. DriveSync will try again.")
+            }
+            SynchronizationWait::LocalObservation => {
+                gettext("Waiting for a complete scan of the computer.")
+            }
+            SynchronizationWait::RemoteObservation => {
+                gettext("Waiting for a complete scan on Drive.")
+            }
+            SynchronizationWait::FreshObservations => verification_description(verification),
+            SynchronizationWait::CompleteObservations => gettext(
+                "Waiting for complete scans of the computer and Drive before applying changes.",
+            ),
+            SynchronizationWait::ItemVerification {
+                source,
+                confirmed_action,
+            } => item_verification(source, confirmed_action),
+        },
+        SynchronizationIssueKind::Conflict => {
+            gettext("Review the local and Drive versions to resolve the conflict.")
+        }
+        SynchronizationIssueKind::DeletionConfirmation => {
+            gettext("Choose whether to keep the item or move it to the trash.")
+        }
+        SynchronizationIssueKind::DeletionDeclined => gettext("The file was kept at your request."),
+        SynchronizationIssueKind::AdoptionRequired => {
+            gettext("Confirm which copies match before DriveSync can sync this item.")
+        }
+        SynchronizationIssueKind::Unsupported(reason) => projection_message(reason),
+        SynchronizationIssueKind::InvalidInput => {
+            gettext("File information does not match. Check the files again before continuing.")
+        }
+        SynchronizationIssueKind::OperationFailed => gettext("A synchronization operation failed."),
+        SynchronizationIssueKind::PreconditionFailed => {
+            gettext("The item changed before it could be updated. DriveSync will check it again.")
+        }
+        SynchronizationIssueKind::RecoveryRequired => {
+            gettext("DriveSync needs to check the result of the last change before continuing.")
+        }
+        SynchronizationIssueKind::TrashRefused => {
+            gettext("DriveSync could not move the item to trash.")
+        }
+        SynchronizationIssueKind::TrashRecoveryRequired => {
+            gettext("DriveSync needs to verify the result of the move to trash.")
+        }
+        SynchronizationIssueKind::WorkerFailed => {
+            gettext("Synchronization could not continue. Stop and restart it before trying again.")
+        }
+    }
 }
 
 pub(in crate::ui::dashboard) fn verification_description(

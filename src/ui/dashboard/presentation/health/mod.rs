@@ -1,15 +1,23 @@
-//! Functional health interpretation of the Engine's immutable public views.
+//! Dashboard presentation of the public synchronization view.
 pub(in crate::ui::dashboard) mod models;
-pub(in crate::ui::dashboard) use crate::services::sync_health::{account, global};
-use drivesync_engine::sync_view::EngineView;
+use drivesync_engine::sync_view::{EngineView, State, Summary};
 use drivesync_engine::Account;
-use models::{AccountHealthData, SyncHealth};
+use models::AccountHealthData;
+
+pub(in crate::ui::dashboard) fn can_review(state: &State) -> bool {
+    state.attention.has_problem() || state.summary == Summary::NeedsAttention
+}
 
 /// Join the linked account roster with the latest public synchronization view.
 pub(in crate::ui::dashboard) fn accounts(
     roster: &[Account],
     view: Option<&EngineView>,
 ) -> Vec<AccountHealthData> {
+    let fallback = match view {
+        Some(view) if view.state.available => Summary::NotStarted,
+        Some(_) => Summary::Unavailable,
+        None => Summary::Unverified,
+    };
     let providers = crate::services::setup::list_providers();
     roster
         .iter()
@@ -33,9 +41,9 @@ pub(in crate::ui::dashboard) fn accounts(
                     .map(|provider| provider.name.clone())
                     .unwrap_or_else(|| account.provider.0.clone()),
                 provider_icon_svg: provider.map(|provider| provider.icon_svg.to_string()),
-                health: view
+                summary: view
                     .and_then(|view| view.accounts.get(&account.id))
-                    .map_or(SyncHealth::Checking, |view| self::account(view)),
+                    .map_or(fallback, |account| account.state.summary),
                 storage: None,
             }
         })

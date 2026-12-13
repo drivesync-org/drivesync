@@ -102,7 +102,7 @@ pub(in crate::ui::dashboard) fn populate(
                     .icon_name("emblem-ok-symbolic")
                     .title(gettext("No synchronization pending items"))
                     .description(gettext(
-                        "There are no published problems or unresolved conflicts for this account.",
+                        "No problems or conflicts to review for this account.",
                     ))
                     .build(),
             );

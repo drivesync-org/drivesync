@@ -59,8 +59,8 @@ mean "not available or not shared", never zero or false unless the field itself 
 | --- | --- | --- |
 | `revision` | `t` | Monotonic publication revision for this process lifetime. Increases only when semantic content changes. |
 | `updated_at_ms` | `t` | Publication time in milliseconds since the Unix epoch. |
-| `state` | `s` | Engine-wide summary classification. |
-| `health` | `s` | Functional health, shared with the Home card. |
+| `state` | `s` | Engine-wide summary classification, displayed on Home. |
+| `health` | `s` | Engine-wide functional health. |
 | `progress` | `s` | Engine-wide progress coverage. |
 | `accounts` | `aa{sv}` | Every account known to the Engine, ordered by opaque account ID. |
 | `active_accounts` | `u` | Engine counter: accounts with a started lifecycle (starting, active or stopping). |
@@ -82,8 +82,8 @@ or reclassify accounts.
 | `label` | `s` | Optional local display name. Present only when details are shared. |
 | `provider` | `s` | Optional provider kind such as `google`. Not a user identity. |
 | `configured` | `b` | Whether the account currently has a configured synchronization root. |
-| `state` | `s` | Account summary classification. |
-| `health` | `s` | Functional health, shared with the Home account indicator. |
+| `state` | `s` | Account summary classification, displayed on Home and the account page. |
+| `health` | `s` | Account functional health. |
 | `convergence` | `s` | Engine convergence classification. |
 | `featured` | `a{sv}` | Optional Engine-selected action for this account. |
 | `actions` | `aa{sv}` | Current actions published by this account. |
@@ -168,7 +168,7 @@ in a future release without changing the interface version.
 
 ### Functional health
 
-`health` is `healthy`, `checking`, `pending`, or `needs-attention`. `checking` indicates an initializing session or verification without a successful audit yet, with no reported problem requiring intervention. It uses the same classification as the Home view, independently of routine activity and current convergence. Older producers may omit this additive field; consumers must treat missing or unknown values as unavailable, not as healthy or failed. Audit evidence remains private.
+`health` is `healthy`, `checking`, `pending`, or `needs-attention`. `checking` indicates an initializing session or verification without a successful audit yet, with no reported problem requiring intervention. Functional health tracks audit evidence and reported problems during routine activity. The dashboard displays the operational summary from `state`. Older producers may omit this additive field; consumers must treat missing or unknown values as unavailable, not as healthy or failed. Audit evidence remains private.
 
 ### Convergence
 

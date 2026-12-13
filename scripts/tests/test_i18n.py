@@ -101,7 +101,15 @@ class InternationalizationTests(unittest.TestCase):
                 translations = gettext.GNUTranslations(stream)
             for original, expected in (
                 ("Synchronized", "Sincronizado"),
-                ("Synchronization pending", "Sincronização pendente"),
+                ("Preparing synchronization", "Preparando a sincronização"),
+                ("Synchronizing files", "Sincronizando arquivos"),
+                ("Checking files", "Verificando arquivos"),
+                ("Waiting to continue", "Aguardando para continuar"),
+                ("Synchronization not started", "Sincronização ainda não iniciada"),
+                ("Files not yet verified", "Arquivos ainda não verificados"),
+                ("Stopping synchronization", "Interrompendo a sincronização"),
+                ("Synchronization stopped", "Sincronização interrompida"),
+                ("Synchronization unavailable", "Sincronização indisponível"),
                 ("Attention required", "Atenção necessária"),
                 ("Moved", "Movido"),
                 ("Download confirmed.", "Download confirmado."),

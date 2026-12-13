@@ -1,4 +1,5 @@
 use super::*;
+use crate::services::sync_health::{account, global, SyncHealth};
 use drivesync_engine::{models::SyncRootId, sync_view::*, AccountId};
 use std::{collections::BTreeMap, sync::Arc, time::Instant};
 
@@ -117,11 +118,14 @@ fn normal_activity_and_pending_work_do_not_change_health() {
 #[test]
 fn problems_precede_work_and_recovery_clears_them() {
     let mut view = sample("a");
+    view.state.summary = Summary::Synchronizing;
     view.state.attention.conflicts = 1;
+    assert!(can_review(&view.state));
     assert_eq!(account(&view), SyncHealth::Pending);
     view.state.attention.failures = 1;
     assert_eq!(account(&view), SyncHealth::NeedsAttention);
     view.state.attention = Attention::default();
+    assert!(!can_review(&view.state));
     assert_eq!(account(&view), SyncHealth::Healthy);
     view.state.attention.intervention = true;
     assert_eq!(account(&view), SyncHealth::Pending);
@@ -181,18 +185,20 @@ fn roster_join_keeps_order_and_missing_evidence_is_not_healthy() {
         ["missing", "known"]
     );
     assert_eq!(result[0].display_name, "missing@example.invalid");
-    assert_eq!(result[0].health, SyncHealth::Checking);
-    assert_eq!(result[1].health, SyncHealth::Healthy);
+    assert_eq!(result[0].summary, Summary::NotStarted);
+    assert_eq!(result[1].summary, Summary::Checking);
     assert!(result.iter().all(|a| a.storage.is_none()));
     assert!(accounts(&roster, None)
         .iter()
-        .all(|a| a.health == SyncHealth::Checking));
+        .all(|a| a.summary == Summary::Unverified));
     let mut activity = sample("known");
     activity.state.operational = Operational::Waiting;
     activity.state.summary = Summary::Synchronizing;
     activity.state.convergence = Convergence::Pending;
     activity.state.attention.pending = 3;
-    assert_eq!(accounts(&roster, Some(&aggregate(vec![activity]))), result);
+    let updated = accounts(&roster, Some(&aggregate(vec![activity])));
+    assert_eq!(updated[0], result[0]);
+    assert_eq!(updated[1].summary, Summary::Synchronizing);
 }
 
 #[test]
@@ -202,7 +208,7 @@ fn verification_without_an_audit_is_neutral_until_problems_or_confirmation() {
     for lifecycle in [Lifecycle::Starting, Lifecycle::Active] {
         view.state.lifecycle = lifecycle;
         assert_eq!(account(&view), SyncHealth::Checking);
-        assert!(!account(&view).presentation().4);
+        assert!(!can_review(&view.state));
     }
     for reverse in [false, true] {
         let mut views = vec![sample("healthy"), view.clone()];

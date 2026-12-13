@@ -1,18 +1,19 @@
-//! Functional health presentation without Engine dependencies.
+//! Shared dashboard synchronization status row.
 use adw::{gtk, prelude::*};
+use drivesync_engine::sync_view::Summary;
 use gettextrs::gettext;
 use std::{cell::Cell, rc::Rc};
 
-use crate::ui::dashboard::presentation::health::models::SyncHealth;
+use crate::ui::dashboard::presentation::health::models::presentation;
 
-/// A native row whose owner supplies both health and the action for actionable states.
+/// A native row whose owner supplies the summary and the action for actionable states.
 #[derive(Clone)]
 pub(in crate::ui::dashboard) struct SyncStatusCard {
     pub(in crate::ui::dashboard) widget: adw::PreferencesGroup,
     row: adw::ActionRow,
     icon: gtk::Image,
     arrow: gtk::Image,
-    health: Rc<Cell<Option<SyncHealth>>>,
+    state: Rc<Cell<Option<(Summary, bool)>>>,
 }
 
 impl SyncStatusCard {
@@ -34,18 +35,21 @@ impl SyncStatusCard {
             row,
             icon,
             arrow,
-            health: Rc::new(Cell::new(None)),
+            state: Rc::new(Cell::new(None)),
         }
     }
 
-    pub(in crate::ui::dashboard) fn update(&self, health: SyncHealth) {
-        if self.health.replace(Some(health)) == Some(health) {
+    pub(in crate::ui::dashboard) fn update(&self, summary: Summary, actionable: bool) {
+        if self.state.replace(Some((summary, actionable))) == Some((summary, actionable)) {
             return;
         }
-        let (title, subtitle, icon, style, actionable) = health.presentation();
-        self.row.set_title(&gettext(title));
-        self.row.set_subtitle(&gettext(subtitle));
-        self.row.set_tooltip_text(Some(&gettext(subtitle)));
+        let (title, icon, style) = presentation(summary);
+        self.row.set_title(&title);
+        self.row.set_tooltip_text(
+            actionable
+                .then(|| gettext("View synchronization problems"))
+                .as_deref(),
+        );
         self.icon.set_icon_name(Some(icon));
         self.icon.remove_css_class("success");
         self.icon.remove_css_class("warning");
@@ -56,27 +60,26 @@ impl SyncStatusCard {
         self.row.set_activatable(actionable);
     }
 
-    /// Notify the owner only for pending or attention-required health states.
-    pub(in crate::ui::dashboard) fn connect_activated(
-        &self,
-        callback: impl Fn(SyncHealth) + 'static,
-    ) {
-        let health = self.health.clone();
+    /// Open problem details when review is available.
+    pub(in crate::ui::dashboard) fn connect_activated(&self, callback: impl Fn() + 'static) {
+        let state = self.state.clone();
         self.row.connect_activated(move |_| {
-            if let Some(value @ (SyncHealth::Pending | SyncHealth::NeedsAttention)) = health.get() {
-                callback(value);
+            if state.get().is_some_and(|(_, actionable)| actionable) {
+                callback();
             }
         });
     }
 
     /// Create an updater that does not keep the widget alive.
-    pub(in crate::ui::dashboard) fn weak_updater(&self) -> impl Fn(SyncHealth) -> bool + 'static {
+    pub(in crate::ui::dashboard) fn weak_updater(
+        &self,
+    ) -> impl Fn(Summary, bool) -> bool + 'static {
         let widget = self.widget.downgrade();
         let row = self.row.downgrade();
         let icon = self.icon.downgrade();
         let arrow = self.arrow.downgrade();
-        let health = self.health.clone();
-        move |value| {
+        let state = self.state.clone();
+        move |summary, actionable| {
             let (Some(widget), Some(row), Some(icon), Some(arrow)) = (
                 widget.upgrade(),
                 row.upgrade(),
@@ -90,9 +93,9 @@ impl SyncStatusCard {
                 row,
                 icon,
                 arrow,
-                health: health.clone(),
+                state: state.clone(),
             }
-            .update(value);
+            .update(summary, actionable);
             true
         }
     }

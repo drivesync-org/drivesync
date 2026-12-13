@@ -8,14 +8,16 @@ use crate::{
             sync_operations_group::SyncOperationsGroup, sync_status_card::SyncStatusCard,
         },
         presentation::{
-            activities::ActivitiesTracker,
-            health::{self as health_adapter, models::SyncHealth},
+            activities::ActivitiesTracker, health as health_adapter,
             operations as operations_adapter,
         },
     },
 };
 use adw::{gtk, prelude::*};
-use drivesync_engine::{sync_view::EngineView, Account, Engine, ListAccountsRequest};
+use drivesync_engine::{
+    sync_view::{EngineView, Summary},
+    Account, Engine, ListAccountsRequest,
+};
 use gettextrs::gettext;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
@@ -34,7 +36,6 @@ pub(in crate::ui::dashboard) fn build(
     let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_widget_name("dashboard-home");
     let card = SyncStatusCard::new();
-    card.update(SyncHealth::Checking);
     content.append(&card.widget);
     let activities = Rc::new(SyncActivitiesGroup::new());
     content.append(&activities.widget);
@@ -74,7 +75,7 @@ pub(in crate::ui::dashboard) fn build(
         card.connect_activated({
             let navigation = navigation.downgrade();
             let engine = engine.clone();
-            move |_| {
+            move || {
                 if let Some(navigation) = navigation.upgrade() {
                     show_problems(&navigation, &engine);
                 }
@@ -82,7 +83,7 @@ pub(in crate::ui::dashboard) fn build(
         });
         let mut cursor = engine.subscribe_synchronization_view();
         let current = cursor.current();
-        card.update(health_adapter::global(&current));
+        card.update(current.state.summary, can_review(&current));
         activities.update(&activity_data.borrow_mut().global(&current));
         operations.update(operations_adapter::global(
             &current,
@@ -97,7 +98,7 @@ pub(in crate::ui::dashboard) fn build(
         let weak_operations = Rc::downgrade(&operations);
         task.set(gtk::glib::spawn_future_local(async move {
             while let Some(view) = cursor.changed().await {
-                if !update(health_adapter::global(&view)) {
+                if !update(view.state.summary, can_review(&view)) {
                     return;
                 }
                 let Some(activities) = weak_activities.upgrade() else {
@@ -127,7 +128,7 @@ pub(in crate::ui::dashboard) fn build(
                     }
                 }
             }
-            update(SyncHealth::NeedsAttention);
+            update(Summary::Unavailable, false);
             if let Some(activities) = weak_activities.upgrade() {
                 activities.update(&Default::default());
             }
@@ -138,7 +139,7 @@ pub(in crate::ui::dashboard) fn build(
             if let Some(accounts) = roster.borrow().as_ref() {
                 let mut unavailable = health_adapter::accounts(accounts, None);
                 for account in &mut unavailable {
-                    account.health = SyncHealth::NeedsAttention;
+                    account.summary = Summary::Unavailable;
                 }
                 update_list(unavailable);
             }
@@ -150,17 +151,20 @@ pub(in crate::ui::dashboard) fn build(
             let _ = &operations;
         });
     } else {
-        card.widget.set_visible(false);
+        card.update(Summary::Unavailable, false);
         operations.widget.set_visible(false);
-        content.append(&gtk::Label::new(Some(&gettext(
-            "Synchronization status is unavailable.",
-        ))));
     }
     Home {
         widget: content,
         set_accounts,
         set_unavailable,
     }
+}
+
+fn can_review(view: &EngineView) -> bool {
+    view.accounts
+        .values()
+        .any(|account| health_adapter::can_review(&account.state))
 }
 
 fn show_problems(navigation: &adw::NavigationView, engine: &Engine) {
@@ -202,12 +206,11 @@ fn show_problems(navigation: &adw::NavigationView, engine: &Engine) {
         let view = engine.synchronization_view();
         let mut count = 0;
         for account in result.accounts {
-            if view.accounts.get(&account.id).is_none_or(|v| {
-                !matches!(
-                    health_adapter::account(v),
-                    SyncHealth::Pending | SyncHealth::NeedsAttention
-                )
-            }) {
+            if view
+                .accounts
+                .get(&account.id)
+                .is_none_or(|view| !health_adapter::can_review(&view.state))
+            {
                 continue;
             }
             count += 1;
@@ -255,7 +258,7 @@ fn show_problems(navigation: &adw::NavigationView, engine: &Engine) {
             group.add(&row);
         }
         if count == 0 {
-            feedback.set_label(&gettext("No account problems are currently available."));
+            feedback.set_label(&gettext("No accounts need attention right now."));
         } else {
             group.remove(&feedback);
         }

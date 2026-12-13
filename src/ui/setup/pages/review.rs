@@ -90,7 +90,7 @@ impl ReviewPage {
             direction,
             gettext("On-demand files"),
             enabled(on_demand),
-            gettext("Propagate deletions"),
+            gettext("Sync deletions"),
             enabled(policy.propagate_deletions),
             gettext("Confirm deletions"),
             enabled(policy.confirm_deletions)

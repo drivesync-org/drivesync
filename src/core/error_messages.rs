@@ -59,7 +59,7 @@ pub(crate) fn engine_error(error: &EngineError) -> String {
             drivesync_engine::SynchronizationErrorKind::AlreadyRunning => {
                 "Stop synchronization before changing its folders."
             }
-            _ => "Synchronization is unavailable. Prepare the account and try again.",
+            _ => "Synchronization is unavailable. Check the account setup and try again.",
         },
         EngineErrorKind::RemoteFolder(
             drivesync_engine::RemoteFolderErrorKind::AuthorizationRequired,

@@ -46,33 +46,9 @@ msgstr "{used} de {total} utilizados"
 msgid "{used} used"
 msgstr "{used} utilizados"
 
-#: src/ui/dashboard/presentation/health/models.rs:11
-msgid "Synchronization is working normally."
-msgstr "A sincronização está funcionando normalmente."
-
-#: src/ui/dashboard/presentation/health/models.rs:24
-msgid "Synchronization pending"
-msgstr "Sincronização pendente"
-
-#: src/ui/dashboard/presentation/health/models.rs:25
-msgid "There are issues that need to be resolved."
-msgstr "Existem pendências que precisam ser resolvidas."
-
-#: src/ui/dashboard/presentation/health/models.rs:32
-msgid "Synchronization could not be confirmed."
-msgstr "Não foi possível confirmar a sincronização."
-
 #: src/ui/dashboard/pages/home.rs:171
 msgid "Select an account to see its synchronization problems."
 msgstr "Selecione uma conta para ver seus problemas de sincronização."
-
-#: src/ui/dashboard/pages/home.rs:156
-msgid "Synchronization status is unavailable."
-msgstr "O estado da sincronização não está disponível."
-
-#: src/ui/dashboard/pages/home.rs:258
-msgid "No account problems are currently available."
-msgstr "Não há problemas de contas disponíveis no momento."
 
 #: src/ui/dashboard/components/accounts_group/mod.rs:50
 #: src/ui/dashboard/components/accounts_group/tests.rs:29
@@ -585,12 +561,6 @@ msgstr "A operação falhou"
 msgid "Transferring file"
 msgstr "Transferindo arquivo"
 
-#: src/ui/dashboard/pages/diagnostic.rs:50
-#: src/ui/dashboard/pages/diagnostic.rs:94
-#: src/ui/dashboard/pages/diagnostic.rs:110
-msgid "Synchronization needs attention"
-msgstr "A sincronização precisa de atenção"
-
 #: src/ui/dashboard/pages/diagnostic.rs:25
 msgid "Problems found"
 msgstr "Problemas encontrados"
@@ -648,10 +618,6 @@ msgid_plural "{count} days ago"
 msgstr[0] "há {count} dia"
 msgstr[1] "há {count} dias"
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs:64
-msgid "Waiting for observations."
-msgstr "Aguardando observações."
-
 #: src/ui/dashboard/presentation/synchronization/mod.rs:59
 #: src/ui/dashboard/presentation/synchronization/tests.rs:22
 msgid "No pending operations."
@@ -659,7 +625,7 @@ msgstr "Nenhuma operação pendente."
 
 #: src/ui/dashboard/presentation/synchronization/mod.rs:12
 msgid "Synchronization stopped."
-msgstr "Sincronização parada."
+msgstr "Sincronização interrompida."
 
 #: src/ui/dashboard/presentation/synchronization/mod.rs:26
 msgid "Analyzing changes…"
@@ -676,17 +642,6 @@ msgstr "Baixando…"
 #: src/ui/dashboard/presentation/synchronization/mod.rs:47
 msgid "Applying changes…"
 msgstr "Aplicando alterações…"
-
-#: src/ui/dashboard/presentation/synchronization/mod.rs:89
-msgid "Initial association needs confirmation before this item can continue."
-msgstr "A associação inicial precisa ser confirmada antes de continuar com este item."
-
-msgid "The synchronization information is inconsistent. Refresh observations before continuing."
-msgstr "As informações de sincronização estão inconsistentes. Atualize as observações antes de continuar."
-
-#: src/ui/dashboard/presentation/synchronization/mod.rs:93
-msgid "The item changed before execution. Waiting for a fresh observation."
-msgstr "O item mudou antes da execução. Aguardando uma nova observação."
 
 msgid "Synchronization could not continue. Stop and restart it before trying again."
 msgstr "Não foi possível continuar a sincronização. Pare e reinicie antes de tentar novamente."
@@ -709,10 +664,6 @@ msgstr "Não foi possível acessar os registros de sincronização. Seus arquivo
 #: src/core/error_messages.rs:60
 msgid "Stop synchronization before changing its folders."
 msgstr "Pare a sincronização antes de alterar suas pastas."
-
-#: src/application/activation.rs:27 src/core/error_messages.rs:62
-msgid "Synchronization is unavailable. Prepare the account and try again."
-msgstr "A sincronização está indisponível. Prepare a conta e tente novamente."
 
 #: src/core/error_messages.rs:22
 msgid "Finish or cancel the pending sign-in before disconnecting."
@@ -832,10 +783,6 @@ msgstr "Renomeando…"
 msgid "Moving…"
 msgstr "Movendo…"
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs:44
-msgid "Creating directory…"
-msgstr "Criando pasta…"
-
 #: src/ui/dashboard/pages/conflicts/mod.rs:287
 msgid "Version {version}"
 msgstr "Versão {version}"
@@ -867,11 +814,6 @@ msgstr "Verificando o que a operação interrompida alterou."
 #: src/ui/dashboard/pages/diagnostic.rs:48
 msgid "Interrupted operation needs verification"
 msgstr "Operação interrompida precisa de verificação"
-
-#: src/ui/dashboard/presentation/synchronization/mod.rs:94
-#: src/ui/dashboard/presentation/synchronization/tests.rs:29
-msgid "An operation needs verification before synchronization can continue."
-msgstr "Uma operação precisa de verificação para a sincronização continuar."
 
 #: src/ui/dashboard/pages/diagnostic.rs:46
 msgid "Item could not be synchronized"
@@ -969,15 +911,6 @@ msgstr "O DriveSync precisa verificar o resultado da movimentação para a lixei
 msgid "Checking local files and Drive for changes…"
 msgstr "Verificando alterações no computador e no Drive…"
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs:62
-#: src/ui/dashboard/presentation/synchronization/tests.rs:19
-msgid "Waiting for the computer and Drive scans to finish."
-msgstr "Aguardando o fim das verificações no computador e no Drive."
-
-#: src/ui/dashboard/presentation/synchronization/mod.rs:18
-msgid "Reading files and folders on Drive…"
-msgstr "Lendo arquivos e pastas no Drive…"
-
 #: src/ui/dashboard/presentation/synchronization/mod.rs:77
 msgid "The computer scan did not finish. DriveSync will try again."
 msgstr "A leitura da pasta no computador ficou incompleta. O DriveSync vai tentar novamente."
@@ -985,10 +918,6 @@ msgstr "A leitura da pasta no computador ficou incompleta. O DriveSync vai tenta
 #: src/ui/dashboard/presentation/synchronization/mod.rs:79
 msgid "The Drive scan did not finish. DriveSync will try again."
 msgstr "A leitura da pasta no Drive ficou incompleta. O DriveSync vai tentar novamente."
-
-#: src/ui/dashboard/presentation/synchronization/mod.rs:74
-msgid "Waiting for confirmation of the current state before making changes."
-msgstr "Aguardando a confirmação do estado atual antes de fazer alterações."
 
 #: src/ui/dashboard/presentation/synchronization/mod.rs:129
 msgid "Waiting to check the copy on the computer."
@@ -1083,7 +1012,7 @@ msgstr "Origem desconhecida"
 
 #: src/ui/dashboard/presentation/operations/labels.rs:5
 msgid "Preparing synchronization"
-msgstr "Preparando sincronização"
+msgstr "Preparando a sincronização"
 
 #: src/ui/dashboard/pages/synchronization/mod.rs:63
 #: src/ui/dashboard/pages/synchronization/mod.rs:65
@@ -1152,10 +1081,6 @@ msgstr "Lendo informações"
 #: src/ui/dashboard/presentation/operations/labels.rs:21
 msgid "Synchronization activity"
 msgstr "Atividade de sincronização"
-
-#: src/ui/dashboard/presentation/health/models.rs:17
-msgid "Verifying synchronization"
-msgstr "Verificando sincronização"
 
 #: src/ui/dashboard/presentation/operations/labels.rs:26
 msgid "Requests"
@@ -1514,9 +1439,6 @@ msgstr "Os detalhes do problema estão indisponíveis. Reabra esta página para 
 msgid "No synchronization pending items"
 msgstr "Nenhuma pendência de sincronização"
 
-msgid "There are no published problems or unresolved conflicts for this account."
-msgstr "Não há problemas informados ou conflitos não resolvidos nesta conta."
-
 #: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:45
 #: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:153
 msgid "Files with duplicate names"
@@ -1617,10 +1539,6 @@ msgstr "Escolher pastas"
 msgid "Folder choices are saved when you finish setup. Closing this window keeps your connected account."
 msgstr "As pastas escolhidas são salvas ao concluir a configuração. Fechar esta janela mantém sua conta conectada."
 
-#: src/ui/dashboard/presentation/health/models.rs:18
-msgid "Waiting for synchronization verification."
-msgstr "Aguardando a verificação da sincronização."
-
 #: src/ui/components/synchronization_options.rs:31
 #: src/ui/setup/pages/review.rs:91
 msgid "On-demand files"
@@ -1629,9 +1547,6 @@ msgstr "Arquivos sob demanda"
 #: src/ui/components/synchronization_options.rs:32
 msgid "Download remote files only when they are opened."
 msgstr "Baixar arquivos remotos somente quando forem abertos."
-
-msgid "DriveSync is downloading the file. It will open when the download finishes."
-msgstr "O DriveSync está baixando o arquivo. Ele será aberto ao concluir o download."
 
 #: src/application/activation.rs:55
 msgid "The file could not be opened"
@@ -1660,31 +1575,15 @@ msgstr "Apenas upload"
 msgid "Synchronization direction"
 msgstr "Direção da sincronização"
 
-#: src/ui/components/synchronization_options.rs:37
-#: src/ui/setup/pages/review.rs:93
-msgid "Propagate deletions"
-msgstr "Propagar exclusões"
-
-#: src/ui/components/synchronization_options.rs:39
-msgid "Apply deletions to the other side, following the selected direction."
-msgstr "Aplicar exclusões no outro lado, seguindo a direção escolhida."
-
 #: src/application/deletions.rs:45
 #: src/ui/components/synchronization_options.rs:46
 #: src/ui/setup/pages/review.rs:95
 msgid "Confirm deletions"
 msgstr "Confirmar exclusões"
 
-#: src/ui/components/synchronization_options.rs:48
-msgid "Ask Yes or No before moving files to the trash on the other side."
-msgstr "Perguntar Sim ou Não antes de mover arquivos para a lixeira no outro lado."
-
 #: src/ui/components/synchronization_options.rs:54
 msgid "Always use the trash"
 msgstr "Usar sempre a lixeira"
-
-msgid "Files are never permanently deleted. If recoverable trash is unavailable, the operation is blocked."
-msgstr "Os arquivos nunca são excluídos permanentemente. Se não houver uma lixeira recuperável disponível, a operação será bloqueada."
 
 #: src/ui/dashboard/navigation/account_menu.rs:18
 #: src/ui/setup/pages/preferences.rs:16
@@ -1693,17 +1592,6 @@ msgstr "Preferências da conta"
 
 msgid "Choose how this account synchronizes. You can change these options later in Preferences."
 msgstr "Escolha como esta conta será sincronizada. Você poderá alterar estas opções depois em Preferências."
-
-#: src/ui/dashboard/presentation/synchronization/mod.rs:87
-msgid "A deletion is waiting for your Yes or No confirmation."
-msgstr "Uma exclusão aguarda sua confirmação de Sim ou Não."
-
-#: src/ui/dashboard/presentation/synchronization/mod.rs:88
-msgid "The destination file was kept because you declined this deletion."
-msgstr "O arquivo no destino foi mantido porque você recusou esta exclusão."
-
-msgid "Files are waiting for your confirmation. No deletion will be propagated without your answer."
-msgstr "Há arquivos aguardando sua confirmação. Nenhuma exclusão será propagada sem sua resposta."
 
 #: src/application/deletions.rs:86
 msgid "The deletion list changed"
@@ -1730,16 +1618,6 @@ msgid "Move File to Trash?"
 msgid_plural "Move {} Files to Trash?"
 msgstr[0] "Mover arquivo para a lixeira?"
 msgstr[1] "Mover {} arquivos para a lixeira?"
-
-#: src/application/deletions.rs:179
-msgid "Keep File"
-msgid_plural "Keep Files"
-msgstr[0] "Manter arquivo"
-msgstr[1] "Manter arquivos"
-
-#: src/application/deletions.rs:180 src/application/deletions.rs:205
-msgid "Move to Trash"
-msgstr "Mover para a lixeira"
 
 #: src/application/deletions.rs:143
 msgid "Local Trash"
@@ -1828,10 +1706,6 @@ msgstr "Google Drive"
 #: src/ui/setup/dialog.rs:111
 msgid "Continue"
 msgstr "Continuar"
-
-#: src/application/deletions.rs:179 src/application/deletions.rs:234
-msgid "Keep Files"
-msgstr "Manter arquivos"
 
 msgid "Import personal Google credentials and authorize this account again. Your files and synchronization settings have been kept."
 msgstr "Importe credenciais pessoais do Google e autorize esta conta novamente. Seus arquivos e configurações de sincronização foram preservados."
@@ -2060,3 +1934,98 @@ msgstr "A API do Google Drive ainda não está ativa. Clique em Ativar no Google
 
 msgid "Opening Google Cloud…"
 msgstr "Abrindo o Google Cloud…"
+
+msgid "Creating folder…"
+msgstr "Criando pasta…"
+
+msgid "Checking files on Drive…"
+msgstr "Verificando arquivos no Drive…"
+
+msgid "Waiting for file checks to finish."
+msgstr "Aguardando a conclusão da verificação dos arquivos."
+
+msgid "Waiting for file checks on the computer and Drive."
+msgstr "Aguardando a verificação dos arquivos no computador e no Drive."
+
+msgid "DriveSync will check the files before applying changes."
+msgstr "O DriveSync vai verificar os arquivos antes de aplicar alterações."
+
+msgid "Choose whether to keep the item or move it to the trash."
+msgstr "Escolha se deseja manter o item ou movê-lo para a lixeira."
+
+msgid "The file was kept at your request."
+msgstr "O arquivo foi mantido a seu pedido."
+
+msgid "Confirm which copies match before DriveSync can sync this item."
+msgstr "Confirme quais cópias correspondem para que o DriveSync possa sincronizar este item."
+
+msgid "The item changed before it could be updated. DriveSync will check it again."
+msgstr "O item mudou antes de ser atualizado. O DriveSync vai verificá-lo novamente."
+
+msgid "File information does not match. Check the files again before continuing."
+msgstr "As informações dos arquivos não correspondem. Verifique os arquivos novamente antes de continuar."
+
+msgid "DriveSync needs to check the result of the last change before continuing."
+msgstr "O DriveSync precisa verificar o resultado da última alteração antes de continuar."
+
+msgid "No problems or conflicts to review for this account."
+msgstr "Nenhum problema ou conflito para revisar nesta conta."
+
+msgid "No accounts need attention right now."
+msgstr "Nenhuma conta precisa de atenção no momento."
+
+msgid "The file will open when the download finishes."
+msgstr "O arquivo será aberto quando o download terminar."
+
+msgid "Synchronization is unavailable. Check the account setup and try again."
+msgstr "A sincronização está indisponível. Verifique a configuração da conta e tente novamente."
+
+msgid "Review the files before they are moved to the trash."
+msgstr "Revise os arquivos antes de movê-los para a lixeira."
+
+msgid "Move to trash"
+msgstr "Mover para a lixeira"
+
+msgid "Keep file"
+msgid_plural "Keep files"
+msgstr[0] "Manter arquivo"
+msgstr[1] "Manter arquivos"
+
+msgid "Sync deletions"
+msgstr "Sincronizar exclusões"
+
+msgid "Move the matching copy to the trash in the selected sync direction."
+msgstr "Mova a cópia correspondente para a lixeira na direção de sincronização selecionada."
+
+msgid "Ask before moving the matching copy to the trash."
+msgstr "Pergunte antes de mover a cópia correspondente para a lixeira."
+
+msgid "DriveSync keeps the file in place if it cannot move it to the trash."
+msgstr "O DriveSync mantém o arquivo no lugar se não puder movê-lo para a lixeira."
+
+msgid "Synchronization not started"
+msgstr "Sincronização ainda não iniciada"
+
+msgid "Synchronizing files"
+msgstr "Sincronizando arquivos"
+
+msgid "Checking files"
+msgstr "Verificando arquivos"
+
+msgid "Waiting to continue"
+msgstr "Aguardando para continuar"
+
+msgid "Files not yet verified"
+msgstr "Arquivos ainda não verificados"
+
+msgid "Stopping synchronization"
+msgstr "Interrompendo a sincronização"
+
+msgid "Synchronization stopped"
+msgstr "Sincronização interrompida"
+
+msgid "Synchronization unavailable"
+msgstr "Sincronização indisponível"
+
+msgid "View synchronization problems"
+msgstr "Ver problemas de sincronização"

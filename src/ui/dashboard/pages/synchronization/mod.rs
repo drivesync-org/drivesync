@@ -23,7 +23,7 @@ use std::{
 };
 
 fn update_problem_indicator(button: &gtk::Button, state: &drivesync_engine::sync_view::State) {
-    button.set_visible(state.attention.has_problem());
+    button.set_visible(health_adapter::can_review(state));
 }
 
 use crate::ui::dashboard::subscription::SubscriptionTask;
@@ -60,9 +60,10 @@ impl SynchronizationView {
             .css_classes(["flat", "warning"])
             .build();
         problem_indicator.set_widget_name("dashboard-sync-problems");
-        problem_indicator.set_tooltip_text(Some(&gettextrs::gettext("Attention required")));
+        problem_indicator
+            .set_tooltip_text(Some(&gettextrs::gettext("View synchronization problems")));
         problem_indicator.update_property(&[gtk::accessible::Property::Label(
-            &gettextrs::gettext("Attention required"),
+            &gettextrs::gettext("View synchronization problems"),
         )]);
         problem_indicator.set_visible(false);
         let health = SyncStatusCard::new();
@@ -70,7 +71,7 @@ impl SynchronizationView {
         let activities = SyncActivitiesGroup::new();
         health.connect_activated({
             let details = problem_indicator.downgrade();
-            move |_| {
+            move || {
                 if let Some(details) = details.upgrade() {
                     details.emit_clicked();
                 }
@@ -237,7 +238,10 @@ impl SynchronizationView {
                 .borrow_mut()
                 .supplement(&initial, &self.global_activity_data.borrow()),
         );
-        self.health.update(health_adapter::account(&initial));
+        self.health.update(
+            initial.state.summary,
+            health_adapter::can_review(&initial.state),
+        );
         self.widget.set_visible(true);
         let problem_indicator = self.problem_indicator.clone();
         let operations = self.operations.clone();
@@ -282,8 +286,9 @@ impl SynchronizationView {
                         let now = gtk::glib::real_time() / 1000;
                         task_history.show(cached.borrow().as_deref(), &active.borrow(), now);
                     }
-                    if let Some(widget) = widget.upgrade() {
-                        widget.set_visible(false);
+                    if widget.upgrade().is_some() {
+                        health.update(drivesync_engine::sync_view::Summary::Unavailable, false);
+                        activities.update(&Default::default());
                     }
                     break;
                 };
@@ -304,7 +309,7 @@ impl SynchronizationView {
                         .borrow_mut()
                         .supplement(&next, &global_activity_data.borrow()),
                 );
-                health.update(health_adapter::account(&next));
+                health.update(next.state.summary, health_adapter::can_review(&next.state));
                 view = next;
             }
         }));

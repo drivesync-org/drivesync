@@ -1,13 +1,14 @@
 use super::*;
+use drivesync_engine::sync_view::Summary;
 use std::{cell::RefCell, rc::Rc};
 
-fn account(id: &str, health: SyncHealth, storage: Option<StorageUsageData>) -> AccountHealthData {
+fn account(id: &str, summary: Summary, storage: Option<StorageUsageData>) -> AccountHealthData {
     AccountHealthData {
         id: id.into(),
         display_name: format!("Long account name <{id}> with additional identification"),
         provider_name: format!("Provider {id} with a long identification"),
         provider_icon_svg: None,
-        health,
+        summary,
         storage,
     }
 }
@@ -37,7 +38,7 @@ fn account_health_list_visual_fixture() {
         assert!(!list.list.is_visible());
         let mut first = account(
             "a",
-            SyncHealth::Healthy,
+            Summary::Synchronized,
             Some(StorageUsageData {
                 used_bytes: 6_300_000_000,
                 total_bytes: Some(15_000_000_000),
@@ -45,16 +46,16 @@ fn account_health_list_visual_fixture() {
         );
         let second = account(
             "b",
-            SyncHealth::Pending,
+            Summary::Waiting,
             Some(StorageUsageData {
                 used_bytes: 12,
                 total_bytes: None,
             }),
         );
-        let third = account("c", SyncHealth::NeedsAttention, None);
+        let third = account("c", Summary::NeedsAttention, None);
         let fourth = account(
             "d",
-            SyncHealth::Checking,
+            Summary::Checking,
             Some(StorageUsageData {
                 used_bytes: 0,
                 total_bytes: Some(0),
@@ -82,10 +83,7 @@ fn account_health_list_visual_fixture() {
             assert!(!rows["c"].storage.is_visible());
             assert!(!rows["d"].progress.is_visible());
             for data in [&first, &second, &third, &fourth] {
-                assert_eq!(
-                    rows[&data.id].health.label(),
-                    gettext(data.health.presentation().0)
-                );
+                assert_eq!(rows[&data.id].health.label(), presentation(data.summary).0);
             }
         }
         for index in 0..4 {
@@ -94,7 +92,7 @@ fn account_health_list_visual_fixture() {
         }
         assert_eq!(activated.borrow().as_slice(), ["a", "b", "c", "d"]);
         activated.borrow_mut().clear();
-        first.health = SyncHealth::Pending;
+        first.summary = Summary::Waiting;
         list.update(vec![second.clone(), first.clone(), fourth.clone()]);
         assert_eq!(list.rows.borrow()["a"].widget, original);
         assert_eq!(original.index(), 1);

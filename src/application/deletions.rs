@@ -48,7 +48,11 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
                         .as_deref()
                         .or(account.display_name.as_deref())
                         .unwrap_or("DriveSync");
-                    notice.set_body(Some(&format!("{} · {}", identity, gettext("Files are waiting for your confirmation. No deletion will be propagated without your answer."))));
+                    notice.set_body(Some(&format!(
+                        "{} · {}",
+                        identity,
+                        gettext("Review the files before they are moved to the trash.")
+                    )));
                     notice.set_default_action("app.show");
                     notice.add_button(&gettext("Review"), "app.show");
                     app.send_notification(Some(&key), &notice);
@@ -176,8 +180,8 @@ fn build_dialog(
     content.append(&scroll);
     dialog.set_extra_child(Some(&content));
     dialog.add_responses(&[
-        ("no", &gettextrs::ngettext("Keep File", "Keep Files", count)),
-        ("yes", &gettext("Move to Trash")),
+        ("no", &gettextrs::ngettext("Keep file", "Keep files", count)),
+        ("yes", &gettext("Move to trash")),
     ]);
     dialog.set_default_response(Some("no"));
     dialog.set_close_response("no");
@@ -202,7 +206,7 @@ pub(super) fn exercise(parent: &gtk::Window, capture: impl Fn(&gtk::Window, &str
     );
     assert_eq!(dialog.default_response().as_deref(), Some("no"));
     assert_eq!(dialog.close_response().as_str(), "no");
-    assert_eq!(dialog.response_label("yes"), gettext("Move to Trash"));
+    assert_eq!(dialog.response_label("yes"), gettext("Move to trash"));
     assert!(!dialog.is_body_use_markup());
     dialog.present();
     capture(dialog.upcast_ref(), "deletion-confirmation");
@@ -231,7 +235,10 @@ pub(super) fn exercise(parent: &gtk::Window, capture: impl Fn(&gtk::Window, &str
                 .as_str()
         )
     );
-    assert_eq!(dialog.response_label("no"), gettext("Keep Files"));
+    assert_eq!(
+        dialog.response_label("no"),
+        gettextrs::ngettext("Keep file", "Keep files", 12)
+    );
     assert_eq!(
         dialog.response_appearance("yes"),
         adw::ResponseAppearance::Destructive

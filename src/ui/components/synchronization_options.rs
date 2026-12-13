@@ -34,9 +34,9 @@ impl SynchronizationOptions {
         on_demand.set_widget_name("preferences-on-demand");
         group.add(&on_demand);
         let propagate = adw::SwitchRow::builder()
-            .title(gettext("Propagate deletions"))
+            .title(gettext("Sync deletions"))
             .subtitle(gettext(
-                "Apply deletions to the other side, following the selected direction.",
+                "Move the matching copy to the trash in the selected sync direction.",
             ))
             .active(true)
             .build();
@@ -44,14 +44,17 @@ impl SynchronizationOptions {
         group.add(&propagate);
         let confirm = adw::SwitchRow::builder()
             .title(gettext("Confirm deletions"))
-            .subtitle(gettext(
-                "Ask Yes or No before moving files to the trash on the other side.",
-            ))
+            .subtitle(gettext("Ask before moving the matching copy to the trash."))
             .active(true)
             .build();
         confirm.set_widget_name("account-confirm-deletions");
         group.add(&confirm);
-        let trash = adw::ActionRow::builder().title(gettext("Always use the trash")).subtitle(gettext("Files are never permanently deleted. If recoverable trash is unavailable, the operation is blocked.")).build();
+        let trash = adw::ActionRow::builder()
+            .title(gettext("Always use the trash"))
+            .subtitle(gettext(
+                "DriveSync keeps the file in place if it cannot move it to the trash.",
+            ))
+            .build();
         trash.add_suffix(&gtk::Image::from_icon_name("security-high-symbolic"));
         group.add(&trash);
         Self {

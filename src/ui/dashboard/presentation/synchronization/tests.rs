@@ -16,7 +16,7 @@ fn waiting_idle_and_uncertain_status_do_not_claim_synchronization() {
     };
     assert_eq!(
         description(&status),
-        gettext("Waiting for the computer and Drive scans to finish.")
+        gettext("Waiting for file checks on the computer and Drive.")
     );
     status.state = SynchronizationState::Idle;
     assert_eq!(description(&status), gettext("No pending operations."));
@@ -26,7 +26,7 @@ fn waiting_idle_and_uncertain_status_do_not_claim_synchronization() {
     });
     assert_eq!(
         description(&status),
-        gettext("An operation needs verification before synchronization can continue.")
+        gettext("DriveSync needs to check the result of the last change before continuing.")
     );
 }
 #[test]

@@ -24,7 +24,7 @@ pub(super) fn install(app: &adw::Application, context: &Context) {
                 let _hold = app.hold();
                 let result = async {
                     let accounts = super::lifecycle::restore_engine(super::lifecycle::config(), &context).await.map_err(|error| crate::core::error_messages::engine_error(&error))?;
-                    let engine = context.engine.borrow().clone().ok_or_else(|| gettext("Synchronization is unavailable. Prepare the account and try again."))?;
+                    let engine = context.engine.borrow().clone().ok_or_else(|| gettext("Synchronization is unavailable. Check the account setup and try again."))?;
                     let mut roots = Vec::new();
                     for account in accounts {
                         if let Ok(Some(config)) = crate::services::configuration::load(&account.id).await {
@@ -40,7 +40,7 @@ pub(super) fn install(app: &adw::Application, context: &Context) {
                     // No consumer acknowledges a visible per-file progress surface. An installed
                     // extension or an optional hidden column is not that acknowledgement.
                     let notice = gio::Notification::new(&gettext("Downloading file"));
-                    notice.set_body(Some(&gettext("DriveSync is downloading the file. It will open when the download finishes.")));
+                    notice.set_body(Some(&gettext("The file will open when the download finishes.")));
                     app.send_notification(Some("materialization"), &notice);
                     let target = engine.materialize_path(path).await.map_err(|error| crate::core::error_messages::engine_error(&error))?;
                     app.withdraw_notification("materialization");
