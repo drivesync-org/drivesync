@@ -9,16 +9,13 @@ use super::{
     },
     presentation::{
         activities::{ActivityData, ActivityStatus, Count},
-        health,
+        health::{self, models::SyncHealth},
         operations::OperationData,
     },
 };
 use crate::screenshots::{find, settle, Capture};
 use adw::{gtk, prelude::*};
-use drivesync_engine::{
-    sync_view::{Summary, Unit},
-    Account, RecentActivity, RecentActivityKind, Timestamp,
-};
+use drivesync_engine::{sync_view::Unit, Account, RecentActivity, RecentActivityKind, Timestamp};
 use gettextrs::gettext;
 
 fn clear(container: &gtk::Box) {
@@ -26,10 +23,10 @@ fn clear(container: &gtk::Box) {
         container.remove(&child);
     }
 }
-fn sample(container: &gtk::Box, summary: Summary, running: bool, upload: bool) {
+fn sample(container: &gtk::Box, health: SyncHealth, running: bool, upload: bool) {
     clear(container);
     let card = SyncStatusCard::new();
-    card.update(summary, summary == Summary::NeedsAttention);
+    card.update(health);
     container.append(&card.widget);
     let activities = SyncActivitiesGroup::new();
     let data = [
@@ -42,7 +39,7 @@ fn sample(container: &gtk::Box, summary: Summary, running: bool, upload: bool) {
         partial: running,
         status: if running {
             ActivityStatus::Running
-        } else if summary == Summary::NeedsAttention {
+        } else if health == SyncHealth::NeedsAttention {
             ActivityStatus::Interrupted
         } else {
             ActivityStatus::Idle
@@ -75,9 +72,9 @@ fn sample(container: &gtk::Box, summary: Summary, running: bool, upload: bool) {
                 "Downloading file"
             }),
             icon: if upload {
-                "go-up-symbolic"
+                "document-send-symbolic"
             } else {
-                "go-down-symbolic"
+                "folder-download-symbolic"
             },
             fraction: Some(0.64),
             measurement: "64 MB / 100 MB".into(),
@@ -187,25 +184,25 @@ pub(crate) fn render(
     let home = find(&page, "dashboard-home")
         .downcast::<gtk::Box>()
         .unwrap();
-    sample(&home, Summary::Synchronizing, true, true);
+    sample(&home, SyncHealth::Checking, true, true);
     let list = AccountsGroup::new(|_| {});
     let mut summaries = health::accounts(accounts, None);
     for (data, state) in summaries.iter_mut().zip([
-        Summary::Synchronized,
-        Summary::Checking,
-        Summary::Waiting,
-        Summary::NeedsAttention,
+        SyncHealth::Healthy,
+        SyncHealth::Checking,
+        SyncHealth::Pending,
+        SyncHealth::NeedsAttention,
     ]) {
-        data.summary = state;
+        data.health = state;
     }
     (list.weak_updater())(summaries);
     home.append(&list.widget);
     capture.window(window.upcast_ref(), "02-dashboard-syncing");
-    sample(&home, Summary::Synchronized, false, false);
+    sample(&home, SyncHealth::Healthy, false, false);
     let list = AccountsGroup::new(|_| {});
     let mut summaries = health::accounts(accounts, None);
     for data in &mut summaries {
-        data.summary = Summary::Synchronized;
+        data.health = SyncHealth::Healthy;
     }
     (list.weak_updater())(summaries);
     home.append(&list.widget);
@@ -227,7 +224,7 @@ pub(crate) fn render(
         .unwrap();
     roster.select_row(roster.row_at_index(1).as_ref());
     settle();
-    sample(&account_body, Summary::Synchronizing, true, true);
+    sample(&account_body, SyncHealth::Checking, true, true);
     let shortcuts = crate::ui::components::folder_shortcuts::FolderShortcuts::new();
     shortcuts.set_account(Some(&accounts[1]));
     account_body.insert_child_after(&shortcuts.widget, account_body.first_child().as_ref());

@@ -28,7 +28,7 @@ impl RecentActivityEntry {
 }
 
 enum Row {
-    Operation(operations_adapter::OperationId, Box<SyncOperationRow>),
+    Operation(operations_adapter::OperationId, SyncOperationRow),
     Activity(RecentActivityEntry, adw::ActionRow),
 }
 
@@ -45,8 +45,7 @@ impl Row {
 pub(in crate::ui::dashboard) struct RecentActivityList {
     pub(in crate::ui::dashboard) widget: adw::PreferencesGroup,
     list: gtk::ListBox,
-    state: adw::StatusPage,
-    spinner: adw::Spinner,
+    state: gtk::Label,
     rows: Rc<RefCell<Vec<Row>>>,
 }
 
@@ -61,42 +60,22 @@ impl RecentActivityList {
             .selection_mode(gtk::SelectionMode::None)
             .css_classes(["boxed-list"])
             .build();
-        let state = adw::StatusPage::builder()
-            .icon_name("document-open-recent-symbolic")
-            .css_classes(["compact"])
+        let state = gtk::Label::builder()
+            .xalign(0.0)
+            .wrap(true)
+            .css_classes(["dim-label"])
             .build();
-        let spinner = adw::Spinner::new();
-        spinner.set_size_request(24, 24);
-        spinner.set_visible(false);
-        spinner.set_halign(gtk::Align::Center);
-        widget.add(&spinner);
         widget.add(&list);
         widget.add(&state);
         Self {
             widget,
             list,
             state,
-            spinner,
             rows: Rc::default(),
         }
     }
 
-    pub(in crate::ui::dashboard) fn loading(&self) {
-        self.widget.set_visible(true);
-        self.spinner.set_visible(true);
-        self.state.set_visible(self.rows.borrow().is_empty());
-        self.state.set_title(&gettext("Loading recent activity…"));
-        self.state.set_description(None);
-    }
-
-    pub(in crate::ui::dashboard) fn unavailable(&self) {
-        self.show(None, &[], gtk::glib::real_time() / 1000);
-        self.state
-            .set_title(&gettext("Recent activity is temporarily unavailable"));
-    }
-
     pub(in crate::ui::dashboard) fn clear(&self) {
-        self.spinner.set_visible(false);
         self.widget.set_visible(false);
         self.clear_rows();
     }
@@ -120,30 +99,18 @@ impl RecentActivityList {
         operations: &[operations_adapter::Operation],
         now_ms: i64,
     ) {
-        self.spinner.set_visible(false);
         let mut rows = self.rows.borrow_mut();
         let mut previous = std::mem::take(&mut *rows);
         let mut current = Vec::with_capacity(
             operations.len() + activities.map_or(0, <[RecentActivityEntry]>::len),
         );
         for operation in operations {
-            let row = take_operation(&mut previous, &operation.id)
-                .unwrap_or_else(|| Box::new(SyncOperationRow::new()));
+            let row =
+                take_operation(&mut previous, &operation.id).unwrap_or_else(SyncOperationRow::new);
             row.update(&operation.data);
             current.push(Row::Operation(operation.id.clone(), row));
         }
-        let retained: Vec<_> = if activities.is_none() {
-            previous
-                .iter()
-                .filter_map(|row| match row {
-                    Row::Activity(entry, _) => Some(entry.clone()),
-                    _ => None,
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        for activity in activities.unwrap_or(&retained) {
+        for activity in activities.into_iter().flatten() {
             let row = take_activity(&mut previous, activity)
                 .unwrap_or_else(|| activity_row(activity, now_ms));
             let subtitle = activity_row_subtitle(activity, now_ms);
@@ -151,9 +118,6 @@ impl RecentActivityList {
                 row.set_subtitle(&subtitle);
             }
             current.push(Row::Activity(activity.clone(), row));
-        }
-        for row in previous {
-            self.list.remove(row.widget());
         }
         for (index, row) in current.iter().enumerate() {
             let widget = row.widget();
@@ -164,22 +128,19 @@ impl RecentActivityList {
                 self.list.insert(widget, index as i32);
             }
         }
+        for row in previous {
+            self.list.remove(row.widget());
+        }
         let empty = current.is_empty();
         *rows = current;
         self.list.set_visible(!empty);
-        self.state.set_visible(empty || activities.is_none());
-        if empty || activities.is_none() {
-            self.state.set_title(&gettext(if activities.is_some() {
+        self.state.set_visible(empty);
+        if empty {
+            self.state.set_label(&gettext(if activities.is_some() {
                 "No recent activity"
             } else {
-                "Recent activity could not be loaded"
+                "Recent activity is unavailable."
             }));
-            self.state.set_description(
-                activities
-                    .is_none()
-                    .then(|| gettext("Previously loaded activity is shown when available."))
-                    .as_deref(),
-            );
         }
         self.widget.set_visible(true);
     }
@@ -188,7 +149,7 @@ impl RecentActivityList {
 fn take_operation(
     rows: &mut Vec<Row>,
     id: &operations_adapter::OperationId,
-) -> Option<Box<SyncOperationRow>> {
+) -> Option<SyncOperationRow> {
     let position = rows
         .iter()
         .position(|row| matches!(row, Row::Operation(other, _) if other == id))?;
@@ -212,8 +173,7 @@ fn activity_row(activity: &RecentActivityEntry, now_ms: i64) -> adw::ActionRow {
     use RecentActivityKind::*;
     let (icon, color) = match activity.activity.kind {
         Upload => ("go-up-symbolic", "accent"),
-        Materialize => ("folder-download-symbolic", "success"),
-        Download => ("go-down-symbolic", "success"),
+        Download | Materialize => ("go-down-symbolic", "success"),
         Update => ("view-refresh-symbolic", "accent"),
         Rename => ("document-edit-symbolic", "accent"),
         Move => ("folder-symbolic", "accent"),
@@ -242,8 +202,7 @@ fn activity_row(activity: &RecentActivityEntry, now_ms: i64) -> adw::ActionRow {
 fn activity_row_subtitle(activity: &RecentActivityEntry, now_ms: i64) -> String {
     let action = gettext(match activity.activity.kind {
         RecentActivityKind::Upload => "Uploaded",
-        RecentActivityKind::Materialize => "Downloaded at your request",
-        RecentActivityKind::Download => "Downloaded",
+        RecentActivityKind::Download | RecentActivityKind::Materialize => "Downloaded",
         RecentActivityKind::Update => "Updated",
         RecentActivityKind::Rename => "Renamed automatically",
         RecentActivityKind::Move => "Moved",

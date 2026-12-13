@@ -7,14 +7,6 @@ use std::{
     rc::Rc,
 };
 
-#[derive(Clone)]
-struct AccountRow {
-    id: AccountId,
-    row: adw::ActionRow,
-    status: gtk::Image,
-    selected: gtk::Image,
-}
-
 type MenuFactory = Rc<dyn Fn(&Account) -> gtk::MenuButton>;
 
 #[derive(Clone)]
@@ -24,8 +16,6 @@ pub(super) struct AccountSidebar {
     accounts: Rc<RefCell<Vec<Account>>>,
     rebuilding: Rc<Cell<bool>>,
     menu: Option<MenuFactory>,
-    rows: Rc<RefCell<Vec<AccountRow>>>,
-    view: Rc<RefCell<Option<std::sync::Arc<drivesync_engine::sync_view::EngineView>>>>,
 }
 #[derive(Clone)]
 pub(super) struct SidebarHandle {
@@ -34,8 +24,6 @@ pub(super) struct SidebarHandle {
     accounts: Rc<RefCell<Vec<Account>>>,
     rebuilding: Rc<Cell<bool>>,
     menu: Option<MenuFactory>,
-    rows: Rc<RefCell<Vec<AccountRow>>>,
-    view: Rc<RefCell<Option<std::sync::Arc<drivesync_engine::sync_view::EngineView>>>>,
 }
 impl SidebarHandle {
     pub(crate) fn upgrade(&self) -> Option<AccountSidebar> {
@@ -45,8 +33,6 @@ impl SidebarHandle {
             accounts: self.accounts.clone(),
             rebuilding: self.rebuilding.clone(),
             menu: self.menu.clone(),
-            rows: self.rows.clone(),
-            view: self.view.clone(),
         })
     }
 }
@@ -58,8 +44,6 @@ impl AccountSidebar {
             accounts: self.accounts.clone(),
             rebuilding: self.rebuilding.clone(),
             menu: self.menu.clone(),
-            rows: self.rows.clone(),
-            view: self.view.clone(),
         }
     }
     pub(crate) fn new() -> Self {
@@ -79,34 +63,12 @@ impl AccountSidebar {
             .css_classes(["navigation-sidebar"])
             .build();
         list.set_widget_name("dashboard-accounts");
-        let rows = Rc::new(RefCell::new(Vec::<AccountRow>::new()));
-        let rebuilding = Rc::new(Cell::new(false));
-        list.connect_row_selected({
-            let rebuilding = rebuilding.clone();
-            let rows = rows.clone();
-            move |_, selected| {
-                if rebuilding.get() {
-                    return;
-                }
-                for entry in rows.borrow().iter() {
-                    entry
-                        .selected
-                        .set_opacity(if selected == Some(entry.row.upcast_ref()) {
-                            1.0
-                        } else {
-                            0.0
-                        });
-                }
-            }
-        });
         Self {
             heading,
             list,
             accounts: Rc::default(),
-            rebuilding,
+            rebuilding: Rc::default(),
             menu: None,
-            rows,
-            view: Rc::default(),
         }
     }
     pub(crate) fn with_menu(
@@ -131,38 +93,22 @@ impl AccountSidebar {
                 .select_row(self.list.row_at_index(index as i32).as_ref());
         }
     }
-    /// Reconcile by identity, retaining row objects, focus and the existing account order.
-    pub(crate) fn set_accounts(&self, mut accounts: Vec<Account>) {
-        let selected = self.selected().map(|account| account.id);
-        let old = self.accounts.borrow();
-        accounts.sort_by_key(|account| {
-            old.iter()
-                .position(|previous| previous.id == account.id)
-                .unwrap_or(usize::MAX)
-        });
-        drop(old);
+    /// Replaces the snapshot while retaining selection by account identity.
+    pub(crate) fn set_accounts(&self, accounts: Vec<Account>) {
+        let selected: Option<AccountId> = self.selected().map(|account| account.id);
         self.rebuilding.set(true);
-        let mut rows = self.rows.borrow_mut();
-        rows.retain(|entry| {
-            let keep = accounts.iter().any(|account| account.id == entry.id);
-            if !keep {
-                self.list.remove(&entry.row);
-            }
-            keep
-        });
-        for account in &accounts {
+        while let Some(child) = self.list.first_child() {
+            self.list.remove(&child);
+        }
+        self.heading.set_label(&account_count_label(accounts.len()));
+        *self.accounts.borrow_mut() = accounts.clone();
+        let mut chosen = None;
+        for (index, account) in accounts.iter().enumerate() {
             let name = account
                 .display_name
                 .as_deref()
                 .or(account.email.as_deref())
                 .unwrap_or(&account.provider_user_id);
-            if let Some(entry) = rows.iter().find(|entry| entry.id == account.id) {
-                entry.row.set_title(name);
-                entry
-                    .row
-                    .set_subtitle(account.email.as_deref().unwrap_or(""));
-                continue;
-            }
             let row = adw::ActionRow::builder()
                 .title(name)
                 .subtitle(account.email.as_deref().unwrap_or(""))
@@ -171,83 +117,24 @@ impl AccountSidebar {
                 .build();
             row.set_title_lines(1);
             row.set_subtitle_lines(1);
-            let status = gtk::Image::new();
-            status.set_pixel_size(16);
-            row.add_prefix(&status);
-            let selected = gtk::Image::from_icon_name("go-next-symbolic");
-            selected.set_opacity(0.0);
-            selected.set_can_target(false);
-            row.add_suffix(&selected);
+            row.add_prefix(&adw::Avatar::new(32, Some(name), true));
             if let Some(menu) = &self.menu {
                 row.add_suffix(&menu(account));
             }
+            if selected.as_ref() == Some(&account.id) {
+                chosen = Some(index);
+            }
             self.list.append(&row);
-            rows.push(AccountRow {
-                id: account.id.clone(),
-                row,
-                status,
-                selected,
-            });
         }
-        drop(rows);
-        self.heading.set_label(&account_count_label(accounts.len()));
-        *self.accounts.borrow_mut() = accounts;
-        if let Some(id) = selected.as_ref() {
-            self.select_id(&id.0);
-        }
+        self.list.select_row(
+            chosen
+                .and_then(|index| self.list.row_at_index(index as i32))
+                .as_ref(),
+        );
         self.rebuilding.set(false);
-        self.update_status();
-        // Metadata refreshes must not reactivate the selected account page.
-        if selected.is_some() && self.selected().is_none() {
+        if selected.is_some() {
             self.list
                 .emit_by_name::<()>("row-selected", &[&self.list.selected_row()]);
-        }
-    }
-
-    pub(crate) fn set_view(
-        &self,
-        view: Option<std::sync::Arc<drivesync_engine::sync_view::EngineView>>,
-    ) {
-        *self.view.borrow_mut() = view;
-        self.update_status();
-    }
-
-    fn update_status(&self) {
-        use crate::ui::dashboard::presentation::health;
-        let accounts = self.accounts.borrow();
-        let view = self.view.borrow();
-        for (entry, data) in self
-            .rows
-            .borrow()
-            .iter()
-            .zip(health::accounts(&accounts, view.as_deref()))
-        {
-            entry
-                .selected
-                .set_opacity(if entry.row.is_selected() { 1.0 } else { 0.0 });
-            let problem = view
-                .as_ref()
-                .and_then(|view| view.accounts.get(&entry.id))
-                .is_some_and(|account| health::can_review(&account.state));
-            let summary = if problem {
-                drivesync_engine::sync_view::Summary::NeedsAttention
-            } else {
-                data.summary
-            };
-            let (title, icon, style) = health::models::presentation(summary);
-            entry.status.set_icon_name(Some(icon));
-            entry.status.set_tooltip_text(Some(&title));
-            entry.status.set_css_classes(
-                if style.is_empty() {
-                    vec![]
-                } else {
-                    vec![style]
-                }
-                .as_slice(),
-            );
-            entry
-                .row
-                .update_property(&[gtk::accessible::Property::Description(&title)]);
         }
     }
     pub(crate) fn on_selected(&self, callback: impl Fn(Option<Account>) + 'static) {
@@ -276,68 +163,10 @@ pub(super) fn exercise(account: &Account) {
         .list
         .select_row(sidebar.list.row_at_index(1).as_ref());
     assert_eq!(sidebar.selected().unwrap().id, second.id);
-    let first_row = sidebar.list.row_at_index(0).unwrap();
-    let changes = Rc::new(Cell::new(0));
-    sidebar.on_selected({
-        let changes = changes.clone();
-        move |_| changes.set(changes.get() + 1)
-    });
     sidebar.set_accounts(vec![second.clone(), account.clone()]);
-    assert_eq!(sidebar.list.row_at_index(0).unwrap(), first_row);
-    assert_eq!(sidebar.list.selected_row().unwrap().index(), 1);
-    assert_eq!(changes.get(), 0);
-    assert_eq!(sidebar.rows.borrow()[1].selected.opacity(), 1.0);
-    assert_eq!(sidebar.rows.borrow()[0].selected.opacity(), 0.0);
-    use drivesync_engine::sync_view::*;
-    let mut state = State {
-        functional: Functional::Checking,
-        lifecycle: Lifecycle::Active,
-        operational: Operational::Working,
-        convergence: Convergence::Checking,
-        available: true,
-        attention: Attention::default(),
-        summary: Summary::Checking,
-    };
-    let mut view = EngineView {
-        revision: 1,
-        state: state.clone(),
-        accounts: Default::default(),
-        active_accounts: 0,
-        working_accounts: 0,
-        waiting_accounts: 0,
-        attention_accounts: 0,
-        actions: vec![],
-        featured: None,
-        progress: Coverage::Unavailable,
-    };
-    for summary in [
-        drivesync_engine::sync_view::Summary::Synchronized,
-        drivesync_engine::sync_view::Summary::Synchronizing,
-        drivesync_engine::sync_view::Summary::Waiting,
-        drivesync_engine::sync_view::Summary::NeedsAttention,
-    ] {
-        state.summary = summary;
-        view.accounts.insert(
-            second.id.clone(),
-            std::sync::Arc::new(drivesync_engine::sync_view::AccountView {
-                account: second.id.clone(),
-                revision: 1,
-                state: state.clone(),
-                root: None,
-            }),
-        );
-        sidebar.set_view(Some(std::sync::Arc::new(view.clone())));
-        assert_eq!(
-            sidebar.rows.borrow()[1].status.icon_name().as_deref(),
-            Some(crate::ui::dashboard::presentation::health::models::presentation(summary).1)
-        );
-        assert_eq!(sidebar.list.row_at_index(0).unwrap(), first_row);
-    }
-    assert_eq!(changes.get(), 0);
     assert_eq!(sidebar.selected().unwrap().id, second.id);
     sidebar.set_accounts(vec![account.clone()]);
     assert!(sidebar.selected().is_none());
-    assert_eq!(changes.get(), 1);
     sidebar.set_accounts(Vec::new());
     assert!(sidebar.selected().is_none());
 }

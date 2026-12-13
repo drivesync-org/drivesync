@@ -20,11 +20,9 @@ fn problem_indicator_remains_independent_of_operations() {
     state.attention.unconfirmed_effects = true;
     update_problem_indicator(&page.problem_indicator, &state);
     assert!(!page.problem_indicator.is_visible());
-    assert!(!page.problems.property::<bool>("visible"));
     state.attention.failures = 1;
     update_problem_indicator(&page.problem_indicator, &state);
     assert!(page.problem_indicator.is_visible());
-    assert!(page.problems.property::<bool>("visible"));
     state.attention.failures = 0;
     state.attention.conflicts = 1;
     update_problem_indicator(&page.problem_indicator, &state);
@@ -32,7 +30,6 @@ fn problem_indicator_remains_independent_of_operations() {
     state.attention.conflicts = 0;
     update_problem_indicator(&page.problem_indicator, &state);
     assert!(!page.problem_indicator.is_visible());
-    assert!(!page.problems.property::<bool>("visible"));
 }
 /// Reads a copied account roster without restoring bindings or starting a worker.
 #[test]
@@ -152,9 +149,8 @@ fn public_dashboard_two_profiles() {
         context.engine.replace(Some(engine.clone()));
         let navigation = adw::NavigationView::new();
         let page = SynchronizationView::new(Rc::default());
-        assert_eq!(page.health.widget.next_sibling().unwrap(), page.problems);
         assert_eq!(
-            page.problems.next_sibling().unwrap(),
+            page.health.widget.next_sibling().unwrap(),
             page.folder_shortcuts.widget
         );
         assert_eq!(
@@ -165,7 +161,6 @@ fn public_dashboard_two_profiles() {
             page.activities.widget.next_sibling().unwrap(),
             page.operations.widget
         );
-        assert!(page.operations.widget.next_sibling().is_none());
         for _ in 0..32 {
             for account in &accounts {
                 page.select(&context, &navigation, Some(account));

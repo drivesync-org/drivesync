@@ -106,8 +106,8 @@ impl AccountHealthRow {
         self.name.set_tooltip_text(Some(&data.display_name));
         self.provider.set_label(&data.provider_name);
         self.provider.set_tooltip_text(Some(&data.provider_name));
-        let (title, icon, style) = presentation(data.summary);
-        self.health.set_label(&title);
+        let (title, _, icon, style, _) = data.health.presentation();
+        self.health.set_label(&gettext(title));
         self.health_icon.set_icon_name(Some(icon));
         self.health_icon.remove_css_class("success");
         self.health_icon.remove_css_class("warning");

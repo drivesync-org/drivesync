@@ -46,9 +46,33 @@ msgstr "{used} de {total} utilizados"
 msgid "{used} used"
 msgstr "{used} utilizados"
 
+#: src/ui/dashboard/presentation/health/models.rs:11
+msgid "Synchronization is working normally."
+msgstr "A sincronização está funcionando normalmente."
+
+#: src/ui/dashboard/presentation/health/models.rs:24
+msgid "Synchronization pending"
+msgstr "Sincronização pendente"
+
+#: src/ui/dashboard/presentation/health/models.rs:25
+msgid "There are issues that need to be resolved."
+msgstr "Existem pendências que precisam ser resolvidas."
+
+#: src/ui/dashboard/presentation/health/models.rs:32
+msgid "Synchronization could not be confirmed."
+msgstr "Não foi possível confirmar a sincronização."
+
 #: src/ui/dashboard/pages/home.rs:171
 msgid "Select an account to see its synchronization problems."
 msgstr "Selecione uma conta para ver seus problemas de sincronização."
+
+#: src/ui/dashboard/pages/home.rs:156
+msgid "Synchronization status is unavailable."
+msgstr "O estado da sincronização não está disponível."
+
+#: src/ui/dashboard/pages/home.rs:258
+msgid "No account problems are currently available."
+msgstr "Não há problemas de contas disponíveis no momento."
 
 #: src/ui/dashboard/components/accounts_group/mod.rs:50
 #: src/ui/dashboard/components/accounts_group/tests.rs:29
@@ -1041,6 +1065,10 @@ msgstr "Lendo informações"
 msgid "Synchronization activity"
 msgstr "Atividade de sincronização"
 
+#: src/ui/dashboard/presentation/health/models.rs:17
+msgid "Verifying synchronization"
+msgstr "Verificando sincronização"
+
 #: src/ui/dashboard/presentation/operations/labels.rs:26
 msgid "Requests"
 msgstr "Solicitações"
@@ -1491,6 +1519,10 @@ msgstr "Esta conta já está configurada. Altere suas pastas nas Preferências."
 msgid "Choose folders"
 msgstr "Escolher pastas"
 
+#: src/ui/dashboard/presentation/health/models.rs:18
+msgid "Waiting for synchronization verification."
+msgstr "Aguardando a verificação da sincronização."
+
 #: src/ui/components/synchronization_options.rs:31
 #: src/ui/setup/pages/review.rs:91
 msgid "On-demand files"
@@ -1909,9 +1941,6 @@ msgstr "O DriveSync precisa verificar o resultado da última alteração antes d
 msgid "No problems or conflicts to review for this account."
 msgstr "Nenhum problema ou conflito para revisar nesta conta."
 
-msgid "No accounts need attention right now."
-msgstr "Nenhuma conta precisa de atenção no momento."
-
 msgid "The file will open when the download finishes."
 msgstr "O arquivo será aberto quando o download terminar."
 
@@ -1940,33 +1969,6 @@ msgstr "Pergunte antes de mover a cópia correspondente para a lixeira."
 
 msgid "DriveSync keeps the file in place if it cannot move it to the trash."
 msgstr "O DriveSync mantém o arquivo no lugar se não puder movê-lo para a lixeira."
-
-msgid "Synchronization not started"
-msgstr "Sincronização ainda não iniciada"
-
-msgid "Synchronizing files"
-msgstr "Sincronizando arquivos"
-
-msgid "Checking files"
-msgstr "Verificando arquivos"
-
-msgid "Waiting to continue"
-msgstr "Aguardando para continuar"
-
-msgid "Files not yet verified"
-msgstr "Arquivos ainda não verificados"
-
-msgid "Stopping synchronization"
-msgstr "Interrompendo a sincronização"
-
-msgid "Synchronization stopped"
-msgstr "Sincronização interrompida"
-
-msgid "Synchronization unavailable"
-msgstr "Sincronização indisponível"
-
-msgid "View synchronization problems"
-msgstr "Ver problemas de sincronização"
 
 msgid "A change could not be synchronized"
 msgstr "Não foi possível sincronizar uma alteração"
@@ -2076,12 +2078,6 @@ msgstr "As cópias são diferentes"
 msgid "No connected accounts"
 msgstr "Nenhuma conta conectada"
 
-msgid "Downloading at your request"
-msgstr "Baixando a seu pedido"
-
-msgid "Downloaded at your request"
-msgstr "Baixado a seu pedido"
-
 msgid "General"
 msgstr "Geral"
 
@@ -2129,18 +2125,6 @@ msgstr "Crie um aplicativo para computador no Google Cloud e importe seu JSON. J
 
 msgid "Sign in in your browser, then return to DriveSync to continue."
 msgstr "Entre na sua conta pelo navegador e volte ao DriveSync para continuar."
-
-msgid "Loading recent activity…"
-msgstr "Carregando atividade recente…"
-
-msgid "Previously loaded activity is shown when available."
-msgstr "A atividade carregada anteriormente é exibida quando disponível."
-
-msgid "Recent activity could not be loaded"
-msgstr "Não foi possível carregar a atividade recente"
-
-msgid "Recent activity is temporarily unavailable"
-msgstr "A atividade recente está temporariamente indisponível"
 
 msgid "Conflicts could not be loaded"
 msgstr "Não foi possível carregar os conflitos"

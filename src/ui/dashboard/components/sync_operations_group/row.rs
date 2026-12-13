@@ -2,18 +2,101 @@
 use crate::ui::dashboard::presentation::operations::OperationData;
 use adw::{gtk, prelude::*};
 use gettextrs::gettext;
-use std::cell::RefCell;
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+#[derive(Default)]
+struct Pulse {
+    active: Cell<bool>,
+    last: Cell<i64>,
+    tick: RefCell<Option<gtk::TickCallbackId>>,
+    settings_handler: RefCell<Option<(gtk::Settings, gtk::glib::SignalHandlerId)>>,
+}
+
+impl Pulse {
+    fn attach(bar: &gtk::ProgressBar) -> Rc<Self> {
+        let pulse = Rc::new(Self::default());
+        bar.connect_map({
+            let pulse = pulse.clone();
+            move |bar| pulse.start(bar)
+        });
+        bar.connect_unmap({
+            let pulse = pulse.clone();
+            move |_| pulse.stop()
+        });
+        let settings = bar.settings();
+        let handler = settings.connect_gtk_enable_animations_notify({
+            let pulse = Rc::downgrade(&pulse);
+            let bar = bar.downgrade();
+            move |_| {
+                if let (Some(pulse), Some(bar)) = (pulse.upgrade(), bar.upgrade()) {
+                    pulse.stop();
+                    pulse.start(&bar);
+                }
+            }
+        });
+        *pulse.settings_handler.borrow_mut() = Some((settings, handler));
+        pulse
+    }
+    fn update(self: &Rc<Self>, bar: &gtk::ProgressBar, active: bool) {
+        self.active.set(active);
+        if active {
+            bar.update_property(&[gtk::accessible::Property::ValueText(&gettext(
+                "Activity in progress",
+            ))]);
+            self.start(bar);
+        } else {
+            self.stop();
+            bar.reset_property(gtk::AccessibleProperty::ValueText);
+        }
+    }
+    fn start(self: &Rc<Self>, bar: &gtk::ProgressBar) {
+        if !self.active.get()
+            || !bar.is_mapped()
+            || self.tick.borrow().is_some()
+            || !bar.settings().is_gtk_enable_animations()
+        {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        *self.tick.borrow_mut() = Some(bar.add_tick_callback(move |bar, clock| {
+            let Some(pulse) = weak.upgrade() else {
+                return gtk::glib::ControlFlow::Break;
+            };
+            let now = clock.frame_time();
+            if now - pulse.last.get() >= 100_000 {
+                pulse.last.set(now);
+                bar.pulse();
+            }
+            gtk::glib::ControlFlow::Continue
+        }));
+    }
+    fn stop(&self) {
+        if let Some(tick) = self.tick.borrow_mut().take() {
+            tick.remove();
+        }
+        self.last.set(0);
+    }
+}
+impl Drop for Pulse {
+    fn drop(&mut self) {
+        if let Some((settings, handler)) = self.settings_handler.get_mut().take() {
+            settings.disconnect(handler);
+        }
+    }
+}
 
 pub(in crate::ui::dashboard) struct SyncOperationRow {
     pub(in crate::ui::dashboard) widget: gtk::ListBoxRow,
     icon: gtk::Image,
     item: gtk::Label,
     description: gtk::Label,
-    indicator: gtk::Stack,
     progress: gtk::ProgressBar,
     detail: gtk::Label,
     speed: gtk::Label,
-    last_data: RefCell<Option<OperationData>>,
+    pulse: Rc<Pulse>,
     retained_item: RefCell<String>,
     retained_measurement: RefCell<String>,
 }
@@ -69,39 +152,25 @@ impl SyncOperationRow {
         metrics.append(&speed);
         content.append(&item);
         content.append(&description);
-        let spinner = adw::Spinner::new();
-        spinner.set_halign(gtk::Align::Start);
-        spinner.update_property(&[gtk::accessible::Property::Label(&gettext(
-            "Activity in progress",
-        ))]);
-        let indicator = gtk::Stack::new();
-        progress.set_valign(gtk::Align::Center);
-        indicator.add_named(&progress, Some("measured"));
-        indicator.add_named(&spinner, Some("indeterminate"));
-        content.append(&indicator);
+        content.append(&progress);
         content.append(&metrics);
         layout.append(&content);
         widget.set_child(Some(&layout));
+        let pulse = Pulse::attach(&progress);
         Self {
             widget,
             icon,
             item,
             description,
-            indicator,
             progress,
             detail,
             speed,
-            last_data: RefCell::default(),
+            pulse,
             retained_item: RefCell::default(),
             retained_measurement: RefCell::default(),
         }
     }
     pub(in crate::ui::dashboard) fn update(&self, data: &OperationData) {
-        let mut previous = self.last_data.borrow_mut();
-        if previous.as_ref() == Some(data) {
-            return;
-        }
-        *previous = Some(data.clone());
         self.icon.set_icon_name(Some(data.icon));
         let mut item = self.retained_item.borrow_mut();
         if !data.item.is_empty() {
@@ -131,12 +200,15 @@ impl SyncOperationRow {
             .update_property(&[gtk::accessible::Property::Label(&progress_label)]);
         let mut retained = self.retained_measurement.borrow_mut();
         if data.transfer_active {
+            retained.clear();
+        }
+        if !data.measurement.is_empty() {
             retained.clone_from(&data.measurement);
         }
-        let measurement = if data.measurement.is_empty() {
-            &*retained
-        } else {
+        let measurement = if data.transfer_active || !data.measurement.is_empty() {
             &data.measurement
+        } else {
+            &retained
         };
         let text = if measurement.is_empty() {
             data.detail.clone()
@@ -148,12 +220,7 @@ impl SyncOperationRow {
         self.detail.set_label(&text);
         self.detail.set_tooltip_text(Some(&text));
         self.speed.set_label(&data.speed);
-        self.indicator
-            .set_visible_child_name(if data.fraction.is_some() {
-                "measured"
-            } else {
-                "indeterminate"
-            });
+        self.pulse.update(&self.progress, data.fraction.is_none());
         if let Some(fraction) = data.fraction {
             self.progress.set_fraction(fraction);
         }
@@ -168,7 +235,7 @@ mod tests {
         OperationData {
             item: "a very long file name.mp4".into(),
             description: "Downloading file · Account".into(),
-            icon: "go-down-symbolic",
+            icon: "folder-download-symbolic",
             fraction: Some(0.48),
             measurement: "240 MB of 500 MB".into(),
             percent: "48%".into(),
@@ -193,10 +260,7 @@ mod tests {
         row.update(&data);
         assert_eq!(row.progress.fraction(), 0.48);
         assert_eq!(row.detail.text(), "240 MB of 500 MB · 48%");
-        assert_eq!(
-            row.indicator.visible_child_name().as_deref(),
-            Some("measured")
-        );
+        assert!(!row.pulse.active.get());
         assert_eq!(row.speed.text(), "12 MB/s");
         data.item.clear();
         data.fraction = None;
@@ -208,12 +272,19 @@ mod tests {
         assert_eq!(row.item.text(), "a very long file name.mp4");
         assert_eq!(row.detail.text(), "Verifying integrity · 240 MB of 500 MB");
         assert_eq!(row.speed.text(), "");
-        assert_eq!(
-            row.indicator.visible_child_name().as_deref(),
-            Some("indeterminate")
-        );
+        assert!(row.pulse.active.get());
+        assert!(row.pulse.tick.borrow().is_none());
         window.present();
         while gtk::glib::MainContext::default().iteration(false) {}
+        if row.progress.settings().is_gtk_enable_animations() {
+            assert!(row.pulse.tick.borrow().is_some());
+        }
+        let settings = row.progress.settings();
+        let enabled = settings.is_gtk_enable_animations();
+        settings.set_gtk_enable_animations(false);
+        assert!(row.pulse.tick.borrow().is_none());
+        settings.set_gtk_enable_animations(true);
+        assert!(row.pulse.tick.borrow().is_some());
         data.item = "renamed during synchronization.mp4".into();
         row.update(&data);
         assert_eq!(row.item_text(), data.item);
@@ -222,6 +293,8 @@ mod tests {
         row.update(&data);
         assert_eq!(row.item_text(), "renamed during synchronization.mp4");
         window.set_visible(false);
+        assert!(row.pulse.tick.borrow().is_none());
         window.close();
+        settings.set_gtk_enable_animations(enabled);
     }
 }

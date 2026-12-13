@@ -1,52 +1,54 @@
-//! Incremental presentation of concurrent synchronization operations.
+//! Incremental presentation of the current file operation.
 mod row;
 
 use crate::ui::dashboard::presentation::operations::{Operation, OperationData, OperationId};
-use crate::ui::dashboard::subscription::SubscriptionTask;
 use adw::{gtk, prelude::*};
 use gettextrs::gettext;
 pub(in crate::ui::dashboard) use row::SyncOperationRow;
-use std::{
-    cell::RefCell,
-    collections::{HashMap, HashSet},
-    hash::Hash,
-    rc::Rc,
-};
+use std::{cell::RefCell, rc::Rc};
 
-fn present<K: Eq + Hash>(
+fn present<K: Eq>(
     list: &gtk::ListBox,
     state: &gtk::Label,
-    current: &mut HashMap<K, SyncOperationRow>,
-    data: Vec<(K, OperationData)>,
+    current: &mut Option<(K, SyncOperationRow)>,
+    data: Option<(K, OperationData)>,
 ) {
-    let active: HashSet<_> = data.iter().map(|(id, _)| id).collect();
-    current.retain(|id, row| {
-        if active.contains(id) {
-            return true;
+    let Some((id, data)) = data else {
+        if let Some((_, row)) = current.take() {
+            list.remove(&row.widget);
         }
-        list.remove(&row.widget);
-        false
-    });
-    for (id, data) in data {
-        let row = current.entry(id).or_insert_with(|| {
-            let row = SyncOperationRow::new();
-            list.append(&row.widget);
-            row
-        });
+        list.set_visible(false);
+        state.set_visible(true);
+        state.set_label(&gettext("No operations at the moment."));
+        return;
+    };
+    let same = current
+        .as_ref()
+        .is_some_and(|(current_id, _)| current_id == &id);
+    if same {
+        if let Some((_, row)) = current.as_ref() {
+            row.update(&data);
+        }
+    } else {
+        if let Some((_, row)) = current.take() {
+            list.remove(&row.widget);
+        }
+        let row = SyncOperationRow::new();
         row.update(&data);
+        list.insert(&row.widget, 0);
+        *current = Some((id, row));
     }
-    list.set_visible(!current.is_empty());
-    state.set_visible(current.is_empty());
+    list.set_visible(true);
+    state.set_visible(false);
 }
 
+/// A demand-driven presentation of one current operation.
 #[derive(Clone)]
 pub(in crate::ui::dashboard) struct SyncOperationsGroup {
     pub(in crate::ui::dashboard) widget: adw::PreferencesGroup,
     list: gtk::ListBox,
     state: gtk::Label,
-    current: Rc<RefCell<HashMap<OperationId, SyncOperationRow>>>,
-    pending: Rc<RefCell<Option<Vec<Operation>>>>,
-    refresh: Rc<SubscriptionTask>,
+    current: Rc<RefCell<Option<(OperationId, SyncOperationRow)>>>,
 }
 impl SyncOperationsGroup {
     pub(in crate::ui::dashboard) fn new() -> Self {
@@ -71,65 +73,28 @@ impl SyncOperationsGroup {
             list,
             state,
             current: Rc::default(),
-            pending: Rc::default(),
-            refresh: Rc::default(),
         }
     }
-    /// Show the initial operations immediately, then coalesce snapshots every 750 ms.
-    /// Retain surviving rows in place; clearing cancels any pending snapshot.
+    /// Display only the first supplied operation; an empty snapshot clears the row.
+    /// The caller owns selection and ordering; matching identities reuse the row.
     pub(in crate::ui::dashboard) fn update(&self, data: Vec<Operation>) {
-        if self.current.borrow().is_empty() {
-            self.render(data);
-            return;
-        }
-        // Keep the newest snapshot without postponing the scheduled refresh.
-        if self.pending.replace(Some(data)).is_some() {
-            return;
-        }
-        let list = self.list.downgrade();
-        let state = self.state.downgrade();
-        let current = Rc::downgrade(&self.current);
-        let pending = Rc::downgrade(&self.pending);
-        self.refresh.set(gtk::glib::spawn_future_local(async move {
-            gtk::glib::timeout_future(std::time::Duration::from_millis(750)).await;
-            let (Some(list), Some(state), Some(current), Some(pending)) = (
-                list.upgrade(),
-                state.upgrade(),
-                current.upgrade(),
-                pending.upgrade(),
-            ) else {
-                return;
-            };
-            let data = pending.borrow_mut().take();
-            if let Some(data) = data {
-                present(
-                    &list,
-                    &state,
-                    &mut current.borrow_mut(),
-                    data.into_iter().map(|item| (item.id, item.data)).collect(),
-                );
-            }
-        }));
-    }
-    fn render(&self, data: Vec<Operation>) {
+        let mut current = self.current.borrow_mut();
         present(
             &self.list,
             &self.state,
-            &mut self.current.borrow_mut(),
-            data.into_iter().map(|item| (item.id, item.data)).collect(),
+            &mut current,
+            data.into_iter().next().map(|item| (item.id, item.data)),
         );
     }
     pub(in crate::ui::dashboard) fn clear(&self) {
-        self.refresh.abort();
-        self.pending.borrow_mut().take();
-        self.render(Vec::new());
+        self.update(Vec::new());
     }
     #[cfg(test)]
     pub(in crate::ui::dashboard) fn contains_item(&self, name: &str) -> bool {
         self.current
             .borrow()
-            .values()
-            .any(|row| row.item_text() == name)
+            .as_ref()
+            .is_some_and(|(_, row)| row.item_text() == name)
     }
 }
 

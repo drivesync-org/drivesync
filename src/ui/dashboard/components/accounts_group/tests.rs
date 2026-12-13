@@ -1,14 +1,13 @@
 use super::*;
-use drivesync_engine::sync_view::Summary;
 use std::{cell::RefCell, rc::Rc};
 
-fn account(id: &str, summary: Summary, storage: Option<StorageUsageData>) -> AccountHealthData {
+fn account(id: &str, health: SyncHealth, storage: Option<StorageUsageData>) -> AccountHealthData {
     AccountHealthData {
         id: id.into(),
         display_name: format!("Long account name <{id}> with additional identification"),
         provider_name: format!("Provider {id} with a long identification"),
         provider_icon_svg: None,
-        summary,
+        health,
         storage,
     }
 }
@@ -27,19 +26,18 @@ fn account_health_list_visual_fixture() {
         .child(&list.widget)
         .build();
     window.present();
-    assert!(list.spinner.is_visible());
+    assert_eq!(list.empty.label(), gettext("Loading accounts…"));
     list.weak_unavailable()();
-    assert!(list.unavailable.is_revealed());
+    assert_eq!(list.empty.label(), gettext("Accounts are unavailable."));
     for theme in [adw::ColorScheme::ForceLight, adw::ColorScheme::ForceDark] {
         adw::StyleManager::default().set_color_scheme(theme);
         list.update(vec![]);
-        assert_eq!(list.empty.title(), gettext("No accounts are linked."));
-        assert!(!list.unavailable.is_revealed());
+        assert_eq!(list.empty.label(), gettext("No accounts are linked."));
         assert!(list.empty.is_visible());
         assert!(!list.list.is_visible());
         let mut first = account(
             "a",
-            Summary::Synchronized,
+            SyncHealth::Healthy,
             Some(StorageUsageData {
                 used_bytes: 6_300_000_000,
                 total_bytes: Some(15_000_000_000),
@@ -47,16 +45,16 @@ fn account_health_list_visual_fixture() {
         );
         let second = account(
             "b",
-            Summary::Waiting,
+            SyncHealth::Pending,
             Some(StorageUsageData {
                 used_bytes: 12,
                 total_bytes: None,
             }),
         );
-        let third = account("c", Summary::NeedsAttention, None);
+        let third = account("c", SyncHealth::NeedsAttention, None);
         let fourth = account(
             "d",
-            Summary::Checking,
+            SyncHealth::Checking,
             Some(StorageUsageData {
                 used_bytes: 0,
                 total_bytes: Some(0),
@@ -65,11 +63,6 @@ fn account_health_list_visual_fixture() {
         let mut second = second;
         second.provider_icon_svg = Some("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\"><circle cx=\"16\" cy=\"16\" r=\"12\" fill=\"blue\"/></svg>".into());
         list.update(vec![first.clone()]);
-        list.weak_unavailable()();
-        assert!(list.unavailable.is_revealed());
-        assert!(list.list.is_visible());
-        list.update(vec![first.clone()]);
-        assert!(!list.unavailable.is_revealed());
         let original = list.rows.borrow()["a"].widget.clone();
         list.update(vec![
             first.clone(),
@@ -89,7 +82,10 @@ fn account_health_list_visual_fixture() {
             assert!(!rows["c"].storage.is_visible());
             assert!(!rows["d"].progress.is_visible());
             for data in [&first, &second, &third, &fourth] {
-                assert_eq!(rows[&data.id].health.label(), presentation(data.summary).0);
+                assert_eq!(
+                    rows[&data.id].health.label(),
+                    gettext(data.health.presentation().0)
+                );
             }
         }
         for index in 0..4 {
@@ -98,7 +94,7 @@ fn account_health_list_visual_fixture() {
         }
         assert_eq!(activated.borrow().as_slice(), ["a", "b", "c", "d"]);
         activated.borrow_mut().clear();
-        first.summary = Summary::Waiting;
+        first.health = SyncHealth::Pending;
         list.update(vec![second.clone(), first.clone(), fourth.clone()]);
         assert_eq!(list.rows.borrow()["a"].widget, original);
         assert_eq!(original.index(), 1);

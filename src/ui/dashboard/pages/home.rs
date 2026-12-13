@@ -8,16 +8,14 @@ use crate::{
             sync_operations_group::SyncOperationsGroup, sync_status_card::SyncStatusCard,
         },
         presentation::{
-            activities::{ActivitiesTracker, ActivityStatus, SyncActivitiesData},
-            health as health_adapter, operations as operations_adapter,
+            activities::ActivitiesTracker,
+            health::{self as health_adapter, models::SyncHealth},
+            operations as operations_adapter,
         },
     },
 };
 use adw::{gtk, prelude::*};
-use drivesync_engine::{
-    sync_view::{EngineView, Summary},
-    Account, Engine, ListAccountsRequest,
-};
+use drivesync_engine::{sync_view::EngineView, Account, Engine, ListAccountsRequest};
 use gettextrs::gettext;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
@@ -36,12 +34,11 @@ pub(in crate::ui::dashboard) fn build(
     let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_widget_name("dashboard-home");
     let card = SyncStatusCard::new();
+    card.update(SyncHealth::Checking);
     content.append(&card.widget);
     let activities = Rc::new(SyncActivitiesGroup::new());
-    activities.widget.set_visible(false);
     content.append(&activities.widget);
     let operations = Rc::new(SyncOperationsGroup::new());
-    operations.widget.set_visible(false);
     content.append(&operations.widget);
     let list = AccountsGroup::new(navigate);
     content.append(&list.widget);
@@ -54,19 +51,30 @@ pub(in crate::ui::dashboard) fn build(
         let update_list = update_list.clone();
         let operations = operations.clone();
         move |accounts| {
-            update_list(home_accounts(&accounts, latest.borrow().as_deref()));
+            update_list(health_adapter::accounts(
+                &accounts,
+                latest.borrow().as_deref(),
+            ));
             if let Some(view) = latest.borrow().as_deref() {
-                update_operations(&operations, view, &accounts);
+                operations.update(operations_adapter::global(view, &accounts));
             }
             *roster.borrow_mut() = Some(accounts);
         }
     });
-    let set_unavailable: Rc<dyn Fn()> = Rc::new(list.weak_unavailable());
+    let set_unavailable: Rc<dyn Fn()> = Rc::new({
+        let roster = roster.clone();
+        let unavailable = list.weak_unavailable();
+        move || {
+            if roster.borrow().is_none() {
+                unavailable();
+            }
+        }
+    });
     if let Some(engine) = context.engine.borrow().clone() {
         card.connect_activated({
             let navigation = navigation.downgrade();
             let engine = engine.clone();
-            move || {
+            move |_| {
                 if let Some(navigation) = navigation.upgrade() {
                     show_problems(&navigation, &engine);
                 }
@@ -74,17 +82,12 @@ pub(in crate::ui::dashboard) fn build(
         });
         let mut cursor = engine.subscribe_synchronization_view();
         let current = cursor.current();
-        card.update(home_summary(&current), can_review(&current));
-        update_activities(
-            &activities,
-            home_summary(&current),
-            &activity_data.borrow_mut().global(&current),
-        );
-        update_operations(
-            &operations,
+        card.update(health_adapter::global(&current));
+        activities.update(&activity_data.borrow_mut().global(&current));
+        operations.update(operations_adapter::global(
             &current,
             roster.borrow().as_deref().unwrap_or(&[]),
-        );
+        ));
         *latest.borrow_mut() = Some(current.clone());
         let mut ids: Vec<_> = current.accounts.keys().cloned().collect();
         let update = card.weak_updater();
@@ -94,23 +97,18 @@ pub(in crate::ui::dashboard) fn build(
         let weak_operations = Rc::downgrade(&operations);
         task.set(gtk::glib::spawn_future_local(async move {
             while let Some(view) = cursor.changed().await {
-                if !update(home_summary(&view), can_review(&view)) {
+                if !update(health_adapter::global(&view)) {
                     return;
                 }
                 let Some(activities) = weak_activities.upgrade() else {
                     return;
                 };
-                update_activities(
-                    &activities,
-                    home_summary(&view),
-                    &activity_data.borrow_mut().global(&view),
-                );
+                activities.update(&activity_data.borrow_mut().global(&view));
                 if let Some(operations) = weak_operations.upgrade() {
-                    update_operations(
-                        &operations,
+                    operations.update(operations_adapter::global(
                         &view,
                         roster.borrow().as_deref().unwrap_or(&[]),
-                    );
+                    ));
                 }
                 let next_ids: Vec<_> = view.accounts.keys().cloned().collect();
                 if ids != next_ids {
@@ -121,25 +119,26 @@ pub(in crate::ui::dashboard) fn build(
                 }
                 *latest.borrow_mut() = Some(view);
                 if let Some(accounts) = roster.borrow().as_ref() {
-                    if !update_list(home_accounts(accounts, latest.borrow().as_deref())) {
+                    if !update_list(health_adapter::accounts(
+                        accounts,
+                        latest.borrow().as_deref(),
+                    )) {
                         return;
                     }
                 }
             }
-            update(Summary::Unavailable, false);
+            update(SyncHealth::NeedsAttention);
             if let Some(activities) = weak_activities.upgrade() {
                 activities.update(&Default::default());
-                activities.widget.set_visible(false);
             }
             if let Some(operations) = weak_operations.upgrade() {
                 operations.clear();
-                operations.widget.set_visible(false);
             }
             *latest.borrow_mut() = None;
             if let Some(accounts) = roster.borrow().as_ref() {
                 let mut unavailable = health_adapter::accounts(accounts, None);
                 for account in &mut unavailable {
-                    account.summary = Summary::Unavailable;
+                    account.health = SyncHealth::NeedsAttention;
                 }
                 update_list(unavailable);
             }
@@ -151,63 +150,17 @@ pub(in crate::ui::dashboard) fn build(
             let _ = &operations;
         });
     } else {
-        card.update(Summary::Unavailable, false);
+        card.widget.set_visible(false);
         operations.widget.set_visible(false);
+        content.append(&gtk::Label::new(Some(&gettext(
+            "Synchronization status is unavailable.",
+        ))));
     }
     Home {
         widget: content,
         set_accounts,
         set_unavailable,
     }
-}
-
-fn home_summary(view: &EngineView) -> Summary {
-    if can_review(view) {
-        Summary::NeedsAttention
-    } else {
-        view.state.summary
-    }
-}
-
-fn home_accounts(
-    accounts: &[Account],
-    view: Option<&EngineView>,
-) -> Vec<health_adapter::models::AccountHealthData> {
-    let mut result = health_adapter::accounts(accounts, view);
-    result.sort_by_key(|account| {
-        !view.is_some_and(|view| {
-            view.accounts
-                .iter()
-                .any(|(id, value)| id.0 == account.id && health_adapter::can_review(&value.state))
-        })
-    });
-    result
-}
-
-fn update_activities(group: &SyncActivitiesGroup, summary: Summary, data: &SyncActivitiesData) {
-    group.update(data);
-    // Keep a stable layout while observation and analysis alternate.
-    // Completed activities remain visible until the verification finishes.
-    group.widget.set_visible(show_activities(summary, data));
-}
-
-fn show_activities(summary: Summary, data: &SyncActivitiesData) -> bool {
-    summary != Summary::Synchronized
-        && data
-            .iter()
-            .any(|activity| activity.status != ActivityStatus::Unknown)
-}
-
-fn update_operations(group: &SyncOperationsGroup, view: &EngineView, accounts: &[Account]) {
-    let operations = operations_adapter::global(view, accounts);
-    group.widget.set_visible(!operations.is_empty());
-    group.update(operations);
-}
-
-fn can_review(view: &EngineView) -> bool {
-    view.accounts
-        .values()
-        .any(|account| health_adapter::can_review(&account.state))
 }
 
 fn show_problems(navigation: &adw::NavigationView, engine: &Engine) {
@@ -249,11 +202,12 @@ fn show_problems(navigation: &adw::NavigationView, engine: &Engine) {
         let view = engine.synchronization_view();
         let mut count = 0;
         for account in result.accounts {
-            if view
-                .accounts
-                .get(&account.id)
-                .is_none_or(|view| !health_adapter::can_review(&view.state))
-            {
+            if view.accounts.get(&account.id).is_none_or(|v| {
+                !matches!(
+                    health_adapter::account(v),
+                    SyncHealth::Pending | SyncHealth::NeedsAttention
+                )
+            }) {
                 continue;
             }
             count += 1;
@@ -301,49 +255,9 @@ fn show_problems(navigation: &adw::NavigationView, engine: &Engine) {
             group.add(&row);
         }
         if count == 0 {
-            feedback.set_label(&gettext("No accounts need attention right now."));
+            feedback.set_label(&gettext("No account problems are currently available."));
         } else {
             group.remove(&feedback);
         }
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ui::dashboard::presentation::activities::ActivityData;
-
-    #[test]
-    #[ignore = "requires an isolated GTK display"]
-    fn home_activity_visibility_follows_state() {
-        adw::init().unwrap();
-        let group = SyncActivitiesGroup::new();
-        let mut data = [ActivityData::default(); 3];
-        update_activities(&group, Summary::Checking, &data);
-        assert!(!group.widget.is_visible());
-        data[0].status = ActivityStatus::Running;
-        update_activities(&group, Summary::Checking, &data);
-        assert!(group.widget.is_visible());
-        data[0].status = ActivityStatus::Idle;
-        update_activities(&group, Summary::Checking, &data);
-        assert!(group.widget.is_visible());
-        update_activities(&group, Summary::Synchronized, &data);
-        assert!(!group.widget.is_visible());
-        data[0].status = ActivityStatus::Interrupted;
-        update_activities(&group, Summary::NeedsAttention, &data);
-        assert!(group.widget.is_visible());
-    }
-
-    #[test]
-    fn home_only_shows_relevant_activities() {
-        let mut data = [ActivityData::default(); 3];
-        assert!(!show_activities(Summary::Checking, &data));
-        data[0].status = ActivityStatus::Idle;
-        assert!(show_activities(Summary::Checking, &data));
-        data[1].status = ActivityStatus::Running;
-        assert!(show_activities(Summary::Checking, &data));
-        assert!(!show_activities(Summary::Synchronized, &data));
-        data[1].status = ActivityStatus::Interrupted;
-        assert!(show_activities(Summary::NeedsAttention, &data));
-    }
 }

@@ -43,9 +43,6 @@ fn rename_history_marks_the_synchronized_rename_as_automatic() {
 fn rows_preserve_literal_names_and_clear_when_the_account_changes() {
     adw::init().unwrap();
     let history = RecentActivityList::new();
-    history.loading();
-    assert!(history.spinner.is_visible());
-    assert_eq!(history.state.title(), "Loading recent activity…");
     let entry = RecentActivityEntry::account(RecentActivity {
         kind: RecentActivityKind::Upload,
         name: "<draft>&.docx".into(),
@@ -63,19 +60,6 @@ fn rows_preserve_literal_names_and_clear_when_the_account_changes() {
     history.show(Some(std::slice::from_ref(&entry)), &[], 180_000);
     assert_eq!(history.list.first_child().unwrap(), row);
     assert_eq!(row.subtitle().unwrap(), "Uploaded • 3 minutes ago");
-    history.show(None, &[], 180_000);
-    assert_eq!(history.list.first_child().unwrap(), row);
-    assert!(history.state.is_visible());
-    assert!(!history.spinner.is_visible());
-    assert_eq!(history.state.title(), "Recent activity could not be loaded");
-    history.loading();
-    assert_eq!(history.list.first_child().unwrap(), row);
-    history.unavailable();
-    assert_eq!(history.list.first_child().unwrap(), row);
-    assert_eq!(
-        history.state.title(),
-        "Recent activity is temporarily unavailable"
-    );
     history.clear();
     assert!(!history.widget.is_visible());
     assert!(history.list.first_child().is_none());

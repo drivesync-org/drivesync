@@ -23,7 +23,7 @@ use std::{
 };
 
 fn update_problem_indicator(button: &gtk::Button, state: &drivesync_engine::sync_view::State) {
-    button.set_visible(health_adapter::can_review(state));
+    button.set_visible(state.attention.has_problem());
 }
 
 use crate::ui::dashboard::subscription::SubscriptionTask;
@@ -33,7 +33,6 @@ pub(in crate::ui::dashboard) struct SynchronizationView {
     pub(in crate::ui::dashboard) widget: gtk::Box,
     pub(in crate::ui::dashboard) problem_indicator: gtk::Button,
     operations: SyncOperationsGroup,
-    problems: adw::PreferencesGroup,
     health: SyncStatusCard,
     folder_shortcuts: FolderShortcuts,
     activities: SyncActivitiesGroup,
@@ -61,38 +60,24 @@ impl SynchronizationView {
             .css_classes(["flat", "warning"])
             .build();
         problem_indicator.set_widget_name("dashboard-sync-problems");
-        problem_indicator
-            .set_tooltip_text(Some(&gettextrs::gettext("View synchronization problems")));
+        problem_indicator.set_tooltip_text(Some(&gettextrs::gettext("Attention required")));
         problem_indicator.update_property(&[gtk::accessible::Property::Label(
-            &gettextrs::gettext("View synchronization problems"),
+            &gettextrs::gettext("Attention required"),
         )]);
         problem_indicator.set_visible(false);
         let health = SyncStatusCard::new();
-        let problems = adw::PreferencesGroup::new();
-        let problem_row = adw::ActionRow::builder()
-            .title(gettextrs::gettext("View synchronization problems"))
-            .activatable(true)
-            .build();
-        problem_row.add_prefix(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
-        problem_row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-        problem_row.connect_activated({
-            let button = problem_indicator.downgrade();
+        let folder_shortcuts = FolderShortcuts::new();
+        let activities = SyncActivitiesGroup::new();
+        health.connect_activated({
+            let details = problem_indicator.downgrade();
             move |_| {
-                if let Some(button) = button.upgrade() {
-                    button.emit_clicked();
+                if let Some(details) = details.upgrade() {
+                    details.emit_clicked();
                 }
             }
         });
-        problems.add(&problem_row);
-        problem_indicator
-            .bind_property("visible", &problems, "visible")
-            .sync_create()
-            .build();
-        let folder_shortcuts = FolderShortcuts::new();
-        let activities = SyncActivitiesGroup::new();
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 24);
         widget.append(&health.widget);
-        widget.append(&problems);
         widget.append(&folder_shortcuts.widget);
         widget.append(&activities.widget);
         widget.append(&operations.widget);
@@ -101,7 +86,6 @@ impl SynchronizationView {
             widget,
             problem_indicator,
             operations,
-            problems,
             health,
             folder_shortcuts,
             activities,
@@ -133,7 +117,6 @@ impl SynchronizationView {
 
     fn stop(&self) {
         self.problem_indicator.set_visible(false);
-        self.problems.set_visible(false);
         self.operations.clear();
         self.generation.set(self.generation.get().wrapping_add(1));
         self.history_task.abort();
@@ -162,16 +145,13 @@ impl SynchronizationView {
         };
         self.global.set(false);
         let Some(engine) = context.engine.borrow().clone() else {
-            self.history.unavailable();
             self.widget.set_visible(false);
             return;
         };
         let Some(mut cursor) = engine.subscribe_account_synchronization_view(&account.id) else {
-            self.history.unavailable();
             self.widget.set_visible(false);
             return;
         };
-        self.history.loading();
         let generation = self.generation.get();
         let history = self.history.clone();
         let task_history = self.history.clone();
@@ -179,8 +159,6 @@ impl SynchronizationView {
         let history_visible = visible.clone();
         let task_visible = visible.clone();
         let cached = Rc::new(RefCell::new(None::<Vec<RecentActivityEntry>>));
-        let failed = Rc::new(Cell::new(false));
-        let history_failed = failed.clone();
         let history_cache = cached.clone();
         let active = Rc::new(RefCell::new(Vec::<operations_adapter::Operation>::new()));
         let history_active = active.clone();
@@ -199,14 +177,9 @@ impl SynchronizationView {
                             history_cache.borrow().clone(),
                             history_active.borrow().clone(),
                             now / 60_000,
-                            history_failed.get(),
                         );
                         if rendered.as_ref() != Some(&state) {
-                            if state.3 {
-                                history.show(None, &state.1, now);
-                            } else if let Some(entries) = state.0.as_deref() {
-                                history.show(Some(entries), &state.1, now);
-                            }
+                            history.show(state.0.as_deref(), &state.1, now);
                             rendered = Some(state);
                         }
                     } else {
@@ -252,6 +225,11 @@ impl SynchronizationView {
         let initial_operations = operations_adapter::account(&initial, None);
         active.borrow_mut().clone_from(&initial_operations);
         self.operations.update(initial_operations);
+        if visible.get() {
+            let now = gtk::glib::real_time() / 1000;
+            self.history
+                .show(cached.borrow().as_deref(), &active.borrow(), now);
+        }
         self.activity_data.borrow_mut().account(&initial);
         self.activities.update(
             &self
@@ -259,7 +237,7 @@ impl SynchronizationView {
                 .borrow_mut()
                 .supplement(&initial, &self.global_activity_data.borrow()),
         );
-        self.health.update(initial.state.summary, false);
+        self.health.update(health_adapter::account(&initial));
         self.widget.set_visible(true);
         let problem_indicator = self.problem_indicator.clone();
         let operations = self.operations.clone();
@@ -268,7 +246,6 @@ impl SynchronizationView {
         let activity_data = self.activity_data.clone();
         let global_activity_data = self.global_activity_data.clone();
         let widget = self.widget.downgrade();
-        let history_timer = self.history_task.clone();
         let generations = self.generation.clone();
         self.task.set(gtk::glib::spawn_future_local(async move {
             let mut view = initial;
@@ -295,23 +272,18 @@ impl SynchronizationView {
                     if generation != generations.get() || widget.upgrade().is_none() {
                         break;
                     }
-                    failed.set(entries.is_none());
-                    if let Some(entries) = entries {
-                        cached.replace(Some(entries));
-                    } else {
-                        let now = gtk::glib::real_time() / 1000;
-                        task_history.show(None, &active.borrow(), now);
-                    }
+                    cached.replace(entries);
                 }
                 let Some(next) = cursor.changed().await else {
-                    history_timer.abort();
                     problem_indicator.set_visible(false);
                     operations.clear();
                     active.borrow_mut().clear();
-                    task_history.unavailable();
-                    if widget.upgrade().is_some() {
-                        health.update(drivesync_engine::sync_view::Summary::Unavailable, false);
-                        activities.update(&Default::default());
+                    if task_visible.get() {
+                        let now = gtk::glib::real_time() / 1000;
+                        task_history.show(cached.borrow().as_deref(), &active.borrow(), now);
+                    }
+                    if let Some(widget) = widget.upgrade() {
+                        widget.set_visible(false);
                     }
                     break;
                 };
@@ -324,11 +296,7 @@ impl SynchronizationView {
                 operations.update(next_operations);
                 if task_visible.get() {
                     let now = gtk::glib::real_time() / 1000;
-                    if failed.get() {
-                        task_history.show(None, &active.borrow(), now);
-                    } else {
-                        task_history.show(cached.borrow().as_deref(), &active.borrow(), now);
-                    }
+                    task_history.show(cached.borrow().as_deref(), &active.borrow(), now);
                 }
                 activity_data.borrow_mut().account(&next);
                 activities.update(
@@ -336,7 +304,7 @@ impl SynchronizationView {
                         .borrow_mut()
                         .supplement(&next, &global_activity_data.borrow()),
                 );
-                health.update(next.state.summary, false);
+                health.update(health_adapter::account(&next));
                 view = next;
             }
         }));

@@ -37,26 +37,6 @@ fn build_with_accounts(
         let feedback = feedback.downgrade();
         move |account| account_menu::build(&context, &navigation, &feedback, account)
     });
-    if let Some(engine) = context.engine.borrow().clone() {
-        let mut cursor = engine.subscribe_synchronization_view();
-        sidebar.set_view(Some(cursor.current()));
-        let weak = sidebar.downgrade();
-        let task = Rc::new(crate::ui::dashboard::subscription::SubscriptionTask::default());
-        task.set(gtk::glib::spawn_future_local(async move {
-            while let Some(view) = cursor.changed().await {
-                let Some(sidebar) = weak.upgrade() else {
-                    return;
-                };
-                sidebar.set_view(Some(view));
-            }
-            if let Some(sidebar) = weak.upgrade() {
-                sidebar.set_view(None);
-            }
-        }));
-        sidebar.list.connect_destroy(move |_| {
-            let _ = &task;
-        });
-    }
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
     header.set_show_back_button(false);
@@ -202,7 +182,6 @@ fn build_with_accounts(
     ));
     history_breakpoint.add_setter(&history_split, "collapsed", Some(&true.to_value()));
     let history_bin = adw::BreakpointBin::new();
-    history_bin.set_size_request(320, 320);
     history_bin.set_child(Some(&history_split));
     history_bin.add_breakpoint(history_breakpoint);
     let pages = gtk::Stack::new();
