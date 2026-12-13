@@ -4,7 +4,7 @@ fn item(name: &str) -> OperationData {
     OperationData {
         item: name.into(),
         description: "Downloading file".into(),
-        icon: "folder-download-symbolic",
+        icon: "go-down-symbolic",
         fraction: None,
         measurement: String::new(),
         percent: String::new(),
@@ -16,40 +16,37 @@ fn item(name: &str) -> OperationData {
 
 #[test]
 #[ignore = "requires an isolated GTK display"]
-fn only_the_first_operation_is_presented_and_empty_state_is_explicit() {
+fn concurrent_rows_keep_identity_and_order() {
     adw::init().unwrap();
     let group = SyncOperationsGroup::new();
     assert!(group.widget.is_visible());
     assert!(group.state.is_visible());
     assert!(!group.list.is_visible());
-    let mut current = None;
+    let mut current = HashMap::new();
     present(
         &group.list,
         &group.state,
         &mut current,
-        Some(('a', item("first"))),
+        vec![('a', item("first")), ('b', item("second"))],
     );
-    assert!(group.list.is_visible());
-    assert!(!group.state.is_visible());
-    assert!(group.list.first_child().is_some());
-    assert_eq!(current.as_ref().unwrap().1.item_text(), "first");
+    let first = current[&'a'].widget.clone();
+    let second = current[&'b'].widget.clone();
     present(
         &group.list,
         &group.state,
         &mut current,
-        Some(('a', item("changed"))),
+        vec![('b', item("second")), ('a', item("changed"))],
     );
-    assert!(group.list.first_child().is_some());
-    assert_eq!(current.as_ref().unwrap().1.item_text(), "changed");
+    assert_eq!(group.list.row_at_index(0), Some(first));
+    assert_eq!(current[&'a'].item_text(), "changed");
     present(
         &group.list,
         &group.state,
         &mut current,
-        Some(('b', item("second"))),
+        vec![('b', item("second"))],
     );
-    assert!(group.list.first_child().is_some());
-    assert_eq!(current.as_ref().unwrap().1.item_text(), "second");
-    present(&group.list, &group.state, &mut current, None);
+    assert_eq!(group.list.row_at_index(0), Some(second));
+    present(&group.list, &group.state, &mut current, vec![]);
     assert!(group.list.first_child().is_none());
     assert!(!group.list.is_visible());
     assert!(group.state.is_visible());

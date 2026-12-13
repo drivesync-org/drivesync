@@ -9,7 +9,8 @@ pub(super) fn operation(action: OperationAction) -> (ActionKind, Option<Directio
     use OperationAction::*;
     match action {
         Upload | UpdateRemoteContent => (A::Upload, Some(ToRemote)),
-        Download | UpdateLocalContent | Materialize => (A::Download, Some(ToLocal)),
+        Materialize => (A::Materialize, Some(ToLocal)),
+        Download | UpdateLocalContent => (A::Download, Some(ToLocal)),
         RenameRemote => (A::Rename, Some(ToRemote)),
         RenameLocal => (A::Rename, Some(ToLocal)),
         MoveRemote => (A::Move, Some(ToRemote)),

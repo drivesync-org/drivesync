@@ -9,10 +9,11 @@ pub(in crate::ui::dashboard) struct SyncOperationRow {
     icon: gtk::Image,
     item: gtk::Label,
     description: gtk::Label,
+    indicator: gtk::Stack,
     progress: gtk::ProgressBar,
     detail: gtk::Label,
     speed: gtk::Label,
-    spinner: adw::Spinner,
+    last_data: RefCell<Option<OperationData>>,
     retained_item: RefCell<String>,
     retained_measurement: RefCell<String>,
 }
@@ -73,8 +74,11 @@ impl SyncOperationRow {
         spinner.update_property(&[gtk::accessible::Property::Label(&gettext(
             "Activity in progress",
         ))]);
-        content.append(&progress);
-        content.append(&spinner);
+        let indicator = gtk::Stack::new();
+        progress.set_valign(gtk::Align::Center);
+        indicator.add_named(&progress, Some("measured"));
+        indicator.add_named(&spinner, Some("indeterminate"));
+        content.append(&indicator);
         content.append(&metrics);
         layout.append(&content);
         widget.set_child(Some(&layout));
@@ -83,15 +87,21 @@ impl SyncOperationRow {
             icon,
             item,
             description,
+            indicator,
             progress,
             detail,
             speed,
-            spinner,
+            last_data: RefCell::default(),
             retained_item: RefCell::default(),
             retained_measurement: RefCell::default(),
         }
     }
     pub(in crate::ui::dashboard) fn update(&self, data: &OperationData) {
+        let mut previous = self.last_data.borrow_mut();
+        if previous.as_ref() == Some(data) {
+            return;
+        }
+        *previous = Some(data.clone());
         self.icon.set_icon_name(Some(data.icon));
         let mut item = self.retained_item.borrow_mut();
         if !data.item.is_empty() {
@@ -121,15 +131,12 @@ impl SyncOperationRow {
             .update_property(&[gtk::accessible::Property::Label(&progress_label)]);
         let mut retained = self.retained_measurement.borrow_mut();
         if data.transfer_active {
-            retained.clear();
-        }
-        if !data.measurement.is_empty() {
             retained.clone_from(&data.measurement);
         }
-        let measurement = if data.transfer_active || !data.measurement.is_empty() {
-            &data.measurement
+        let measurement = if data.measurement.is_empty() {
+            &*retained
         } else {
-            &retained
+            &data.measurement
         };
         let text = if measurement.is_empty() {
             data.detail.clone()
@@ -141,8 +148,12 @@ impl SyncOperationRow {
         self.detail.set_label(&text);
         self.detail.set_tooltip_text(Some(&text));
         self.speed.set_label(&data.speed);
-        self.progress.set_visible(data.fraction.is_some());
-        self.spinner.set_visible(data.fraction.is_none());
+        self.indicator
+            .set_visible_child_name(if data.fraction.is_some() {
+                "measured"
+            } else {
+                "indeterminate"
+            });
         if let Some(fraction) = data.fraction {
             self.progress.set_fraction(fraction);
         }
@@ -157,7 +168,7 @@ mod tests {
         OperationData {
             item: "a very long file name.mp4".into(),
             description: "Downloading file · Account".into(),
-            icon: "folder-download-symbolic",
+            icon: "go-down-symbolic",
             fraction: Some(0.48),
             measurement: "240 MB of 500 MB".into(),
             percent: "48%".into(),
@@ -182,7 +193,10 @@ mod tests {
         row.update(&data);
         assert_eq!(row.progress.fraction(), 0.48);
         assert_eq!(row.detail.text(), "240 MB of 500 MB · 48%");
-        assert!(!row.spinner.property::<bool>("visible"));
+        assert_eq!(
+            row.indicator.visible_child_name().as_deref(),
+            Some("measured")
+        );
         assert_eq!(row.speed.text(), "12 MB/s");
         data.item.clear();
         data.fraction = None;
@@ -194,7 +208,10 @@ mod tests {
         assert_eq!(row.item.text(), "a very long file name.mp4");
         assert_eq!(row.detail.text(), "Verifying integrity · 240 MB of 500 MB");
         assert_eq!(row.speed.text(), "");
-        assert!(row.spinner.property::<bool>("visible"));
+        assert_eq!(
+            row.indicator.visible_child_name().as_deref(),
+            Some("indeterminate")
+        );
         window.present();
         while gtk::glib::MainContext::default().iteration(false) {}
         data.item = "renamed during synchronization.mp4".into();

@@ -19,6 +19,7 @@ pub struct StartSynchronizationRequest {
 /// User-visible effect of a confirmed synchronization operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecentActivityKind {
+    Materialize,
     Upload,
     Download,
     Update,

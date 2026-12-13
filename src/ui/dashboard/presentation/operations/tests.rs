@@ -13,48 +13,36 @@ fn progress(unit: Unit, processed: u64, total: Option<u64>) -> Progress {
 }
 
 #[test]
-fn only_running_file_effects_are_relevant() {
+fn active_operations_remain_visible_while_waiting_for_a_response() {
     for kind in [
         ActionKind::Download,
         ActionKind::Upload,
+        ActionKind::Verify,
+        ActionKind::CheckLocal,
+        ActionKind::CheckRemote,
         ActionKind::Rename,
         ActionKind::Move,
         ActionKind::Trash,
         ActionKind::CreateFolder,
+        ActionKind::Materialize,
         ActionKind::ProjectShortcut,
     ] {
-        assert!(relevant(kind, ActivityState::Running, [].into_iter()));
-        assert!(!relevant(
-            kind,
-            ActivityState::Finished(Outcome::Completed),
-            [(StepKind::Transfer, ActivityState::Running)].into_iter()
-        ));
-        assert!(relevant(
-            kind,
-            ActivityState::Waiting(WaitReason::Response),
-            [(
-                StepKind::Transfer,
-                ActivityState::Waiting(WaitReason::Response)
-            )]
-            .into_iter()
-        ));
+        assert!(relevant(kind, ActivityState::Running));
+        assert!(!relevant(kind, ActivityState::Finished(Outcome::Completed),));
+        assert!(relevant(kind, ActivityState::Waiting(WaitReason::Response),));
     }
     for kind in [
-        ActionKind::CheckLocal,
-        ActionKind::CheckRemote,
         ActionKind::Analyze,
-        ActionKind::Verify,
         ActionKind::Recover,
         ActionKind::RecordConflict,
         ActionKind::UpdateInformation,
         ActionKind::ReadInformation,
     ] {
-        assert!(!relevant(kind, ActivityState::Running, [].into_iter()));
+        assert!(!relevant(kind, ActivityState::Running));
     }
     assert!(!relevant(
         ActionKind::Upload,
         ActivityState::Waiting(WaitReason::Queue),
-        [].into_iter()
     ));
 }
 
@@ -62,6 +50,7 @@ fn only_running_file_effects_are_relevant() {
 fn transfer_progress_uses_only_compatible_valid_quantities() {
     for (kind, unit) in [
         (ActionKind::Download, Unit::BytesReceived),
+        (ActionKind::Materialize, Unit::BytesReceived),
         (ActionKind::Upload, Unit::BytesSubmitted),
         (ActionKind::Upload, Unit::BytesSubmittedThisAttempt),
     ] {
@@ -90,6 +79,7 @@ fn transfer_progress_uses_only_compatible_valid_quantities() {
 fn transfer_phases_do_not_reuse_speed_or_fake_overall_progress() {
     for (kind, unit) in [
         (ActionKind::Download, Unit::BytesReceived),
+        (ActionKind::Materialize, Unit::BytesReceived),
         (ActionKind::Upload, Unit::BytesSubmitted),
     ] {
         let measured = progress(unit, 20, Some(100));

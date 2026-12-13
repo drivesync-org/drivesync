@@ -75,9 +75,9 @@ fn sample(container: &gtk::Box, summary: Summary, running: bool, upload: bool) {
                 "Downloading file"
             }),
             icon: if upload {
-                "document-send-symbolic"
+                "go-up-symbolic"
             } else {
-                "folder-download-symbolic"
+                "go-down-symbolic"
             },
             fraction: Some(0.64),
             measurement: "64 MB / 100 MB".into(),

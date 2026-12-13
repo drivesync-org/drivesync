@@ -507,6 +507,14 @@ async fn public_actions_follow_receipts_and_explicit_parents_across_modules() {
             100,
         ),
         (
+            OperationAction::Materialize,
+            Phase::Download,
+            v::ActionKind::Materialize,
+            "requested.pdf",
+            32,
+            100,
+        ),
+        (
             OperationAction::Upload,
             Phase::Upload,
             v::ActionKind::Upload,
@@ -550,8 +558,11 @@ async fn public_actions_follow_receipts_and_explicit_parents_across_modules() {
                     let mut transfer = Span::start(phase, State::Running);
                     let bytes = Bytes {
                         total: Some(total * 1_000_000),
-                        received: (op == OperationAction::Download)
-                            .then_some(processed * 1_000_000),
+                        received: matches!(
+                            op,
+                            OperationAction::Download | OperationAction::Materialize
+                        )
+                        .then_some(processed * 1_000_000),
                         submitted: (op == OperationAction::Upload).then_some(processed * 1_000_000),
                         ..Default::default()
                     };

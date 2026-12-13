@@ -59,7 +59,7 @@ macro_rules! categories {
 }
 categories!(ActionKind {
     Prepare => "sync.prepare", CheckLocal => "sync.check-local", CheckRemote => "sync.check-remote",
-    Analyze => "sync.analyze", Download => "sync.download", Upload => "sync.upload",
+    Analyze => "sync.analyze", Download => "sync.download", Upload => "sync.upload", Materialize => "sync.materialize",
     CreateFolder => "sync.create-folder", Move => "sync.move", Rename => "sync.rename",
     Trash => "sync.trash", ProjectShortcut => "sync.project-shortcut", UpdateInformation => "sync.update-information",
     Verify => "sync.verify", Recover => "sync.recover", RecordConflict => "sync.record-conflict",

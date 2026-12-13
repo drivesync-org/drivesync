@@ -693,7 +693,8 @@ fn recent_activity(
     }
     let kind = match operation.action {
         Action::Upload => Kind::Upload,
-        Action::Download | Action::Materialize => Kind::Download,
+        Action::Materialize => Kind::Materialize,
+        Action::Download => Kind::Download,
         Action::UpdateLocalContent | Action::UpdateRemoteContent => Kind::Update,
         Action::RenameLocal | Action::RenameRemote => Kind::Rename,
         Action::MoveLocal | Action::MoveRemote => Kind::Move,

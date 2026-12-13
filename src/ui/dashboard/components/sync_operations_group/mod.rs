@@ -1,54 +1,49 @@
-//! Incremental presentation of the current file operation.
+//! Incremental presentation of concurrent synchronization operations.
 mod row;
 
 use crate::ui::dashboard::presentation::operations::{Operation, OperationData, OperationId};
 use adw::{gtk, prelude::*};
 use gettextrs::gettext;
 pub(in crate::ui::dashboard) use row::SyncOperationRow;
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    hash::Hash,
+    rc::Rc,
+};
 
-fn present<K: Eq>(
+fn present<K: Eq + Hash>(
     list: &gtk::ListBox,
     state: &gtk::Label,
-    current: &mut Option<(K, SyncOperationRow)>,
-    data: Option<(K, OperationData)>,
+    current: &mut HashMap<K, SyncOperationRow>,
+    data: Vec<(K, OperationData)>,
 ) {
-    let Some((id, data)) = data else {
-        if let Some((_, row)) = current.take() {
-            list.remove(&row.widget);
+    let active: HashSet<_> = data.iter().map(|(id, _)| id).collect();
+    current.retain(|id, row| {
+        if active.contains(id) {
+            return true;
         }
-        list.set_visible(false);
-        state.set_visible(true);
-        state.set_label(&gettext("No operations at the moment."));
-        return;
-    };
-    let same = current
-        .as_ref()
-        .is_some_and(|(current_id, _)| current_id == &id);
-    if same {
-        if let Some((_, row)) = current.as_ref() {
-            row.update(&data);
-        }
-    } else {
-        if let Some((_, row)) = current.take() {
-            list.remove(&row.widget);
-        }
-        let row = SyncOperationRow::new();
+        list.remove(&row.widget);
+        false
+    });
+    for (id, data) in data {
+        let row = current.entry(id).or_insert_with(|| {
+            let row = SyncOperationRow::new();
+            list.append(&row.widget);
+            row
+        });
         row.update(&data);
-        list.insert(&row.widget, 0);
-        *current = Some((id, row));
     }
-    list.set_visible(true);
-    state.set_visible(false);
+    list.set_visible(!current.is_empty());
+    state.set_visible(current.is_empty());
 }
 
-/// A demand-driven presentation of one current operation.
 #[derive(Clone)]
 pub(in crate::ui::dashboard) struct SyncOperationsGroup {
     pub(in crate::ui::dashboard) widget: adw::PreferencesGroup,
     list: gtk::ListBox,
     state: gtk::Label,
-    current: Rc<RefCell<Option<(OperationId, SyncOperationRow)>>>,
+    current: Rc<RefCell<HashMap<OperationId, SyncOperationRow>>>,
 }
 impl SyncOperationsGroup {
     pub(in crate::ui::dashboard) fn new() -> Self {
@@ -75,15 +70,14 @@ impl SyncOperationsGroup {
             current: Rc::default(),
         }
     }
-    /// Display only the first supplied operation; an empty snapshot clears the row.
-    /// The caller owns selection and ordering; matching identities reuse the row.
+    /// Retain surviving rows in place and append newly observed operations.
     pub(in crate::ui::dashboard) fn update(&self, data: Vec<Operation>) {
         let mut current = self.current.borrow_mut();
         present(
             &self.list,
             &self.state,
             &mut current,
-            data.into_iter().next().map(|item| (item.id, item.data)),
+            data.into_iter().map(|item| (item.id, item.data)).collect(),
         );
     }
     pub(in crate::ui::dashboard) fn clear(&self) {
@@ -93,8 +87,8 @@ impl SyncOperationsGroup {
     pub(in crate::ui::dashboard) fn contains_item(&self, name: &str) -> bool {
         self.current
             .borrow()
-            .as_ref()
-            .is_some_and(|(_, row)| row.item_text() == name)
+            .values()
+            .any(|row| row.item_text() == name)
     }
 }
 

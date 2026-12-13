@@ -28,7 +28,7 @@ impl RecentActivityEntry {
 }
 
 enum Row {
-    Operation(operations_adapter::OperationId, SyncOperationRow),
+    Operation(operations_adapter::OperationId, Box<SyncOperationRow>),
     Activity(RecentActivityEntry, adw::ActionRow),
 }
 
@@ -105,8 +105,8 @@ impl RecentActivityList {
             operations.len() + activities.map_or(0, <[RecentActivityEntry]>::len),
         );
         for operation in operations {
-            let row =
-                take_operation(&mut previous, &operation.id).unwrap_or_else(SyncOperationRow::new);
+            let row = take_operation(&mut previous, &operation.id)
+                .unwrap_or_else(|| Box::new(SyncOperationRow::new()));
             row.update(&operation.data);
             current.push(Row::Operation(operation.id.clone(), row));
         }
@@ -119,6 +119,9 @@ impl RecentActivityList {
             }
             current.push(Row::Activity(activity.clone(), row));
         }
+        for row in previous {
+            self.list.remove(row.widget());
+        }
         for (index, row) in current.iter().enumerate() {
             let widget = row.widget();
             if widget.index() != index as i32 || widget.parent().is_none() {
@@ -127,9 +130,6 @@ impl RecentActivityList {
                 }
                 self.list.insert(widget, index as i32);
             }
-        }
-        for row in previous {
-            self.list.remove(row.widget());
         }
         let empty = current.is_empty();
         *rows = current;
@@ -149,7 +149,7 @@ impl RecentActivityList {
 fn take_operation(
     rows: &mut Vec<Row>,
     id: &operations_adapter::OperationId,
-) -> Option<SyncOperationRow> {
+) -> Option<Box<SyncOperationRow>> {
     let position = rows
         .iter()
         .position(|row| matches!(row, Row::Operation(other, _) if other == id))?;
@@ -173,6 +173,7 @@ fn activity_row(activity: &RecentActivityEntry, now_ms: i64) -> adw::ActionRow {
     use RecentActivityKind::*;
     let (icon, color) = match activity.activity.kind {
         Upload => ("go-up-symbolic", "accent"),
+        Materialize => ("folder-download-symbolic", "success"),
         Download => ("go-down-symbolic", "success"),
         Update => ("view-refresh-symbolic", "accent"),
         Rename => ("document-edit-symbolic", "accent"),
@@ -202,6 +203,7 @@ fn activity_row(activity: &RecentActivityEntry, now_ms: i64) -> adw::ActionRow {
 fn activity_row_subtitle(activity: &RecentActivityEntry, now_ms: i64) -> String {
     let action = gettext(match activity.activity.kind {
         RecentActivityKind::Upload => "Uploaded",
+        RecentActivityKind::Materialize => "Downloaded at your request",
         RecentActivityKind::Download => "Downloaded",
         RecentActivityKind::Update => "Updated",
         RecentActivityKind::Rename => "Renamed automatically",

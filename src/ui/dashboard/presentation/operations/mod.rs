@@ -36,6 +36,10 @@ fn is_operation(kind: ActionKind) -> bool {
         kind,
         ActionKind::Download
             | ActionKind::Upload
+            | ActionKind::Materialize
+            | ActionKind::Verify
+            | ActionKind::CheckLocal
+            | ActionKind::CheckRemote
             | ActionKind::Rename
             | ActionKind::Move
             | ActionKind::Trash
@@ -46,8 +50,12 @@ fn is_operation(kind: ActionKind) -> bool {
 
 fn icon(kind: ActionKind) -> &'static str {
     match kind {
-        ActionKind::Download => "folder-download-symbolic",
-        ActionKind::Upload => "document-send-symbolic",
+        ActionKind::Download => "go-down-symbolic",
+        ActionKind::Upload => "go-up-symbolic",
+        ActionKind::Materialize => "folder-download-symbolic",
+        ActionKind::Verify | ActionKind::CheckLocal | ActionKind::CheckRemote => {
+            "system-search-symbolic"
+        }
         ActionKind::Rename => "document-edit-symbolic",
         ActionKind::Move => "folder-symbolic",
         ActionKind::Trash => "user-trash-symbolic",
@@ -76,7 +84,7 @@ fn transfer_quantity(kind: ActionKind, progress: &Progress) -> Option<Quantity> 
         .into_iter()
         .chain(progress.quantities.iter().copied())
         .filter(|q| match kind {
-            ActionKind::Download => q.unit == Unit::BytesReceived,
+            ActionKind::Download | ActionKind::Materialize => q.unit == Unit::BytesReceived,
             ActionKind::Upload => matches!(
                 q.unit,
                 Unit::BytesSubmitted | Unit::BytesSubmittedThisAttempt
@@ -95,18 +103,16 @@ fn fraction(q: Quantity) -> Option<f64> {
         .map(|total| q.processed as f64 / total as f64)
 }
 
-fn relevant(
-    kind: ActionKind,
-    state: ActivityState,
-    steps: impl Iterator<Item = (StepKind, ActivityState)>,
-) -> bool {
-    is_operation(kind)
-        && !matches!(state, ActivityState::Finished(_))
-        && (state == ActivityState::Running
-            || steps.into_iter().any(|(kind, state)| {
-                state == ActivityState::Running
-                    || (kind == StepKind::Transfer && !matches!(state, ActivityState::Finished(_)))
-            }))
+fn relevant(kind: ActionKind, state: ActivityState) -> bool {
+    if !is_operation(kind) {
+        return false;
+    }
+    match state {
+        ActivityState::Running => true,
+        ActivityState::Waiting(WaitReason::Queue | WaitReason::NextObservation)
+        | ActivityState::Finished(_) => false,
+        ActivityState::Waiting(_) => true,
+    }
 }
 
 fn description(kind: ActionKind, account_name: Option<&str>) -> String {
@@ -142,7 +148,12 @@ fn from_action(action: &Action, account_name: Option<&str>) -> Operation {
     let transfer = action
         .steps
         .iter()
-        .filter(|_| matches!(action.kind, ActionKind::Download | ActionKind::Upload))
+        .filter(|_| {
+            matches!(
+                action.kind,
+                ActionKind::Download | ActionKind::Materialize | ActionKind::Upload
+            )
+        })
         .find(|step| {
             step.kind == StepKind::Transfer && !matches!(step.state, ActivityState::Finished(_))
         });
@@ -152,7 +163,7 @@ fn from_action(action: &Action, account_name: Option<&str>) -> Operation {
             .iter()
             .find(|step| !matches!(step.state, ActivityState::Finished(_)))
     });
-    let (fraction, measurement, speed) = transfer_measurement(
+    let (transfer_fraction, transfer_amount, speed) = transfer_measurement(
         action.kind,
         transfer.map(|step| (&step.progress, step.state, step.bytes_per_second)),
         action
@@ -160,6 +171,18 @@ fn from_action(action: &Action, account_name: Option<&str>) -> Operation {
             .as_ref()
             .map(|last| &last.step.progress),
     );
+    let (fraction, measurement) = match action.kind {
+        ActionKind::Verify | ActionKind::CheckLocal | ActionKind::CheckRemote => {
+            let measured = current
+                .and_then(|step| step.progress.primary)
+                .or(action.progress.primary);
+            (
+                measured.and_then(fraction),
+                measured.map(quantity).unwrap_or_default(),
+            )
+        }
+        _ => (transfer_fraction, transfer_amount),
+    };
     let item = name(action.item.as_ref());
     let percent = fraction
         .map(|value| {
@@ -198,20 +221,21 @@ pub(in crate::ui::dashboard) fn account(
         return Vec::new();
     };
     let mut seen = HashSet::new();
-    root.featured
+    let mut actions: Vec<_> = root
+        .featured
         .iter()
         .chain(root.actions.iter())
         .filter(|action| {
             action.account == view.account
                 && action.root == root.root
                 && action.session == root.session
-                && relevant(
-                    action.kind,
-                    action.state,
-                    action.steps.iter().map(|step| (step.kind, step.state)),
-                )
+                && relevant(action.kind, action.state)
                 && seen.insert(action.id)
         })
+        .collect();
+    actions.sort_by_key(|action| (action.started, action.id));
+    actions
+        .into_iter()
         .map(|action| from_action(action, account_name))
         .collect()
 }

@@ -6,6 +6,7 @@ pub(super) fn action(value: ActionKind) -> String {
         ActionKind::CheckLocal => "Checking local changes",
         ActionKind::CheckRemote => "Checking Drive changes",
         ActionKind::Analyze => "Analyzing changes",
+        ActionKind::Materialize => "Downloading at your request",
         ActionKind::Download => "Downloading file",
         ActionKind::Upload => "Uploading file",
         ActionKind::CreateFolder => "Creating folder",

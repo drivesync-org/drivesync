@@ -102,7 +102,9 @@ impl Input<'_> {
             n.direction = operation(dispatch.action).1;
             n.step.item = Some(dispatch.item.clone());
             n.item_kind = dispatch.kind.or(match purpose {
-                ActionKind::Upload | ActionKind::Download => Some(FileKind::Regular),
+                ActionKind::Upload | ActionKind::Download | ActionKind::Materialize => {
+                    Some(FileKind::Regular)
+                }
                 ActionKind::CreateFolder => Some(FileKind::Directory),
                 _ => None,
             });
@@ -524,7 +526,8 @@ pub(super) fn rank(a: &Action) -> u8 {
     use ActionKind::*;
     let waiting = matches!(a.state, ActivityState::Waiting(_));
     match a.kind {
-        Upload | Download | CreateFolder | Move | Rename | Trash | ProjectShortcut => 0,
+        Upload | Download | Materialize | CreateFolder | Move | Rename | Trash
+        | ProjectShortcut => 0,
         Recover | RecordConflict => 1,
         _ if waiting => 5,
         CheckLocal | CheckRemote | Analyze | Verify => 2,

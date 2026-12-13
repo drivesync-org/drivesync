@@ -21,7 +21,7 @@ FIXTURES = (
     "rows_preserve_literal_names_and_clear_when_the_account_changes",
     "activities_rows_remain_allocated_across_states",
     "row_preserves_identity_and_only_animates_when_mapped",
-    "only_the_first_operation_is_presented_and_empty_state_is_explicit",
+    "concurrent_rows_keep_identity_and_order",
     "sync_health_card_visual_fixture",
     "activity_sidebar_toggle_and_preference",
     "home_and_account_navigation",

@@ -2086,3 +2086,9 @@ msgstr "As cópias são diferentes"
 
 msgid "No connected accounts"
 msgstr "Nenhuma conta conectada"
+
+msgid "Downloading at your request"
+msgstr "Baixando a seu pedido"
+
+msgid "Downloaded at your request"
+msgstr "Baixado a seu pedido"
