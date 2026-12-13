@@ -165,10 +165,7 @@ fn public_dashboard_two_profiles() {
             page.operations.widget.next_sibling().unwrap(),
             page.activities.widget
         );
-        assert_eq!(
-            page.activities.widget.next_sibling().unwrap(),
-            page.inline_history.widget
-        );
+        assert!(page.activities.widget.next_sibling().is_none());
         for _ in 0..32 {
             for account in &accounts {
                 page.select(&context, &navigation, Some(account));

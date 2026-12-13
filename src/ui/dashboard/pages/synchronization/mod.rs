@@ -34,7 +34,6 @@ pub(in crate::ui::dashboard) struct SynchronizationView {
     pub(in crate::ui::dashboard) problem_indicator: gtk::Button,
     operations: SyncOperationsGroup,
     problems: adw::PreferencesGroup,
-    inline_history: crate::ui::dashboard::components::recent_activity::RecentActivityList,
     health: SyncStatusCard,
     folder_shortcuts: FolderShortcuts,
     activities: SyncActivitiesGroup,
@@ -89,8 +88,6 @@ impl SynchronizationView {
             .bind_property("visible", &problems, "visible")
             .sync_create()
             .build();
-        let inline_history =
-            crate::ui::dashboard::components::recent_activity::RecentActivityList::new();
         let folder_shortcuts = FolderShortcuts::new();
         let activities = SyncActivitiesGroup::new();
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 24);
@@ -99,14 +96,12 @@ impl SynchronizationView {
         widget.append(&folder_shortcuts.widget);
         widget.append(&operations.widget);
         widget.append(&activities.widget);
-        widget.append(&inline_history.widget);
         widget.set_visible(false);
         Self {
             widget,
             problem_indicator,
             operations,
             problems,
-            inline_history,
             health,
             folder_shortcuts,
             activities,
@@ -144,7 +139,6 @@ impl SynchronizationView {
         self.history_task.abort();
         self.global_task.abort();
         self.history.clear();
-        self.inline_history.clear();
         self.task.abort();
         self.detail.abort();
         if let Some(id) = self.handler.take() {
@@ -169,23 +163,18 @@ impl SynchronizationView {
         self.global.set(false);
         let Some(engine) = context.engine.borrow().clone() else {
             self.history.unavailable();
-            self.inline_history.unavailable();
             self.widget.set_visible(false);
             return;
         };
         let Some(mut cursor) = engine.subscribe_account_synchronization_view(&account.id) else {
             self.history.unavailable();
-            self.inline_history.unavailable();
             self.widget.set_visible(false);
             return;
         };
         self.history.loading();
-        self.inline_history.loading();
         let generation = self.generation.get();
         let history = self.history.clone();
         let task_history = self.history.clone();
-        let inline_history = self.inline_history.clone();
-        let refresh_inline_history = self.inline_history.clone();
         let visible = self.history_visible.clone();
         let history_visible = visible.clone();
         let task_visible = visible.clone();
@@ -200,25 +189,11 @@ impl SynchronizationView {
         self.history_task
             .set(gtk::glib::spawn_future_local(async move {
                 let mut rendered = None;
-                let mut inline_rendered = None;
                 loop {
                     if generation != generations.get() || weak.upgrade().is_none() {
                         break;
                     }
                     let now = gtk::glib::real_time() / 1000;
-                    let inline_state = (
-                        history_cache.borrow().clone(),
-                        now / 60_000,
-                        history_failed.get(),
-                    );
-                    if inline_rendered.as_ref() != Some(&inline_state) {
-                        if inline_state.2 {
-                            inline_history.show(None, &[], now);
-                        } else if let Some(entries) = inline_state.0.as_deref() {
-                            inline_history.show(Some(entries), &[], now);
-                        }
-                        inline_rendered = Some(inline_state);
-                    }
                     if history_visible.get() {
                         let state = (
                             history_cache.borrow().clone(),
@@ -326,7 +301,6 @@ impl SynchronizationView {
                     } else {
                         let now = gtk::glib::real_time() / 1000;
                         task_history.show(None, &active.borrow(), now);
-                        refresh_inline_history.show(None, &[], now);
                     }
                 }
                 let Some(next) = cursor.changed().await else {
@@ -335,7 +309,6 @@ impl SynchronizationView {
                     operations.clear();
                     active.borrow_mut().clear();
                     task_history.unavailable();
-                    refresh_inline_history.unavailable();
                     if widget.upgrade().is_some() {
                         health.update(drivesync_engine::sync_view::Summary::Unavailable, false);
                         activities.update(&Default::default());
