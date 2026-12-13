@@ -3,10 +3,7 @@ mod components;
 mod resolver;
 use adw::{gtk, prelude::*};
 use drivesync_engine::{
-    conflicts::{
-        ConflictChoice, ConflictError, ConflictResolutionStatus, ConflictVersion,
-        ResolveConflictRequest,
-    },
+    conflicts::{ConflictChoice, ConflictError, ConflictResolutionStatus, ResolveConflictRequest},
     Account, Engine,
 };
 use gettextrs::gettext;
@@ -240,8 +237,8 @@ pub(in crate::ui::dashboard) fn populate(
                         name: path.clone(),
                         account: account_label.clone(),
                         differences: reason.clone(),
-                        local: version_text(&conflict.local),
-                        remote: version_text(&conflict.remote),
+                        local: conflict.local.clone(),
+                        remote: conflict.remote.clone(),
                     });
                     resolver.local.set_widget_name("conflict-keep-local");
                     resolver.remote.set_widget_name("conflict-keep-remote");
@@ -306,31 +303,6 @@ pub(in crate::ui::dashboard) fn populate(
     });
 }
 
-fn version_text(version: &ConflictVersion) -> String {
-    let mut facts = vec![match version.size {
-        Some(size) => format!("{}: {}", gettext("Size"), gtk::glib::format_size(size)),
-        None => gettext("Size unavailable"),
-    }];
-    if let Some(number) = version.provider_version {
-        facts.push(gettext("Version {version}").replace("{version}", &number.to_string()));
-    }
-    if let Some(value) = &version.checksum {
-        facts.push(format!("{} {}", value.algorithm, value.value));
-    }
-    if let Some(instant) = version.modified_at {
-        if let Ok(date) = gtk::glib::DateTime::from_unix_utc(instant.unix_millis.div_euclid(1000))
-            .and_then(|date| date.to_local())
-            .and_then(|date| date.format("%x %X"))
-        {
-            facts.push(format!("{}: {}", gettext("Last modified"), date));
-        }
-    }
-    if version.modified_at.is_none() {
-        facts.push(gettext("Modification time unavailable"));
-    }
-    facts.join("\n")
-}
-
 async fn apply_choice(
     engine: Engine,
     request: ResolveConflictRequest,
@@ -392,6 +364,12 @@ pub(in crate::ui::dashboard) fn screenshot_conflicts(
     parent: &gtk::Window,
     capture: &crate::screenshots::Capture,
 ) {
+    let version = |size, unix_millis| drivesync_engine::conflicts::ConflictVersion {
+        size: Some(size),
+        modified_at: Some(drivesync_engine::models::DateTime { unix_millis }),
+        checksum: None,
+        provider_version: None,
+    };
     let view = ConflictResolver::new();
     view.window.set_transient_for(Some(parent));
     view.set_conflict(ConflictView {
@@ -400,18 +378,11 @@ pub(in crate::ui::dashboard) fn screenshot_conflicts(
         name: crate::screenshots::fictional("Project proposal.odt", "Proposta do projeto.odt")
             .into(),
         account: "alex.design@example.com".into(),
-        local: crate::screenshots::fictional(
-            "Modified today at 10:42 · 128 KB",
-            "Modificado hoje às 10:42 · 128 KB",
-        )
-        .into(),
-        remote: crate::screenshots::fictional(
-            "Modified today at 11:05 · 136 KB",
-            "Modificado hoje às 11:05 · 136 KB",
-        )
-        .into(),
+        local: version(128_000, 1_765_190_520_000),
+        remote: version(136_000, 1_765_191_900_000),
         differences: gettext("The copies have different content."),
     });
+    view.local.set_active(true);
     capture.dialog(parent, &view.window, "06-conflict-resolution");
     view.window.destroy();
 }

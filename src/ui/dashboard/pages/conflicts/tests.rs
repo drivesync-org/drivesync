@@ -103,11 +103,6 @@ fn real_conflict_button_submits_reviewed_choice_and_preserves_both_versions() {
                     .downcast::<gtk::Button>()
                     .unwrap()
                     .emit_clicked();
-                gtk::Window::list_toplevels()
-                    .into_iter()
-                    .find_map(|window| window.downcast::<adw::MessageDialog>().ok())
-                    .unwrap()
-                    .response("replace");
                 clicked = true;
                 break;
             }

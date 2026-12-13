@@ -1,22 +1,16 @@
 use super::components;
 use adw::{gtk, prelude::*};
+use drivesync_engine::conflicts::ConflictVersion;
 use gettextrs::gettext;
 use std::{cell::RefCell, rc::Rc};
-fn label() -> gtk::Label {
-    gtk::Label::builder()
-        .wrap(true)
-        .xalign(0.0)
-        .selectable(false)
-        .build()
-}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::ui::dashboard) struct ConflictView {
     pub(in crate::ui::dashboard) id: String,
     pub(in crate::ui::dashboard) revision: u64,
     pub(in crate::ui::dashboard) name: String,
     pub(in crate::ui::dashboard) account: String,
-    pub(in crate::ui::dashboard) local: String,
-    pub(in crate::ui::dashboard) remote: String,
+    pub(in crate::ui::dashboard) local: ConflictVersion,
+    pub(in crate::ui::dashboard) remote: ConflictVersion,
     pub(in crate::ui::dashboard) differences: String,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,16 +42,18 @@ pub(in crate::ui::dashboard) struct ConflictResolver {
     pub(in crate::ui::dashboard) window: gtk::Window,
     text: gtk::Label,
     icon: gtk::Image,
-    details: gtk::Label,
-    local_metadata: gtk::Label,
-    remote_metadata: gtk::Label,
+    path: gtk::Label,
+    account: gtk::Label,
+    reason: gtk::Label,
+    local_metadata: components::VersionMetadata,
+    remote_metadata: components::VersionMetadata,
     result: gtk::Label,
     feedback: gtk::Label,
     pub(in crate::ui::dashboard) local: gtk::CheckButton,
     pub(in crate::ui::dashboard) remote: gtk::CheckButton,
     pub(in crate::ui::dashboard) confirm: gtk::Button,
     pub(in crate::ui::dashboard) later: gtk::Button,
-    conflict: Rc<RefCell<Option<ConflictView>>>,
+    conflict: Rc<RefCell<Option<(String, u64)>>>,
     state: Rc<RefCell<ConflictResolverState>>,
     choice: Rc<RefCell<Option<ConflictChoice>>>,
     callback: ChoiceCallback,
@@ -76,20 +72,31 @@ impl ConflictResolver {
         body.set_margin_bottom(24);
         body.set_margin_start(24);
         body.set_margin_end(24);
-        let header = gtk::Box::new(gtk::Orientation::Horizontal, 24);
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 16);
         let icon = gtk::Image::from_icon_name("text-x-generic-symbolic");
-        icon.set_pixel_size(96);
-        let titles = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        icon.set_pixel_size(48);
+        icon.set_valign(gtk::Align::Start);
+        let titles = gtk::Box::new(gtk::Orientation::Vertical, 4);
         let text = components::text("");
-        text.add_css_class("title-1");
-        let details = components::text("");
-        details.add_css_class("dim-label");
-        titles.append(&text);
-        titles.append(&details);
+        text.add_css_class("title-2");
+        text.set_selectable(true);
+        let path = components::text("");
+        path.set_selectable(true);
+        path.add_css_class("dim-label");
+        let filename_attributes = gtk::pango::AttrList::new();
+        filename_attributes.insert(gtk::pango::AttrInt::new_insert_hyphens(false));
+        text.set_attributes(Some(&filename_attributes));
+        path.set_attributes(Some(&filename_attributes));
+        let account = components::text("");
+        account.add_css_class("dim-label");
+        for label in [&text, &path, &account] {
+            titles.append(label);
+        }
         header.append(&icon);
         header.append(&titles);
         body.append(&header);
-        body.append(&components::notice());
+        let (notice, reason) = components::notice();
+        body.append(&notice);
         let comparison = gtk::FlowBox::builder()
             .selection_mode(gtk::SelectionMode::None)
             .min_children_per_line(1)
@@ -110,19 +117,17 @@ impl ConflictResolver {
         let options = adw::PreferencesGroup::builder()
             .title(gettext("How would you like to resolve this conflict?"))
             .build();
-        let (both_row, both) = components::option(&gettext("Keep both versions"), &gettext("Synchronizing both versions as separate files is not available yet. Recovery copies are preserved with either choice below."), None);
-        both_row.set_sensitive(false);
         let (local_row, local) = components::option(
             &gettext("Keep the version on this computer"),
-            &gettext("Replace the Google Drive version after preserving recovery copies."),
-            Some(&both),
+            &gettext("Updates the copy on Google Drive."),
+            None,
         );
         let (remote_row, remote) = components::option(
             &gettext("Keep the Google Drive version"),
-            &gettext("Replace the version on this computer after preserving recovery copies."),
+            &gettext("Updates the copy on this computer."),
             Some(&local),
         );
-        for row in [&both_row, &local_row, &remote_row] {
+        for row in [&local_row, &remote_row] {
             options.add(row);
         }
         body.append(&options);
@@ -131,9 +136,19 @@ impl ConflictResolver {
         preview_body.append(&components::heading(&gettext("Expected result")));
         let result = components::text(&gettext("Select a version to see the expected result."));
         preview_body.append(&result);
-        body.append(&preview);
-        let feedback = label();
-        body.append(&feedback);
+        let feedback = components::text("");
+        preview_body.append(&feedback);
+        let footer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        preview.set_margin_start(24);
+        preview.set_margin_end(24);
+        preview.set_margin_top(8);
+        preview.set_margin_bottom(8);
+        footer.append(
+            &adw::Clamp::builder()
+                .maximum_size(1080)
+                .child(&preview)
+                .build(),
+        );
         let clamp = adw::Clamp::builder()
             .maximum_size(1080)
             .child(&body)
@@ -147,18 +162,22 @@ impl ConflictResolver {
         let actions = gtk::ActionBar::new();
         let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         let confirm = gtk::Button::with_label(&gettext("Resolve conflict"));
-        confirm.add_css_class("suggested-action");
+        confirm.add_css_class("destructive-action");
         let later = gtk::Button::with_label(&gettext("Cancel"));
         buttons.append(&later);
         buttons.append(&confirm);
         actions.pack_end(&buttons);
-        toolbar.add_bottom_bar(&actions);
+        footer.append(&actions);
+        toolbar.add_bottom_bar(&footer);
         window.set_child(Some(&toolbar));
+        gtk::prelude::GtkWindowExt::set_focus(&window, Some(&later));
         let value = Self {
             window,
             text,
             icon,
-            details,
+            path,
+            account,
+            reason,
             local_metadata,
             remote_metadata,
             result,
@@ -179,26 +198,33 @@ impl ConflictResolver {
             let state = value.state.clone();
             let selected = value.choice.clone();
             let confirm = value.confirm.downgrade();
-            let feedback = value.feedback.downgrade();
             let result = value.result.downgrade();
             button.connect_toggled(move |button| {
-                if button.is_active() && matches!(*state.borrow(), ConflictResolverState::Reviewing | ConflictResolverState::Confirming) {
+                if button.is_active()
+                    && matches!(
+                        *state.borrow(),
+                        ConflictResolverState::Reviewing | ConflictResolverState::Confirming
+                    )
+                {
                     *selected.borrow_mut() = Some(choice);
                     *state.borrow_mut() = ConflictResolverState::Confirming;
                     if let Some(result) = result.upgrade() {
                         result.set_label(&gettext(match choice {
-                            ConflictChoice::KeepLocal => "The version on this computer will be synchronized to Google Drive. Original contents will be preserved in recovery copies before replacement.",
-                            ConflictChoice::KeepRemote => "The Google Drive version will be synchronized to this computer. Original contents will be preserved in recovery copies before replacement.",
+                            ConflictChoice::KeepLocal => {
+                                "The copy on this computer will replace the copy on Google Drive."
+                            }
+                            ConflictChoice::KeepRemote => {
+                                "The copy on Google Drive will replace the copy on this computer."
+                            }
                         }));
                         result.add_css_class("warning");
                     }
                     if let Some(confirm) = confirm.upgrade() {
+                        confirm.set_label(&gettext(match choice {
+                            ConflictChoice::KeepLocal => "Replace Google Drive copy",
+                            ConflictChoice::KeepRemote => "Replace copy on this computer",
+                        }));
                         confirm.set_sensitive(true);
-                    }
-                    if let Some(feedback) = feedback.upgrade() {
-                        feedback.set_label(&ConflictResolver::state_text(
-                            ConflictResolverState::Confirming,
-                        ));
                     }
                 }
             });
@@ -216,64 +242,32 @@ impl ConflictResolver {
                 if *state.borrow() != ConflictResolverState::Confirming {
                     return;
                 }
-                let (Some(snapshot), Some(choice)) =
+                let (Some((id, revision)), Some(choice)) =
                     (conflict.borrow().clone(), *selected.borrow())
                 else {
                     return;
                 };
-                let parent = confirm.root().and_downcast::<gtk::Window>();
-                let dialog = adw::MessageDialog::new(parent.as_ref(), Some(&gettext("Replace the other version?")), Some(&gettext("The selected version will replace the other copy during synchronization. Original contents will be preserved in recovery copies.")));
-                dialog.set_widget_name("conflict-replace-confirmation");
-                dialog.add_responses(&[("cancel", &gettext("Cancel")), ("replace", &gettext("Replace"))]);
-                dialog.set_default_response(Some("cancel"));
-                dialog.set_close_response("cancel");
-                dialog.set_response_appearance("replace", adw::ResponseAppearance::Destructive);
-                let state = state.clone();
-                let selected = selected.clone();
-                let current = snapshot;
-                let conflict = conflict.clone();
-                let current_revision = current.revision;
-                let current_id = current.id.clone();
-                let callback = callback.clone();
-                let local = local.clone();
-                let remote = remote.clone();
-                let feedback = feedback.clone();
-                let later = later.clone();
-                let confirm = confirm.downgrade();
-                dialog.connect_response(None, move |_, response| {
-                    let stale = conflict.borrow().as_ref().is_none_or(|value| {
-                        value.id != current_id || value.revision != current_revision
+                *state.borrow_mut() = ConflictResolverState::Submitting;
+                confirm.set_sensitive(false);
+                if let Some(later) = later.upgrade() {
+                    later.set_sensitive(false);
+                }
+                for button in [local.upgrade(), remote.upgrade()].into_iter().flatten() {
+                    button.set_sensitive(false);
+                }
+                if let Some(feedback) = feedback.upgrade() {
+                    feedback.set_label(&ConflictResolver::state_text(
+                        ConflictResolverState::Submitting,
+                    ));
+                    feedback.set_visible(true);
+                }
+                if let Some(callback) = callback.borrow().as_ref() {
+                    callback(ConflictChoiceRequest {
+                        id,
+                        revision,
+                        choice,
                     });
-                    if stale || response != "replace"
-                        || *state.borrow() != ConflictResolverState::Confirming
-                        || *selected.borrow() != Some(choice)
-                    {
-                        return;
-                    }
-                    *state.borrow_mut() = ConflictResolverState::Submitting;
-                    if let Some(confirm) = confirm.upgrade() {
-                        confirm.set_sensitive(false);
-                    }
-                    if let Some(later) = later.upgrade() {
-                        later.set_sensitive(false);
-                    }
-                    for button in [local.upgrade(), remote.upgrade()].into_iter().flatten() {
-                        button.set_sensitive(false);
-                    }
-                    if let Some(feedback) = feedback.upgrade() {
-                        feedback.set_label(&ConflictResolver::state_text(
-                            ConflictResolverState::Submitting,
-                        ));
-                    }
-                    if let Some(callback) = callback.borrow().as_ref() {
-                        callback(ConflictChoiceRequest {
-                            id: current_id.clone(),
-                            revision: current_revision,
-                            choice,
-                        });
-                    }
-                });
-                dialog.present();
+                }
             }
         });
         value.set_state(ConflictResolverState::Loading);
@@ -289,20 +283,22 @@ impl ConflictResolver {
         let (content_type, _) = gtk::gio::content_type_guess(Some(path), None);
         self.icon
             .set_from_gicon(&gtk::gio::content_type_get_icon(&content_type));
-        self.details.set_label(&format!(
-            "{}\n{}\n{}",
-            conflict.differences, conflict.name, conflict.account
-        ));
-        self.local_metadata
-            .set_label(&format!("{}\n{}", name, conflict.local));
-        self.remote_metadata
-            .set_label(&format!("{}\n{}", name, conflict.remote));
+        let directory = path.parent().unwrap_or_else(|| std::path::Path::new(""));
+        self.path.set_label(&directory.to_string_lossy());
+        self.path.set_visible(!directory.as_os_str().is_empty());
+        self.text.set_tooltip_text(Some(&conflict.name));
+        self.path.set_tooltip_text(Some(&conflict.name));
+        self.account.set_label(&conflict.account);
+        self.reason.set_label(&conflict.differences);
+        self.local_metadata.set(&conflict.local, &conflict.remote);
+        self.remote_metadata.set(&conflict.remote, &conflict.local);
         self.local.set_active(false);
         self.remote.set_active(false);
         self.result
             .set_label(&gettext("Select a version to see the expected result."));
         self.result.remove_css_class("warning");
-        *self.conflict.borrow_mut() = Some(conflict);
+        self.confirm.set_label(&gettext("Resolve conflict"));
+        *self.conflict.borrow_mut() = Some((conflict.id, conflict.revision));
         self.choice.borrow_mut().take();
         self.set_state(ConflictResolverState::Reviewing);
     }
@@ -333,6 +329,10 @@ impl ConflictResolver {
         self.confirm
             .set_sensitive(state == ConflictResolverState::Confirming);
         self.feedback.set_label(&Self::state_text(state));
+        self.feedback.set_visible(!matches!(
+            state,
+            ConflictResolverState::Reviewing | ConflictResolverState::Confirming
+        ));
     }
     pub(in crate::ui::dashboard) fn state_text(state: ConflictResolverState) -> String {
         gettext(match state {
@@ -382,13 +382,24 @@ mod tests {
     fn conflict_choice_requires_confirmation_for_each_revision() {
         adw::init().unwrap();
         let dialog = ConflictResolver::new();
+        let version = |size, modified_at: Option<i64>| ConflictVersion {
+            size,
+            modified_at: modified_at
+                .map(|unix_millis| drivesync_engine::models::Timestamp { unix_millis }),
+            checksum: None,
+            provider_version: None,
+        };
         dialog.set_conflict(ConflictView {
             id: "conflict-1".into(),
             revision: 7,
-            name: "Relatório".into(),
+            name: format!(
+                "Projetos/{}/{}.pdf",
+                "CaminhoExtenso".repeat(10),
+                "Relatório".repeat(12)
+            ),
             account: "test@example.com".into(),
-            local: "Metadados indisponíveis".into(),
-            remote: "Metadados indisponíveis".into(),
+            local: version(Some(128_000), Some(1_765_190_520_000)),
+            remote: version(Some(136_000), Some(1_765_191_900_000)),
             differences: "Conteúdo".into(),
         });
         let choices = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -396,36 +407,36 @@ mod tests {
             let choices = choices.clone();
             move |request| {
                 assert_eq!(request.revision, 7);
+                assert_eq!(request.choice, ConflictChoice::KeepLocal);
                 choices.set(choices.get() + 1);
             }
         });
         dialog.window.present();
+        assert!(!dialog.confirm.is_sensitive());
+        assert!(dialog.path.is_visible());
+        assert!(dialog.local_metadata.size.has_css_class("accent"));
+        assert!(dialog.remote_metadata.modified.has_css_class("accent"));
         dialog.remote.set_active(true);
+        let remote_result = dialog.result.label();
+        let remote_action = dialog.confirm.label();
         dialog.local.set_active(true);
         assert!(!dialog.remote.is_active());
         assert!(dialog.result.has_css_class("warning"));
-        dialog.confirm.emit_clicked();
-        let cancelled = gtk::Window::list_toplevels()
-            .into_iter()
-            .find_map(|window| window.downcast::<adw::MessageDialog>().ok())
-            .unwrap();
-        cancelled.response("cancel");
-        assert_eq!(
-            choices.get(),
-            0,
-            "cancelling confirmation must not submit a choice"
-        );
-        assert!(dialog.confirm.is_sensitive());
+        assert_ne!(dialog.result.label(), remote_result);
+        assert_ne!(dialog.confirm.label(), remote_action);
+        assert_eq!(choices.get(), 0, "selecting a version must not submit it");
         dialog.window.set_default_size(640, 760);
         gtk::glib::MainContext::default().block_on(gtk::glib::timeout_future(
             std::time::Duration::from_millis(200),
         ));
         let local_card = dialog
             .local_metadata
+            .size
             .ancestor(gtk::FlowBoxChild::static_type())
             .unwrap();
         let remote_card = dialog
             .remote_metadata
+            .size
             .ancestor(gtk::FlowBoxChild::static_type())
             .unwrap();
         assert!(
@@ -467,11 +478,6 @@ mod tests {
         dialog.local.set_active(true);
         assert_eq!(dialog.state(), ConflictResolverState::Confirming);
         dialog.confirm.emit_clicked();
-        let confirmation = gtk::Window::list_toplevels()
-            .into_iter()
-            .find_map(|window| window.downcast::<adw::MessageDialog>().ok())
-            .unwrap();
-        confirmation.response("replace");
         dialog.confirm.emit_clicked();
         assert_eq!(choices.get(), 1);
         assert_eq!(dialog.state(), ConflictResolverState::Submitting);
@@ -481,10 +487,16 @@ mod tests {
             revision: 8,
             name: "Relatório".into(),
             account: "test@example.com".into(),
-            local: "Versão atualizada".into(),
-            remote: "Sem metadados".into(),
+            local: version(Some(128_000), None),
+            remote: version(Some(128_000), Some(1_765_191_900_000)),
             differences: "Conteúdo".into(),
         });
+        assert!(!dialog.local_metadata.size.has_css_class("accent"));
+        assert!(!dialog.remote_metadata.modified.has_css_class("accent"));
+        assert_eq!(
+            dialog.local_metadata.modified.label(),
+            gettext("Unavailable")
+        );
         dialog.confirm.emit_clicked();
         assert_eq!(
             choices.get(),

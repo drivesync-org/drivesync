@@ -91,12 +91,11 @@ msgstr "Tentar novamente"
 msgid "Available after starting sign-in"
 msgstr "Disponível após iniciar a autenticação"
 
+#: src/ui/dashboard/pages/conflicts/resolver.rs:152
+#: src/ui/dashboard/pages/conflicts/resolver.rs:301
 #: src/ui/components/confirmation.rs:16
 #: src/ui/components/connection/dialog.rs:162
 #: src/ui/components/remote_folder_picker/dialog.rs:110
-#: src/ui/dashboard/pages/conflicts/resolver.rs:151
-#: src/ui/dashboard/pages/conflicts/resolver.rs:227
-#: src/ui/dashboard/pages/conflicts/resolver.rs:324
 #: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:127
 #: src/ui/preferences/configuration/folders.rs:43 src/ui/setup/dialog.rs:117
 #: src/ui/setup/tests.rs:234 src/ui/setup/tests.rs:262
@@ -260,7 +259,7 @@ msgstr "Escolha onde seus arquivos serão armazenados neste computador."
 msgid "Remote folder"
 msgstr "Pasta remota"
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:102
+#: src/ui/dashboard/pages/conflicts/resolver.rs:105
 #: src/ui/setup/components/folder_choice.rs:15
 msgid "On this computer"
 msgstr "Neste computador"
@@ -414,9 +413,9 @@ msgstr "Atualizar"
 msgid "Forward"
 msgstr "Avançar"
 
+#: src/ui/dashboard/pages/conflicts/resolver.rs:303
 #: src/services/background/portal.rs:100
 #: src/ui/components/remote_folder_picker/dialog.rs:62
-#: src/ui/dashboard/pages/conflicts/resolver.rs:326
 msgid "Close"
 msgstr "Fechar"
 
@@ -552,7 +551,7 @@ msgstr "Criando pasta"
 msgid "Verifying changes"
 msgstr "Verificando alterações"
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:350
+#: src/ui/dashboard/pages/conflicts/resolver.rs:331
 msgid "Operation failed"
 msgstr "A operação falhou"
 
@@ -561,22 +560,14 @@ msgstr "A operação falhou"
 msgid "Transferring file"
 msgstr "Transferindo arquivo"
 
-#: src/ui/dashboard/pages/conflicts/mod.rs:301
-msgid "Modification time unavailable"
-msgstr "Data de modificação indisponível"
-
-#: src/ui/dashboard/pages/conflicts/mod.rs:284
 #: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:384
 msgid "Size unavailable"
 msgstr "Tamanho indisponível"
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:149
+#: src/ui/dashboard/pages/conflicts/resolver.rs:150
+#: src/ui/dashboard/pages/conflicts/resolver.rs:281
 msgid "Resolve conflict"
 msgstr "Resolver conflito"
-
-#: src/ui/dashboard/pages/conflicts/resolver.rs:113
-msgid "Keep both versions"
-msgstr "Manter as duas versões"
 
 #: src/ui/dashboard/components/recent_activity/mod.rs:55
 #: src/ui/dashboard/navigation/mod.rs:133
@@ -669,15 +660,15 @@ msgstr "Conclua ou cancele a autenticação pendente antes de desconectar."
 msgid "Choose a local folder separate from other active accounts."
 msgstr "Escolha uma pasta local separada das outras contas ativas."
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:71
-#: src/ui/dashboard/pages/conflicts/mod.rs:25
-#: src/ui/dashboard/pages/conflicts/mod.rs:75
+#: src/ui/dashboard/pages/conflicts/resolver.rs:67
+#: src/ui/dashboard/pages/conflicts/mod.rs:22
+#: src/ui/dashboard/pages/conflicts/mod.rs:82
 #: src/ui/dashboard/pages/diagnostic.rs:123
 msgid "Synchronization conflicts"
 msgstr "Conflitos de sincronização"
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:339
-#: src/ui/dashboard/pages/conflicts/mod.rs:41
+#: src/ui/dashboard/pages/conflicts/resolver.rs:320
+#: src/ui/dashboard/pages/conflicts/mod.rs:38
 #: src/ui/dashboard/pages/diagnostic.rs:128
 msgid "Loading conflicts…"
 msgstr "Carregando conflitos…"
@@ -686,8 +677,8 @@ msgstr "Carregando conflitos…"
 msgid "Conflicts could not be loaded. Check that synchronization is running."
 msgstr "Não foi possível carregar os conflitos. Verifique se a sincronização está em execução."
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:346
-#: src/ui/dashboard/pages/conflicts/mod.rs:102
+#: src/ui/dashboard/pages/conflicts/resolver.rs:327
+#: src/ui/dashboard/pages/conflicts/mod.rs:109
 msgid "No unresolved conflicts."
 msgstr "Nenhum conflito pendente."
 
@@ -708,11 +699,11 @@ msgstr "Restabeleça tipos de arquivo compatíveis e o acesso antes de escolher 
 msgid "A choice is recorded. Synchronization will recheck both copies."
 msgstr "Uma escolha foi registrada. A sincronização verificará novamente as duas cópias."
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:344
+#: src/ui/dashboard/pages/conflicts/resolver.rs:325
 msgid "Choice recorded. Synchronization will recheck both copies."
 msgstr "Escolha registrada. A sincronização verificará novamente as duas cópias."
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:348
+#: src/ui/dashboard/pages/conflicts/resolver.rs:329
 msgid "The file changed. Reopen conflicts to review its current versions."
 msgstr "O arquivo mudou. Reabra os conflitos para revisar as versões atuais."
 
@@ -744,7 +735,7 @@ msgstr "As cópias têm tipos de arquivo incompatíveis."
 msgid "One copy is missing or trashed while the other changed."
 msgstr "Uma cópia está ausente ou na lixeira, enquanto a outra foi alterada."
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:341
+#: src/ui/dashboard/pages/conflicts/resolver.rs:322
 msgid "Confirm choice"
 msgstr "Confirmar escolha"
 
@@ -756,13 +747,13 @@ msgstr "Computador"
 msgid "Drive"
 msgstr "Drive"
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:340
-#: src/ui/dashboard/pages/conflicts/mod.rs:187
-#: src/ui/dashboard/pages/conflicts/mod.rs:260
+#: src/ui/dashboard/pages/conflicts/resolver.rs:321
+#: src/ui/dashboard/pages/conflicts/mod.rs:211
+#: src/ui/dashboard/pages/conflicts/mod.rs:284
 msgid "Review versions"
 msgstr "Revisar versões"
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:342
+#: src/ui/dashboard/pages/conflicts/resolver.rs:323
 msgid "Submitting choice…"
 msgstr "Enviando escolha…"
 
@@ -775,7 +766,7 @@ msgstr "Renomeando…"
 msgid "Moving…"
 msgstr "Movendo…"
 
-#: src/ui/dashboard/pages/conflicts/mod.rs:287
+#: src/ui/dashboard/pages/conflicts/components.rs:97
 msgid "Version {version}"
 msgstr "Versão {version}"
 
@@ -1665,9 +1656,9 @@ msgstr "Verificando a configuração da conta…"
 msgid "Connect your cloud storage accounts and choose folders to access from DriveSync."
 msgstr "Conecte suas contas de armazenamento na nuvem e escolha as pastas para acessar pelo DriveSync."
 
+#: src/ui/dashboard/pages/conflicts/resolver.rs:107
 #: src/application/deletions.rs:142
 #: src/ui/components/remote_folder_picker/tests.rs:91
-#: src/ui/dashboard/pages/conflicts/resolver.rs:104
 msgid "Google Drive"
 msgstr "Google Drive"
 
@@ -1703,63 +1694,53 @@ msgstr "A API do Google Drive está desativada. A página de ativação foi aber
 msgid "Could not open the activation page. Open this link in your browser, enable Google Drive API, then choose the remote folder again:"
 msgstr "Não foi possível abrir a página de ativação. Abra este link no navegador, ative a API do Google Drive e escolha a pasta remota novamente:"
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:111
+#: src/ui/dashboard/pages/conflicts/resolver.rs:114
 msgid "How would you like to resolve this conflict?"
 msgstr "Como deseja resolver este conflito?"
 
-msgid "Synchronizing both versions as separate files is not available yet. Recovery copies are preserved with either choice below."
-msgstr "A sincronização das duas versões como arquivos separados ainda não está disponível. As duas opções abaixo preservam cópias de recuperação."
-
-#: src/ui/dashboard/pages/conflicts/resolver.rs:116
+#: src/ui/dashboard/pages/conflicts/resolver.rs:117
 msgid "Keep the version on this computer"
 msgstr "Manter a versão deste computador"
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:117
-msgid "Replace the Google Drive version after preserving recovery copies."
-msgstr "Substitui a versão do Google Drive após preservar cópias de recuperação."
-
-#: src/ui/dashboard/pages/conflicts/resolver.rs:121
+#: src/ui/dashboard/pages/conflicts/resolver.rs:122
 msgid "Keep the Google Drive version"
 msgstr "Manter a versão do Google Drive"
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:122
-msgid "Replace the version on this computer after preserving recovery copies."
-msgstr "Substitui a versão deste computador após preservar cópias de recuperação."
-
-#: src/ui/dashboard/pages/conflicts/resolver.rs:131
+#: src/ui/dashboard/pages/conflicts/resolver.rs:132
 msgid "Expected result"
 msgstr "Resultado esperado"
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:132
-#: src/ui/dashboard/pages/conflicts/resolver.rs:303
+#: src/ui/dashboard/pages/conflicts/resolver.rs:133
+#: src/ui/dashboard/pages/conflicts/resolver.rs:279
 msgid "Select a version to see the expected result."
 msgstr "Selecione uma versão para ver o resultado esperado."
 
-msgid "Review both copies and choose which version to synchronize. Original contents are preserved in recovery copies before replacement."
-msgstr "Compare as duas cópias e escolha qual versão sincronizar. O conteúdo original é preservado em cópias de recuperação antes da substituição."
+msgid "Updates the copy on Google Drive."
+msgstr "Atualiza a cópia no Google Drive."
 
-msgid "The version on this computer will be synchronized to Google Drive. Original contents will be preserved in recovery copies before replacement."
-msgstr "A versão deste computador será sincronizada com o Google Drive. O conteúdo original será preservado em cópias de recuperação antes da substituição."
+msgid "Updates the copy on this computer."
+msgstr "Atualiza a cópia neste computador."
 
-msgid "The Google Drive version will be synchronized to this computer. Original contents will be preserved in recovery copies before replacement."
-msgstr "A versão do Google Drive será sincronizada com este computador. O conteúdo original será preservado em cópias de recuperação antes da substituição."
+msgid "Replace Google Drive copy"
+msgstr "Substituir cópia no Google Drive"
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:225
-msgid "Replace the other version?"
-msgstr "Substituir a outra versão?"
+msgid "Replace copy on this computer"
+msgstr "Substituir cópia neste computador"
 
-msgid "The selected version will replace the other copy during synchronization. Original contents will be preserved in recovery copies."
-msgstr "A versão selecionada substituirá a outra cópia durante a sincronização. O conteúdo original será preservado em cópias de recuperação."
+msgid "The copy on this computer will replace the copy on Google Drive."
+msgstr "A cópia deste computador substituirá a cópia no Google Drive."
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:227
-msgid "Replace"
-msgstr "Substituir"
+msgid "The copy on Google Drive will replace the copy on this computer."
+msgstr "A cópia do Google Drive substituirá a cópia neste computador."
 
-#: src/ui/dashboard/pages/conflicts/mod.rs:297
+msgid "Original contents are preserved in recovery copies before replacement."
+msgstr "O conteúdo original é preservado em cópias de recuperação antes da substituição."
+
+#: src/ui/dashboard/pages/conflicts/components.rs:118
 msgid "Last modified"
 msgstr "Última modificação"
 
-#: src/ui/dashboard/pages/conflicts/mod.rs:283
+#: src/ui/dashboard/pages/conflicts/components.rs:117
 msgid "Size"
 msgstr "Tamanho"
 
