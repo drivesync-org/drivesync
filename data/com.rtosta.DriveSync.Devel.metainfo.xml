@@ -87,6 +87,12 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
+    <release version="0.1.3-alpha.1" date="2026-12-14" type="development">
+      <description>
+        <p>Fixes a packaging validation error in the previous alpha.</p>
+        <p xml:lang="pt_BR">Corrige um erro de validação do pacote da versão alfa anterior.</p>
+      </description>
+    </release>
     <release version="0.1.3-alpha" date="2026-12-14" type="development">
       <description>
         <p>More efficient GNOME Shell status updates and improved desktop integration.</p>
