@@ -97,6 +97,34 @@ impl Dependencies {
         })
     }
 
+    /// A local effect leaves the remote item unchanged, so its remote scope comes
+    /// from the operated File. Without this, every local projection waited for a
+    /// refresh of the whole account before any other item could be admitted.
+    pub(super) fn for_local_effect(
+        item: ItemId,
+        effect: &AppliedEffect,
+        file: &File,
+    ) -> Option<Self> {
+        if effect.remote.is_some() {
+            return None;
+        }
+        let local = effect.local.as_ref()?;
+        let path = local
+            .path
+            .clone()
+            .filter(|path| !path.as_os_str().is_empty())?;
+        let mut result = Self::for_file(file);
+        result.item = Some(item);
+        if let Some(identity) = known_identity(&local.identity) {
+            result.local_identity = Some(identity);
+        }
+        result.local_paths.push(path);
+        if result.remote_id.is_none() {
+            result.remote_id = effect.remote_id.clone();
+        }
+        Some(result)
+    }
+
     pub(super) fn include_source_path(mut self, path: Option<Path>) -> Self {
         self.local_paths.extend(path);
         self
@@ -209,6 +237,52 @@ mod tests {
         assert!(!refresh.current(&other, Some(0)));
         assert!(refresh.current(&other, Some(1)));
         assert!(!refresh.current(&file, Some(0)));
+    }
+}
+
+#[cfg(test)]
+mod local_effect_tests {
+    use super::*;
+    use crate::orchestrator::analyzer::tests::fixture;
+
+    #[test]
+    fn a_local_projection_waits_only_for_its_own_scope() {
+        let mut file = fixture();
+        file.local.path = Some("folder/file.txt.dsync".into());
+        let effect = AppliedEffect {
+            local: Some(file.local.clone()),
+            remote: None,
+            remote_id: file.remote.id.clone(),
+            verified: true,
+        };
+        let item = file.identity.item_id.clone().unwrap();
+        assert!(Dependencies::for_effect(item.clone(), &effect).is_none());
+        let mut refresh = Refresh::default();
+        refresh.record(
+            1,
+            Dependencies::for_local_effect(item, &effect, &file).unwrap(),
+        );
+        assert!(!refresh.current(&file, Some(0)));
+
+        let mut sibling = file.clone();
+        sibling.identity.item_id = None;
+        sibling.identity.local_identity = Evidence::NotCollected;
+        sibling.identity.remote_id = Some(RemoteId("sibling".into()));
+        sibling.remote.id = sibling.identity.remote_id.clone();
+        sibling.baseline.local = None;
+        sibling.environment.destination_local_parent = Evidence::NotCollected;
+        sibling.local.path = Some("folder/sibling.txt.dsync".into());
+        sibling.remote.name = Evidence::Known("sibling.txt".into());
+        assert!(refresh.current(&sibling, Some(0)));
+
+        // The same remote slot or a path inside the effect still waits.
+        let mut same_slot = sibling.clone();
+        same_slot.remote.name = file.remote.name.clone();
+        assert!(!refresh.current(&same_slot, Some(0)));
+        let mut nested = sibling;
+        nested.local.path = Some("folder/file.txt.dsync/child".into());
+        assert!(!refresh.current(&nested, Some(0)));
+        assert!(refresh.current(&nested, Some(1)));
     }
 }
 

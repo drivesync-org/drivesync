@@ -461,15 +461,21 @@ impl Orchestrator {
                     .then(|| result.effect.as_ref())
                     .flatten()
                     .and_then(|effect| {
-                        refresh::Dependencies::for_effect(expected_item, effect).map(
-                            |dependencies| {
+                        refresh::Dependencies::for_effect(expected_item.clone(), effect)
+                            .or_else(|| {
+                                refresh::Dependencies::for_local_effect(
+                                    expected_item,
+                                    effect,
+                                    &file,
+                                )
+                            })
+                            .map(|dependencies| {
                                 if matches!(expected_action, OperationAction::Materialize) {
                                     dependencies.include_source_path(source_path.clone())
                                 } else {
                                     dependencies
                                 }
-                            },
-                        )
+                            })
                     });
                     if let Some(dependencies) = scoped {
                         self.affected.record(epoch, dependencies);
