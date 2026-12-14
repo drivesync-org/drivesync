@@ -472,6 +472,9 @@ async fn workspace_shortcut_is_an_inert_non_executable_link() {
     }).await;
     let mut r = request(&executor, OperationAction::CreateLocalShortcut);
     r.operation.local_path = Some("Document.dsgdoc".into());
+    // A local projection validates against the remote evidence it was admitted with.
+    r.remote.name = Evidence::Known("Document".into());
+    r.remote.mime_type = Evidence::Known("application/vnd.google-apps.document".into());
     let result = operator(&s, server.client.clone())
         .run(
             &executor.config,
@@ -482,6 +485,8 @@ async fn workspace_shortcut_is_an_inert_non_executable_link() {
         .await
         .unwrap();
     assert!(result.verified);
+    // A local projection of admitted evidence asks the provider nothing.
+    assert!(server.requests.lock().unwrap().is_empty());
     let path = executor.config.local_root.join("Document.dsgdoc");
     let text = std::fs::read_to_string(&path).unwrap();
     let descriptor = crate::placeholder::Placeholder::decode(text.as_bytes()).unwrap();
@@ -687,7 +692,8 @@ async fn adoption_revalidates_versions_and_collisions_using_reads_only() {
                 metadata(
                     "file",
                     "remote-root",
-                    if scenario == "changed" && *count >= 3 {
+                    // The item changes after the precondition read and before confirmation.
+                    if scenario == "changed" && *count >= 2 {
                         2
                     } else {
                         1

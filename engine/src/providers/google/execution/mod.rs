@@ -28,7 +28,10 @@ use crate::{
     providers::google::*,
 };
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeSet, io::Write};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::Write,
+};
 const FIELDS: &str =
     "id,name,mimeType,parents,size,sha256Checksum,md5Checksum,headRevisionId,version,trashed,capabilities,webViewLink,appProperties,properties";
 const FOLDER: &str = "application/vnd.google-apps.folder";
@@ -45,7 +48,15 @@ impl GoogleOperator {
         session: &GoogleSession,
         id: &RemoteId,
     ) -> Result<GoogleFileSnapshot, OperatorError> {
-        let mut snapshot = self.snapshot_metadata(session, id).await?;
+        let snapshot = self.snapshot_metadata(session, id).await?;
+        Box::pin(self.verified_content(session, snapshot)).await
+    }
+    /// Completes a metadata read with verified content digests.
+    async fn verified_content(
+        &self,
+        session: &GoogleSession,
+        mut snapshot: GoogleFileSnapshot,
+    ) -> Result<GoogleFileSnapshot, OperatorError> {
         let mut download = Span::default();
         let mut verification = None;
         let mut revalidate = Span::default();
@@ -155,8 +166,22 @@ impl GoogleOperator {
         id: &RemoteId,
         root: &RemoteId,
     ) -> Result<(), OperatorError> {
+        Box::pin(self.within_read(session, id, root))
+            .await
+            .map(|_| ())
+    }
+    /// Same as `within`, returning the item's own read and every ancestor read, so
+    /// one operation never asks the provider for the same identity twice.
+    async fn within_read(
+        &self,
+        session: &GoogleSession,
+        id: &RemoteId,
+        root: &RemoteId,
+    ) -> Result<(Option<GoogleFileSnapshot>, BTreeMap<RemoteId, GoogleFile>), OperatorError> {
         let mut span = Span::start(Phase::ResolveAncestors, State::Running);
         let mut checked = 0;
+        let mut item = None;
+        let mut ancestors = BTreeMap::new();
         let result = span
             .within(async {
                 let mut next = id.clone();
@@ -168,7 +193,8 @@ impl GoogleOperator {
                     if !visited.insert(next.clone()) {
                         return Err(filesystem::stale());
                     }
-                    let file = self.snapshot_metadata(session, &next).await?.file;
+                    let snapshot = self.snapshot_metadata(session, &next).await?;
+                    let file = snapshot.file.clone();
                     checked += 1;
                     span.progress(
                         Progress::Count {
@@ -181,9 +207,14 @@ impl GoogleOperator {
                     if &next != id && file.trashed != Some(false) {
                         return Err(filesystem::stale());
                     }
-                    let parents = file.parents.ok_or_else(filesystem::stale)?;
+                    let parents = file.parents.clone().ok_or_else(filesystem::stale)?;
                     if parents.len() != 1 {
                         return Err(filesystem::stale());
+                    }
+                    if &next == id {
+                        item = Some(snapshot);
+                    } else {
+                        ancestors.insert(next.clone(), file);
                     }
                     next = RemoteId(parents[0].0.clone());
                 }
@@ -198,7 +229,7 @@ impl GoogleOperator {
             true,
         );
         span.result(&result);
-        result
+        result.map(|()| (item, ancestors))
     }
     async fn destination(
         &self,
@@ -284,6 +315,16 @@ impl GoogleOperator {
         session: &GoogleSession,
         parents: Vec<RemoteId>,
     ) -> Result<Vec<RemoteState>, OperatorError> {
+        Box::pin(self.ancestry_with(config, session, parents, &BTreeMap::new())).await
+    }
+    /// Ancestors already read by this operation are reused instead of read again.
+    async fn ancestry_with(
+        &self,
+        config: &OperatorConfig,
+        session: &GoogleSession,
+        parents: Vec<RemoteId>,
+        read: &BTreeMap<RemoteId, GoogleFile>,
+    ) -> Result<Vec<RemoteState>, OperatorError> {
         let mut span = Span::start(Phase::ResolveAncestors, State::Running);
         let mut checked = 0;
         let result = span
@@ -299,7 +340,10 @@ impl GoogleOperator {
                         if !chain.insert(next.clone()) {
                             return Err(filesystem::stale());
                         }
-                        let state = normalize(&self.snapshot(session, &next).await?.file);
+                        let state = match read.get(&next) {
+                            Some(file) => normalize(file),
+                            None => normalize(&self.snapshot(session, &next).await?.file),
+                        };
                         checked += 1;
                         span.progress(
                             Progress::Count {
@@ -416,9 +460,30 @@ impl GoogleOperator {
     ) -> Result<AppliedEffect, OperatorError> {
         let op = &r.operation;
         let pre = op.preconditions.as_ref().ok_or_else(filesystem::stale)?;
-        let snapshot = if let Some(id) = &op.remote_id {
-            self.within(session, id, &config.remote_root_id).await?;
-            let snapshot = if matches!(
+        // Local projections change no remote item. Their remote evidence was current
+        // when admitted, and the observation guard cancels them if newer evidence
+        // contradicts it, so they validate against it instead of reading the item and
+        // all its ancestors again for every file.
+        let observed = observed_projection(op.action, r);
+        let mut ancestors_read = BTreeMap::new();
+        let snapshot = if let (Some(id), true) = (&op.remote_id, observed) {
+            let snapshot = observed_snapshot(&r.remote, id).ok_or_else(filesystem::stale)?;
+            if snapshot
+                .file
+                .version
+                .as_ref()
+                .and_then(|v| v.parse::<u64>().ok())
+                != pre.observed_remote_version
+                || pre.observed_remote_version.is_none()
+            {
+                return Err(filesystem::stale());
+            }
+            Some(snapshot)
+        } else if let Some(id) = &op.remote_id {
+            let (item, ancestors) =
+                Box::pin(self.within_read(session, id, &config.remote_root_id)).await?;
+            ancestors_read = ancestors;
+            let metadata_only = matches!(
                 op.action,
                 OperationAction::Download
                     | OperationAction::UpdateLocalContent
@@ -428,10 +493,12 @@ impl GoogleOperator {
             ) || matches!(
                 r.local.representation,
                 Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(_))
-            ) {
-                self.snapshot_metadata(session, id).await?
-            } else {
-                self.snapshot(session, id).await?
+            );
+            let snapshot = match (item, metadata_only) {
+                (Some(item), true) => item,
+                (Some(item), false) => Box::pin(self.verified_content(session, item)).await?,
+                (None, true) => Box::pin(self.snapshot_metadata(session, id)).await?,
+                (None, false) => Box::pin(self.snapshot(session, id)).await?,
             };
             if snapshot.file.id.as_ref().map(|v| &v.0) != Some(&id.0)
                 || snapshot
@@ -469,6 +536,7 @@ impl GoogleOperator {
                     op.action,
                     OperationAction::RemoveLocal | OperationAction::RenameRemote
                 ) && !r.remote_only()
+                    && !observed
                 {
                     self.projection_destination(config, session, &remote, false)
                         .await?;
@@ -501,7 +569,8 @@ impl GoogleOperator {
                 _ => return Err(filesystem::stale()),
             };
             parents.extend(op.parent_id.iter().cloned());
-            let ancestors = self.ancestry(config, session, parents).await?;
+            let ancestors =
+                Box::pin(self.ancestry_with(config, session, parents, &ancestors_read)).await?;
             if op.action == OperationAction::MoveRemote
                 && r.remote.id.as_ref().is_some_and(|id| {
                     ancestors
@@ -606,13 +675,19 @@ impl GoogleOperator {
                     )
                     .await?;
                 }
-                let after = self
-                    .verify_replica_effect(
+                let after = if observed {
+                    GoogleFileSnapshot {
+                        file: before.file.clone(),
+                        etag: before.etag.clone(),
+                    }
+                } else {
+                    self.verify_replica_effect(
                         r,
                         session,
                         op.remote_id.as_ref().ok_or_else(filesystem::stale)?,
                     )
-                    .await?;
+                    .await?
+                };
                 if before.file.version != after.file.version {
                     return Err(filesystem::stale());
                 }
@@ -653,7 +728,7 @@ impl GoogleOperator {
                 self.check_ancestry(session, &ancestry)
                     .await
                     .map_err(OperatorError::uncertain)?;
-                {
+                if !observed {
                     let after = self
                         .verify_replica_effect(
                             r,
@@ -1055,12 +1130,18 @@ impl GoogleOperator {
                 let mut temp = fs.temporary()?;
                 temp.write_all(&descriptor.encode().map_err(|_| filesystem::invalid())?)
                     .map_err(filesystem::error)?;
-                let after = self
-                    .snapshot_metadata(
+                let after = if observed {
+                    GoogleFileSnapshot {
+                        file: before.file.clone(),
+                        etag: before.etag.clone(),
+                    }
+                } else {
+                    self.snapshot_metadata(
                         session,
                         op.remote_id.as_ref().ok_or_else(filesystem::stale)?,
                     )
-                    .await?;
+                    .await?
+                };
                 if after.file.version != before.file.version {
                     return Err(filesystem::stale());
                 }
@@ -1101,17 +1182,21 @@ impl GoogleOperator {
                 temp.write_all(&descriptor.encode().map_err(|_| filesystem::invalid())?)
                     .map_err(filesystem::error)?;
                 local = Some(fs.install(r, &mut temp, journal)?);
-                let after = self
-                    .verify_replica_effect(r, session, id)
-                    .await
-                    .map_err(OperatorError::uncertain)?;
-                if after.file.version != snapshot.file.version {
-                    return Err(filesystem::stale().uncertain());
+                if observed {
+                    snapshot.file.clone()
+                } else {
+                    let after = self
+                        .verify_replica_effect(r, session, id)
+                        .await
+                        .map_err(OperatorError::uncertain)?;
+                    if after.file.version != snapshot.file.version {
+                        return Err(filesystem::stale().uncertain());
+                    }
+                    self.projection_destination(config, session, &normalize(&after.file), false)
+                        .await
+                        .map_err(OperatorError::uncertain)?;
+                    after.file
                 }
-                self.projection_destination(config, session, &normalize(&after.file), false)
-                    .await
-                    .map_err(OperatorError::uncertain)?;
-                after.file
             }
         };
         if r.local.state == FileState::Present
@@ -1331,6 +1416,71 @@ fn mutation_error(error: GoogleApiFailure) -> OperatorError {
 fn evidence<T>(value: Option<T>) -> Evidence<T> {
     value.map(Evidence::Known).unwrap_or(Evidence::NotCollected)
 }
+/// Operations whose only effect is a local projection of an unchanged remote item,
+/// or the record of its identity.
+fn observed_projection(action: OperationAction, request: &ExecuteOperationRequest) -> bool {
+    match action {
+        OperationAction::CreatePlaceholder
+        | OperationAction::CreateLocalShortcut
+        | OperationAction::CreateLocalDirectory => true,
+        OperationAction::RegisterIdentity => {
+            request.operation.remote_id.is_some() && request.remote.state == FileState::Present
+        }
+        _ => false,
+    }
+}
+
+/// Provider metadata reconstructed from admitted remote evidence; None when the
+/// evidence is incomplete, so the operation fails as stale and is planned again.
+fn observed_snapshot(remote: &RemoteState, id: &RemoteId) -> Option<GoogleFileSnapshot> {
+    if remote.id.as_ref() != Some(id) {
+        return None;
+    }
+    let (
+        Evidence::Known(name),
+        Evidence::Known(parents),
+        Evidence::Known(mime),
+        Evidence::Known(version),
+        Evidence::Known(trashed),
+    ) = (
+        &remote.name,
+        &remote.parents,
+        &remote.mime_type,
+        &remote.version,
+        &remote.trashed,
+    )
+    else {
+        return None;
+    };
+    Some(GoogleFileSnapshot {
+        file: GoogleFile {
+            id: Some(FileId(id.0.clone())),
+            name: Some(name.clone()),
+            parents: Some(
+                parents
+                    .iter()
+                    .map(|parent| FileId(parent.0.clone()))
+                    .collect(),
+            ),
+            mime_type: Some(MimeType(mime.clone())),
+            version: Some(version.to_string()),
+            trashed: Some(*trashed),
+            size: match &remote.size {
+                Evidence::Known(size) => Some(size.to_string()),
+                _ => None,
+            },
+            sha256_checksum: match &remote.checksum {
+                Evidence::Known(checksum) if checksum.algorithm == "sha256" => {
+                    Some(checksum.value.clone())
+                }
+                _ => None,
+            },
+            ..Default::default()
+        },
+        etag: None,
+    })
+}
+
 fn normalize(file: &GoogleFile) -> RemoteState {
     let nonbinary = file
         .mime_type
