@@ -146,7 +146,6 @@ fn config() -> OrchestratorConfig {
         trash_propagation_authorized: false,
         initial_association_authorized: false,
         roots: StartSynchronizationRequest {
-            max_concurrent_operations: std::num::NonZeroUsize::MIN,
             on_demand: false,
             account_id: f.identity.account_id,
             local_root: f.environment.local_root.0,
@@ -214,6 +213,14 @@ pub(super) fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sende
             unchanged: BTreeMap::new(),
             reconciliation: Default::default(),
             retries: Default::default(),
+            performance: tokio::sync::watch::channel(crate::PerformanceSettings {
+                max_concurrent_operations: std::num::NonZeroUsize::MIN,
+                ..Default::default()
+            })
+            .1,
+            performance_live: false,
+            pause: tokio::sync::watch::channel(None).1,
+            pause_live: false,
         },
         stop,
     )
@@ -2072,9 +2079,8 @@ async fn discarded_candidates_retire_transient_work_independently_of_old_reason_
 async fn subtree_reservation_excludes_a_parent_while_an_unrelated_effect_progresses() {
     let calls = Arc::new(Calls::default());
     let pause = Arc::new(Pause::default());
-    let mut configuration = config();
-    configuration.roots.max_concurrent_operations = std::num::NonZeroUsize::new(4).unwrap();
-    let handle = start(
+    let configuration = config();
+    let handle = start_concurrent(
         configuration,
         Box::new(MockOperator {
             calls: calls.clone(),
@@ -2084,6 +2090,7 @@ async fn subtree_reservation_excludes_a_parent_while_an_unrelated_effect_progres
         }),
         Arc::new(RwLock::new(())),
         8,
+        std::num::NonZeroUsize::new(4).unwrap(),
     );
     let content_file = |id: &str, path: &str| {
         let mut file = fixture();
@@ -2345,12 +2352,14 @@ async fn durable_conflicts_exist_in_the_initial_snapshot_before_any_worker_or_pr
                 missing: vec![],
             }],
         },
-        ActivityChannels {
+        SessionChannels {
             detectors: ActivityInbox::test_scope(scope),
             inventory: InventoryInbox::new(crate::inventory::ActivityScope {
                 account: configuration.roots.account_id,
                 root: Some(configuration.sync_root_id),
             }),
+            performance: watch::channel(PerformanceSettings::default()).1,
+            pause: watch::channel(None).1,
         },
     );
     // No await: the newly spawned worker cannot have run on this test's runtime.

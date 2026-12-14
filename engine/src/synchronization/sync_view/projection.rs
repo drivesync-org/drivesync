@@ -685,6 +685,9 @@ pub(crate) fn project_root(root: &c::RootSnapshot, previous: Option<&RootView>) 
         convergence,
         available,
         attention,
+        paused: (lifecycle == Lifecycle::Active)
+            .then_some(work.paused)
+            .flatten(),
         functional: Functional::NotEstablished,
         summary: Summary::Unverified,
     };
@@ -783,6 +786,7 @@ pub(crate) fn classify(state: &mut State, actions: &[Arc<Action>]) {
         (_, Lifecycle::Active) => match state.functional {
             Functional::Synchronizing => Summary::Synchronizing,
             _ if state.attention.has_problem() => Summary::NeedsAttention,
+            _ if state.paused.is_some() => Summary::Paused,
             Functional::Checking => Summary::Checking,
             Functional::Converged => Summary::Synchronized,
             _ if state.operational == Operational::Waiting => Summary::Waiting,
@@ -833,6 +837,7 @@ mod summary_tests {
             convergence: Convergence::Confirmed,
             available: true,
             attention: Attention::default(),
+            paused: None,
             functional: Functional::NotEstablished,
             summary: Summary::Unverified,
         };
@@ -866,6 +871,7 @@ mod summary_tests {
                 ..Attention::default()
             },
             functional: Functional::NotEstablished,
+            paused: None,
             summary: Summary::Unverified,
         };
         assert!(state.attention.required());

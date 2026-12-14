@@ -82,6 +82,7 @@ mean "not available or not shared", never zero or false unless the field itself 
 | `state` | `s` | Engine-wide summary classification, displayed on Home. |
 | `health` | `s` | Engine-wide functional health. |
 | `progress` | `s` | Engine-wide progress coverage. |
+| `pause_reason` | `s` | Optional. Present only while automatic synchronization is paused: `metered-network`, `battery` or `power-saver`. |
 | `accounts` | `aa{sv}` | Every account known to the Engine, ordered by opaque account ID. |
 | `active_accounts` | `u` | Engine counter: accounts with a started lifecycle (starting, active or stopping). |
 | `working_accounts` | `u` | Engine counter: active accounts currently working. |
@@ -105,6 +106,7 @@ or reclassify accounts.
 | `state` | `s` | Account summary classification, displayed on Home and the account page. |
 | `health` | `s` | Account functional health. |
 | `convergence` | `s` | Engine convergence classification. |
+| `pause_reason` | `s` | Optional automatic pause reason, with the same values as the top level. |
 | `featured` | `a{sv}` | Optional Engine-selected action for this account. |
 | `actions` | `aa{sv}` | Current actions published by this account. |
 | `attention` | `a{sv}` | Account attention counters and flags. |
@@ -179,12 +181,17 @@ in a future release without changing the interface version.
 | `Synchronizing` | `syncing` |
 | `Checking` | `checking` |
 | `Waiting` | `waiting` |
+| `Paused` | `paused` |
 | `NeedsAttention` | `attention` |
 | `Synchronized` | `synced` |
 | `Unverified` | `unverified` |
 | `Stopping` | `stopped` |
 | `Stopped` | `stopped` |
 | `Unavailable` | `unavailable` |
+
+`paused` means an automatic pause requested by the user's network and power preferences.
+It is not a problem: functional health is unchanged, running effects finish, and reported
+problems keep precedence as `attention`. Consumers should present `pause_reason` when present.
 
 ### Functional health
 

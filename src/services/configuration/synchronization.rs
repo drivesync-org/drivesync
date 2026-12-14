@@ -113,13 +113,8 @@ impl Drop for RecoveryTaskGuard {
         self.coordinator.finish(&self.account_id, self.ticket);
     }
 }
-/// Internal application policy, applied equally to newly saved and restored scopes.
-/// This bounds effect tasks per session, independently of runner threads or API rates.
-const MAX_CONCURRENT_OPERATIONS: std::num::NonZeroUsize = std::num::NonZeroUsize::new(4).unwrap();
-
 pub(super) fn request(config: &Configuration) -> Option<StartSynchronizationRequest> {
     Some(StartSynchronizationRequest {
-        max_concurrent_operations: MAX_CONCURRENT_OPERATIONS,
         on_demand: config.on_demand,
         account_id: config.account_id.clone(),
         local_root: gio::File::for_uri(&config.local_uri).path()?,

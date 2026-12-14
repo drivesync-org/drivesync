@@ -4,6 +4,9 @@ use gettextrs::gettext;
 use std::{cell::Cell, rc::Rc};
 
 use crate::ui::dashboard::presentation::health::models::SyncHealth;
+use drivesync_engine::PauseReason;
+
+type Shown = (SyncHealth, Option<PauseReason>);
 
 /// A native row whose owner supplies both health and the action for actionable states.
 #[derive(Clone)]
@@ -12,7 +15,7 @@ pub(in crate::ui::dashboard) struct SyncStatusCard {
     row: adw::ActionRow,
     icon: gtk::Image,
     arrow: gtk::Image,
-    health: Rc<Cell<Option<SyncHealth>>>,
+    health: Rc<Cell<Option<Shown>>>,
 }
 
 impl SyncStatusCard {
@@ -38,11 +41,18 @@ impl SyncStatusCard {
         }
     }
 
-    pub(in crate::ui::dashboard) fn update(&self, health: SyncHealth) {
-        if self.health.replace(Some(health)) == Some(health) {
+    /// Problems keep precedence over an automatic pause, which is never shown as one.
+    pub(in crate::ui::dashboard) fn update(&self, health: SyncHealth, paused: Option<PauseReason>) {
+        if self.health.replace(Some((health, paused))) == Some((health, paused)) {
             return;
         }
-        let (title, subtitle, icon, style, actionable) = health.presentation();
+        let (mut title, mut subtitle, mut icon, mut style, actionable) = health.presentation();
+        if let (Some(reason), false) = (paused, actionable) {
+            title = "Synchronization paused";
+            subtitle = pause_description(reason);
+            icon = "media-playback-pause-symbolic";
+            style = "";
+        }
         self.row.set_title(&gettext(title));
         self.row.set_subtitle(&gettext(subtitle));
         self.row.set_tooltip_text(Some(&gettext(subtitle)));
@@ -63,20 +73,24 @@ impl SyncStatusCard {
     ) {
         let health = self.health.clone();
         self.row.connect_activated(move |_| {
-            if let Some(value @ (SyncHealth::Pending | SyncHealth::NeedsAttention)) = health.get() {
+            if let Some((value @ (SyncHealth::Pending | SyncHealth::NeedsAttention), _)) =
+                health.get()
+            {
                 callback(value);
             }
         });
     }
 
     /// Create an updater that does not keep the widget alive.
-    pub(in crate::ui::dashboard) fn weak_updater(&self) -> impl Fn(SyncHealth) -> bool + 'static {
+    pub(in crate::ui::dashboard) fn weak_updater(
+        &self,
+    ) -> impl Fn(SyncHealth, Option<PauseReason>) -> bool + 'static {
         let widget = self.widget.downgrade();
         let row = self.row.downgrade();
         let icon = self.icon.downgrade();
         let arrow = self.arrow.downgrade();
         let health = self.health.clone();
-        move |value| {
+        move |value, paused| {
             let (Some(widget), Some(row), Some(icon), Some(arrow)) = (
                 widget.upgrade(),
                 row.upgrade(),
@@ -92,9 +106,18 @@ impl SyncStatusCard {
                 arrow,
                 health: health.clone(),
             }
-            .update(value);
+            .update(value, paused);
             true
         }
+    }
+}
+
+/// Untranslated explanation of an automatic pause; callers translate it.
+pub(in crate::ui::dashboard) fn pause_description(reason: PauseReason) -> &'static str {
+    match reason {
+        PauseReason::MeteredNetwork => "Paused automatically on a metered connection.",
+        PauseReason::Battery => "Paused automatically while on battery power.",
+        PauseReason::PowerSaver => "Paused automatically in power saver mode.",
     }
 }
 

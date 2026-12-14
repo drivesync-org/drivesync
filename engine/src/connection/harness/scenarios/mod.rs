@@ -9,6 +9,7 @@ mod latency;
 mod monitoring;
 mod native;
 mod on_demand;
+mod performance;
 mod public_contract;
 mod recovery;
 mod reference;

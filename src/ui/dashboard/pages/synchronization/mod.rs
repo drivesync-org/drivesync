@@ -237,7 +237,8 @@ impl SynchronizationView {
                 .borrow_mut()
                 .supplement(&initial, &self.global_activity_data.borrow()),
         );
-        self.health.update(health_adapter::account(&initial));
+        self.health
+            .update(health_adapter::account(&initial), initial.state.paused);
         self.widget.set_visible(true);
         let problem_indicator = self.problem_indicator.clone();
         let operations = self.operations.clone();
@@ -304,7 +305,7 @@ impl SynchronizationView {
                         .borrow_mut()
                         .supplement(&next, &global_activity_data.borrow()),
                 );
-                health.update(health_adapter::account(&next));
+                health.update(health_adapter::account(&next), next.state.paused);
                 view = next;
             }
         }));

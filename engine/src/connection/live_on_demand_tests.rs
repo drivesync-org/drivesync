@@ -166,7 +166,6 @@ async fn real_on_demand_materialization_and_runtime_policy() {
     .await;
     engine
         .start_synchronization(StartSynchronizationRequest {
-            max_concurrent_operations: std::num::NonZeroUsize::new(4).unwrap(),
             on_demand: !traditional,
             account_id: account.clone(),
             local_root: local.clone(),

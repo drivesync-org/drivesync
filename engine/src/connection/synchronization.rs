@@ -164,6 +164,43 @@ impl Engine {
         self.inner.views.inputs()
     }
 
+    /// Current Engine-wide performance parameters.
+    pub fn performance(&self) -> PerformanceSettings {
+        *self.inner.performance.borrow()
+    }
+
+    /// Replaces Engine-wide performance parameters for running and future sessions,
+    /// without restarting them. Invalid values are rejected and change nothing.
+    pub fn set_performance(&self, settings: PerformanceSettings) -> EngineResult<()> {
+        if !settings.is_valid() {
+            return Err(error(SynchronizationErrorKind::InvalidConfiguration));
+        }
+        self.inner
+            .client
+            .set_transfer_limits(settings.download_limit, settings.upload_limit);
+        self.inner.performance.send_if_modified(|current| {
+            let changed = *current != settings;
+            *current = settings;
+            changed
+        });
+        Ok(())
+    }
+
+    /// Current automatic pause, if any.
+    pub fn automatic_pause(&self) -> Option<AutomaticPause> {
+        *self.inner.pause.borrow()
+    }
+
+    /// Suspends or resumes automatic synchronization in every session, including
+    /// sessions started later. Pending work and session state are preserved.
+    pub fn set_automatic_pause(&self, pause: Option<AutomaticPause>) {
+        self.inner.pause.send_if_modified(|current| {
+            let changed = *current != pause;
+            *current = pause;
+            changed
+        });
+    }
+
     /// Starts one bounded coordination worker for an explicitly configured account.
     /// Identical running configuration is idempotent; changing an active scope requires stopping it.
     /// Read-only producers start immediately; mutations still require an executable Analyzer plan.
@@ -354,6 +391,8 @@ impl Engine {
                     #[cfg(not(test))]
                     let sources_enabled = true;
                     let views = inner.views.clone();
+                    let performance = inner.performance.subscribe();
+                    let pause = inner.pause.subscribe();
                     let mut session = tokio::task::spawn_blocking(move || {
                         let _timing = crate::performance::Sample::begin("session_restore");
                         let account = accounts
@@ -461,9 +500,11 @@ impl Engine {
                             client,
                             ownership,
                             writer.clone(),
-                            orchestrator::ActivityChannels {
+                            orchestrator::SessionChannels {
                                 detectors: detectors.activity_inbox(),
                                 inventory: inventory_activities,
+                                performance,
+                                pause,
                             },
                         )
                         .map_err(|kind| {

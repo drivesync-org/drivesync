@@ -170,12 +170,11 @@ fn on_demand_is_explicitly_persisted_without_legacy_defaults() {
 }
 
 #[test]
-fn new_and_restored_scopes_use_the_internal_effect_limit() {
+fn new_and_restored_scopes_build_the_same_request() {
     let new = fixture();
     let restored = Configuration::decode(&new.account_id, &new.encode()).unwrap();
     for config in [new, restored] {
         let request = synchronization::request(&config).unwrap();
-        assert_eq!(request.max_concurrent_operations.get(), 4);
         assert_eq!(request.account_id, config.account_id);
         assert_eq!(request.on_demand, config.on_demand);
         assert_eq!(

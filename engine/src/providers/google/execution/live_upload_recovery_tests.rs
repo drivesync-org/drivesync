@@ -290,7 +290,6 @@ async fn real_partial_upload_recovers_the_same_session_in_a_new_engine() {
     .unwrap();
     engine
         .start_synchronization(StartSynchronizationRequest {
-            max_concurrent_operations: std::num::NonZeroUsize::MIN,
             on_demand: false,
             account_id: account.clone(),
             local_root: local.clone(),

@@ -180,6 +180,7 @@ impl GoogleDriveClient {
         if let Some(etag) = etag {
             headers.push(("If-Match", etag.into()));
         }
+        self.bandwidth.upload.take(chunk.bytes.len()).await;
         let response = self
             .send(session, Method::PUT, url, Some(chunk.bytes), &headers)
             .await?;

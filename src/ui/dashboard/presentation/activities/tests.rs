@@ -11,6 +11,7 @@ fn account(id: &str, analyses: Option<u64>) -> AccountView {
         convergence: Convergence::Unverified,
         available: true,
         attention: Attention::default(),
+        paused: None,
         summary: Summary::Waiting,
     };
     let root = RootView {

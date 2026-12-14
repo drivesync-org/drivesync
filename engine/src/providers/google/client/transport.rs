@@ -39,6 +39,8 @@ pub struct GoogleDriveClient {
     pub(super) upload_base: Url,
     pub(super) http: GoogleResult<Client>,
     pub(super) limits: GoogleClientLimits,
+    /// Shared by clones, so transfer limits are aggregate across accounts.
+    pub(super) bandwidth: std::sync::Arc<super::transfers::Bandwidth>,
     #[cfg(feature = "test-endpoints")]
     pub(super) oauth_base: Option<Url>,
 }
@@ -63,7 +65,19 @@ impl GoogleDriveClient {
                 .build()
                 .map_err(|_| GoogleApiFailure::new(E::Network, None)),
             limits: GoogleClientLimits::default(),
+            bandwidth: Default::default(),
         }
+    }
+
+    /// Sets aggregate media rates in bytes per second for this client and its
+    /// clones. `None` is unlimited. The next transferred block uses the new rate.
+    pub fn set_transfer_limits(
+        &self,
+        download: Option<std::num::NonZeroU64>,
+        upload: Option<std::num::NonZeroU64>,
+    ) {
+        self.bandwidth.download.set(download);
+        self.bandwidth.upload.set(upload);
     }
 
     /// Accepts only HTTP URLs with literal loopback IPs and no user info,

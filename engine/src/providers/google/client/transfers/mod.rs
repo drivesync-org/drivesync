@@ -1,5 +1,7 @@
 mod api;
+mod bandwidth;
 pub use api::*;
+pub(crate) use bandwidth::Bandwidth;
 mod downloads;
 mod uploads;
 

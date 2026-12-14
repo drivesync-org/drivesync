@@ -34,7 +34,7 @@ pub(in crate::ui::dashboard) fn build(
     let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_widget_name("dashboard-home");
     let card = SyncStatusCard::new();
-    card.update(SyncHealth::Checking);
+    card.update(SyncHealth::Checking, None);
     content.append(&card.widget);
     let activities = Rc::new(SyncActivitiesGroup::new());
     content.append(&activities.widget);
@@ -82,7 +82,7 @@ pub(in crate::ui::dashboard) fn build(
         });
         let mut cursor = engine.subscribe_synchronization_view();
         let current = cursor.current();
-        card.update(health_adapter::global(&current));
+        card.update(health_adapter::global(&current), current.state.paused);
         activities.update(&activity_data.borrow_mut().global(&current));
         operations.update(operations_adapter::global(
             &current,
@@ -97,7 +97,7 @@ pub(in crate::ui::dashboard) fn build(
         let weak_operations = Rc::downgrade(&operations);
         task.set(gtk::glib::spawn_future_local(async move {
             while let Some(view) = cursor.changed().await {
-                if !update(health_adapter::global(&view)) {
+                if !update(health_adapter::global(&view), view.state.paused) {
                     return;
                 }
                 let Some(activities) = weak_activities.upgrade() else {
@@ -127,7 +127,7 @@ pub(in crate::ui::dashboard) fn build(
                     }
                 }
             }
-            update(SyncHealth::NeedsAttention);
+            update(SyncHealth::NeedsAttention, None);
             if let Some(activities) = weak_activities.upgrade() {
                 activities.update(&Default::default());
             }

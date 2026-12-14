@@ -21,6 +21,7 @@ pub(crate) fn inactive(available: bool) -> State {
             intervention: !available,
             ..Default::default()
         },
+        paused: None,
         summary: if available {
             Summary::NotStarted
         } else {
@@ -121,6 +122,7 @@ pub(crate) fn compose(
         convergence,
         available: accounts.is_empty() || available_accounts > 0,
         attention,
+        paused: accounts.values().find_map(|account| account.state.paused),
         summary: Summary::Unverified,
     };
     super::projection::classify(&mut state, &actions);

@@ -70,7 +70,6 @@ impl Context {
         });
         let mut audit = SynchronizationAudit {
             roots: crate::synchronization::StartSynchronizationRequest {
-                max_concurrent_operations: std::num::NonZeroUsize::MIN,
                 on_demand: self.on_demand(),
                 account_id: self.config.account_id.clone(),
                 local_root: self.config.local_root.0.clone(),

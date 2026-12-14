@@ -34,7 +34,7 @@ async fn independent_effects_share_the_session_limit_suite_regular() {
                 let sessions = h.engine.inner.synchronizations.lock().await;
                 let handle = &sessions.get(&h.acct("a").account.id).unwrap().orchestrator;
                 assert_eq!(
-                    handle.config().roots.max_concurrent_operations.get(),
+                    handle.performance.borrow().max_concurrent_operations.get(),
                     workers
                 );
                 handle.clone()
@@ -118,7 +118,7 @@ async fn materializations_and_mixed_effects_share_the_limit_suite_extended() {
                 let sessions = h.engine.inner.synchronizations.lock().await;
                 let handle = &sessions.get(&h.acct("a").account.id).unwrap().orchestrator;
                 assert_eq!(
-                    handle.config().roots.max_concurrent_operations.get(),
+                    handle.performance.borrow().max_concurrent_operations.get(),
                     workers
                 );
                 handle.clone()
@@ -289,6 +289,59 @@ async fn five_accounts_each_admit_four_independent_effects_suite_extended() {
                 label.as_bytes()
             );
         }
+    }
+    h.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn runtime_limit_changes_apply_without_restarting_the_session_suite_regular() {
+    let seed = (0..3).fold(Seed::new(), |seed, index| {
+        seed.remote_file(&format!("file-{index}.txt"), b"content")
+    });
+    let mut h = Scenario::new("runtime-concurrency")
+        .concurrency(1)
+        .account("a", seed)
+        .prepare()
+        .await;
+    let gate = Gate::new();
+    h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), None);
+    h.start("a", Mode::Plain).await;
+    let handle = {
+        let sessions = h.engine.inner.synchronizations.lock().await;
+        sessions
+            .get(&h.acct("a").account.id)
+            .unwrap()
+            .orchestrator
+            .clone()
+    };
+    h.wait_until("one held effect under the initial limit", |_| {
+        gate.arrivals() == 1 && handle.snapshot().work.active_plans == 1
+    })
+    .await;
+    let raised = crate::PerformanceSettings {
+        max_concurrent_operations: std::num::NonZeroUsize::new(2).unwrap(),
+        ..h.engine.performance()
+    };
+    h.engine.set_performance(raised).unwrap();
+    h.wait_until("a raised limit admits one more effect", |_| {
+        gate.arrivals() == 2 && handle.snapshot().work.active_plans == 2
+    })
+    .await;
+    // Lowering the limit never interrupts the transfers already admitted.
+    h.engine
+        .set_performance(crate::PerformanceSettings {
+            max_concurrent_operations: std::num::NonZeroUsize::MIN,
+            ..raised
+        })
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(gate.arrivals(), 2);
+    assert_eq!(handle.snapshot().work.active_plans, 2);
+    gate.release();
+    h.converge("a").await;
+    assert_eq!(gate.arrivals(), 3);
+    for index in 0..3 {
+        assert_eq!(h.local("a").read(&format!("file-{index}.txt")), b"content");
     }
     h.finish().await;
 }

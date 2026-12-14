@@ -14,6 +14,7 @@ fn problem_indicator_remains_independent_of_operations() {
         convergence: Convergence::Pending,
         available: true,
         attention: Attention::default(),
+        paused: None,
         summary: Summary::Checking,
     };
     state.attention.pending = 1;
@@ -353,7 +354,6 @@ fn real_event1_download_updates_the_selected_account_operations() {
         window.present();
         engine
             .start_synchronization(drivesync_engine::StartSynchronizationRequest {
-                max_concurrent_operations: std::num::NonZeroUsize::MIN,
                 on_demand: false,
                 account_id: account.id.clone(),
                 local_root: local.clone(),

@@ -278,6 +278,8 @@ pub enum Summary {
     Synchronizing,
     Checking,
     Waiting,
+    /// Automatic synchronization is suspended by a system condition.
+    Paused,
     NeedsAttention,
     Synchronized,
     Unverified,
@@ -321,6 +323,8 @@ pub struct State {
     pub convergence: Convergence,
     pub available: bool,
     pub attention: Attention,
+    /// Automatic pause applying to an active session; not a problem.
+    pub paused: Option<crate::PauseReason>,
     pub summary: Summary,
 }
 #[derive(Debug, Clone)]

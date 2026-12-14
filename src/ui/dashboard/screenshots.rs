@@ -26,7 +26,7 @@ fn clear(container: &gtk::Box) {
 fn sample(container: &gtk::Box, health: SyncHealth, running: bool, upload: bool) {
     clear(container);
     let card = SyncStatusCard::new();
-    card.update(health);
+    card.update(health, None);
     container.append(&card.widget);
     let activities = SyncActivitiesGroup::new();
     let data = [
@@ -284,6 +284,7 @@ fn diagnostic(
                 intervention: account.id.0 != "screenshot-studio",
                 ..Default::default()
             },
+            paused: None,
             summary: Summary::NeedsAttention,
         },
     };

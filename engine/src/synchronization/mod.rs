@@ -7,3 +7,9 @@ pub mod sync_view;
 
 mod preferences;
 pub use preferences::*;
+
+mod performance;
+pub use performance::*;
+
+mod pause;
+pub use pause::*;

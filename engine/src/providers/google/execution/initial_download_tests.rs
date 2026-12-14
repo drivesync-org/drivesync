@@ -144,7 +144,6 @@ async fn assert_initial_download(
         trash_propagation_authorized: false,
         initial_association_authorized: false,
         roots: StartSynchronizationRequest {
-            max_concurrent_operations: std::num::NonZeroUsize::MIN,
             on_demand: false,
             account_id: config.account_id.clone(),
             local_root: config.local_root.clone(),
@@ -196,6 +195,14 @@ async fn assert_initial_download(
         unchanged: BTreeMap::new(),
         reconciliation: Default::default(),
         retries: Default::default(),
+        performance: tokio::sync::watch::channel(crate::PerformanceSettings {
+            max_concurrent_operations: std::num::NonZeroUsize::MIN,
+            ..Default::default()
+        })
+        .1,
+        performance_live: false,
+        pause: tokio::sync::watch::channel(None).1,
+        pause_live: false,
     };
     let scanner = Scanner::open(
         config.local_root.clone(),

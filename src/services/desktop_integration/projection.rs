@@ -42,6 +42,7 @@ pub(crate) fn project(
         state: summary_key(view.state.summary).to_owned(),
         health: health_key(sync_health::global(view)).to_owned(),
         progress: coverage_key(view.progress).to_owned(),
+        pause_reason: view.state.paused.map(|reason| pause_key(reason).to_owned()),
         accounts: view
             .accounts
             .iter()
@@ -75,6 +76,7 @@ fn project_account(
         state: account_state(view, configured).to_owned(),
         health: health_key(sync_health::account(view)).to_owned(),
         convergence: convergence_key(view.state.convergence).to_owned(),
+        pause_reason: view.state.paused.map(|reason| pause_key(reason).to_owned()),
         featured: view
             .featured()
             .map(|action| project_action(action, details_shared)),
@@ -199,11 +201,21 @@ pub(crate) fn summary_key(summary: Summary) -> &'static str {
         Summary::Synchronizing => "syncing",
         Summary::Checking => "checking",
         Summary::Waiting => "waiting",
+        Summary::Paused => "paused",
         Summary::NeedsAttention => "attention",
         Summary::Synchronized => "synced",
         Summary::Unverified => "unverified",
         Summary::Stopping | Summary::Stopped => "stopped",
         Summary::Unavailable => "unavailable",
+    }
+}
+
+/// Stable external names for automatic pause reasons.
+pub(crate) fn pause_key(reason: drivesync_engine::PauseReason) -> &'static str {
+    match reason {
+        drivesync_engine::PauseReason::MeteredNetwork => "metered-network",
+        drivesync_engine::PauseReason::Battery => "battery",
+        drivesync_engine::PauseReason::PowerSaver => "power-saver",
     }
 }
 

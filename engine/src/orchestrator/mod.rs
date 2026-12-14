@@ -17,8 +17,9 @@
 //! admits the oldest compatible queued plan, allowing unrelated
 //! work to bypass a blocked plan but not an earlier conflicting waiter. It retains
 //! reservations across plan steps and uses a JoinSet for completion-driven dispatch.
-//! The per-session positive `max_concurrent_operations` bounds active effect tasks;
-//! it is not a global cross-account cap or a fixed OS-thread pool. The resource
+//! The Engine-wide `PerformanceSettings::max_concurrent_operations` bounds active
+//! effect tasks in each session; it is not a global cross-account cap or a fixed
+//! OS-thread pool. A lower limit only delays admissions: running effects finish. The resource
 //! compatibility checks and queue scan make this a dependency-aware admission
 //! policy rather than round-robin or strict FIFO. The ordering rule mitigates
 //! conflicting-work overtaking but does not establish bounded waiting or universal
@@ -81,9 +82,14 @@ use std::{
 use tokio::sync::{mpsc, watch, RwLock};
 const QUEUE_CAPACITY: usize = 32;
 
-pub(crate) struct ActivityChannels {
+/// Shared inputs a session reads while it runs.
+pub(crate) struct SessionChannels {
     pub(crate) detectors: ActivityInbox,
     pub(crate) inventory: InventoryInbox,
+    /// Engine-wide performance parameters.
+    pub(crate) performance: watch::Receiver<PerformanceSettings>,
+    /// Engine-wide automatic pause.
+    pub(crate) pause: watch::Receiver<Option<AutomaticPause>>,
 }
 
 /// Durable attention is restored before publishing a session's first snapshot;
@@ -108,6 +114,9 @@ pub(crate) struct HarnessActivity {
 
 /// Producer handle to a bounded per-account File queue. It exposes no Analyzer or Operator.
 pub(crate) struct OrchestratorHandle {
+    /// Engine-wide parameters, also read by this session's detectors.
+    pub(crate) performance: watch::Receiver<PerformanceSettings>,
+    pub(crate) pause: watch::Receiver<Option<AutomaticPause>>,
     pub(crate) consent: Arc<preferences::Consent>,
     on_demand: Arc<std::sync::atomic::AtomicBool>,
     demands: Arc<demand::Demands>,
@@ -332,12 +341,14 @@ pub(crate) fn open(
     client: GoogleDriveClient,
     ownership: Arc<RwLock<()>>,
     writer: Arc<dyn Send + Sync>,
-    activity_channels: ActivityChannels,
+    channels: SessionChannels,
 ) -> Result<OrchestratorHandle, SynchronizationErrorKind> {
-    let ActivityChannels {
+    let SessionChannels {
         detectors: detector_activities,
         inventory: inventory_activities,
-    } = activity_channels;
+        performance,
+        pause,
+    } = channels;
     let scope = detector_activities.scope();
     if scope.account != config.roots.account_id || scope.root != config.sync_root_id {
         return Err(SynchronizationErrorKind::InvalidConfiguration);
@@ -415,18 +426,37 @@ pub(crate) fn open(
         QUEUE_CAPACITY,
         Some(writer),
         restored,
-        ActivityChannels {
+        SessionChannels {
             detectors: detector_activities,
             inventory: inventory_activities,
+            performance,
+            pause,
         },
     ))
 }
+/// Sequential test session.
 #[cfg(test)]
 fn start(
     config: OrchestratorConfig,
     operator: Box<dyn Operator>,
     ownership: Arc<RwLock<()>>,
     capacity: usize,
+) -> OrchestratorHandle {
+    start_concurrent(
+        config,
+        operator,
+        ownership,
+        capacity,
+        std::num::NonZeroUsize::MIN,
+    )
+}
+#[cfg(test)]
+fn start_concurrent(
+    config: OrchestratorConfig,
+    operator: Box<dyn Operator>,
+    ownership: Arc<RwLock<()>>,
+    capacity: usize,
+    limit: std::num::NonZeroUsize,
 ) -> OrchestratorHandle {
     let inbox = ActivityInbox::test_scope(crate::detectors::activity::Scope {
         account: config.roots.account_id.clone(),
@@ -443,9 +473,15 @@ fn start(
         capacity,
         None,
         Restored::default(),
-        ActivityChannels {
+        SessionChannels {
             detectors: inbox,
             inventory,
+            performance: watch::channel(PerformanceSettings {
+                max_concurrent_operations: limit,
+                ..Default::default()
+            })
+            .1,
+            pause: watch::channel(None).1,
         },
     )
 }
@@ -456,12 +492,14 @@ fn start_guarded(
     capacity: usize,
     writer: Option<Arc<dyn Send + Sync>>,
     restored: Restored,
-    activity_channels: ActivityChannels,
+    channels: SessionChannels,
 ) -> OrchestratorHandle {
-    let ActivityChannels {
+    let SessionChannels {
         detectors: detector_activities,
         inventory: inventory_activities,
-    } = activity_channels;
+        performance,
+        pause,
+    } = channels;
     let mut initial = SynchronizationStatus::new(
         config.roots.account_id.clone(),
         SynchronizationState::Waiting,
@@ -524,6 +562,10 @@ fn start_guarded(
         unchanged: BTreeMap::new(),
         reconciliation: Default::default(),
         retries: Default::default(),
+        performance: performance.clone(),
+        performance_live: true,
+        pause: pause.clone(),
+        pause_live: true,
     };
     for pending in restored.conflicts {
         let key = key(&pending.item);
@@ -571,6 +613,8 @@ fn start_guarded(
         capture_epoch,
         local_refresh,
         remote_refresh,
+        performance,
+        pause,
     }
 }
 enum Command {
@@ -619,8 +663,24 @@ struct Orchestrator {
     unchanged: BTreeMap<crate::models::ItemId, File>,
     reconciliation: pending::Reconciliation,
     retries: pending::Retries,
+    performance: watch::Receiver<PerformanceSettings>,
+    /// False once the Engine dropped its settings sender; the last value stays in force.
+    performance_live: bool,
+    pause: watch::Receiver<Option<AutomaticPause>>,
+    pause_live: bool,
 }
 impl Orchestrator {
+    /// Whether a queued plan may start now. A paused session still finishes plans
+    /// that already hold reservations and, when allowed, serves explicit demands.
+    fn admissible(&self, continuing: bool, demanded: bool) -> bool {
+        match *self.pause.borrow() {
+            None => true,
+            Some(pause) => continuing || (demanded && pause.allow_explicit_downloads),
+        }
+    }
+    fn concurrency(&self) -> usize {
+        self.performance.borrow().max_concurrent_operations.get()
+    }
     async fn run(&mut self, mut files: mpsc::Receiver<Command>, ownership: Arc<RwLock<()>>) {
         {
             let gate = self.admission.clone();
@@ -637,27 +697,30 @@ impl Orchestrator {
         loop {
             // Oldest compatible work may pass unrelated blocked work, but never an
             // earlier conflicting waiter. Reservations survive all steps of a plan.
-            while tasks.len() < self.config.roots.max_concurrent_operations.get() {
-                let eligible =
-                    self.queued
-                        .iter()
-                        .enumerate()
-                        .filter(|(index, plan)| {
-                            reservations.contains_key(&plan.item)
-                                || (reservations
-                                    .values()
-                                    .all(|held| !held.conflicts(&plan.resources))
-                                    && self.queued.iter().take(*index).all(|waiting| {
-                                        !waiting.resources.conflicts(&plan.resources)
-                                    }))
-                        })
-                        .map(|(index, plan)| {
-                            (
-                                index,
-                                reservations.contains_key(&plan.item),
-                                self.demands.contains(plan.item.item_id.as_ref()),
-                            )
-                        });
+            while tasks.len() < self.concurrency() {
+                let eligible = self
+                    .queued
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, plan)| {
+                        reservations.contains_key(&plan.item)
+                            || (reservations
+                                .values()
+                                .all(|held| !held.conflicts(&plan.resources))
+                                && self
+                                    .queued
+                                    .iter()
+                                    .take(*index)
+                                    .all(|waiting| !waiting.resources.conflicts(&plan.resources)))
+                    })
+                    .map(|(index, plan)| {
+                        (
+                            index,
+                            reservations.contains_key(&plan.item),
+                            self.demands.contains(plan.item.item_id.as_ref()),
+                        )
+                    })
+                    .filter(|(_, continuing, demanded)| self.admissible(*continuing, *demanded));
                 let next = fairness.select(eligible);
                 let Some(index) = next else {
                     break;
@@ -706,8 +769,17 @@ impl Orchestrator {
                     self.coordinator.update(self, None);
                     continue;
                 },
-                file=files.recv(), if self.queued.len() < QUEUE_CAPACITY && (tasks.len() < self.config.roots.max_concurrent_operations.get() || self.demands.pending()) => match file {Some(file)=>file,None=>break},
+                file=files.recv(), if self.queued.len() < QUEUE_CAPACITY && (tasks.len() < self.concurrency() || self.demands.pending()) => match file {Some(file)=>file,None=>break},
                 _=self.demands.changed() => continue,
+                changed=self.performance.changed(), if self.performance_live => {
+                    self.performance_live = changed.is_ok();
+                    continue;
+                },
+                changed=self.pause.changed(), if self.pause_live => {
+                    self.pause_live = changed.is_ok();
+                    self.coordinator.update(self, None);
+                    continue;
+                },
                 _=std::future::ready(()), if automatic => {
                     // The worker owns normal execution admission. Queued work wins above;
                     // assisted choices already waiting on the gate win its FIFO admission.

@@ -116,6 +116,7 @@ fn summary_convergence_and_coverage_names_are_stable() {
         (Summary::Synchronizing, "syncing"),
         (Summary::Checking, "checking"),
         (Summary::Waiting, "waiting"),
+        (Summary::Paused, "paused"),
         (Summary::NeedsAttention, "attention"),
         (Summary::Synchronized, "synced"),
         (Summary::Unverified, "unverified"),
@@ -124,6 +125,16 @@ fn summary_convergence_and_coverage_names_are_stable() {
         (Summary::Unavailable, "unavailable"),
     ] {
         assert_eq!(projection_impl::summary_key(value), expected);
+    }
+    for (value, expected) in [
+        (
+            drivesync_engine::PauseReason::MeteredNetwork,
+            "metered-network",
+        ),
+        (drivesync_engine::PauseReason::Battery, "battery"),
+        (drivesync_engine::PauseReason::PowerSaver, "power-saver"),
+    ] {
+        assert_eq!(projection_impl::pause_key(value), expected);
     }
     for (value, expected) in [
         (Convergence::Unverified, "unverified"),

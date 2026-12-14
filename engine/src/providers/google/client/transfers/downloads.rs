@@ -21,6 +21,7 @@ pub struct GoogleByteStream {
     read_timeout: Duration,
     received: u64,
     failure: Option<GoogleApiFailure>,
+    bandwidth: std::sync::Arc<super::Bandwidth>,
 }
 impl std::fmt::Debug for GoogleByteStream {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -45,6 +46,8 @@ impl GoogleByteStream {
                 if let Some(total) = self.received.checked_add(bytes.len() as u64) {
                     if self.expected.is_none_or(|expected| total <= expected) {
                         self.received = total;
+                        // Not reading meanwhile lets TCP flow control slow the sender.
+                        self.bandwidth.download.take(bytes.len()).await;
                         return Ok(Some(bytes.to_vec()));
                     }
                 }
@@ -331,6 +334,7 @@ impl GoogleDriveClient {
                 read_timeout: self.limits.request_timeout,
                 received: 0,
                 failure: None,
+                bandwidth: self.bandwidth.clone(),
             },
             http_status: status,
             content_length,

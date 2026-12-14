@@ -51,9 +51,8 @@ python3 scripts/harness/engine-harness.py known                 # named regressi
 ```
 
 `--threads` controls native libtest concurrency (default eight, one for serial execution).
-This is independent of `StartSynchronizationRequest.max_concurrent_operations`, the positive
-per-session effect limit. The application internally selects four for new and restored scopes;
-this is not persisted. Harness scenarios use
+This is independent of `PerformanceSettings::max_concurrent_operations`, the Engine-wide
+per-session effect limit (default four, adjustable at runtime). Harness scenarios use
 `Scenario::concurrency(1|2|4)` to exercise the same production pipeline with different limits;
 held provider effects and queued work establish the bound, rather than counts of spawned tasks.
 Scenario selection must match exactly one regular/extended test; full native names also work.

@@ -37,6 +37,8 @@ pub(crate) struct Content {
     pub state: String,
     pub health: String,
     pub progress: String,
+    /// Present only while automatic synchronization is paused.
+    pub pause_reason: Option<String>,
     pub accounts: Vec<AccountSnapshot>,
     pub active_accounts: u32,
     pub working_accounts: u32,
@@ -53,6 +55,9 @@ impl Content {
         put(&mut dict, "state", self.state.as_str());
         put(&mut dict, "health", self.health.as_str());
         put(&mut dict, "progress", self.progress.as_str());
+        if let Some(reason) = &self.pause_reason {
+            put(&mut dict, "pause_reason", reason.as_str());
+        }
         put(
             &mut dict,
             "accounts",
@@ -102,6 +107,7 @@ pub(crate) struct AccountSnapshot {
     pub state: String,
     pub health: String,
     pub convergence: String,
+    pub pause_reason: Option<String>,
     pub featured: Option<ActionSnapshot>,
     pub actions: Vec<ActionSnapshot>,
     pub attention: AttentionSnapshot,
@@ -121,6 +127,9 @@ impl AccountSnapshot {
         put(&mut dict, "state", self.state.as_str());
         put(&mut dict, "health", self.health.as_str());
         put(&mut dict, "convergence", self.convergence.as_str());
+        if let Some(reason) = &self.pause_reason {
+            put(&mut dict, "pause_reason", reason.as_str());
+        }
         if let Some(featured) = &self.featured {
             put(&mut dict, "featured", featured.as_dict());
         }

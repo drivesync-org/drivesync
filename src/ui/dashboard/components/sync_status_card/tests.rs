@@ -18,14 +18,22 @@ fn sync_health_card_visual_fixture() {
     for theme in [adw::ColorScheme::ForceLight, adw::ColorScheme::ForceDark] {
         adw::StyleManager::default().set_color_scheme(theme);
         let mut heights = Vec::new();
-        for (state, actionable) in [
-            (SyncHealth::Healthy, false),
-            (SyncHealth::Pending, true),
-            (SyncHealth::NeedsAttention, true),
-            (SyncHealth::Checking, false),
-            (SyncHealth::Healthy, false),
+        let paused = Some(drivesync_engine::PauseReason::Battery);
+        for (state, pause, actionable) in [
+            (SyncHealth::Healthy, None, false),
+            (SyncHealth::Pending, None, true),
+            (SyncHealth::NeedsAttention, None, true),
+            (SyncHealth::Checking, None, false),
+            // A pause replaces routine health but never hides a problem.
+            (SyncHealth::Healthy, paused, false),
+            (SyncHealth::Pending, paused, true),
+            (SyncHealth::Healthy, None, false),
         ] {
-            card.update(state);
+            card.update(state, pause);
+            assert_eq!(
+                card.row.title() == gettextrs::gettext("Synchronization paused"),
+                pause.is_some() && !actionable
+            );
             assert_eq!(card.row.is_activatable(), actionable);
             assert_eq!(card.arrow.is_visible(), actionable);
             heights.push(card.row.measure(gtk::Orientation::Vertical, 320).0);

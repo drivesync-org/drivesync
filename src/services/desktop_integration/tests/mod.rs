@@ -39,6 +39,7 @@ fn state(summary: Summary, convergence: Convergence) -> State {
         convergence,
         available: true,
         attention: Attention::default(),
+        paused: None,
         summary,
     }
 }
@@ -93,6 +94,7 @@ fn sample_content(details: bool) -> Content {
         state: "syncing".into(),
         health: "pending".into(),
         progress: "partial".into(),
+        pause_reason: None,
         accounts: vec![AccountSnapshot {
             id: "opaque-account".into(),
             label: details.then(|| "Work".into()),
@@ -101,6 +103,7 @@ fn sample_content(details: bool) -> Content {
             state: "syncing".into(),
             health: "pending".into(),
             convergence: "pending".into(),
+            pause_reason: None,
             featured: Some(action.clone()),
             actions: vec![action.clone()],
             attention: AttentionSnapshot {

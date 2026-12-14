@@ -93,7 +93,7 @@ impl Orchestrator {
             pause.resume.notified().await;
         }
         let preferences = self.config.preferences;
-        let mut result = tokio::task::spawn_blocking(move || {
+        let result = tokio::task::spawn_blocking(move || {
             let _duration = crate::performance::Sample::begin("convergence_audit");
             detectors.audit_with_preferences(key.1, &identity, preferences)
         })
@@ -102,9 +102,6 @@ impl Orchestrator {
         .and_then(|result| {
             result.map_err(|_| error(SynchronizationErrorKind::InventoryUnavailable))
         });
-        if let Ok(value) = &mut result {
-            value.roots.max_concurrent_operations = self.config.roots.max_concurrent_operations;
-        }
         let mut state = self.coordinator.audit.lock().unwrap();
         state.running = false;
         let result = if *self.stop.borrow() {

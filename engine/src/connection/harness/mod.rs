@@ -104,7 +104,6 @@ pub(crate) struct Acct {
 impl Acct {
     pub fn request(&self) -> StartSynchronizationRequest {
         StartSynchronizationRequest {
-            max_concurrent_operations: std::num::NonZeroUsize::MIN,
             on_demand: false,
             account_id: self.account.id.clone(),
             local_root: self.local.root.clone(),
@@ -757,11 +756,21 @@ impl Harness {
         });
     }
 
+    /// Scenario concurrency is an Engine-wide setting, reapplied to each Engine instance.
+    fn apply_concurrency(&self) {
+        self.engine
+            .set_performance(crate::PerformanceSettings {
+                max_concurrent_operations: self.max_concurrent_operations,
+                ..self.engine.performance()
+            })
+            .expect("scenario concurrency is an accepted limit");
+    }
+
     pub async fn start(&mut self, label: &str, mode: Mode) {
         self.stage(format!("starting Engine for {label}"));
         self.check_deadline();
         let mut request = self.acct(label).request();
-        request.max_concurrent_operations = self.max_concurrent_operations;
+        self.apply_concurrency();
         request.on_demand = matches!(mode, Mode::OnDemand | Mode::OnDemandTrash);
         self.trace.action(format!("start[{label}] {mode:?}"));
         let result = tokio::time::timeout_at(self.deadline, async {
@@ -896,7 +905,7 @@ impl Harness {
         let deadline = self.deadline;
         loop {
             let mut request = self.acct(label).request();
-            request.max_concurrent_operations = self.max_concurrent_operations;
+            self.apply_concurrency();
             request.on_demand = matches!(mode, Mode::OnDemand | Mode::OnDemandTrash);
             let result = tokio::time::timeout_at(self.deadline, async {
                 match mode {

@@ -152,7 +152,6 @@ async fn real_account_policy_consent_and_one_way_directions() {
         local_root: local.clone(),
         remote_root_id: RemoteId(root.0.clone()),
         on_demand: false,
-        max_concurrent_operations: std::num::NonZeroUsize::new(2).unwrap(),
     };
     engine
         .configure_synchronization(request.clone())
@@ -450,7 +449,6 @@ async fn portal_scope_absence(restore: bool) {
         local_root: local.clone(),
         remote_root_id: RemoteId(root.0.clone()),
         on_demand: false,
-        max_concurrent_operations: std::num::NonZeroUsize::new(2).unwrap(),
     };
     engine
         .configure_synchronization(request.clone())

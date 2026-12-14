@@ -427,6 +427,18 @@ async fn track_admission<T>(request: impl Future<Output = T>, on_wait: impl FnOn
     (result, on_wait.is_none())
 }
 
+/// Completes when Engine performance settings change; never if the Engine dropped them.
+async fn settings_changed(settings: &mut tokio::sync::watch::Receiver<crate::PerformanceSettings>) {
+    if settings.changed().await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+/// Completes when the automatic pause changes; never if the Engine dropped it.
+async fn pause_changed(pause: &mut tokio::sync::watch::Receiver<Option<crate::AutomaticPause>>) {
+    if pause.changed().await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
 async fn sleep(duration: Duration, cancel: &CancellationToken) {
     tokio::select! {_=cancelled(cancel)=>{},_=tokio::time::sleep(duration)=>{}}
 }
@@ -624,16 +636,22 @@ async fn local(worker: Arc<SourceWorker>) {
             State::Waiting(Wait::Refresh),
             Details::default(),
         );
+        let mut settings = handle.performance.clone();
+        let interval = settings.borrow_and_update().local_check_interval;
+        let mut pause = handle.pause.clone();
+        let paused = pause.borrow_and_update().is_some();
         tokio::select! {
             _ = cancelled(cancel) => {},
             _ = handle.local_refresh() => {},
+            _ = settings_changed(&mut settings) => {},
+            _ = pause_changed(&mut pause) => {},
             _ = async {
                 match &event_fd {
                     Some(fd) => { let _ = fd.readable().await; }
                     None => std::future::pending::<()>().await,
                 }
             } => {},
-            _ = tokio::time::sleep(Duration::from_secs(2)) => {},
+            _ = tokio::time::sleep(interval), if !paused => {},
         }
         waiting.finish(if cancel.is_cancelled() {
             State::Cancelled
@@ -781,6 +799,10 @@ async fn remote(
             Err(_) => State::Failed,
         });
         generation += 1;
+        let mut settings = handle.performance.clone();
+        let routine = settings.borrow_and_update().remote_check_interval;
+        let mut pause = handle.pause.clone();
+        let paused = pause.borrow_and_update().is_some();
         let delay = match result {
             Ok(result) => {
                 let complete = result.coverage == ObservationCoverage::Complete && !result.has_more;
@@ -820,7 +842,7 @@ async fn remote(
                     if handle.collection_epoch() > epoch {
                         Duration::ZERO
                     } else {
-                        Duration::from_secs(15)
+                        routine
                     }
                 } else {
                     if let Some(collection) = &collection {
@@ -868,7 +890,11 @@ async fn remote(
         tokio::select! {
             _ = cancelled(cancel) => {},
             _ = handle.remote_refresh() => {},
-            _ = tokio::time::sleep(delay) => {},
+            // Only a routine wait follows the configured interval.
+            _ = settings_changed(&mut settings), if mode != RemoteObserveMode::Recovery && delay == routine => {},
+            _ = pause_changed(&mut pause), if delay == routine => {},
+            // A pause suspends routine queries only; pagination and recovery continue.
+            _ = tokio::time::sleep(delay), if !(paused && delay == routine && mode != RemoteObserveMode::Recovery) => {},
         }
         waiting.finish(if cancel.is_cancelled() {
             State::Cancelled

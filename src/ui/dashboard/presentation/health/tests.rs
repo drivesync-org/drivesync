@@ -11,6 +11,7 @@ fn sample(id: &str) -> AccountView {
         convergence: Convergence::Checking,
         available: true,
         attention: Attention::default(),
+        paused: None,
         summary: Summary::Checking,
     };
     let root = RootView {

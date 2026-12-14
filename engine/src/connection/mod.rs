@@ -39,6 +39,10 @@ struct Inner {
     attempts: Mutex<HashMap<GoogleSignInId, Arc<sign_in::Attempt>>>,
     synchronization_directory: std::path::PathBuf,
     synchronizations: tokio::sync::Mutex<HashMap<crate::AccountId, synchronization::Session>>,
+    /// Engine-wide parameters; every session subscribes when it starts.
+    performance: tokio::sync::watch::Sender<crate::PerformanceSettings>,
+    /// Engine-wide automatic pause, shared by every session.
+    pause: tokio::sync::watch::Sender<Option<crate::AutomaticPause>>,
     #[cfg(test)]
     sources_enabled: bool,
 }
@@ -177,6 +181,8 @@ impl Engine {
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))??;
         Ok(Self {
             inner: Arc::new(Inner {
+                performance: tokio::sync::watch::channel(Default::default()).0,
+                pause: tokio::sync::watch::channel(None).0,
                 views: Arc::new(views::Views::new(initialized.4)),
                 executor,
                 accounts: initialized.0,
