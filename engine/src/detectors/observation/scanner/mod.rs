@@ -771,7 +771,7 @@ fn hash(
         cache.stamp == fingerprint
             && cache.birth_ns == birth_ns
             && cache.checked.elapsed() < HASH_AUDIT_INTERVAL
-            && cacheable(&file)
+            && digest_cacheable(&file)
     }) {
         Some(cached) => {
             let _sample = crate::performance::Sample::begin("local_sha256_reuse");
@@ -815,6 +815,25 @@ fn hash(
         return Err(ScanError::Unavailable);
     }
     Ok(verified)
+}
+
+/// Whether a digest may be reused while the file's stamp is unchanged. Besides local
+/// filesystems this includes the Flatpak document portal, which reports the stamps of
+/// the files it exposes. Native notifications still exclude it: changes made outside
+/// the portal are not notified through it, so such trees are polled instead.
+fn digest_cacheable(file: &File) -> bool {
+    cacheable(file) || document_portal(file)
+}
+
+fn document_portal(file: &File) -> bool {
+    const FUSE_SUPER_MAGIC: libc::__fsword_t = 0x6573_5546;
+    let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    if unsafe { libc::fstatfs(file.as_raw_fd(), stat.as_mut_ptr()) } != 0
+        || unsafe { stat.assume_init() }.f_type != FUSE_SUPER_MAGIC
+    {
+        return false;
+    }
+    std::fs::read_link(descriptor(file)).is_ok_and(|path| path.starts_with("/run/flatpak/doc/"))
 }
 
 fn cacheable(file: &File) -> bool {
