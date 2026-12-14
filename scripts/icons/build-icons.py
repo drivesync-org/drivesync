@@ -168,7 +168,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--check', action='store_true', help='verify generated icons are up to date')
     args = parser.parse_args()
-    tokens = json.loads((SOURCE / 'tokens.json').read_text())
+    tokens = json.loads((SOURCE / 'icon-tokens.json').read_text())
     outputs = build(tokens)
     expected = set(outputs)
     present = set(TARGET.glob(f'{tokens["prefix"]}*.svg'))

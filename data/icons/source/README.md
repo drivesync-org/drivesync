@@ -8,7 +8,7 @@ Icons in `data/icons/hicolor` are generated from this directory by `scripts/icon
 
 ## MIME type icons
 
-MIME type icons are generated from `mimetypes/`. `tokens.json` owns the shared geometry, tones, category palette and the icon-to-category map. Each category provides a full-color pictogram on the 64 px grid and a symbolic pictogram on the 16 px grid; the remote cloud and native-reference arrow badges are sources too.
+MIME type icons are generated from `mimetypes/`. `icon-tokens.json` owns the shared geometry, tones, category palette and the icon-to-category map. Each category provides a full-color pictogram on the 64 px grid and a symbolic pictogram on the 16 px grid; the remote cloud and native-reference arrow badges are sources too.
 
 - Full-color pictograms stay inside the glyph area, use white 2.5 px round strokes or small fills, and mark secondary elements with 72% opacity.
 - Symbolic pictograms use only filled `path`, `rect` and `circle` elements without styling, so GTK can recolor them; use `fill-rule="evenodd"` for holes.

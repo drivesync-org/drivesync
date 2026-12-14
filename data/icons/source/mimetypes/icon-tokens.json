@@ -1,0 +1,55 @@
+{
+  "prefix": "com.rtosta.DriveSync-",
+  "color": {
+    "size": 64,
+    "page": {"x": 10, "y": 4, "width": 44, "height": 56, "radius": 4, "fold": 14, "fold_radius": 3, "depth": 2},
+    "glyph_area": {"x": 20, "y": 21, "width": 22, "height": 22},
+    "badge": {"cx": 48, "cy": 50, "radius": 9, "gap": 2},
+    "tones": {"top_white": 0.12, "bottom_black": 0.06, "dark_black": 0.28},
+    "min_contrast": 3.0
+  },
+  "symbolic": {
+    "size": 16,
+    "fill": "#222222",
+    "badge": {"cx": 12.5, "cy": 12.5, "cut_radius": 4}
+  },
+  "categories": {
+    "file": "#77767b",
+    "text": "#5e5c64",
+    "code": "#3d3846",
+    "html": "#2190a4",
+    "pdf": "#e01b24",
+    "image": "#9141ac",
+    "audio": "#c64187",
+    "video": "#613583",
+    "archive": "#986a44",
+    "document": "#3584e4",
+    "spreadsheet": "#1f8f5c",
+    "presentation": "#b27800",
+    "ebook": "#5b57c9",
+    "font": "#6b7a12",
+    "form": "#1c8b77",
+    "drawing": "#d85800"
+  },
+  "icons": {
+    "cloud-file": {"category": "file", "badge": "cloud"},
+    "cloud-text": {"category": "text", "badge": "cloud"},
+    "cloud-code": {"category": "code", "badge": "cloud"},
+    "cloud-html": {"category": "html", "badge": "cloud"},
+    "cloud-pdf": {"category": "pdf", "badge": "cloud"},
+    "cloud-image": {"category": "image", "badge": "cloud"},
+    "cloud-audio": {"category": "audio", "badge": "cloud"},
+    "cloud-video": {"category": "video", "badge": "cloud"},
+    "cloud-archive": {"category": "archive", "badge": "cloud"},
+    "cloud-document": {"category": "document", "badge": "cloud"},
+    "cloud-spreadsheet": {"category": "spreadsheet", "badge": "cloud"},
+    "cloud-presentation": {"category": "presentation", "badge": "cloud"},
+    "cloud-ebook": {"category": "ebook", "badge": "cloud"},
+    "cloud-font": {"category": "font", "badge": "cloud"},
+    "document": {"category": "document", "badge": "native"},
+    "spreadsheet": {"category": "spreadsheet", "badge": "native"},
+    "presentation": {"category": "presentation", "badge": "native"},
+    "form": {"category": "form", "badge": "native"},
+    "drawing": {"category": "drawing", "badge": "native"}
+  }
+}
