@@ -701,7 +701,10 @@ impl Filesystem {
                 self.check(&request.local)?;
                 let trash = prepare(&stage, &self.absolute.join(path))?;
                 self.check(&request.local)?;
-                rename(&stage, &dest, libc::RENAME_EXCHANGE)?;
+                // Report the old destination as moved out before the new file moves in.
+                // Directory monitors can otherwise remove the newly published entry
+                // when they process the exchange's second pair of move events.
+                rename(&dest, &stage, libc::RENAME_EXCHANGE)?;
                 publication.effect(Effect::Applied, false);
                 if let Some(trash) = trash {
                     trash.commit(&stage).map_err(OperatorError::uncertain)?;
@@ -856,6 +859,51 @@ mod tests {
             .unwrap()
             .path();
         assert_eq!(std::fs::read(old).unwrap(), b"old version");
+    }
+    #[test]
+    fn replacement_reports_destination_departure_before_arrival() {
+        let sandbox = Sandbox::new();
+        let executor = setup(&sandbox);
+        let root = &executor.config.local_root;
+        std::fs::write(root.join("file"), b"old version").unwrap();
+        let request = request(&executor, OperationAction::UpdateLocalContent);
+        let mut downloaded = executor.filesystem.temporary().unwrap();
+        downloaded.write_all(b"new version").unwrap();
+        let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
+        assert!(fd >= 0);
+        let mut watch = unsafe { File::from_raw_fd(fd) };
+        let path = CString::new(root.as_os_str().as_bytes()).unwrap();
+        assert!(
+            unsafe {
+                libc::inotify_add_watch(fd, path.as_ptr(), libc::IN_MOVED_FROM | libc::IN_MOVED_TO)
+            } >= 0
+        );
+        executor
+            .filesystem
+            .install_with_trash(
+                &request,
+                &mut downloaded,
+                |source, original| trash::prepare_replacement_to(source, original, &sandbox.0),
+                None,
+            )
+            .unwrap();
+        let mut buffer = [0u8; 8192];
+        let count = watch.read(&mut buffer).unwrap();
+        let mut offset = 0;
+        let mut events = Vec::new();
+        while offset < count {
+            let event = unsafe {
+                std::ptr::read_unaligned(buffer[offset..].as_ptr().cast::<libc::inotify_event>())
+            };
+            let start = offset + std::mem::size_of::<libc::inotify_event>();
+            let end = start + event.len as usize;
+            let name = buffer[start..end].split(|byte| *byte == 0).next().unwrap();
+            if name == b"file" {
+                events.push(event.mask);
+            }
+            offset = end;
+        }
+        assert_eq!(events, [libc::IN_MOVED_FROM, libc::IN_MOVED_TO]);
     }
     #[test]
     #[ignore = "requires a separate writable trash mount, supplied by the Flatpak verification environment"]
