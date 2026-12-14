@@ -524,7 +524,7 @@ async fn local(worker: Arc<SourceWorker>) {
                         ))
                     });
                     observing.finish(State::Complete);
-                    Ok((snapshot, coverage, observer.progress()))
+                    Ok((snapshot, coverage, observer.retrying(), observer.progress()))
                 }
                 Err(error) => {
                     let unavailable = observer.unavailable(Some(&observing));
@@ -540,7 +540,7 @@ async fn local(worker: Arc<SourceWorker>) {
         .await;
         generation += 1;
         match round {
-            Ok(Ok((observations, coverage, progress))) => {
+            Ok(Ok((observations, coverage, retrying, progress))) => {
                 // Retain the final scan totals on the source action during delivery
                 // and idle; the completed traversal child can vanish between UI frames.
                 activity.transition(State::Running, || progress);
@@ -553,10 +553,12 @@ async fn local(worker: Arc<SourceWorker>) {
                     },
                     Some(observations.len() as u64),
                 );
+                // A read disturbed by concurrent changes, including the Engine's own transfers,
+                // continues as a source read; only inaccessible evidence is a failed read.
                 worker
                     .health(
                         Source::Local,
-                        false,
+                        retrying,
                         coverage != ObservationCoverage::Complete,
                     )
                     .await;

@@ -16,6 +16,7 @@ pub(crate) struct LocalObserver {
     scanner: Scanner,
     previous: Option<BTreeMap<Path, LocalObservation>>,
     recheck: bool,
+    retrying: bool,
     latest: Vec<LocalObservation>,
 }
 impl LocalObserver {
@@ -24,6 +25,7 @@ impl LocalObserver {
             scanner,
             previous: None,
             recheck: false,
+            retrying: false,
             latest: Vec::new(),
         }
     }
@@ -34,6 +36,12 @@ impl LocalObserver {
     /// Completed traversal counters outlive the short-lived traversal child activity.
     pub(crate) fn progress(&self) -> crate::detectors::activity::Details {
         activity::counts(self.scanner.traversal())
+    }
+
+    /// Whether the last incomplete round is only awaiting a re-read: the tree changed while it
+    /// was read, or the item budget was expanded. Inaccessible entries are never retryable.
+    pub(crate) fn retrying(&self) -> bool {
+        self.retrying
     }
 
     /// Full latest read, including unchanged entries; coverage is supplied by poll.
@@ -92,10 +100,14 @@ impl LocalObserver {
             .issues
             .iter()
             .any(|issue| issue.kind == ScanIssueKind::LimitReached);
-        if budget_reached {
-            self.scanner.expand_limit();
-        }
+        let expanded = budget_reached && self.scanner.expand_limit();
         let coverage = scan.coverage;
+        self.retrying = coverage != ObservationCoverage::Complete
+            && scan.issues.iter().all(|issue| match issue.kind {
+                ScanIssueKind::Unstable => true,
+                ScanIssueKind::LimitReached => expanded,
+                ScanIssueKind::Unreadable => false,
+            });
         let mut batch = Batch::new(activity, Step::Materialize, scan.entries.len());
         self.latest = scan
             .entries

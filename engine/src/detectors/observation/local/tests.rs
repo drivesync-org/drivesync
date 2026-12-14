@@ -146,3 +146,24 @@ fn absence_is_emitted_only_after_a_complete_recovery_round() {
     assert_eq!(recovered.len(), 1);
     assert_eq!(kind(&recovered[0]), ObservationKind::Removed);
 }
+#[test]
+fn an_expanded_budget_round_is_retrying_until_a_complete_read() {
+    let s = Sandbox::new();
+    std::fs::write(s.0.join("one"), b"a").unwrap();
+    std::fs::write(s.0.join("two"), b"b").unwrap();
+    let mut scanner = Scanner::open(
+        s.0.clone(),
+        SyncRootId("scope".into()),
+        &crate::ProviderId("google".into()),
+    )
+    .unwrap();
+    scanner.max_items = 1;
+    let mut observer = LocalObserver::new(scanner);
+    let token = CancellationToken::new();
+    let (_, coverage) = observer.poll(&token, None).unwrap();
+    assert_eq!(coverage, ObservationCoverage::Partial);
+    assert!(observer.retrying(), "an expanded budget is re-read");
+    let (_, coverage) = observer.poll(&token, None).unwrap();
+    assert_eq!(coverage, ObservationCoverage::Complete);
+    assert!(!observer.retrying());
+}

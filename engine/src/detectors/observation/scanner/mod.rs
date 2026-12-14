@@ -67,7 +67,7 @@ pub(crate) struct Scanner {
     root: File,
     absolute: PathBuf,
     sync_root_id: SyncRootId,
-    max_items: usize,
+    pub(super) max_items: usize,
     hashes: RefCell<BTreeMap<Path, CachedHash>>,
     watcher: RefCell<Option<watch::Watches>>,
 }
