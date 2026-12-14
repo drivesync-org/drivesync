@@ -145,6 +145,14 @@ fn account_only_layout_and_initial_name_editor() {
         .unwrap();
     assert!(!local.is_sensitive());
     assert_eq!(local.selected(), 0);
+    let mode = find(preferences.upcast_ref(), "preferences-performance-mode")
+        .unwrap()
+        .downcast::<adw::ComboRow>()
+        .unwrap();
+    mode.set_selected(1);
+    assert!(local.is_sensitive());
+    mode.set_selected(0);
+    assert!(!local.is_sensitive());
     let search = find(preferences.upcast_ref(), "preferences-search")
         .unwrap()
         .downcast::<gtk::SearchEntry>()

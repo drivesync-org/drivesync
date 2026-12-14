@@ -414,5 +414,10 @@ pub(super) fn build(
             .unit
             .connect_selected_notify(move |_| on_unit());
     }
+    // Row handlers hold only weak references, so the page owns the single strong
+    // one; disposing the page disconnects this handler and releases the rows.
+    page.connect_destroy(move |_| {
+        let _ = &rows;
+    });
     page
 }
