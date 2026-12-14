@@ -56,3 +56,20 @@ fn only_the_first_operation_is_presented_and_empty_state_is_explicit() {
     assert_eq!(group.state.label(), gettext("No operations at the moment."));
     assert!(group.widget.is_visible());
 }
+
+#[test]
+fn first_pass_progress_counts_what_is_left() {
+    let text = initial_progress(InitialProgress {
+        assessed: 1200,
+        total: 4566,
+        listing_complete: true,
+    });
+    assert!(text.contains("3,366") || text.contains("3366") || text.contains("3.366"));
+    assert!(text.contains("left to check") && !text.contains("still listing"));
+    let partial = initial_progress(InitialProgress {
+        assessed: 9,
+        total: 5,
+        listing_complete: false,
+    });
+    assert!(partial.starts_with('0') && partial.contains("still listing Drive"));
+}

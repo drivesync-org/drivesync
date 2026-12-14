@@ -17,6 +17,7 @@ fn sample(id: &str) -> AccountView {
     let root = RootView {
         updated: Instant::now(),
         audit_in_progress: false,
+        initial: None,
         root: SyncRootId("root".into()),
         account: account.clone(),
         session: 1,

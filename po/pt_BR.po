@@ -2463,3 +2463,16 @@ msgstr "Pausada automaticamente no modo de economia de energia."
 
 msgid "Account {number}"
 msgstr "Conta {number}"
+
+msgid "First synchronization"
+msgstr "Primeira sincronização"
+
+msgid "{remaining} of {total} item left to check"
+msgid_plural "{remaining} of {total} items left to check"
+msgstr[0] "Falta verificar {remaining} de {total} item"
+msgstr[1] "Faltam verificar {remaining} de {total} itens"
+
+msgid "{remaining} of {total} item found so far left to check; still listing Drive"
+msgid_plural "{remaining} of {total} items found so far left to check; still listing Drive"
+msgstr[0] "Falta verificar {remaining} de {total} item encontrado até agora; o Drive ainda está sendo listado"
+msgstr[1] "Faltam verificar {remaining} de {total} itens encontrados até agora; o Drive ainda está sendo listado"

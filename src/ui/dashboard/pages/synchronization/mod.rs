@@ -225,6 +225,8 @@ impl SynchronizationView {
         let initial_operations = operations_adapter::account(&initial, None);
         active.borrow_mut().clone_from(&initial_operations);
         self.operations.update(initial_operations);
+        self.operations
+            .set_initial(crate::services::sync_health::initial_progress(&initial));
         if visible.get() {
             let now = gtk::glib::real_time() / 1000;
             self.history
@@ -295,6 +297,7 @@ impl SynchronizationView {
                 let next_operations = operations_adapter::account(&next, None);
                 active.borrow_mut().clone_from(&next_operations);
                 operations.update(next_operations);
+                operations.set_initial(crate::services::sync_health::initial_progress(&next));
                 if task_visible.get() {
                     let now = gtk::glib::real_time() / 1000;
                     task_history.show(cached.borrow().as_deref(), &active.borrow(), now);

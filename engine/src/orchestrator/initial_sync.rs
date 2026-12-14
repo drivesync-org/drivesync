@@ -163,6 +163,15 @@ impl InitialSync {
             self.sealed = true;
         }
     }
+    /// Remote identities assessed in the first pass, out of those found so far.
+    /// The total is final only once the remote listing is complete.
+    pub(super) fn progress(&self) -> Option<crate::sync_view::InitialProgress> {
+        (self.phase == Phase::Remote).then(|| crate::sync_view::InitialProgress {
+            assessed: self.cohort.intersection(&self.settled).count() as u64,
+            total: self.cohort.len() as u64,
+            listing_complete: self.sealed,
+        })
+    }
     pub(super) fn ready(&self) -> bool {
         self.phase == Phase::Remote && self.sealed && self.cohort.is_subset(&self.settled)
     }
@@ -179,5 +188,27 @@ impl InitialSync {
         if matches!(self.phase, Phase::Reconcile(required) if epoch >= required) {
             self.phase = Phase::Normal;
         }
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::*;
+
+    #[test]
+    fn progress_counts_assessed_members_of_the_remote_cohort() {
+        let mut sync = InitialSync::default();
+        assert_eq!(sync.progress(), None);
+        sync.phase = Phase::Remote;
+        sync.cohort = ["a", "b", "c"].map(|id| RemoteId(id.into())).into();
+        // An identity outside the cohort never counts as progress.
+        sync.settled = ["a", "z"].map(|id| RemoteId(id.into())).into();
+        let progress = sync.progress().unwrap();
+        assert_eq!((progress.assessed, progress.total), (1, 3));
+        assert!(!progress.listing_complete);
+        sync.seal(Source::Remote, true);
+        assert!(sync.progress().unwrap().listing_complete);
+        sync.phase = Phase::Normal;
+        assert_eq!(sync.progress(), None);
     }
 }

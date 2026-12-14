@@ -730,6 +730,7 @@ pub(crate) fn project_root(root: &c::RootSnapshot, previous: Option<&RootView>) 
         actions,
         featured,
         progress,
+        initial: work.initial,
         pending: work.pending.clone(),
         unattached_steps,
         source_waits: work

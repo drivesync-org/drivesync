@@ -364,12 +364,22 @@ pub struct RootView {
     pub actions: Vec<Arc<Action>>,
     pub featured: Option<Arc<Action>>,
     pub progress: Progress,
+    /// Progress of the first pass over the remote scope, while it runs.
+    pub initial: Option<InitialProgress>,
     pub pending: Vec<SynchronizationPending>,
     pub source_waits: Vec<SynchronizationWait>,
     /// A referenced ancestor was absent from the independently sampled inputs.
     pub unattached_steps: Vec<UnattachedStep>,
     pub recent: Vec<ActionResult>,
     pub audit: Option<AuditHorizon>,
+}
+/// Remote items the first synchronization pass has assessed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InitialProgress {
+    pub assessed: u64,
+    /// Items found so far; final only when `listing_complete` is set.
+    pub total: u64,
+    pub listing_complete: bool,
 }
 /// The current Engine supports one configured root per account.
 #[derive(Debug, Clone)]

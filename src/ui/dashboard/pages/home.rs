@@ -57,6 +57,7 @@ pub(in crate::ui::dashboard) fn build(
             ));
             if let Some(view) = latest.borrow().as_deref() {
                 operations.update(operations_adapter::global(view, &accounts));
+                operations.set_initial(crate::services::sync_health::global_initial_progress(view));
             }
             *roster.borrow_mut() = Some(accounts);
         }
@@ -88,6 +89,9 @@ pub(in crate::ui::dashboard) fn build(
             &current,
             roster.borrow().as_deref().unwrap_or(&[]),
         ));
+        operations.set_initial(crate::services::sync_health::global_initial_progress(
+            &current,
+        ));
         *latest.borrow_mut() = Some(current.clone());
         let mut ids: Vec<_> = current.accounts.keys().cloned().collect();
         let update = card.weak_updater();
@@ -109,6 +113,8 @@ pub(in crate::ui::dashboard) fn build(
                         &view,
                         roster.borrow().as_deref().unwrap_or(&[]),
                     ));
+                    operations
+                        .set_initial(crate::services::sync_health::global_initial_progress(&view));
                 }
                 let next_ids: Vec<_> = view.accounts.keys().cloned().collect();
                 if ids != next_ids {
