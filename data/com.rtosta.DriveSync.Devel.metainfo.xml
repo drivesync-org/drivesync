@@ -87,6 +87,24 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
+    <release version="0.1.2-alpha" date="2026-12-14" type="development">
+      <description>
+        <p>Performance settings, notifications and a GNOME Shell status that matches the DriveSync home page.</p>
+        <p xml:lang="pt_BR">Configurações de desempenho, notificações e um status no GNOME Shell idêntico ao da página inicial do DriveSync.</p>
+        <ul>
+          <li>Pause automatic synchronization on metered connections, on battery power or in power saver mode from the new Performance preferences.</li>
+          <li xml:lang="pt_BR">Pause a sincronização automática em conexões limitadas, na bateria ou no modo de economia de energia, nas novas preferências de Desempenho.</li>
+          <li>Receive notifications for synchronization errors and conflicts, and choose which notices to show.</li>
+          <li xml:lang="pt_BR">Receba notificações de erros e conflitos de sincronização e escolha quais avisos exibir.</li>
+          <li>Configure startup, quit and window behavior in the General preferences.</li>
+          <li xml:lang="pt_BR">Configure a inicialização, o encerramento e o comportamento da janela nas preferências gerais.</li>
+          <li>The GNOME Shell extension now shows the same overall and account status cards, texts and icons as the home page.</li>
+          <li xml:lang="pt_BR">A extensão do GNOME Shell agora exibe os mesmos cards de status geral e das contas, com os mesmos textos e ícones da página inicial.</li>
+          <li>Pending problems are reported before routine waits, and synchronization folder conflicts are explained.</li>
+          <li xml:lang="pt_BR">Problemas pendentes são informados antes das esperas de rotina, e conflitos de pastas de sincronização são explicados.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.1-alpha.2" date="2026-12-14" type="development"/>
     <release version="0.1.1-alpha.1" date="2026-12-13" type="development"/>
     <release version="0.1.1-alpha" date="2026-12-12" type="development">
