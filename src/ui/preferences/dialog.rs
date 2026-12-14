@@ -236,18 +236,124 @@ fn build_with_context(
     pages.add_named(&general_page, Some("general"));
 
     let notifications_page = adw::PreferencesPage::new();
-    let notifications = adw::PreferencesGroup::builder()
-        .title(gettext("Notifications"))
+    let notices = current.notifications;
+    let notifications_general = adw::PreferencesGroup::builder()
+        .title(gettext("General"))
         .build();
+    let notifications_enabled = switch(
+        "preferences-notifications-enabled",
+        &gettext("Enable Notifications"),
+        &gettext("Show DriveSync notifications on your desktop"),
+        notices.enabled,
+    );
+    notifications_general.add(&notifications_enabled);
     let notify = switch(
         "preferences-notify",
-        &gettext("Notify When Running in Background"),
+        &gettext("Running in Background"),
         &gettext("Show a notification when the window is closed"),
-        current.notify_on_close,
+        notices.background,
     );
-    notify.set_sensitive(current.keep_running);
-    notifications.add(&notify);
-    notifications_page.add(&notifications);
+    notifications_general.add(&notify);
+    notifications_page.add(&notifications_general);
+    let notifications_sync = adw::PreferencesGroup::builder()
+        .title(gettext("Synchronization"))
+        .build();
+    let notify_deletions = switch(
+        "preferences-notify-deletions",
+        &gettext("Deletion Confirmation"),
+        &gettext("Notify when deletions are waiting for your approval"),
+        notices.deletion_confirmation,
+    );
+    notifications_sync.add(&notify_deletions);
+    notifications_page.add(&notifications_sync);
+    let notifications_files = adw::PreferencesGroup::builder()
+        .title(gettext("Files on Demand"))
+        .build();
+    let notify_download_started = switch(
+        "preferences-notify-download-started",
+        &gettext("Download Started"),
+        &gettext("Notify while a requested file is being downloaded"),
+        notices.download_started,
+    );
+    let notify_download_completed = switch(
+        "preferences-notify-download-completed",
+        &gettext("Download Completed"),
+        &gettext("Notify when the file is available on this computer"),
+        notices.download_completed,
+    );
+    let notify_download_failed = switch(
+        "preferences-notify-download-failed",
+        &gettext("Download Failed"),
+        &gettext("Notify when a requested file could not be downloaded"),
+        notices.download_failed,
+    );
+    let notify_open_failed = switch(
+        "preferences-notify-open-failed",
+        &gettext("Opening Failed"),
+        &gettext("Notify when a requested file could not be opened"),
+        notices.open_failed,
+    );
+    for row in [
+        &notify_download_started,
+        &notify_download_completed,
+        &notify_download_failed,
+        &notify_open_failed,
+    ] {
+        notifications_files.add(row);
+    }
+    notifications_page.add(&notifications_files);
+    let notifications_privacy = adw::PreferencesGroup::builder()
+        .title(gettext("Privacy"))
+        .description(gettext(
+            "When hidden, notifications use generic messages instead.",
+        ))
+        .build();
+    let notify_file_names = switch(
+        "preferences-notify-file-names",
+        &gettext("Show File Names"),
+        &gettext("Allow notifications to include file and folder names"),
+        notices.show_file_names,
+    );
+    let notify_identity = switch(
+        "preferences-notify-account-identity",
+        &gettext("Show Account Identity"),
+        &gettext("Allow notifications to include the account name or email"),
+        notices.show_account_identity,
+    );
+    notifications_privacy.add(&notify_file_names);
+    notifications_privacy.add(&notify_identity);
+    notifications_page.add(&notifications_privacy);
+    // Individual choices stay stored while the master switch is off.
+    for row in [
+        &notify_deletions,
+        &notify_download_started,
+        &notify_download_completed,
+        &notify_download_failed,
+        &notify_open_failed,
+        &notify_file_names,
+        &notify_identity,
+    ] {
+        notifications_enabled
+            .bind_property("active", row, "sensitive")
+            .sync_create()
+            .build();
+    }
+    let keep_running = Rc::new(Cell::new(current.keep_running));
+    let update_notify = {
+        let notify = notify.downgrade();
+        let enabled = notifications_enabled.downgrade();
+        let keep_running = keep_running.clone();
+        move || {
+            if let (Some(notify), Some(enabled)) = (notify.upgrade(), enabled.upgrade()) {
+                notify.set_sensitive(keep_running.get() && enabled.is_active());
+            }
+        }
+    };
+    update_notify();
+    notifications_enabled.connect_active_notify({
+        let update_notify = update_notify.clone();
+        move |_| update_notify()
+    });
     pages.add_named(&notifications_page, Some("notifications"));
 
     let desktop_page = adw::PreferencesPage::new();
@@ -449,13 +555,31 @@ fn build_with_context(
         value.color_scheme = scheme;
         save_theme(value.save());
     });
-    let fields: [(&adw::SwitchRow, Field); 8] = [
+    let fields: [(&adw::SwitchRow, Field); 16] = [
         (&activity, |p| &mut p.activity_sidebar_visible),
         (&confirm_quit, |p| &mut p.confirm_quit_while_synchronizing),
         (&restore_size, |p| &mut p.restore_window_size),
         (&restore_state, |p| &mut p.restore_window_state),
         (&restore_page, |p| &mut p.restore_last_page),
-        (&notify, |p| &mut p.notify_on_close),
+        (&notifications_enabled, |p| &mut p.notifications.enabled),
+        (&notify, |p| &mut p.notifications.background),
+        (&notify_deletions, |p| {
+            &mut p.notifications.deletion_confirmation
+        }),
+        (&notify_download_started, |p| {
+            &mut p.notifications.download_started
+        }),
+        (&notify_download_completed, |p| {
+            &mut p.notifications.download_completed
+        }),
+        (&notify_download_failed, |p| {
+            &mut p.notifications.download_failed
+        }),
+        (&notify_open_failed, |p| &mut p.notifications.open_failed),
+        (&notify_file_names, |p| &mut p.notifications.show_file_names),
+        (&notify_identity, |p| {
+            &mut p.notifications.show_account_identity
+        }),
         (&autostart, |p| &mut p.autostart),
         (&start_hidden, |p| &mut p.start_in_background),
     ];
@@ -472,16 +596,13 @@ fn build_with_context(
         let toasts = toasts.downgrade();
         row.connect_active_notify(move |_| register_startup(toasts.clone()));
     }
-    let dependent = notify.downgrade();
     close_action.connect_selected_notify({
         let report = report.clone();
         move |row| {
-            let keep_running = row.selected() == 0;
-            if let Some(notify) = dependent.upgrade() {
-                notify.set_sensitive(keep_running);
-            }
+            keep_running.set(row.selected() == 0);
+            update_notify();
             let mut value = Preferences::load();
-            value.keep_running = keep_running;
+            value.keep_running = keep_running.get();
             report(value.save());
         }
     });

@@ -1,7 +1,8 @@
 //! Account-scoped trash review on the GTK context.
 use super::Context;
+use crate::services::notifications::{self, Event, Topic};
 use adw::{
-    gtk::{self, gio, glib},
+    gtk::{self, glib},
     prelude::*,
 };
 use drivesync_engine::{DeletionRequest, DeletionTarget, ListAccountsRequest};
@@ -13,7 +14,7 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
     let window = window.downgrade();
     let context = context.clone();
     glib::spawn_future_local(async move {
-        let mut notified = BTreeMap::<String, Vec<String>>::new();
+        let mut notified = BTreeMap::<drivesync_engine::AccountId, Vec<String>>::new();
         loop {
             glib::timeout_future_seconds(2).await;
             let (Some(app), Some(window)) = (app.upgrade(), window.upgrade()) else {
@@ -30,13 +31,14 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
             };
             let mut active = BTreeSet::new();
             for account in accounts.accounts {
-                let key = format!("deletions-{}", account.id.0);
+                let key = account.id.clone();
+                let topic = Topic::Deletions(&account.id);
                 active.insert(key.clone());
                 let Ok(pending) = engine.pending_deletions(account.id.clone()).await else {
                     continue;
                 };
                 if pending.is_empty() {
-                    app.withdraw_notification(&key);
+                    notifications::withdraw(&app, topic);
                     notified.remove(&key);
                     continue;
                 }
@@ -44,26 +46,24 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
                 let can_review =
                     window.is_visible() && window.widget_name() != "drivesync-account-setup";
                 if !can_review && notified.get(&key) != Some(&ids) {
-                    let notice = gio::Notification::new(&gettext("Confirm deletions"));
                     let identity = account
                         .email
                         .as_deref()
                         .or(account.display_name.as_deref())
                         .unwrap_or("DriveSync");
-                    notice.set_body(Some(&format!(
-                        "{} · {}",
+                    // Unsent occurrences stay pending, so enabling notifications applies at once.
+                    let event = Event::DeletionsPending {
+                        account: &account.id,
                         identity,
-                        gettext("Review the files before they are moved to the trash.")
-                    )));
-                    notice.set_default_action("app.show");
-                    notice.add_button(&gettext("Review"), "app.show");
-                    app.send_notification(Some(&key), &notice);
-                    notified.insert(key.clone(), ids);
+                    };
+                    if notifications::send(&app, event) {
+                        notified.insert(key.clone(), ids);
+                    }
                 }
                 if !can_review {
                     continue;
                 }
-                app.withdraw_notification(&key);
+                notifications::withdraw(&app, topic);
                 notified.remove(&key);
                 // Each response covers exactly the displayed account, target and IDs.
                 for target in [DeletionTarget::Computer, DeletionTarget::Remote] {
@@ -90,23 +90,18 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
                     {
                         Ok(true) => {}
                         _ => {
-                            let notice =
-                                gio::Notification::new(&gettext("The deletion list changed"));
-                            notice.set_body(Some(&gettext(
-                                "No new permission was granted. Review the current files again.",
-                            )));
-                            app.send_notification(Some(&key), &notice);
+                            notifications::send(&app, Event::DeletionsChanged(&account.id));
                         }
                     }
                 }
-                app.withdraw_notification(&key);
+                notifications::withdraw(&app, topic);
                 notified.remove(&key);
             }
             notified.retain(|key, _| {
                 if active.contains(key) {
                     true
                 } else {
-                    app.withdraw_notification(key);
+                    notifications::withdraw(&app, Topic::Deletions(key));
                     false
                 }
             });

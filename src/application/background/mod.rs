@@ -3,6 +3,7 @@
 //! A denied or unavailable portal never silently hides the application. Automatic
 //! startup is requested through the same portal and always uses a hidden mode.
 use crate::services::background as portal;
+use crate::services::notifications::{self, Event, Topic};
 use portal::publish_status;
 mod startup;
 pub(crate) use startup::{configure_application, install_startup};
@@ -12,8 +13,6 @@ use adw::{
     prelude::*,
 };
 use std::{cell::Cell, rc::Rc};
-
-const NOTICE: &str = "background";
 
 /// Installs application actions and intercepts close until background permission
 /// has been obtained. All portal communication runs on the GTK main context.
@@ -26,13 +25,13 @@ pub(crate) fn install(app: &adw::Application, window: &adw::ApplicationWindow) {
     show.connect_activate(move |_, _| {
         if let (Some(window), Some(app)) = (weak_window.upgrade(), weak_app.upgrade()) {
             shown.set(shown.get().wrapping_add(1));
-            app.withdraw_notification(NOTICE);
+            notifications::withdraw(&app, Topic::Background);
             presentation_window(&app, window.upcast_ref()).present();
         }
     });
     app.add_action(&show);
     app.connect_activate(|app| app.activate_action("show", None));
-    app.connect_shutdown(|app| app.withdraw_notification(NOTICE));
+    app.connect_shutdown(|app| notifications::withdraw(app, Topic::Background));
 
     let pending = Rc::new(Cell::new(false));
     window.connect_close_request(move |window| {
@@ -62,14 +61,7 @@ pub(crate) fn install(app: &adw::Application, window: &adw::ApplicationWindow) {
             let Some(window) = weak_window.upgrade() else { return; };
             if allowed {
                 let Some(app) = window.application() else { return; };
-                if crate::services::preferences::Preferences::load().notify_on_close {
-                    let notice = gio::Notification::new("DriveSync continues running");
-                    notice.set_body(Some("DriveSync is running in the background."));
-                    notice.set_default_action("app.show");
-                    notice.add_button("Open DriveSync", "app.show");
-                    notice.add_button("Quit", "app.quit");
-                    app.send_notification(Some(NOTICE), &notice);
-                }
+                notifications::send(&app, Event::Background);
                 window.set_visible(false);
                 publish_status();
             } else {

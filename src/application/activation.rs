@@ -1,5 +1,6 @@
 //! Desktop file activation delegates representation transitions to the public Engine API.
 use super::Context;
+use crate::services::notifications::{self, Detail, Event, Topic};
 use adw::{
     gtk::{gio, glib},
     prelude::*,
@@ -23,41 +24,65 @@ pub(super) fn install(app: &adw::Application, context: &Context) {
             glib::spawn_future_local(async move {
                 let _hold = app.hold();
                 let result = async {
-                    let accounts = super::lifecycle::restore_engine(super::lifecycle::config(), &context).await.map_err(|error| crate::core::error_messages::engine_error(&error))?;
-                    let engine = context.engine.borrow().clone().ok_or_else(|| gettext("Synchronization is unavailable. Check the account setup and try again."))?;
+                    let accounts = super::lifecycle::restore_engine(super::lifecycle::config(), &context).await.map_err(|error| Failure::Open(sanitized(&error)))?;
+                    let engine = context.engine.borrow().clone().ok_or_else(|| Failure::Open((gettext("Synchronization is unavailable. Check the account setup and try again."), false)))?;
                     let mut roots = Vec::new();
                     for account in accounts {
                         if let Ok(Some(config)) = crate::services::configuration::load(&account.id).await {
                             roots.push(config.local_uri);
                         }
                     }
-                    let path = crate::services::local_folder::activation_path(&file, &roots).await.map_err(|error| error.to_string())?;
+                    let path = crate::services::local_folder::activation_path(&file, &roots).await.map_err(|error| Failure::Open(named(error)))?;
                     if path.extension().is_none_or(|suffix| suffix != "dsync") {
-                        let url = engine.native_reference_url(path).await.map_err(|error| crate::core::error_messages::engine_error(&error))?;
-                        gtk::UriLauncher::new(&url).launch_future(None::<&gtk::Window>).await.map_err(|error| error.to_string())?;
-                        return Ok::<_, String>(());
+                        let url = engine.native_reference_url(path).await.map_err(|error| Failure::Open(sanitized(&error)))?;
+                        gtk::UriLauncher::new(&url).launch_future(None::<&gtk::Window>).await.map_err(|error| Failure::Open(named(error)))?;
+                        return Ok(());
                     }
                     // No consumer acknowledges a visible per-file progress surface. An installed
                     // extension or an optional hidden column is not that acknowledgement.
-                    let notice = gio::Notification::new(&gettext("Downloading file"));
-                    notice.set_body(Some(&gettext("The file will open when the download finishes.")));
-                    app.send_notification(Some("materialization"), &notice);
-                    let target = engine.materialize_path(path).await.map_err(|error| crate::core::error_messages::engine_error(&error))?;
-                    app.withdraw_notification("materialization");
+                    notifications::send(&app, Event::DownloadStarted);
+                    let target = engine.materialize_path(path).await.map_err(|error| Failure::Download(sanitized(&error)))?;
+                    if !notifications::send(&app, Event::DownloadCompleted) {
+                        notifications::withdraw(&app, Topic::Materialization);
+                    }
                     let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&target)));
                     // The reserved suffix has DriveSync as its default handler. Conventional
                     // content with that original suffix needs a chooser to avoid reactivation.
                     launcher.set_always_ask(target.extension().is_some_and(|suffix| suffix == "dsync"));
-                    launcher.launch_future(None::<&gtk::Window>).await.map_err(|error| error.to_string())?;
-                    Ok::<_, String>(())
+                    launcher.launch_future(None::<&gtk::Window>).await.map_err(|error| Failure::Open(named(error)))?;
+                    Ok(())
                 }.await;
-                if let Err(message) = result {
-                    let notice = gio::Notification::new(&gettext("The file could not be opened"));
-                    notice.set_body(Some(&message));
-                    app.send_notification(Some("materialization"), &notice);
+                if let Err(failure) = result {
+                    let event = match &failure {
+                        Failure::Download((message, names_items)) => Event::DownloadFailed(Detail { message, names_items: *names_items }),
+                        Failure::Open((message, names_items)) => Event::OpenFailed(Detail { message, names_items: *names_items }),
+                    };
+                    // A suppressed failure must not leave the download notice behind.
+                    if !notifications::send(&app, event) {
+                        notifications::withdraw(&app, Topic::Materialization);
+                    }
                 }
             });
         }
     });
     app.add_action(&action);
+}
+
+/// Message and whether it can contain file or folder names.
+type Message = (String, bool);
+
+/// Separates download failures from launch failures, which are not synchronization failures.
+enum Failure {
+    Download(Message),
+    Open(Message),
+}
+
+/// Engine messages are fixed, localized categories without item names.
+fn sanitized(error: &drivesync_engine::EngineError) -> Message {
+    (crate::core::error_messages::engine_error(error), false)
+}
+
+/// System errors can quote paths.
+fn named(error: glib::Error) -> Message {
+    (error.to_string(), true)
 }

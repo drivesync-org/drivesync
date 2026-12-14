@@ -200,6 +200,24 @@ fn account_only_layout_and_initial_name_editor() {
     assert!(!find(preferences.upcast_ref(), "preferences-notify")
         .unwrap()
         .is_sensitive());
+    let notifications_enabled = find(
+        preferences.upcast_ref(),
+        "preferences-notifications-enabled",
+    )
+    .unwrap()
+    .downcast::<adw::SwitchRow>()
+    .unwrap();
+    let download_started = find(
+        preferences.upcast_ref(),
+        "preferences-notify-download-started",
+    )
+    .unwrap();
+    notifications_enabled.set_active(false);
+    assert!(!download_started.is_sensitive());
+    let stored = crate::services::preferences::Preferences::load().notifications;
+    assert!(!stored.enabled && stored.download_started);
+    notifications_enabled.set_active(true);
+    assert!(download_started.is_sensitive());
     capture(&window, &preferences, "preferences");
     super::deletions::exercise(window.upcast_ref(), capture_dialog);
     crate::ui::setup::tests::exercise(&window, &account, capture_dialog);

@@ -2,7 +2,7 @@
 mod models;
 mod storage;
 mod window;
-pub(crate) use models::{ColorScheme, Preferences};
+pub(crate) use models::{ColorScheme, NotificationPreferences, Preferences};
 pub(crate) use window::WindowState;
 #[cfg(test)]
 mod tests;

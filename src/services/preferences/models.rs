@@ -29,8 +29,7 @@ pub(crate) struct Preferences {
     pub show_extensions_banner: bool,
     /// Keeps DriveSync running when the window is closed; otherwise closing quits.
     pub keep_running: bool,
-    /// Posts a notification when the window is hidden and DriveSync keeps running.
-    pub notify_on_close: bool,
+    pub notifications: NotificationPreferences,
     /// Shares item names and account labels through the read-only desktop interface.
     pub share_synchronization_details: bool,
     /// Asks the Background portal to start DriveSync when the user session starts.
@@ -54,7 +53,7 @@ impl Default for Preferences {
             activity_sidebar_visible: false,
             show_extensions_banner: true,
             keep_running: true,
-            notify_on_close: true,
+            notifications: NotificationPreferences::default(),
             share_synchronization_details: false,
             autostart: true,
             start_in_background: true,
@@ -62,6 +61,43 @@ impl Default for Preferences {
             restore_window_size: true,
             restore_window_state: true,
             restore_last_page: false,
+        }
+    }
+}
+
+/// Which events reach the desktop notification server. These choices never
+/// affect the Engine, the dashboard, dialogs or the desktop interface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct NotificationPreferences {
+    /// Master switch; individual choices are kept while it is off.
+    pub enabled: bool,
+    /// The window was hidden and DriveSync keeps running.
+    pub background: bool,
+    /// Deletions are waiting for the user's approval.
+    pub deletion_confirmation: bool,
+    pub download_started: bool,
+    pub download_completed: bool,
+    pub download_failed: bool,
+    /// A downloaded or native file could not be launched.
+    pub open_failed: bool,
+    /// Allows bodies that can contain file or folder names.
+    pub show_file_names: bool,
+    /// Allows the account email or display name.
+    pub show_account_identity: bool,
+}
+
+impl Default for NotificationPreferences {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            background: true,
+            deletion_confirmation: true,
+            download_started: true,
+            download_completed: false,
+            download_failed: true,
+            open_failed: true,
+            show_file_names: true,
+            show_account_identity: true,
         }
     }
 }

@@ -9,7 +9,17 @@ fn round_trips_and_falls_back_to_defaults() {
         activity_sidebar_visible: true,
         show_extensions_banner: false,
         keep_running: false,
-        notify_on_close: false,
+        notifications: NotificationPreferences {
+            enabled: false,
+            background: false,
+            deletion_confirmation: false,
+            download_started: false,
+            download_completed: true,
+            download_failed: false,
+            open_failed: false,
+            show_file_names: false,
+            show_account_identity: false,
+        },
         share_synchronization_details: true,
         autostart: false,
         start_in_background: false,
@@ -34,6 +44,13 @@ fn new_options_preserve_existing_behavior_by_default() {
     assert!(defaults.keep_running && defaults.confirm_quit_while_synchronizing);
     assert!(defaults.restore_window_size && defaults.restore_window_state);
     assert!(!defaults.restore_last_page && !defaults.activity_sidebar_visible);
+    let notifications = defaults.notifications;
+    assert!(notifications.enabled && notifications.background);
+    assert!(notifications.deletion_confirmation && notifications.download_started);
+    assert!(notifications.download_failed && notifications.open_failed);
+    assert!(notifications.show_file_names && notifications.show_account_identity);
+    // Opening the file already shows completion.
+    assert!(!notifications.download_completed);
 }
 
 #[test]

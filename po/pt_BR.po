@@ -1284,8 +1284,74 @@ msgid "DriveSync can continue running after the window is closed when background
 msgstr "O DriveSync pode continuar em execução após fechar a janela quando a execução em segundo plano é permitida."
 
 #: src/ui/preferences/dialog.rs:161
-msgid "Notify When Running in Background"
-msgstr "Notificar ao executar em segundo plano"
+msgid "Running in Background"
+msgstr "Execução em segundo plano"
+
+msgid "Enable Notifications"
+msgstr "Ativar notificações"
+
+msgid "Show DriveSync notifications on your desktop"
+msgstr "Mostrar notificações do DriveSync na área de trabalho"
+
+msgid "Deletion Confirmation"
+msgstr "Confirmação de exclusões"
+
+msgid "Notify when deletions are waiting for your approval"
+msgstr "Notificar quando exclusões aguardarem sua autorização"
+
+msgid "Files on Demand"
+msgstr "Arquivos sob demanda"
+
+msgid "Download Started"
+msgstr "Download iniciado"
+
+msgid "Notify while a requested file is being downloaded"
+msgstr "Notificar enquanto um arquivo solicitado é baixado"
+
+msgid "Download Completed"
+msgstr "Download concluído"
+
+msgid "Notify when the file is available on this computer"
+msgstr "Notificar quando o arquivo estiver disponível neste computador"
+
+msgid "Download Failed"
+msgstr "Falha no download"
+
+msgid "Notify when a requested file could not be downloaded"
+msgstr "Notificar quando não for possível baixar um arquivo solicitado"
+
+msgid "Opening Failed"
+msgstr "Falha na abertura"
+
+msgid "Notify when a requested file could not be opened"
+msgstr "Notificar quando não for possível abrir um arquivo solicitado"
+
+msgid "Privacy"
+msgstr "Privacidade"
+
+msgid "When hidden, notifications use generic messages instead."
+msgstr "Quando ocultadas, as notificações usam mensagens genéricas."
+
+msgid "Show File Names"
+msgstr "Exibir nomes de arquivos"
+
+msgid "Allow notifications to include file and folder names"
+msgstr "Permitir que as notificações incluam nomes de arquivos e pastas"
+
+msgid "Show Account Identity"
+msgstr "Exibir identificação da conta"
+
+msgid "Allow notifications to include the account name or email"
+msgstr "Permitir que as notificações incluam o nome ou e-mail da conta"
+
+msgid "File downloaded"
+msgstr "Arquivo baixado"
+
+msgid "The file is available on this computer."
+msgstr "O arquivo está disponível neste computador."
+
+msgid "The file could not be downloaded"
+msgstr "Não foi possível baixar o arquivo"
 
 #: src/ui/preferences/dialog.rs:162
 msgid "Show a notification when the window is closed"
