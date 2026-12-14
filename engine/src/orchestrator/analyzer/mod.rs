@@ -2,6 +2,7 @@
 
 pub(super) mod activity;
 mod conflicts;
+mod invalid_names;
 mod models;
 mod name_collisions;
 mod on_demand;
@@ -88,6 +89,9 @@ fn analyze_item(file: &File) -> Decision {
         {
             return decision;
         }
+    }
+    if let Some(decision) = invalid_names::analyze(file, validation.clone(), changeset.clone()) {
+        return decision;
     }
     if validation.status != ValidationStatus::InvalidInput
         && file.environment.projection_issue.is_some()

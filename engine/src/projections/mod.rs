@@ -12,6 +12,36 @@ pub(crate) const PRIVATE_TRASH_PREFIX: &str = ".drivesync-trash-";
 ///
 /// Recognized compound extensions are kept intact. A name that already ends in a numeric
 /// collision suffix reuses its original stem so repeated rounds do not chain suffixes.
+/// A valid name for a remote item whose name cannot exist on this computer only
+/// because of line breaks, other control characters or slashes: each run of them,
+/// with the spaces around it, becomes one space. None when that is not enough.
+pub(crate) fn repaired_name(name: &str) -> Option<String> {
+    if valid_name(name) {
+        return None;
+    }
+    let mut repaired = String::with_capacity(name.len());
+    let mut separator = false;
+    for c in name.chars() {
+        if c.is_control() || c == '/' {
+            separator = true;
+            continue;
+        }
+        if separator {
+            if c == ' ' {
+                continue;
+            }
+            repaired.truncate(repaired.trim_end().len());
+            if !repaired.is_empty() {
+                repaired.push(' ');
+            }
+            separator = false;
+        }
+        repaired.push(c);
+    }
+    let repaired = repaired.trim().to_owned();
+    valid_name(&repaired).then_some(repaired)
+}
+
 pub(crate) fn collision_name(
     name: &str,
     occupied: &std::collections::BTreeSet<String>,
@@ -197,6 +227,24 @@ mod tests {
         for mime in ["text/html", "application/octet-stream"] {
             assert_eq!(local_name("real.html", mime).as_deref(), Some("real.html"));
         }
+    }
+
+    #[test]
+    fn repaired_names_replace_line_breaks_and_slashes_with_one_space() {
+        assert_eq!(
+            repaired_name("IV SIMPÓSIO\nCULTURAL: Consciência Negra.pdf").as_deref(),
+            Some("IV SIMPÓSIO CULTURAL: Consciência Negra.pdf")
+        );
+        assert_eq!(
+            repaired_name("Capacitação:\r\n  Reflexões.pdf").as_deref(),
+            Some("Capacitação: Reflexões.pdf")
+        );
+        assert_eq!(repaired_name("a / b\t.pdf").as_deref(), Some("a b .pdf"));
+        assert_eq!(repaired_name("\nreport\n").as_deref(), Some("report"));
+        assert_eq!(repaired_name("valid.pdf"), None);
+        assert_eq!(repaired_name("\n/\n"), None);
+        assert_eq!(repaired_name(".."), None);
+        assert_eq!(repaired_name(&"a".repeat(300)), None);
     }
 
     #[test]

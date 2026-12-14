@@ -102,14 +102,34 @@ pub(super) fn analyze(
             "No available projected name fits the local filesystem constraints.",
         ));
     };
+    Some(remote_rename(
+        file,
+        item,
+        target,
+        validation,
+        changeset,
+        "Rename this remote duplicate while preserving its identity and content.",
+    ))
+}
+
+/// Rename one remote item, registering its identity first when it has none yet.
+/// Identity and content are preserved; only the name changes.
+pub(super) fn remote_rename(
+    file: &File,
+    item: crate::models::ItemId,
+    target: String,
+    validation: Validation,
+    changeset: Changeset,
+    reason: &str,
+) -> Decision {
     let Some(mut operation) =
         super::operation_for(file, item, OperationAction::RenameRemote, false)
     else {
-        return Some(blocked(
+        return blocked(
             validation,
             changeset,
             "The remote rename cannot be planned from current identity evidence.",
-        ));
+        );
     };
     let mut operations = Vec::new();
     if file.identity.item_id.is_none() {
@@ -122,11 +142,11 @@ pub(super) fn analyze(
             changeset.clone(),
         );
         let Some(mut registration) = registration.operations.into_iter().next() else {
-            return Some(blocked(
+            return blocked(
                 validation,
                 changeset,
-                "The remote duplicate cannot be registered before renaming.",
-            ));
+                "The remote item cannot be registered before renaming.",
+            );
         };
         if file.local.path.is_none() && file.local.state != FileState::Present {
             registration.preconditions.as_mut().unwrap().local_unchanged = Evidence::NotApplicable;
@@ -150,19 +170,19 @@ pub(super) fn analyze(
     if ready {
         operations.push(operation);
     }
-    Some(super::decision(
+    super::decision(
         if ready {
             DecisionStatus::Ready
         } else {
             DecisionStatus::Defer
         },
-        "Rename this remote duplicate while preserving its identity and content.",
+        reason,
         validation,
         changeset,
         if ready { operations } else { Vec::new() },
         execution,
         checks,
-    ))
+    )
 }
 
 fn available_name(
@@ -199,7 +219,7 @@ pub(super) fn recognized_group(file: &File) -> bool {
         )
 }
 
-fn blocked(validation: Validation, changeset: Changeset, reason: &str) -> Decision {
+pub(super) fn blocked(validation: Validation, changeset: Changeset, reason: &str) -> Decision {
     let status = match validation.status {
         ValidationStatus::Valid | ValidationStatus::Defer => DecisionStatus::Defer,
         ValidationStatus::InvalidInput => DecisionStatus::InvalidInput,

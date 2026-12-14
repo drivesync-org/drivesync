@@ -412,3 +412,42 @@ async fn on_demand_duplicate_names_keep_the_representation_suffix_local_only_sui
     assert_eq!(h.blocker("a"), None);
     h.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn on_demand_names_with_line_breaks_are_repaired_on_the_provider_suite_regular() {
+    let h = Scenario::new("on-demand-line-break-names")
+        .account(
+            "a",
+            Seed::new()
+                .remote_file("IV SIMPOSIO\nCULTURAL.pdf", b"first")
+                .remote_file("Report:\n  Part.pdf", b"second")
+                .remote_file("Report: Part.pdf", b"occupied"),
+        )
+        .launch(Mode::OnDemand)
+        .await;
+    let ids: std::collections::BTreeMap<_, _> = h
+        .remote("a")
+        .children(&h.remote_root("a"))
+        .into_iter()
+        .collect();
+    h.converge("a").await;
+    assert!(h.local("a").exists("IV SIMPOSIO CULTURAL.pdf.dsync"));
+    assert!(h.local("a").exists("Report: Part.pdf.dsync"));
+    assert!(h.local("a").exists("Report: Part (1).pdf.dsync"));
+    assert_eq!(h.requests("a", Endpoint::Download), 0);
+    let renamed: std::collections::BTreeMap<_, _> = h
+        .remote("a")
+        .children(&h.remote_root("a"))
+        .into_iter()
+        .map(|(name, id)| (id, name))
+        .collect();
+    // The same identities now carry the repaired names; no item was replaced.
+    assert_eq!(
+        renamed[&ids["IV SIMPOSIO\nCULTURAL.pdf"]],
+        "IV SIMPOSIO CULTURAL.pdf"
+    );
+    assert_eq!(renamed[&ids["Report:\n  Part.pdf"]], "Report: Part (1).pdf");
+    assert_eq!(renamed[&ids["Report: Part.pdf"]], "Report: Part.pdf");
+    assert_eq!(h.blocker("a"), None);
+    h.finish().await;
+}

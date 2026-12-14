@@ -640,6 +640,16 @@ impl Context {
                         }
                     }
                 }
+            } else if parents.len() == 1 && remote_complete {
+                // An unstorable name is repaired on the provider; sibling names on both
+                // replicas let the Analyzer choose a free repaired name.
+                if let Some((names, _)) = view.siblings.get(&parents[0]) {
+                    file.environment.destination_remote_names = Evidence::Known(names.clone());
+                }
+                if let Some(parent) = associated(&parents[0]).filter(|_| local_complete) {
+                    file.environment.destination_local_names =
+                        Evidence::Known(view.local_names.get(&parent).cloned().unwrap_or_default());
+                }
             }
         }
         if let (Evidence::Known(parent), Evidence::Known(name)) =

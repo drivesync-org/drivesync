@@ -543,7 +543,20 @@ impl PersistingOperator {
         {
             return Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation));
         }
+        // An unstorable remote name is only ever registered and repaired on the provider,
+        // never projected, while nothing exists for it on this computer.
+        let repairs_remote_name = r.local.state != FileState::Present
+            && op.local_path.is_none()
+            && match op.action {
+                OperationAction::RegisterIdentity => true,
+                OperationAction::RenameRemote => op
+                    .name
+                    .as_deref()
+                    .is_some_and(crate::projections::valid_name),
+                _ => false,
+            };
         if r.remote.state == FileState::Present
+            && !repairs_remote_name
             && !matches!(&r.remote.name,Evidence::Known(name) if crate::projections::valid_name(name))
         {
             return Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation));
