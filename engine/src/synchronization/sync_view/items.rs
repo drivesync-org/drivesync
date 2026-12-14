@@ -204,27 +204,45 @@ pub(crate) fn project_items(
 }
 
 pub(crate) fn aggregate_folders(items: &mut [ItemView]) {
-    for index in 0..items.len() {
-        if items[index].kind != Some(FileKind::Directory) {
+    // Each item raises the state of every ancestor once: O(items × depth), not
+    // O(folders × items), which dominated large trees on every view update.
+    let mut descendants: std::collections::HashMap<&std::path::Path, ItemState> =
+        std::collections::HashMap::new();
+    for child in items.iter() {
+        let Some(path) = &child.item.local_path else {
             continue;
+        };
+        for ancestor in path.ancestors().skip(1) {
+            descendants
+                .entry(ancestor)
+                .and_modify(|state| {
+                    if rank(child.state) > rank(*state) {
+                        *state = child.state;
+                    }
+                })
+                .or_insert(child.state);
         }
-        let mut state = items[index].state;
-        if let Some(path) = &items[index].item.local_path {
-            for child in items.iter() {
-                if child
-                    .item
-                    .local_path
-                    .as_ref()
-                    .is_some_and(|p| p != path && p.starts_with(path))
-                    && rank(child.state) > rank(state)
-                {
-                    state = child.state;
-                }
+    }
+    let states: Vec<Option<ItemState>> = items
+        .iter()
+        .map(|item| {
+            if item.kind != Some(FileKind::Directory) {
+                return None;
             }
-        } else {
-            state = ItemState::Unverified;
+            let Some(path) = &item.item.local_path else {
+                return Some(ItemState::Unverified);
+            };
+            let own = item.state;
+            Some(match descendants.get(path.as_path()) {
+                Some(state) if rank(*state) > rank(own) => *state,
+                _ => own,
+            })
+        })
+        .collect();
+    for (item, state) in items.iter_mut().zip(states) {
+        if state.is_some() {
+            item.subtree_state = state;
         }
-        items[index].subtree_state = Some(state);
     }
 }
 
