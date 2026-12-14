@@ -5,6 +5,7 @@
 //! semantic changes. It never starts workers, requests audits or queries providers.
 mod contract;
 mod dbus;
+mod file_states;
 mod files;
 mod lifecycle;
 pub(crate) use files::configured as configured_root;

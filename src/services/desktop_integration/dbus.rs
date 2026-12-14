@@ -176,7 +176,7 @@ impl DbusService {
                         } else if method == "OpenRoot" {
                             super::files::open_root(&parameters, &roots, invocation);
                         } else if method == "GetFileStates" {
-                            super::files::file_states(&parameters, invocation);
+                            super::file_states::file_states(&parameters, invocation);
                         } else {
                             invocation.return_dbus_error(
                                 "org.freedesktop.DBus.Error.UnknownMethod",
@@ -351,6 +351,18 @@ impl DbusService {
                 super::files::PATH,
                 super::files::INTERFACE,
                 "RootStatesChanged",
+                Some(parameters),
+            );
+        }
+    }
+
+    pub(super) fn emit_file_states(&self, parameters: &glib::Variant) {
+        if self.is_available() {
+            let _ = self.bus.emit_signal(
+                None,
+                super::files::PATH,
+                super::files::INTERFACE,
+                "FileStatesChanged",
                 Some(parameters),
             );
         }

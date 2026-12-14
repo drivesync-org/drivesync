@@ -357,9 +357,18 @@ Roots and item paths are validated native paths suitable for host file managers.
 
 `Files1.GetFileStates(as paths) -> a(sssd)` is an additive query for up to 256 absolute
 paths supplied by the caller. Each returned tuple contains path, Engine item state,
-content availability and transfer fraction (`-1` when unknown). The adapter queries
-public Engine views and returns no file details when sharing is disabled; extensions
-do not access Inventory or providers. Installed or
+content availability and transfer fraction in whole percent (`-1` when unknown). The
+adapter queries public Engine views and returns no file details when sharing is disabled;
+extensions do not access Inventory or providers.
+
+Requested paths become observed, up to 16,384 paths, oldest first. After Engine view
+changes, coalesced to at most one sample every 250 ms, the adapter samples observed paths
+and emits `FileStatesChanged(t revision, a(sssd) states)` containing only entries whose
+presented value differs from the last one delivered. An empty state and availability mean
+the path no longer has details. Nothing is sampled or emitted while no path is observed or
+nothing changed, so consumers must not poll. Queries and samples are processed one at a
+time, so a reply never overtakes a newer change. A root or privacy change clears the
+observed set; consumers query displayed items again after `SyncRootsChanged`. Installed or
 running extensions do not prove that a progress surface is visible. No current consumer
 acknowledges that capability, so activation retains native transfer notifications.
 

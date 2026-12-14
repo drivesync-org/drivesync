@@ -117,41 +117,13 @@ impl Shared {
             dbus.emit_root_states(&parameters);
         }
         if let Some(parameters) = replace(&self.roots, paths) {
+            // Consumers discard file details on a root change and query visible items again.
+            super::file_states::reset();
             if let Some(dbus) = &self.dbus {
                 dbus.emit_roots(&parameters);
             }
         }
     }
-}
-
-fn transfer_fraction(progress: &drivesync_engine::sync_view::Progress) -> f64 {
-    use drivesync_engine::sync_view::Unit;
-    [
-        Unit::BytesConfirmed,
-        Unit::BytesReceived,
-        Unit::BytesSubmitted,
-    ]
-    .into_iter()
-    .find_map(|unit| {
-        progress
-            .quantities
-            .iter()
-            .find(|quantity| quantity.unit == unit && quantity.total.is_some_and(|total| total > 0))
-    })
-    .map_or(-1.0, |quantity| {
-        (quantity.processed as f64 / quantity.total.unwrap() as f64).clamp(0.0, 1.0)
-    })
-}
-
-fn native_item_path(root: &Path, relative: &Path) -> Option<std::path::PathBuf> {
-    if relative.is_absolute()
-        || relative
-            .components()
-            .any(|part| matches!(part, std::path::Component::ParentDir))
-    {
-        return None;
-    }
-    crate::services::local_folder::validated_native_path(&root.join(relative))
 }
 
 fn root_state(view: &drivesync_engine::sync_view::AccountView) -> &'static str {
@@ -230,51 +202,45 @@ pub(super) fn open_root(
     invocation.return_value(Some(&().to_variant()));
 }
 
+/// Configured native root of an account, as published to file managers.
+pub(super) fn configured_root(id: &AccountId) -> Option<String> {
+    CONFIGURED.with(|roots| roots.borrow().get(id).cloned())
+}
+
+/// Whether a path lies inside any currently configured root.
+pub(super) fn within_configured_root(path: &str) -> bool {
+    CONFIGURED.with(|roots| {
+        roots
+            .borrow()
+            .values()
+            .any(|root| Path::new(path).starts_with(root))
+    })
+}
+
+/// Whether per-file details may currently be served.
+pub(super) fn file_details_shared() -> bool {
+    LISTENER.with(|listener| {
+        listener.borrow().upgrade().is_some_and(|shared| {
+            let shared = shared.borrow();
+            shared.details_shared && !shared.stopped
+        })
+    })
+}
+
+/// Emits a per-file change signal while the service owns its name.
+pub(super) fn emit_file_states(parameters: &glib::Variant) {
+    LISTENER.with(|listener| {
+        if let Some(shared) = listener.borrow().upgrade() {
+            if let Some(dbus) = &shared.borrow().dbus {
+                dbus.emit_file_states(parameters);
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn file_transfer_progress_preserves_download_and_upload_measurements() {
-        use drivesync_engine::sync_view::{Coverage, Progress, Quantity, Unit};
-        for unit in [
-            Unit::BytesReceived,
-            Unit::BytesSubmitted,
-            Unit::BytesConfirmed,
-        ] {
-            let mut progress = Progress {
-                coverage: Coverage::Determined,
-                primary: None,
-                quantities: vec![Quantity {
-                    unit,
-                    processed: 25,
-                    total: Some(100),
-                }],
-            };
-            assert_eq!(transfer_fraction(&progress), 0.25);
-            progress.quantities[0].processed = 200;
-            assert_eq!(transfer_fraction(&progress), 1.0);
-            progress.quantities[0].total = Some(0);
-            assert_eq!(transfer_fraction(&progress), -1.0);
-            progress.quantities[0].total = None;
-            assert_eq!(transfer_fraction(&progress), -1.0);
-        }
-    }
-
-    #[test]
-    fn item_paths_use_only_native_roots_and_cannot_escape() {
-        assert_eq!(
-            native_item_path(Path::new("/home/user/Drive"), Path::new("nested/file.txt")),
-            Some("/home/user/Drive/nested/file.txt".into())
-        );
-        for relative in ["/etc/passwd", "../outside", "nested/../../outside"] {
-            assert!(native_item_path(Path::new("/home/user/Drive"), Path::new(relative)).is_none());
-        }
-        assert!(
-            native_item_path(Path::new("/run/flatpak/doc/grant/Drive"), Path::new("file"))
-                .is_none()
-        );
-    }
 
     #[test]
     fn configured_roots_reject_sandbox_and_invalid_paths() {
@@ -309,123 +275,4 @@ mod tests {
             Some((3, Vec::new()))
         );
     }
-}
-
-thread_local! {
-    static ENGINE: RefCell<Option<drivesync_engine::Engine>> = const { RefCell::new(None) };
-}
-
-pub(super) fn attach_engine(engine: drivesync_engine::Engine) {
-    ENGINE.with(|slot| *slot.borrow_mut() = Some(engine));
-}
-pub(super) fn detach_engine() {
-    ENGINE.with(|slot| slot.borrow_mut().take());
-}
-
-fn file_details_shared() -> bool {
-    LISTENER.with(|listener| {
-        listener.borrow().upgrade().is_some_and(|shared| {
-            let shared = shared.borrow();
-            shared.details_shared && !shared.stopped
-        })
-    })
-}
-
-/// Caller-supplied paths bound the response; collection stays entirely inside the Engine.
-pub(super) fn file_states(parameters: &glib::Variant, invocation: gio::DBusMethodInvocation) {
-    if !file_details_shared() {
-        let states: Vec<(String, String, String, f64)> = Vec::new();
-        invocation.return_value(Some(&(states,).to_variant()));
-        return;
-    }
-    let Some((paths,)) = parameters
-        .get::<(Vec<String>,)>()
-        .filter(|(paths,)| paths.len() <= 256)
-    else {
-        invocation.return_dbus_error(
-            "org.freedesktop.DBus.Error.InvalidArgs",
-            "At most 256 paths are accepted",
-        );
-        return;
-    };
-    let Some(engine) = ENGINE.with(|slot| slot.borrow().clone()) else {
-        invocation.return_dbus_error("com.rtosta.DriveSync.Unavailable", "Engine unavailable");
-        return;
-    };
-    glib::spawn_future_local(async move {
-        use drivesync_engine::{models::ContentAvailability, ListAccountsRequest};
-        let mut states: Vec<(String, String, String, f64)> = Vec::new();
-        if let Ok(accounts) = engine
-            .list_accounts(ListAccountsRequest { provider: None })
-            .await
-        {
-            for account in accounts.accounts {
-                let configured = CONFIGURED.with(|roots| roots.borrow().get(&account.id).cloned());
-                let Some(configured) = configured else {
-                    continue;
-                };
-                let Ok(Some(catalog)) =
-                    engine.item_synchronization_states(account.id.clone()).await
-                else {
-                    continue;
-                };
-                let root = engine
-                    .account_synchronization_view(&account.id)
-                    .and_then(|view| view.root.clone());
-                if !CONFIGURED.with(|roots| roots.borrow().get(&account.id) == Some(&configured)) {
-                    continue;
-                }
-                for item in catalog.items {
-                    let Some(relative) = &item.item.local_path else {
-                        continue;
-                    };
-                    let Some(absolute) = native_item_path(Path::new(&configured), relative) else {
-                        continue;
-                    };
-                    let Some(path) = absolute
-                        .to_str()
-                        .filter(|path| paths.iter().any(|requested| requested == path))
-                    else {
-                        continue;
-                    };
-                    let progress = root
-                        .as_ref()
-                        .and_then(|root| {
-                            root.actions.iter().find(|action| {
-                                action
-                                    .item
-                                    .as_ref()
-                                    .is_some_and(|active| active.item_id == item.item.item_id)
-                            })
-                        })
-                        .map_or(-1.0, |action| transfer_fraction(&action.progress));
-                    let availability = match item.availability {
-                        ContentAvailability::Local => "local",
-                        ContentAvailability::RemoteOnly => "remote-only",
-                        ContentAvailability::Unknown => "unknown",
-                        ContentAvailability::NotApplicable => "not-applicable",
-                    };
-                    states.push((
-                        path.into(),
-                        item.state.key().into(),
-                        availability.into(),
-                        progress,
-                    ));
-                }
-            }
-        }
-        // Sharing can be revoked while the Engine query is suspended.
-        if !file_details_shared() {
-            states.clear();
-        }
-        states.retain(|(path, _, _, _)| {
-            CONFIGURED.with(|roots| {
-                roots
-                    .borrow()
-                    .values()
-                    .any(|root| Path::new(path).starts_with(root))
-            })
-        });
-        invocation.return_value(Some(&(states,).to_variant()));
-    });
 }

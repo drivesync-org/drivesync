@@ -20,6 +20,10 @@
       <arg name="paths" type="as" direction="in"/>
       <arg name="states" type="a(sssd)" direction="out"/>
     </method>
+    <signal name="FileStatesChanged">
+      <arg name="revision" type="t"/>
+      <arg name="states" type="a(sssd)"/>
+    </signal>
     <signal name="SyncRootsChanged">
       <arg name="revision" type="t"/>
       <arg name="roots" type="as"/>

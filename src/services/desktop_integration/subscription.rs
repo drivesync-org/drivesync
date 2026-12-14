@@ -22,6 +22,7 @@ impl Shared {
         self.view = view;
         self.retain_metadata();
         self.reproject();
+        super::file_states::engine_changed();
         self.needs_metadata()
     }
 
