@@ -226,12 +226,7 @@ impl Coordinator {
             pending_count: worker.pending.len(),
             queued_plans: worker.queued.len(),
             active_plans: worker.active_items.len(),
-            pending: worker
-                .pending
-                .values()
-                .take(DETAIL_LIMIT)
-                .cloned()
-                .collect(),
+            pending: published_pending(&worker.pending),
             blocked_count: worker.blockers.len(),
             conflicts,
             failures,
@@ -265,13 +260,26 @@ impl Coordinator {
 }
 
 fn requires_intervention(issue: &SynchronizationIssue) -> bool {
-    !issue.retryable
-        && !matches!(
-            issue.kind,
-            SynchronizationIssueKind::Deferred
-                | SynchronizationIssueKind::DeferredFor(_)
-                | SynchronizationIssueKind::PreconditionFailed
-        )
+    !issue.retryable && !is_wait(issue.kind)
+}
+
+fn is_wait(kind: SynchronizationIssueKind) -> bool {
+    matches!(
+        kind,
+        SynchronizationIssueKind::Deferred
+            | SynchronizationIssueKind::DeferredFor(_)
+            | SynchronizationIssueKind::PreconditionFailed
+    )
+}
+
+/// Bounded pending details. Problems precede routine waits so that truncation
+/// cannot hide the entries behind reported conflicts, failures or intervention.
+fn published_pending(
+    pending: &BTreeMap<SynchronizationItem, SynchronizationPending>,
+) -> Vec<SynchronizationPending> {
+    let problems = pending.values().filter(|p| !is_wait(p.issue.kind));
+    let waits = pending.values().filter(|p| is_wait(p.issue.kind));
+    problems.chain(waits).take(DETAIL_LIMIT).cloned().collect()
 }
 
 #[cfg(test)]
@@ -289,6 +297,40 @@ mod attention_tests {
             kind: SynchronizationIssueKind::RecoveryRequired,
             retryable: false,
         }));
+    }
+
+    #[test]
+    fn truncated_details_put_problems_before_routine_waits() {
+        let entry = |id: String, kind| {
+            let item = SynchronizationItem {
+                item_id: None,
+                remote_id: Some(crate::models::RemoteId(id)),
+                local_path: None,
+                display_name: None,
+            };
+            let pending = SynchronizationPending {
+                item: item.clone(),
+                issue: SynchronizationIssue {
+                    kind,
+                    retryable: false,
+                },
+                since: timestamp(),
+                missing: Vec::new(),
+            };
+            (item, pending)
+        };
+        let mut pending: BTreeMap<_, _> = (0..DETAIL_LIMIT * 2)
+            .map(|n| entry(format!("a{n:03}"), SynchronizationIssueKind::Deferred))
+            .collect();
+        let (key, problem) = entry("z".into(), SynchronizationIssueKind::Unsupported(None));
+        pending.insert(key, problem.clone());
+
+        let published = published_pending(&pending);
+        assert_eq!(published.len(), DETAIL_LIMIT);
+        assert_eq!(published[0], problem);
+        assert!(published[1..]
+            .iter()
+            .all(|p| p.issue.kind == SynchronizationIssueKind::Deferred));
     }
 }
 
