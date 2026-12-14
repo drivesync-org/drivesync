@@ -22,7 +22,9 @@ use std::{
 };
 const MAX_ITEMS: usize = 100_000;
 const MAX_DEPTH: usize = 128;
-const HASH_AUDIT_INTERVAL: Duration = Duration::from_secs(30);
+/// How long native change notifications and cached digests are trusted before a full
+/// rescan re-reads the tree. Between audits, only notified paths are read again.
+pub(crate) const HASH_AUDIT_INTERVAL: Duration = Duration::from_secs(10 * 60);
 type FileStamp = (u64, u64, u64, i64, i64, i64, i64);
 
 #[derive(Clone)]
@@ -316,6 +318,26 @@ impl Scanner {
             return Ok(false);
         }
         let anchored = descriptor(&directory).join(path.file_name().unwrap());
+        if namespace_changed && old.is_none() {
+            if let Ok(meta) = std::fs::symlink_metadata(&anchored) {
+                if meta.is_dir() {
+                    if meta.dev() != before.dev()
+                        || !self.read_new_directory(
+                            &directory,
+                            parent,
+                            path,
+                            &meta,
+                            entries,
+                            changed_hashes,
+                            cancel,
+                        )?
+                    {
+                        return Ok(false);
+                    }
+                    return self.recheck_parent(entries, parent, &before, &directory, cancel);
+                }
+            }
+        }
         match std::fs::symlink_metadata(&anchored) {
             Ok(meta) if meta.is_file() && meta.nlink() == 1 && meta.dev() == before.dev() => {
                 match self.collect_entry(&directory, parent, path, &meta, None, cancel)? {
@@ -336,23 +358,89 @@ impl Scanner {
             _ => return Ok(false),
         }
         if namespace_changed {
-            if let Some(grandparent) = parent.parent() {
-                let Ok(grandparent_fd) = self.directory(grandparent) else {
-                    return Ok(false);
-                };
-                let (entry, _, _) = self.collect_entry(
-                    &grandparent_fd,
-                    grandparent,
-                    parent,
-                    &before,
-                    None,
-                    cancel,
-                )?;
-                entries.insert(parent.to_path_buf(), entry);
-            }
+            return self.recheck_parent(entries, parent, &before, &directory, cancel);
         }
         let after = directory.metadata().map_err(io_error)?;
         Ok(stamp(&before) == stamp(&after))
+    }
+
+    /// Refreshes the changed directory's own entry, then confirms it stayed stable.
+    fn recheck_parent(
+        &self,
+        entries: &mut BTreeMap<Path, LocalObservation>,
+        parent: &StdPath,
+        before: &std::fs::Metadata,
+        directory: &File,
+        cancel: &CancellationToken,
+    ) -> Result<bool, ScanError> {
+        if let Some(grandparent) = parent.parent() {
+            let Ok(grandparent_fd) = self.directory(grandparent) else {
+                return Ok(false);
+            };
+            let (entry, _, _) =
+                self.collect_entry(&grandparent_fd, grandparent, parent, before, None, cancel)?;
+            entries.insert(parent.to_path_buf(), entry);
+        }
+        let after = directory.metadata().map_err(io_error)?;
+        Ok(stamp(before) == stamp(&after))
+    }
+
+    /// Reads a directory created since the last scan, and everything already in it,
+    /// adding it to the watch set first. False when a full rescan is needed instead.
+    #[allow(clippy::too_many_arguments)]
+    fn read_new_directory(
+        &self,
+        directory: &File,
+        parent: &StdPath,
+        path: &StdPath,
+        meta: &std::fs::Metadata,
+        entries: &mut BTreeMap<Path, LocalObservation>,
+        changed_hashes: &mut BTreeMap<Path, Option<CachedHash>>,
+        cancel: &CancellationToken,
+    ) -> Result<bool, ScanError> {
+        let depth = path.components().count();
+        if depth > MAX_DEPTH {
+            return Ok(false);
+        }
+        let (entry, _, problem) =
+            self.collect_entry(directory, parent, path, meta, None, cancel)?;
+        if problem.is_some() {
+            return Ok(false);
+        }
+        let expected = self.check_root()?;
+        let mut watcher = self.watcher.borrow_mut().take();
+        if watcher.is_none() {
+            return Ok(false);
+        }
+        let mut result = ScanResult {
+            entries: BTreeMap::new(),
+            coverage: ObservationCoverage::Complete,
+            issues: Vec::new(),
+        };
+        let mut hashes = BTreeMap::new();
+        let walked = self.walk(
+            vec![(path.to_path_buf(), depth, (meta.dev(), meta.ino()))],
+            &expected,
+            &BTreeMap::new(),
+            &mut watcher,
+            &mut result,
+            &mut hashes,
+            cancel,
+        );
+        let complete = watcher.is_some()
+            && result.coverage == ObservationCoverage::Complete
+            && entries.len() + result.entries.len() < self.max_items;
+        self.watcher.replace(watcher);
+        walked?;
+        if !complete {
+            return Ok(false);
+        }
+        entries.insert(path.to_path_buf(), entry);
+        for (path, hash) in hashes {
+            changed_hashes.insert(path, Some(hash));
+        }
+        entries.extend(result.entries);
+        Ok(true)
     }
 
     /// Reads native paths and SHA-256 in bounded buffers, checking cancellation and stability.
@@ -371,19 +459,52 @@ impl Scanner {
             coverage: ObservationCoverage::Complete,
             issues: Vec::new(),
         };
-        let mut pending = vec![(PathBuf::new(), 0, (expected.dev(), expected.ino()))];
+        self.walk(
+            vec![(PathBuf::new(), 0, (expected.dev(), expected.ino()))],
+            &expected,
+            &previous,
+            &mut watcher,
+            &mut result,
+            &mut hashes,
+            cancel,
+        )?;
+        self.check_root()?;
+        if result.coverage != ObservationCoverage::Complete {
+            for entry in result.entries.values_mut() {
+                entry.coverage = result.coverage;
+            }
+        } else {
+            self.hashes.replace(hashes);
+            self.watcher.replace(watcher);
+        }
+        Ok(result)
+    }
+
+    /// Reads every directory below the given ones, watching each before listing it so
+    /// a change made during the read is still notified.
+    #[allow(clippy::too_many_arguments)]
+    fn walk(
+        &self,
+        mut pending: Vec<(PathBuf, usize, (u64, u64))>,
+        expected: &std::fs::Metadata,
+        previous: &BTreeMap<Path, CachedHash>,
+        watcher: &mut Option<watch::Watches>,
+        result: &mut ScanResult,
+        hashes: &mut BTreeMap<Path, CachedHash>,
+        cancel: &CancellationToken,
+    ) -> Result<(), ScanError> {
         while let Some((parent, depth, identity)) = pending.pop() {
             self.report(&parent);
             let directory = match self.directory(&parent) {
                 Ok(directory) => directory,
                 Err(_) => {
-                    issue(&mut result, ScanIssueKind::Unreadable);
+                    issue(result, ScanIssueKind::Unreadable);
                     continue;
                 }
             };
             let actual = directory.metadata().map_err(io_error)?;
             if (actual.dev(), actual.ino()) != identity {
-                issue(&mut result, ScanIssueKind::Unstable);
+                issue(result, ScanIssueKind::Unstable);
                 continue;
             }
             if actual.dev() != expected.dev()
@@ -391,7 +512,7 @@ impl Scanner {
                     .as_mut()
                     .is_some_and(|watcher| watcher.add(&directory, &parent).is_none())
             {
-                watcher = None;
+                *watcher = None;
             }
             if cancel.is_cancelled() {
                 return Err(ScanError::Cancelled);
@@ -400,7 +521,7 @@ impl Scanner {
             let listing = match std::fs::read_dir(descriptor(&directory)) {
                 Ok(listing) => listing,
                 Err(_) => {
-                    issue(&mut result, ScanIssueKind::Unreadable);
+                    issue(result, ScanIssueKind::Unreadable);
                     continue;
                 }
             };
@@ -412,7 +533,7 @@ impl Scanner {
                 let entry = match entry {
                     Ok(entry) => entry,
                     Err(_) => {
-                        issue(&mut result, ScanIssueKind::Unreadable);
+                        issue(result, ScanIssueKind::Unreadable);
                         continue;
                     }
                 };
@@ -422,7 +543,7 @@ impl Scanner {
                 }
                 let path = parent.join(&name);
                 if result.entries.len() >= self.max_items {
-                    issue(&mut result, ScanIssueKind::LimitReached);
+                    issue(result, ScanIssueKind::LimitReached);
                     pending.clear();
                     break;
                 }
@@ -430,7 +551,7 @@ impl Scanner {
                 let meta = match std::fs::symlink_metadata(&anchored) {
                     Ok(meta) => meta,
                     Err(_) => {
-                        issue(&mut result, ScanIssueKind::Unreadable);
+                        issue(result, ScanIssueKind::Unreadable);
                         continue;
                     }
                 };
@@ -444,19 +565,19 @@ impl Scanner {
                 )?;
                 let is_directory = entry.kind == Evidence::Known(FileKind::Directory);
                 if meta.is_file() && (meta.nlink() != 1 || meta.dev() != expected.dev()) {
-                    watcher = None;
+                    *watcher = None;
                 }
                 if let Some(verified) = verified {
                     hashes.insert(path.clone(), verified);
                 }
                 if let Some(problem) = problem {
-                    issue(&mut result, problem);
+                    issue(result, problem);
                 }
                 result.entries.insert(path.clone(), entry);
                 self.count(|counts| counts.snapshot = result.entries.len() as u64);
                 if is_directory {
                     if depth >= MAX_DEPTH {
-                        issue(&mut result, ScanIssueKind::LimitReached);
+                        issue(result, ScanIssueKind::LimitReached);
                     } else {
                         // Queue names and observed identities, not open directory descriptors.
                         // Wide trees therefore cannot exhaust the process descriptor limit.
@@ -467,19 +588,10 @@ impl Scanner {
             self.count(|counts| counts.directories += 1);
             let after = directory.metadata().map_err(io_error)?;
             if stamp(&before) != stamp(&after) {
-                issue(&mut result, ScanIssueKind::Unstable);
+                issue(result, ScanIssueKind::Unstable);
             }
         }
-        self.check_root()?;
-        if result.coverage != ObservationCoverage::Complete {
-            for entry in result.entries.values_mut() {
-                entry.coverage = result.coverage;
-            }
-        } else {
-            self.hashes.replace(hashes);
-            self.watcher.replace(watcher);
-        }
-        Ok(result)
+        Ok(())
     }
 
     fn collect_entry(

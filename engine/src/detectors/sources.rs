@@ -651,7 +651,14 @@ async fn local(worker: Arc<SourceWorker>) {
                     None => std::future::pending::<()>().await,
                 }
             } => "filesystem",
-            _ = tokio::time::sleep(interval), if !paused => "interval",
+            // With native notifications the tree is read again only when something
+            // happened in it, when asked, or for the periodic audit; polling is the
+            // fallback for trees that cannot be watched.
+            _ = tokio::time::sleep(if event_fd.is_some() {
+                super::observation::scanner::HASH_AUDIT_INTERVAL
+            } else {
+                interval
+            }), if !paused => "interval",
         };
         crate::performance::event("local_wake", wake);
         waiting.finish(if cancel.is_cancelled() {

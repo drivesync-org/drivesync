@@ -336,12 +336,37 @@ fn native_events_recheck_dirty_files_and_rebuild_on_directory_changes() {
     assert!(moved.entries.contains_key(StdPath::new("moved")));
     assert!(!moved.entries.contains_key(StdPath::new("folder/a")));
 
-    std::fs::create_dir(sandbox.0.join("new-directory")).unwrap();
+    // A new directory is read and watched on its own, without a full rescan.
+    std::fs::create_dir_all(sandbox.0.join("new-directory/inner")).unwrap();
+    std::fs::write(sandbox.0.join("new-directory/inner/c"), b"c").unwrap();
     let changed_tree = scanner.poll(Some(&moved.entries), &cancel).unwrap();
-    assert!(started() > original_watch);
-    assert!(changed_tree
+    assert_eq!(started(), original_watch);
+    assert_eq!(changed_tree.coverage, ObservationCoverage::Complete);
+    for path in [
+        "new-directory",
+        "new-directory/inner",
+        "new-directory/inner/c",
+    ] {
+        assert!(
+            changed_tree.entries.contains_key(StdPath::new(path)),
+            "{path}"
+        );
+    }
+    std::fs::write(sandbox.0.join("new-directory/inner/d"), b"d").unwrap();
+    let inside = scanner.poll(Some(&changed_tree.entries), &cancel).unwrap();
+    assert_eq!(started(), original_watch);
+    assert!(inside
         .entries
-        .contains_key(StdPath::new("new-directory")));
+        .contains_key(StdPath::new("new-directory/inner/d")));
+
+    // Removing or renaming a known directory still rebuilds the whole tree.
+    std::fs::rename(sandbox.0.join("new-directory"), sandbox.0.join("renamed")).unwrap();
+    let renamed = scanner.poll(Some(&inside.entries), &cancel).unwrap();
+    assert!(started() > original_watch);
+    assert!(renamed
+        .entries
+        .contains_key(StdPath::new("renamed/inner/d")));
+    assert!(!renamed.entries.contains_key(StdPath::new("new-directory")));
 }
 
 #[test]

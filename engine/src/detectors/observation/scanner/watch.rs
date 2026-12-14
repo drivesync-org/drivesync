@@ -125,7 +125,9 @@ impl Watches {
             if ignored(name) || (directory.as_os_str().is_empty() && name == ".drivesync") {
                 continue;
             }
-            if event.mask & !ENTRY_FLAGS != 0 {
+            // A directory entry event carries IN_ISDIR; the scanner reads a new directory
+            // itself and rebuilds for any other directory change.
+            if event.mask & !(ENTRY_FLAGS | libc::IN_ISDIR) != 0 {
                 return Err(Rebuild::Namespace);
             }
             let path = directory.join(name);
