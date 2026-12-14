@@ -16,6 +16,10 @@ const FIELDS: &str =
     "id,name,parents,mimeType,size,sha256Checksum,md5Checksum,headRevisionId,version,modifiedTime,trashed,capabilities";
 const FOLDER: &str = "application/vnd.google-apps.folder";
 const AUDIT_INTERVAL: Duration = Duration::from_secs(30);
+/// A full listing grows with the Drive; audits may use at most a tenth of observation time,
+/// so the change feed can confirm operations between them on large accounts.
+const AUDIT_COST_RATIO: u32 = 9;
+const MAX_AUDIT_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const MAX_ITEMS: usize = 100_000;
 /// Opaque authorized adapter bound to the account that acquired this session through Accounts.
 pub(crate) struct GoogleObserverSession {
@@ -62,6 +66,7 @@ struct State {
     content_required: Option<BTreeSet<RemoteId>>,
     item_limit: usize,
     last_full: Option<Instant>,
+    audit_interval: Duration,
     known: BTreeMap<RemoteId, RemoteObservation>,
     cursor: Option<String>,
     capture: Option<Capture>,
@@ -77,6 +82,7 @@ impl Default for State {
             content_required: None,
             item_limit: MAX_ITEMS,
             last_full: None,
+            audit_interval: AUDIT_INTERVAL,
             has_snapshot: false,
             known: BTreeMap::new(),
             capture: None,
@@ -111,6 +117,7 @@ impl FeedProgress {
 }
 
 struct Capture {
+    started: Instant,
     checkpoint: String,
     pages_read: usize,
     pages_requested: u64,
@@ -212,6 +219,7 @@ impl GoogleObserver {
         activity: RemoteActivity<'_>,
     ) -> Result<Capture, RemoteObserverError> {
         let _sample = crate::performance::Sample::begin("google_full_capture_start");
+        let started = Instant::now();
         // The checkpoint precedes listing so changes during capture cannot fall into a gap.
         let checkpoint = activity
             .response(
@@ -232,6 +240,7 @@ impl GoogleObserver {
         }
         self.root(session, activity).await?;
         Ok(Capture {
+            started,
             checkpoint,
             pages_read: 0,
             pages_requested: 0,
@@ -378,7 +387,7 @@ impl GoogleObserver {
                     let files = state.feed_files.take();
                     if state
                         .last_full
-                        .is_none_or(|last| last.elapsed() >= AUDIT_INTERVAL)
+                        .is_none_or(|last| last.elapsed() >= state.audit_interval)
                         || files.as_ref().is_none_or(|files| {
                             state.known.len().saturating_add(
                                 files
@@ -661,6 +670,7 @@ impl GoogleObserver {
         // A missing listing entry does not distinguish trash, loss of access or a move.
         self.root(session, activity).await?;
         let capture = state.capture.take().unwrap();
+        let capture_duration = capture.started.elapsed();
         let ids: BTreeSet<_> = state
             .known
             .keys()
@@ -706,6 +716,7 @@ impl GoogleObserver {
         state.known = next;
         state.has_snapshot = true;
         state.last_full = Some(Instant::now());
+        state.audit_interval = audit_interval(capture_duration);
         state.cursor = Some(capture.checkpoint);
         Ok(self.result(
             observations,
@@ -952,6 +963,12 @@ fn failure(error: GoogleApiFailure) -> RemoteObserverError {
         _ => RemoteObserverError::Unavailable,
     }
 }
+fn audit_interval(capture: Duration) -> Duration {
+    capture
+        .saturating_mul(AUDIT_COST_RATIO)
+        .clamp(AUDIT_INTERVAL, MAX_AUDIT_INTERVAL)
+}
+
 #[cfg(test)]
 mod tests;
 

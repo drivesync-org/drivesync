@@ -1082,3 +1082,16 @@ async fn benchmark_remote_capture_with_optional_activity() {
         crate::detectors::observation::scanner::tests::peak_memory()
     );
 }
+
+#[test]
+fn audit_interval_scales_with_full_listing_cost() {
+    assert_eq!(audit_interval(Duration::from_millis(5)), AUDIT_INTERVAL);
+    assert_eq!(
+        audit_interval(Duration::from_secs(180)),
+        Duration::from_secs(27 * 60)
+    );
+    assert_eq!(
+        audit_interval(Duration::from_secs(4 * 60 * 60)),
+        MAX_AUDIT_INTERVAL
+    );
+}
