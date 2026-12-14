@@ -423,10 +423,14 @@ impl GoogleObserver {
                         // Missing or structural change evidence requires a scoped listing.
                         crate::performance::event(
                             "google_full_capture_reason",
-                            if files.is_none() {
-                                "feed_unclassified"
-                            } else {
-                                "feed_or_audit"
+                            match &files {
+                                None => "feed_unclassified",
+                                Some(files) => files
+                                    .iter()
+                                    .find_map(|(id, file)| {
+                                        self.structural_change(id, file, &state.known)
+                                    })
+                                    .unwrap_or("audit_or_limit"),
                             },
                         );
                         let recovery =
@@ -872,26 +876,45 @@ impl GoogleObserver {
         file: &GoogleFile,
         known: &BTreeMap<RemoteId, RemoteObservation>,
     ) -> bool {
-        if id == &self.config.remote_root_id
-            || file.trashed != Some(false)
-            || file.name.is_none()
-            || file.mime_type.as_ref().is_none_or(|mime| mime.0 == FOLDER)
-        {
-            return false;
+        self.structural_change(id, file, known).is_none()
+    }
+
+    /// Why a change needs a scoped listing, or None for a leaf change in scope.
+    fn structural_change(
+        &self,
+        id: &RemoteId,
+        file: &GoogleFile,
+        known: &BTreeMap<RemoteId, RemoteObservation>,
+    ) -> Option<&'static str> {
+        if id == &self.config.remote_root_id {
+            return Some("root");
+        }
+        if file.trashed != Some(false) {
+            return Some("trashed");
+        }
+        if file.name.is_none() {
+            return Some("unnamed");
+        }
+        if file.mime_type.as_ref().is_none_or(|mime| mime.0 == FOLDER) {
+            return Some("folder");
         }
         let Some([parent]) = file.parents.as_deref() else {
-            return false;
+            return Some("parents");
         };
         let parent = RemoteId(parent.0.clone());
-        (parent == self.config.remote_root_id
-            || known.get(&parent).is_some_and(
+        if parent != self.config.remote_root_id
+            && !known.get(&parent).is_some_and(
                 |folder| matches!(&folder.mime_type, Evidence::Known(mime) if mime == FOLDER),
-            ))
-            && known.get(id).is_none_or(|previous| {
-                previous.parents == Evidence::Known(vec![parent])
-                    && matches!((&previous.mime_type, &file.mime_type),
-                        (Evidence::Known(previous), Some(current)) if *previous == current.0)
-            })
+            )
+        {
+            return Some("unknown_parent");
+        }
+        let moved = known.get(id).is_some_and(|previous| {
+            previous.parents != Evidence::Known(vec![parent])
+                || !matches!((&previous.mime_type, &file.mime_type),
+                    (Evidence::Known(previous), Some(current)) if *previous == current.0)
+        });
+        moved.then_some("moved")
     }
 
     async fn fill_sha256(
