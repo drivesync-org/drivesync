@@ -87,6 +87,20 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
+    <release version="0.1.3-alpha" date="2026-12-14" type="development">
+      <description>
+        <p>More efficient GNOME Shell status updates and improved desktop integration.</p>
+        <p xml:lang="pt_BR">Atualizações de status mais eficientes no GNOME Shell e melhorias na integração com a área de trabalho.</p>
+        <ul>
+          <li>Send the GNOME Shell extension status updates only when the displayed cards change, reducing unnecessary desktop work.</li>
+          <li xml:lang="pt_BR">Envie atualizações de status à extensão do GNOME Shell somente quando os cards exibidos mudarem, reduzindo o trabalho desnecessário na área de trabalho.</li>
+          <li>Keep the overall and account status consistent with their cards in DriveSync, including automatic pauses.</li>
+          <li xml:lang="pt_BR">Mantenha os estados geral e das contas consistentes com seus cards no DriveSync, inclusive durante pausas automáticas.</li>
+          <li>Keep updated files visible in Nautilus and improve application and Google file type icons.</li>
+          <li xml:lang="pt_BR">Mantenha os arquivos atualizados visíveis no Nautilus e melhore os ícones do aplicativo e dos tipos de arquivo do Google.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.2-alpha" date="2026-12-14" type="development">
       <description>
         <p>Performance settings, notifications and a GNOME Shell status that matches the DriveSync home page.</p>
