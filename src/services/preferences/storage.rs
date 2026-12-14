@@ -1,8 +1,11 @@
 //! GKeyFile conversion and atomic preference storage.
-use super::{ColorScheme, Preferences};
+use super::{
+    ColorScheme, PerformanceMode, PerformancePreferences, Preferences, RateUnit, TransferLimit,
+};
 use adw::gtk::glib;
 use std::path::PathBuf;
 pub(super) const GROUP: &str = "Preferences";
+const PERFORMANCE: &str = "Performance";
 impl ColorScheme {
     fn key(self) -> &'static str {
         match self {
@@ -56,6 +59,7 @@ impl Preferences {
                 *field = stored;
             }
         }
+        value.performance = PerformancePreferences::read(file);
         value
     }
 
@@ -65,6 +69,7 @@ impl Preferences {
         for (key, field) in self.switches() {
             file.set_boolean(GROUP, key, *field);
         }
+        self.performance.write(&file);
         file
     }
 
@@ -122,6 +127,106 @@ impl Preferences {
             ("restore-window-size", &mut self.restore_window_size),
             ("restore-window-state", &mut self.restore_window_state),
             ("restore-last-page", &mut self.restore_last_page),
+        ]
+    }
+}
+
+impl PerformancePreferences {
+    fn read(file: &glib::KeyFile) -> Self {
+        let number = |key: &str| file.uint64(PERFORMANCE, key).ok();
+        let limit = |prefix: &str| TransferLimit {
+            enabled: file
+                .boolean(PERFORMANCE, &format!("{prefix}-limit-enabled"))
+                .unwrap_or_default(),
+            amount: number(&format!("{prefix}-limit")).and_then(std::num::NonZeroU64::new),
+            unit: match file
+                .string(PERFORMANCE, &format!("{prefix}-limit-unit"))
+                .as_deref()
+            {
+                Ok("KiB") => RateUnit::KiB,
+                _ => RateUnit::MiB,
+            },
+        };
+        Self {
+            mode: match file.string(PERFORMANCE, "mode").as_deref() {
+                Ok("custom") => PerformanceMode::Custom,
+                _ => PerformanceMode::Automatic,
+            },
+            local_check_interval: number("local-check-interval"),
+            remote_check_interval: number("remote-check-interval"),
+            max_concurrent_operations: number("concurrent-operations")
+                .and_then(|value| usize::try_from(value).ok()),
+            download: limit("download"),
+            upload: limit("upload"),
+            pause: {
+                let mut pause = super::PausePolicy::default();
+                for (key, field) in pause.switches() {
+                    if let Ok(stored) = file.boolean(PERFORMANCE, key) {
+                        *field = stored;
+                    }
+                }
+                pause
+            },
+        }
+    }
+
+    /// Unchosen values are omitted, so Engine defaults keep applying to them.
+    fn write(&self, file: &glib::KeyFile) {
+        file.set_string(
+            PERFORMANCE,
+            "mode",
+            match self.mode {
+                PerformanceMode::Automatic => "automatic",
+                PerformanceMode::Custom => "custom",
+            },
+        );
+        let numbers = [
+            ("local-check-interval", self.local_check_interval),
+            ("remote-check-interval", self.remote_check_interval),
+            (
+                "concurrent-operations",
+                self.max_concurrent_operations.map(|value| value as u64),
+            ),
+            ("download-limit", self.download.amount.map(|v| v.get())),
+            ("upload-limit", self.upload.amount.map(|v| v.get())),
+        ];
+        for (key, value) in numbers {
+            if let Some(value) = value {
+                file.set_uint64(PERFORMANCE, key, value);
+            }
+        }
+        let mut pause = self.pause;
+        for (key, field) in pause.switches() {
+            file.set_boolean(PERFORMANCE, key, *field);
+        }
+        for (prefix, limit) in [("download", self.download), ("upload", self.upload)] {
+            file.set_boolean(
+                PERFORMANCE,
+                &format!("{prefix}-limit-enabled"),
+                limit.enabled,
+            );
+            file.set_string(
+                PERFORMANCE,
+                &format!("{prefix}-limit-unit"),
+                match limit.unit {
+                    RateUnit::KiB => "KiB",
+                    RateUnit::MiB => "MiB",
+                },
+            );
+        }
+    }
+}
+
+impl super::PausePolicy {
+    fn switches(&mut self) -> [(&'static str, &mut bool); 4] {
+        [
+            ("pause-on-metered-network", &mut self.on_metered_network),
+            ("pause-on-battery", &mut self.on_battery),
+            ("pause-on-power-saver", &mut self.on_power_saver),
+            (
+                "pause-allows-explicit-downloads",
+                &mut self.allow_explicit_downloads,
+            ),
         ]
     }
 }

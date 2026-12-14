@@ -2,6 +2,7 @@
 pub(crate) use crate::services::preferences::{ColorScheme, Preferences};
 mod desktop;
 mod dialog;
+mod performance;
 #[cfg(test)]
 pub(crate) use dialog::build as test_build;
 pub(crate) use dialog::{install, show_account};

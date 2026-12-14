@@ -14,6 +14,8 @@ finish-args:
   - --device=dri
   # Per-account OAuth credentials in the desktop Secret Service.
   - --talk-name=org.freedesktop.secrets
+  # Read-only battery state for the optional pause on battery power.
+  - --system-talk-name=org.freedesktop.UPower
   # The app ID and its subnames are implicitly owned; no extra bus grant.
   # Synchronization folders are granted exclusively through the Document Portal.
 build-options:

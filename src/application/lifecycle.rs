@@ -92,6 +92,13 @@ pub(crate) async fn restore_engine(
     );
     // File activation can arrive after startup or while another activation is waiting.
     // Existing sessions and recovery tasks belong to startup, not to each file open.
+    // Saved choices were validated when stored; a rejected set keeps Engine defaults.
+    let _ = engine.set_performance(
+        crate::services::preferences::Preferences::load()
+            .performance
+            .settings(),
+    );
+    crate::services::system_conditions::install(&engine);
     if restore_scopes {
         crate::services::configuration::restore_synchronization(&engine, &result.accounts).await;
     }

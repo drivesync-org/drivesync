@@ -44,6 +44,7 @@ pub(crate) struct Preferences {
     pub restore_window_state: bool,
     /// Reopens the last dashboard page instead of Home.
     pub restore_last_page: bool,
+    pub performance: super::PerformancePreferences,
 }
 
 impl Default for Preferences {
@@ -61,6 +62,7 @@ impl Default for Preferences {
             restore_window_size: true,
             restore_window_state: true,
             restore_last_page: false,
+            performance: Default::default(),
         }
     }
 }

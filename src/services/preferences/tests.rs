@@ -29,6 +29,28 @@ fn round_trips_and_falls_back_to_defaults() {
         restore_window_size: false,
         restore_window_state: false,
         restore_last_page: true,
+        performance: PerformancePreferences {
+            mode: PerformanceMode::Custom,
+            local_check_interval: Some(30),
+            remote_check_interval: None,
+            max_concurrent_operations: Some(8),
+            download: TransferLimit {
+                enabled: true,
+                amount: std::num::NonZeroU64::new(512),
+                unit: RateUnit::KiB,
+            },
+            upload: TransferLimit {
+                enabled: false,
+                amount: None,
+                unit: RateUnit::MiB,
+            },
+            pause: PausePolicy {
+                on_metered_network: true,
+                on_battery: false,
+                on_power_saver: true,
+                allow_explicit_downloads: false,
+            },
+        },
     };
     assert_eq!(Preferences::from_key_file(&value.to_key_file()), value);
     let invalid = glib::KeyFile::new();

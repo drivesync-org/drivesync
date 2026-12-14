@@ -371,6 +371,10 @@ fn build_with_context(
         move |_| update_notify()
     });
     pages.add_named(&notifications_page, Some("notifications"));
+    pages.add_named(
+        &super::performance::build(context, toasts),
+        Some("performance"),
+    );
 
     let desktop_page = adw::PreferencesPage::new();
     let desktop = adw::PreferencesGroup::builder()
@@ -444,6 +448,11 @@ fn build_with_context(
             "notifications",
             "Notifications",
             "preferences-system-notifications-symbolic",
+        ),
+        (
+            "performance",
+            "Performance",
+            "power-profile-performance-symbolic",
         ),
         ("accounts", "Accounts", "avatar-default-symbolic"),
         (

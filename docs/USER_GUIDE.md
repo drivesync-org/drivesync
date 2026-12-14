@@ -65,6 +65,10 @@ Enable on-demand synchronization in the account preferences to keep supported re
 
 Native Google Workspace documents are represented by local DriveSync references and open in your browser. They are not offline copies or exported Office documents.
 
+### Performance
+
+**Preferences → Performance** uses the recommended settings in **Automatic** mode. Choose **Custom** to set the local and remote check intervals, concurrent operations per account, download and upload speed limits shared by all accounts, and automatic pauses on metered connections, battery power or power saver mode. Automatic pauses are not errors: running operations finish, pending work is kept, and synchronization resumes when the condition ends. Switching back to Automatic keeps your custom values; **Restore Default Settings** clears them.
+
 ## Desktop integration
 
 DriveSync works without extensions. Optional integrations provide additional desktop feedback:

@@ -136,8 +136,15 @@ fn account_only_layout_and_initial_name_editor() {
         .unwrap()
         .downcast::<gtk::ListBox>()
         .unwrap();
-    assert!(sections.row_at_index(3).is_some());
-    assert!(sections.row_at_index(4).is_none());
+    assert!(sections.row_at_index(4).is_some());
+    assert!(sections.row_at_index(5).is_none());
+    // Automatic mode shows the Engine defaults without allowing changes.
+    let local = find(preferences.upcast_ref(), "preferences-local-check-interval")
+        .unwrap()
+        .downcast::<adw::ComboRow>()
+        .unwrap();
+    assert!(!local.is_sensitive());
+    assert_eq!(local.selected(), 0);
     let search = find(preferences.upcast_ref(), "preferences-search")
         .unwrap()
         .downcast::<gtk::SearchEntry>()
@@ -158,6 +165,7 @@ fn account_only_layout_and_initial_name_editor() {
             "general",
         ),
         (gettextrs::gettext("Show Extensions Suggestion"), "desktop"),
+        (gettextrs::gettext("Remote Check Interval"), "performance"),
         (
             gettextrs::gettext("Show a banner about desktop extensions on the home page."),
             "desktop",

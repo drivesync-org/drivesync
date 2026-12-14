@@ -2333,3 +2333,130 @@ msgstr "Encerrar o DriveSync?"
 
 msgid "Synchronization is in progress. Operations will be stopped safely and resume the next time DriveSync starts."
 msgstr "A sincronização está em andamento. As operações serão interrompidas com segurança e retomadas na próxima vez que o DriveSync for iniciado."
+
+msgid "Performance"
+msgstr "Desempenho"
+
+msgid "Performance Mode"
+msgstr "Modo de desempenho"
+
+msgid "Automatic uses the recommended settings"
+msgstr "O modo automático utiliza as configurações recomendadas"
+
+msgid "Restore Default Settings"
+msgstr "Restaurar configurações padrão"
+
+msgid "Performance settings could not be applied"
+msgstr "Não foi possível aplicar as configurações de desempenho"
+
+msgid "Change Detection"
+msgstr "Detecção de alterações"
+
+msgid "Shorter intervals find changes sooner but use more resources. Folder events and refresh requests are always handled immediately."
+msgstr "Intervalos menores identificam alterações mais rapidamente, mas consomem mais recursos. Eventos de pastas e solicitações de atualização são sempre tratados imediatamente."
+
+msgid "Local Check Interval"
+msgstr "Intervalo de verificação local"
+
+msgid "How often files and folders on this computer are checked for changes"
+msgstr "Frequência das verificações periódicas de alterações nos arquivos e pastas do computador"
+
+msgid "Remote Check Interval"
+msgstr "Intervalo de verificação remota"
+
+msgid "How often the storage service is queried for remote changes"
+msgstr "Frequência das consultas ao serviço de armazenamento para identificar alterações remotas"
+
+msgid "{count} second"
+msgid_plural "{count} seconds"
+msgstr[0] "{count} segundo"
+msgstr[1] "{count} segundos"
+
+msgid "{count} minute"
+msgid_plural "{count} minutes"
+msgstr[0] "{count} minuto"
+msgstr[1] "{count} minutos"
+
+msgid "Concurrent Operations"
+msgstr "Operações simultâneas"
+
+msgid "Concurrent Operations per Account"
+msgstr "Operações simultâneas por conta"
+
+msgid "Maximum number of synchronization operations running at the same time in each account"
+msgstr "Número máximo de operações de sincronização executadas simultaneamente em cada conta"
+
+msgid "Transfer Limits"
+msgstr "Limites de transferência"
+
+msgid "Limits are shared by all accounts and apply to file contents only."
+msgstr "Os limites são compartilhados entre todas as contas e se aplicam somente ao conteúdo dos arquivos."
+
+msgid "Limit Download Speed"
+msgstr "Limitar velocidade de download"
+
+msgid "Restrict the bandwidth used to receive files from remote storage"
+msgstr "Restringir a largura de banda utilizada para receber arquivos do armazenamento remoto"
+
+msgid "Maximum Download Speed"
+msgstr "Velocidade máxima de download"
+
+msgid "Limit Upload Speed"
+msgstr "Limitar velocidade de upload"
+
+msgid "Restrict the bandwidth used to send files to remote storage"
+msgstr "Restringir a largura de banda utilizada para enviar arquivos ao armazenamento remoto"
+
+msgid "Maximum Upload Speed"
+msgstr "Velocidade máxima de upload"
+
+msgid "Unit"
+msgstr "Unidade"
+
+msgid "Automatic Mode"
+msgstr "Automático"
+
+msgid "Custom Mode"
+msgstr "Personalizado"
+
+msgid "Network and Power"
+msgstr "Rede e energia"
+
+msgid "Synchronization resumes automatically when the condition ends. Conditions your system does not report never pause synchronization."
+msgstr "A sincronização é retomada automaticamente quando a condição deixa de existir. Condições não informadas pelo sistema nunca pausam a sincronização."
+
+msgid "Pause on Metered Connections"
+msgstr "Pausar em conexões limitadas"
+
+msgid "Suspend automatic synchronization on networks identified as metered or limited"
+msgstr "Suspender a sincronização automática em redes identificadas como tarifadas ou limitadas"
+
+msgid "Pause on Battery Power"
+msgstr "Pausar ao utilizar bateria"
+
+msgid "Suspend automatic synchronization while the device is not plugged in"
+msgstr "Suspender a sincronização automática quando o dispositivo estiver desconectado da alimentação elétrica"
+
+msgid "Pause in Power Saver Mode"
+msgstr "Pausar no modo de economia de energia"
+
+msgid "Suspend automatic synchronization while the system uses the power saver profile"
+msgstr "Suspender a sincronização automática quando o sistema estiver utilizando o perfil de economia de energia"
+
+msgid "Allow On-Demand Downloads While Paused"
+msgstr "Permitir downloads sob demanda durante a pausa automática"
+
+msgid "Download files you open explicitly during an automatic pause"
+msgstr "Baixar os arquivos abertos explicitamente durante uma pausa automática"
+
+msgid "Synchronization paused"
+msgstr "Sincronização pausada"
+
+msgid "Paused automatically on a metered connection."
+msgstr "Pausada automaticamente em uma conexão limitada."
+
+msgid "Paused automatically while on battery power."
+msgstr "Pausada automaticamente durante o uso da bateria."
+
+msgid "Paused automatically in power saver mode."
+msgstr "Pausada automaticamente no modo de economia de energia."
