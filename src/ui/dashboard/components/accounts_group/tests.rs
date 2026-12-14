@@ -84,7 +84,7 @@ fn account_health_list_visual_fixture() {
             for data in [&first, &second, &third, &fourth] {
                 assert_eq!(
                     rows[&data.id].health.label(),
-                    gettext(data.health.presentation().0)
+                    crate::services::sync_presentation::health(data.health).title
                 );
             }
         }

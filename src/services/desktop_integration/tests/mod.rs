@@ -1,7 +1,7 @@
 //! Contract, projection, privacy and publication tests for the desktop adapter.
 use super::contract::{
-    AccountMeta, AccountSnapshot, ActionSnapshot, AttentionSnapshot, Content, ProgressSnapshot,
-    Snapshot, StepSnapshot,
+    AccountCardSnapshot, AccountMeta, AccountSnapshot, ActionSnapshot, AttentionSnapshot,
+    CardSnapshot, Content, ProgressSnapshot, Snapshot, StepSnapshot,
 };
 use super::{
     contract as contract_impl, dbus, projection as projection_impl, publisher as publisher_impl,
@@ -121,6 +121,22 @@ fn sample_content(details: bool) -> Content {
         conflict_count: 1,
         details_shared: details,
         featured: Some(action),
+        home_card: sample_card("Synchronization pending"),
+        account_cards: vec![AccountCardSnapshot {
+            id: "opaque-account".into(),
+            name: if details { "Work" } else { "Account 1" }.into(),
+            provider_name: Some("Google Drive".into()),
+            status: sample_card("Synchronization pending"),
+        }],
+    }
+}
+
+fn sample_card(title: &str) -> CardSnapshot {
+    CardSnapshot {
+        title: title.into(),
+        description: "There are issues that need to be resolved.".into(),
+        icon: "dialog-warning-symbolic".into(),
+        tone: "warning".into(),
     }
 }
 

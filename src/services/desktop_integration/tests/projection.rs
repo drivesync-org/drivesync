@@ -250,8 +250,77 @@ fn known_account_without_a_root_is_unconfigured_and_private() {
     assert!(account.actions.is_empty());
     assert!(account.featured.is_none());
 
+    let card = &private.account_cards[0];
+    assert_eq!(card.name, "Account 1");
+    assert_eq!(card.status.title, "Attention required");
+
     let shared = projection_impl::project(&view, &metadata, true);
     assert_eq!(shared.accounts[0].label.as_deref(), Some("Work"));
+    assert_eq!(shared.account_cards[0].name, "Work");
+}
+
+/// The published cards are the Home cards: same shared presentation, same order.
+#[test]
+fn cards_match_the_home_presentation_for_every_state() {
+    use crate::services::{sync_health, sync_presentation};
+    use drivesync_engine::PauseReason;
+    let ids = ["a", "b", "c"];
+    let metadata = metadata_with(&[("a", "Personal"), ("b", " "), ("c", "Work")]);
+    for (summary, convergence) in [
+        (Summary::Synchronized, Convergence::Confirmed),
+        (Summary::Checking, Convergence::Checking),
+        (Summary::NeedsAttention, Convergence::CannotConfirm),
+        (Summary::Starting, Convergence::Unverified),
+    ] {
+        for paused in [None, Some(PauseReason::Battery)] {
+            let mut view = (*view_with_accounts(1, &ids, summary, convergence)).clone();
+            view.state.paused = paused;
+            if summary == Summary::Starting {
+                for account in view.accounts.values_mut() {
+                    Arc::make_mut(account).state.lifecycle = Lifecycle::Starting;
+                }
+            }
+            for shared in [false, true] {
+                let content = projection_impl::project(&view, &metadata, shared);
+                let home = sync_presentation::home(sync_health::global(&view), paused);
+                assert_eq!(content.home_card.title, home.title);
+                assert_eq!(content.home_card.description, home.description);
+                assert_eq!(content.home_card.icon, home.icon);
+                assert_eq!(content.home_card.tone, home.tone.key());
+                assert_eq!(content.account_cards.len(), content.accounts.len());
+                for (index, ((id, account), card)) in
+                    view.accounts.iter().zip(&content.account_cards).enumerate()
+                {
+                    let status = sync_presentation::health(sync_health::account(account));
+                    assert_eq!(card.id, id.0);
+                    assert_eq!(content.accounts[index].id, card.id);
+                    assert_eq!(card.status.title, status.title);
+                    assert_eq!(card.status.description, status.description);
+                    assert_eq!(card.status.icon, status.icon);
+                    assert_eq!(card.status.tone, status.tone.key());
+                    assert_eq!(card.provider_name.as_deref(), Some("Google Drive"));
+                }
+                let names: Vec<_> = content
+                    .account_cards
+                    .iter()
+                    .map(|card| card.name.as_str())
+                    .collect();
+                if shared {
+                    assert_eq!(names, ["Personal", "Account 2", "Work"]);
+                } else {
+                    assert_eq!(names, ["Account 1", "Account 2", "Account 3"]);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn account_cards_without_metadata_stay_generic() {
+    let view = view_with_accounts(1, &["a"], Summary::Synchronized, Convergence::Confirmed);
+    let content = projection_impl::project(&view, &BTreeMap::new(), true);
+    assert_eq!(content.account_cards[0].name, "Account 1");
+    assert!(content.account_cards[0].provider_name.is_none());
 }
 
 #[test]

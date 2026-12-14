@@ -91,6 +91,8 @@ mean "not available or not shared", never zero or false unless the field itself 
 | `conflict_count` | `u` | Engine-wide conflict count. |
 | `details_shared` | `b` | Whether item names and account labels are currently included. |
 | `featured` | `a{sv}` | Optional Engine-selected action for the whole Engine. |
+| `home_card` | `a{sv}` | Global Home card as displayed by DriveSync. See [Cards](#cards). |
+| `account_cards` | `aa{sv}` | One Home account card per entry of `accounts`, in the same order. See [Cards](#cards). |
 
 The counters and `featured` are copied from the Engine. The adapter does not add, subtract
 or reclassify accounts.
@@ -115,6 +117,33 @@ An account without a configured root and without a started lifecycle is reported
 `unconfigured`. A disconnected or unavailable account keeps its Engine summary, typically
 `unavailable`. The account remains in `accounts` while the Engine knows it, even when it
 has no running scope.
+
+### Cards
+
+`home_card` and `account_cards` are the presentation DriveSync itself renders on Home.
+They are produced by the same code as the application's cards, so consumers that render
+them unchanged follow future text, icon and classification changes without updates.
+Consumers must not derive card text, icons or precedence from the status keys above.
+
+Every card dictionary contains:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `title` | `s` | Status title, translated to DriveSync's language. |
+| `description` | `s` | Status explanation, translated to DriveSync's language. |
+| `icon` | `s` | Themed symbolic icon name, for example `object-select-symbolic`. |
+| `tone` | `s` | Visual emphasis: `neutral`, `success` or `warning`. Unknown values render as `neutral`. |
+
+Each `account_cards` entry adds:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `id` | `s` | Opaque account identifier, equal to the matching `accounts` entry. |
+| `name` | `s` | Local display name when details are shared; otherwise a translated generic name such as `Account 1`. |
+| `provider_name` | `s` | Optional registered provider name such as `Google Drive`. Absent until local metadata is known. |
+
+The global card reports an automatic pause only when no account needs attention.
+Account cards report functional health; pause is shown on the global card only.
 
 ### Action
 
@@ -271,9 +300,12 @@ DriveSync preferences:
 - no `file_name` key appears in an action;
 - `details_shared` is `false`.
 
+Without shared details, `account_cards` names are generic and position-based.
+
 When the preference is enabled:
 
-- `label` is the account's local display name, never its email address;
+- `label` and the account card `name` are the account's local display name, never its
+  email address;
 - `file_name` is a single name component taken from the item's display name or local path
   basename, never an absolute path.
 
@@ -350,7 +382,8 @@ not exposed and no filesystem permission is added. A sandboxed consumer needs it
 
 DriveSync starts, synchronizes and shuts down independently of installed extensions.
 Neither consumer is a service dependency or a progress capability acknowledgement.
-The production GNOME Shell extension consumes Desktop1 API 0; Nautilus consumes
+The production GNOME Shell extension renders the Desktop1 API 0 cards without
+interpreting status keys; Nautilus consumes
 Files1 using the native Nautilus 4 ABI. Devel has an isolated bus and is not consumed.
 KDE/Dolphin is outside the first Alpha.
 
@@ -387,7 +420,11 @@ This abbreviated GVariant dictionary illustrates field types; omitted fields and
  'state': <'unconfigured'>, 'health': <'checking'>, 'progress': <'unavailable'>,
  'active_accounts': <uint32 0>, 'working_accounts': <uint32 0>,
  'waiting_accounts': <uint32 0>, 'attention_accounts': <uint32 0>,
- 'conflict_count': <uint32 0>, 'details_shared': <false>, 'accounts': <@aa{sv} []>}
+ 'conflict_count': <uint32 0>, 'details_shared': <false>, 'accounts': <@aa{sv} []>,
+ 'home_card': <{'title': <'Verifying synchronization'>,
+   'description': <'Waiting for synchronization verification.'>,
+   'icon': <'view-refresh-symbolic'>, 'tone': <'neutral'>}>,
+ 'account_cards': <@aa{sv} []>}
 ```
 
 The field tables above define populated account, action and progress dictionaries. Contract tests in [desktop integration tests](../src/services/desktop_integration/tests/contract.rs) validate executable snapshots.

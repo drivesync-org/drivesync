@@ -2460,3 +2460,6 @@ msgstr "Pausada automaticamente durante o uso da bateria."
 
 msgid "Paused automatically in power saver mode."
 msgstr "Pausada automaticamente no modo de economia de energia."
+
+msgid "Account {number}"
+msgstr "Conta {number}"

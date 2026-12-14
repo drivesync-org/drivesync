@@ -1,12 +1,14 @@
 //! Conversion from public Engine views to the external contract.
 //!
-//! This module applies field selection, privacy rules and the shared functional health
-//! classification. Engine convergence and action focus remain unchanged.
+//! This module applies field selection, privacy rules, the shared functional health
+//! classification and the shared Home card presentation. Engine convergence and
+//! action focus remain unchanged.
 use super::contract::{
-    AccountMeta, AccountSnapshot, ActionSnapshot, AttentionSnapshot, Content, ProgressSnapshot,
-    StepSnapshot,
+    AccountCardSnapshot, AccountMeta, AccountSnapshot, ActionSnapshot, AttentionSnapshot,
+    CardSnapshot, Content, ProgressSnapshot, StepSnapshot,
 };
 use crate::services::sync_health::{self, SyncHealth};
+use crate::services::sync_presentation::{self, StatusPresentation};
 use drivesync_engine::{
     sync_view::{
         AccountView, Action, ActivityState, Attention, Convergence, Coverage, Direction,
@@ -58,6 +60,46 @@ pub(crate) fn project(
             .featured
             .as_ref()
             .map(|action| project_action(action, details_shared)),
+        home_card: card(sync_presentation::home(
+            sync_health::global(view),
+            view.state.paused,
+        )),
+        account_cards: view
+            .accounts
+            .iter()
+            .enumerate()
+            .map(|(index, (id, account))| {
+                project_account_card(index, id, account, metadata.get(id), details_shared)
+            })
+            .collect(),
+    }
+}
+
+/// Mirrors a Home account row. Without shared details the personal name is
+/// replaced by a generic name; email addresses and provider identities never appear.
+fn project_account_card(
+    index: usize,
+    id: &AccountId,
+    view: &AccountView,
+    meta: Option<&AccountMeta>,
+    details_shared: bool,
+) -> AccountCardSnapshot {
+    AccountCardSnapshot {
+        id: id.0.clone(),
+        name: meta
+            .and_then(|meta| account_label(meta, details_shared))
+            .unwrap_or_else(|| sync_presentation::generic_account_name(index + 1)),
+        provider_name: meta.map(|meta| sync_presentation::provider_name(&meta.provider)),
+        status: card(sync_presentation::health(sync_health::account(view))),
+    }
+}
+
+fn card(status: StatusPresentation) -> CardSnapshot {
+    CardSnapshot {
+        title: status.title,
+        description: status.description,
+        icon: status.icon.to_owned(),
+        tone: status.tone.key().to_owned(),
     }
 }
 

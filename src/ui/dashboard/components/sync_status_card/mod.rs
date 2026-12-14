@@ -1,8 +1,8 @@
 //! Functional health presentation without Engine dependencies.
 use adw::{gtk, prelude::*};
-use gettextrs::gettext;
 use std::{cell::Cell, rc::Rc};
 
+use crate::services::sync_presentation::{self, Tone};
 use crate::ui::dashboard::presentation::health::models::SyncHealth;
 use drivesync_engine::PauseReason;
 
@@ -41,29 +41,19 @@ impl SyncStatusCard {
         }
     }
 
-    /// Problems keep precedence over an automatic pause, which is never shown as one.
+    /// Renders the shared Home presentation of health and automatic pause.
     pub(in crate::ui::dashboard) fn update(&self, health: SyncHealth, paused: Option<PauseReason>) {
         if self.health.replace(Some((health, paused))) == Some((health, paused)) {
             return;
         }
-        let (mut title, mut subtitle, mut icon, mut style, actionable) = health.presentation();
-        if let (Some(reason), false) = (paused, actionable) {
-            title = "Synchronization paused";
-            subtitle = pause_description(reason);
-            icon = "media-playback-pause-symbolic";
-            style = "";
-        }
-        self.row.set_title(&gettext(title));
-        self.row.set_subtitle(&gettext(subtitle));
-        self.row.set_tooltip_text(Some(&gettext(subtitle)));
-        self.icon.set_icon_name(Some(icon));
-        self.icon.remove_css_class("success");
-        self.icon.remove_css_class("warning");
-        if !style.is_empty() {
-            self.icon.add_css_class(style);
-        }
-        self.arrow.set_visible(actionable);
-        self.row.set_activatable(actionable);
+        let status = sync_presentation::home(health, paused);
+        self.row.set_title(&status.title);
+        self.row.set_subtitle(&status.description);
+        self.row.set_tooltip_text(Some(&status.description));
+        self.icon.set_icon_name(Some(status.icon));
+        set_tone(&self.icon, status.tone);
+        self.arrow.set_visible(status.actionable);
+        self.row.set_activatable(status.actionable);
     }
 
     /// Notify the owner only for pending or attention-required health states.
@@ -112,12 +102,15 @@ impl SyncStatusCard {
     }
 }
 
-/// Untranslated explanation of an automatic pause; callers translate it.
-pub(in crate::ui::dashboard) fn pause_description(reason: PauseReason) -> &'static str {
-    match reason {
-        PauseReason::MeteredNetwork => "Paused automatically on a metered connection.",
-        PauseReason::Battery => "Paused automatically while on battery power.",
-        PauseReason::PowerSaver => "Paused automatically in power saver mode.",
+/// Replaces the tone style class of a status icon.
+pub(in crate::ui::dashboard) fn set_tone(icon: &gtk::Image, tone: Tone) {
+    for tone in [Tone::Success, Tone::Warning] {
+        if let Some(class) = tone.style_class() {
+            icon.remove_css_class(class);
+        }
+    }
+    if let Some(class) = tone.style_class() {
+        icon.add_css_class(class);
     }
 }
 

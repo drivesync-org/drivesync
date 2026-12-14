@@ -1,8 +1,9 @@
 //! Public read-only D-Bus contract and its externally visible value model.
 //!
-//! The contract intentionally contains only fields derived from the Engine's public
-//! synchronization views. Values are opaque keys and numbers; presentation text and
-//! sensitive account or item details never enter this module.
+//! The contract contains fields derived from the Engine's public synchronization views
+//! and the Home card presentation produced by `services::sync_presentation`. Status
+//! values are opaque keys and numbers; card text is already translated. Sensitive
+//! account or item details enter only through the privacy-filtered projection.
 use adw::{gtk::glib, prelude::*};
 use std::collections::HashMap;
 
@@ -47,6 +48,10 @@ pub(crate) struct Content {
     pub conflict_count: u32,
     pub details_shared: bool,
     pub featured: Option<ActionSnapshot>,
+    /// Global Home card, rendered unchanged by desktop consumers.
+    pub home_card: CardSnapshot,
+    /// One Home account card per entry of `accounts`, in the same order.
+    pub account_cards: Vec<AccountCardSnapshot>,
 }
 
 impl Content {
@@ -75,6 +80,62 @@ impl Content {
         if let Some(featured) = &self.featured {
             put(&mut dict, "featured", featured.as_dict());
         }
+        put(&mut dict, "home_card", self.home_card.as_dict());
+        put(
+            &mut dict,
+            "account_cards",
+            self.account_cards
+                .iter()
+                .map(AccountCardSnapshot::as_dict)
+                .collect::<Vec<_>>(),
+        );
+        dict
+    }
+}
+
+/// Translated status of one Home card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CardSnapshot {
+    pub title: String,
+    pub description: String,
+    /// Themed symbolic icon name.
+    pub icon: String,
+    pub tone: String,
+}
+
+impl CardSnapshot {
+    fn insert(&self, dict: &mut HashMap<String, glib::Variant>) {
+        put(dict, "title", self.title.as_str());
+        put(dict, "description", self.description.as_str());
+        put(dict, "icon", self.icon.as_str());
+        put(dict, "tone", self.tone.as_str());
+    }
+
+    fn as_dict(&self) -> HashMap<String, glib::Variant> {
+        let mut dict = HashMap::new();
+        self.insert(&mut dict);
+        dict
+    }
+}
+
+/// Home card of one account. `name` is privacy-filtered by the projection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AccountCardSnapshot {
+    pub id: String,
+    pub name: String,
+    pub provider_name: Option<String>,
+    pub status: CardSnapshot,
+}
+
+impl AccountCardSnapshot {
+    fn as_dict(&self) -> HashMap<String, glib::Variant> {
+        let mut dict = HashMap::new();
+        put(&mut dict, "id", self.id.as_str());
+        put(&mut dict, "name", self.name.as_str());
+        if let Some(provider) = &self.provider_name {
+            put(&mut dict, "provider_name", provider.as_str());
+        }
+        self.status.insert(&mut dict);
         dict
     }
 }

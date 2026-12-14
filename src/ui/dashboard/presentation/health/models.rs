@@ -1,43 +1,6 @@
 //! Shared functional health and linked-account presentation data.
 pub(in crate::ui::dashboard) use crate::services::sync_health::SyncHealth;
 
-impl SyncHealth {
-    pub(in crate::ui::dashboard) fn presentation(
-        self,
-    ) -> (&'static str, &'static str, &'static str, &'static str, bool) {
-        match self {
-            Self::Healthy => (
-                "Synchronized",
-                "Synchronization is working normally.",
-                "object-select-symbolic",
-                "success",
-                false,
-            ),
-            Self::Checking => (
-                "Verifying synchronization",
-                "Waiting for synchronization verification.",
-                "view-refresh-symbolic",
-                "",
-                false,
-            ),
-            Self::Pending => (
-                "Synchronization pending",
-                "There are issues that need to be resolved.",
-                "dialog-warning-symbolic",
-                "warning",
-                true,
-            ),
-            Self::NeedsAttention => (
-                "Attention required",
-                "Synchronization could not be confirmed.",
-                "dialog-warning-symbolic",
-                "warning",
-                true,
-            ),
-        }
-    }
-}
-
 /// Remote usage only; a missing total does not imply unlimited capacity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::ui::dashboard) struct StorageUsageData {

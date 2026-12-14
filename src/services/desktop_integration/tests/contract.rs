@@ -84,4 +84,32 @@ fn snapshot_variant_matches_the_declared_gvariant_model() {
     assert_eq!(progress["completed"].get::<u64>(), Some(10));
     assert_eq!(progress["total"].get::<u64>(), Some(100));
     assert_eq!(progress["bytes_per_second"].get::<u64>(), Some(2_048));
+
+    let home = dict["home_card"]
+        .get::<HashMap<String, glib::Variant>>()
+        .unwrap();
+    for key in ["title", "description", "icon", "tone"] {
+        assert_eq!(home[key].type_().as_str(), "s", "{key}");
+    }
+    assert_eq!(dict["account_cards"].type_().as_str(), "aa{sv}");
+    let cards = dict["account_cards"]
+        .get::<Vec<HashMap<String, glib::Variant>>>()
+        .unwrap();
+    assert_eq!(
+        cards[0]["id"].get::<String>().as_deref(),
+        Some("opaque-account")
+    );
+    assert_eq!(
+        cards[0]["name"].get::<String>().as_deref(),
+        Some("Account 1")
+    );
+    assert_eq!(
+        cards[0]["provider_name"].get::<String>().as_deref(),
+        Some("Google Drive")
+    );
+    assert_eq!(
+        cards[0]["icon"].get::<String>().as_deref(),
+        Some("dialog-warning-symbolic")
+    );
+    assert_eq!(cards[0]["tone"].get::<String>().as_deref(), Some("warning"));
 }

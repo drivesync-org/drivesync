@@ -29,9 +29,9 @@ pub(in crate::ui::dashboard) fn accounts(
                         .filter(|email| !email.trim().is_empty()))
                     .unwrap_or(&account.provider_user_id)
                     .to_string(),
-                provider_name: provider
-                    .map(|provider| provider.name.clone())
-                    .unwrap_or_else(|| account.provider.0.clone()),
+                provider_name: crate::services::sync_presentation::provider_name(
+                    &account.provider.0,
+                ),
                 provider_icon_svg: provider.map(|provider| provider.icon_svg.to_string()),
                 health: view
                     .and_then(|view| view.accounts.get(&account.id))

@@ -203,7 +203,7 @@ fn verification_without_an_audit_is_neutral_until_problems_or_confirmation() {
     for lifecycle in [Lifecycle::Starting, Lifecycle::Active] {
         view.state.lifecycle = lifecycle;
         assert_eq!(account(&view), SyncHealth::Checking);
-        assert!(!account(&view).presentation().4);
+        assert!(!crate::services::sync_presentation::health(account(&view)).actionable);
     }
     for reverse in [false, true] {
         let mut views = vec![sample("healthy"), view.clone()];

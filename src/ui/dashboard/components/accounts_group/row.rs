@@ -1,4 +1,6 @@
 use super::*;
+use crate::services::sync_presentation;
+use crate::ui::dashboard::components::sync_status_card::set_tone;
 
 pub(super) struct AccountHealthRow {
     pub(super) widget: gtk::ListBoxRow,
@@ -106,14 +108,10 @@ impl AccountHealthRow {
         self.name.set_tooltip_text(Some(&data.display_name));
         self.provider.set_label(&data.provider_name);
         self.provider.set_tooltip_text(Some(&data.provider_name));
-        let (title, _, icon, style, _) = data.health.presentation();
-        self.health.set_label(&gettext(title));
-        self.health_icon.set_icon_name(Some(icon));
-        self.health_icon.remove_css_class("success");
-        self.health_icon.remove_css_class("warning");
-        if !style.is_empty() {
-            self.health_icon.add_css_class(style);
-        }
+        let status = sync_presentation::health(data.health);
+        self.health.set_label(&status.title);
+        self.health_icon.set_icon_name(Some(status.icon));
+        set_tone(&self.health_icon, status.tone);
         self.storage.set_visible(data.storage.is_some());
         if let Some(storage) = &data.storage {
             let used = gtk::glib::format_size(storage.used_bytes);
