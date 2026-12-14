@@ -673,8 +673,9 @@ msgid "Finish or cancel the pending sign-in before disconnecting."
 msgstr "Conclua ou cancele a autenticação pendente antes de desconectar."
 
 #: src/core/error_messages.rs:57
-msgid "Choose a local folder separate from other active accounts."
-msgstr "Escolha uma pasta local separada das outras contas ativas."
+#: src/ui/dashboard/pages/diagnostic.rs:371
+msgid "This account or folder is already being synchronized by another DriveSync instance or account. Stop the other synchronization and try again."
+msgstr "Esta conta ou pasta já está sendo sincronizada por outra instância do DriveSync ou por outra conta. Interrompa a outra sincronização e tente novamente."
 
 #: src/ui/dashboard/pages/conflicts/resolver.rs:67
 #: src/ui/dashboard/pages/conflicts/mod.rs:22

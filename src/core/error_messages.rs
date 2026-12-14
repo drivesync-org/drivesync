@@ -54,7 +54,7 @@ pub(crate) fn engine_error(error: &EngineError) -> String {
                 "The folder is accessible, but DriveSync could not verify that it is the original synchronization folder."
             }
             drivesync_engine::SynchronizationErrorKind::RootInUse => {
-                "Choose a local folder separate from other active accounts."
+                "This account or folder is already being synchronized by another DriveSync instance or account. Stop the other synchronization and try again."
             }
             drivesync_engine::SynchronizationErrorKind::AlreadyRunning => {
                 "Stop synchronization before changing its folders."

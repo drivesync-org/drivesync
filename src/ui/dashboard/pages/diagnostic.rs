@@ -339,7 +339,7 @@ fn failure_row(failure: &SynchronizationFailureDetail, startup: bool) -> adw::Ex
     let (title, description, disposition) = if startup {
         (
             gettext("Synchronization could not start"),
-            gettext("Check that the synchronization folder and your Drive account are accessible."),
+            startup_failure_description(failure),
             Disposition::Blocked,
         )
     } else {
@@ -357,6 +357,21 @@ fn failure_row(failure: &SynchronizationFailureDetail, startup: bool) -> adw::Ex
         disposition,
         Some(&failure.item),
     )
+}
+
+/// Startup failure codes are the engine's `Debug` rendering of its error kind.
+fn startup_failure_description(failure: &SynchronizationFailureDetail) -> String {
+    let root_in_use = format!(
+        "{:?}",
+        drivesync_engine::EngineErrorKind::Synchronization(
+            drivesync_engine::SynchronizationErrorKind::RootInUse
+        )
+    );
+    if failure.code == root_in_use {
+        gettext("This account or folder is already being synchronized by another DriveSync instance or account. Stop the other synchronization and try again.")
+    } else {
+        gettext("Check that the synchronization folder and your Drive account are accessible.")
+    }
 }
 
 fn problem_row(
