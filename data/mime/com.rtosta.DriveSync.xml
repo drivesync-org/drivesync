@@ -4,37 +4,48 @@
     <comment>DriveSync remote file</comment>
     <comment xml:lang="pt_BR">Arquivo remoto do DriveSync</comment>
     <icon name="com.rtosta.DriveSync-cloud-file"/>
+    <generic-icon name="text-x-generic"/>
     <glob pattern="*.dsync" weight="50"/>
     <magic priority="80"><match type="string" value="DriveSync placeholder&#10;" offset="0"/></magic>
   </mime-type>
   <mime-type type="application/x-drivesync-google-document">
     <comment>DriveSync Google Document reference</comment>
+    <comment xml:lang="pt_BR">Referência de Documento Google do DriveSync</comment>
     <glob pattern="*.dsgdoc" weight="50"/>
     <icon name="com.rtosta.DriveSync-document"/>
+    <generic-icon name="x-office-document"/>
     <magic priority="80"><match type="string" value="DriveSync native reference&#10;" offset="0"><match type="string" value="&quot;mime_type&quot;:&quot;application/vnd.google-apps.document&quot;" offset="26:16384"/></match></magic>
   </mime-type>
   <mime-type type="application/x-drivesync-google-spreadsheet">
     <comment>DriveSync Google Spreadsheet reference</comment>
+    <comment xml:lang="pt_BR">Referência de Planilha Google do DriveSync</comment>
     <glob pattern="*.dsgsheet" weight="50"/>
     <icon name="com.rtosta.DriveSync-spreadsheet"/>
+    <generic-icon name="x-office-spreadsheet"/>
     <magic priority="80"><match type="string" value="DriveSync native reference&#10;" offset="0"><match type="string" value="&quot;mime_type&quot;:&quot;application/vnd.google-apps.spreadsheet&quot;" offset="26:16384"/></match></magic>
   </mime-type>
   <mime-type type="application/x-drivesync-google-presentation">
     <comment>DriveSync Google Presentation reference</comment>
+    <comment xml:lang="pt_BR">Referência de Apresentação Google do DriveSync</comment>
     <glob pattern="*.dsgslides" weight="50"/>
     <icon name="com.rtosta.DriveSync-presentation"/>
+    <generic-icon name="x-office-presentation"/>
     <magic priority="80"><match type="string" value="DriveSync native reference&#10;" offset="0"><match type="string" value="&quot;mime_type&quot;:&quot;application/vnd.google-apps.presentation&quot;" offset="26:16384"/></match></magic>
   </mime-type>
   <mime-type type="application/x-drivesync-google-form">
     <comment>DriveSync Google Form reference</comment>
+    <comment xml:lang="pt_BR">Referência de Formulário Google do DriveSync</comment>
     <glob pattern="*.dsgform" weight="50"/>
     <icon name="com.rtosta.DriveSync-form"/>
+    <generic-icon name="x-office-document"/>
     <magic priority="80"><match type="string" value="DriveSync native reference&#10;" offset="0"><match type="string" value="&quot;mime_type&quot;:&quot;application/vnd.google-apps.form&quot;" offset="26:16384"/></match></magic>
   </mime-type>
   <mime-type type="application/x-drivesync-google-drawing">
     <comment>DriveSync Google Drawing reference</comment>
+    <comment xml:lang="pt_BR">Referência de Desenho Google do DriveSync</comment>
     <glob pattern="*.dsgdraw" weight="50"/>
     <icon name="com.rtosta.DriveSync-drawing"/>
+    <generic-icon name="x-office-drawing"/>
     <magic priority="80"><match type="string" value="DriveSync native reference&#10;" offset="0"><match type="string" value="&quot;mime_type&quot;:&quot;application/vnd.google-apps.drawing&quot;" offset="26:16384"/></match></magic>
   </mime-type>
   <mime-type type="application/x-drivesync-cloud-pdf">
@@ -42,6 +53,7 @@
     <comment xml:lang="pt_BR">PDF na nuvem (DriveSync)</comment>
     <sub-class-of type="application/x-drivesync-placeholder"/>
     <icon name="com.rtosta.DriveSync-cloud-pdf"/>
+    <generic-icon name="x-office-document"/>
     <glob pattern="*.pdf.dsync" weight="80"/>
     <glob pattern="*.PDF.dsync" weight="80" case-sensitive="true"/>
   </mime-type>
@@ -50,6 +62,7 @@
     <comment xml:lang="pt_BR">Imagem na nuvem (DriveSync)</comment>
     <sub-class-of type="application/x-drivesync-placeholder"/>
     <icon name="com.rtosta.DriveSync-cloud-image"/>
+    <generic-icon name="image-x-generic"/>
     <glob pattern="*.png.dsync" weight="80"/>
     <glob pattern="*.PNG.dsync" weight="80" case-sensitive="true"/>
     <glob pattern="*.jpg.dsync" weight="80"/>
@@ -78,6 +91,7 @@
     <comment xml:lang="pt_BR">Áudio na nuvem (DriveSync)</comment>
     <sub-class-of type="application/x-drivesync-placeholder"/>
     <icon name="com.rtosta.DriveSync-cloud-audio"/>
+    <generic-icon name="audio-x-generic"/>
     <glob pattern="*.mp3.dsync" weight="80"/>
     <glob pattern="*.MP3.dsync" weight="80" case-sensitive="true"/>
     <glob pattern="*.ogg.dsync" weight="80"/>
@@ -100,6 +114,7 @@
     <comment xml:lang="pt_BR">Vídeo na nuvem (DriveSync)</comment>
     <sub-class-of type="application/x-drivesync-placeholder"/>
     <icon name="com.rtosta.DriveSync-cloud-video"/>
+    <generic-icon name="video-x-generic"/>
     <glob pattern="*.mp4.dsync" weight="80"/>
     <glob pattern="*.MP4.dsync" weight="80" case-sensitive="true"/>
     <glob pattern="*.mkv.dsync" weight="80"/>
@@ -122,6 +137,7 @@
     <comment xml:lang="pt_BR">Arquivo compactado na nuvem (DriveSync)</comment>
     <sub-class-of type="application/x-drivesync-placeholder"/>
     <icon name="com.rtosta.DriveSync-cloud-archive"/>
+    <generic-icon name="package-x-generic"/>
     <glob pattern="*.zip.dsync" weight="80"/>
     <glob pattern="*.ZIP.dsync" weight="80" case-sensitive="true"/>
     <glob pattern="*.tar.dsync" weight="80"/>
@@ -148,6 +164,7 @@
     <comment xml:lang="pt_BR">Documento na nuvem (DriveSync)</comment>
     <sub-class-of type="application/x-drivesync-placeholder"/>
     <icon name="com.rtosta.DriveSync-cloud-document"/>
+    <generic-icon name="x-office-document"/>
     <glob pattern="*.doc.dsync" weight="80"/>
     <glob pattern="*.DOC.dsync" weight="80" case-sensitive="true"/>
     <glob pattern="*.docx.dsync" weight="80"/>
@@ -162,6 +179,7 @@
     <comment xml:lang="pt_BR">Planilha na nuvem (DriveSync)</comment>
     <sub-class-of type="application/x-drivesync-placeholder"/>
     <icon name="com.rtosta.DriveSync-cloud-spreadsheet"/>
+    <generic-icon name="x-office-spreadsheet"/>
     <glob pattern="*.xls.dsync" weight="80"/>
     <glob pattern="*.XLS.dsync" weight="80" case-sensitive="true"/>
     <glob pattern="*.xlsx.dsync" weight="80"/>
@@ -178,6 +196,7 @@
     <comment xml:lang="pt_BR">Apresentação na nuvem (DriveSync)</comment>
     <sub-class-of type="application/x-drivesync-placeholder"/>
     <icon name="com.rtosta.DriveSync-cloud-presentation"/>
+    <generic-icon name="x-office-presentation"/>
     <glob pattern="*.ppt.dsync" weight="80"/>
     <glob pattern="*.PPT.dsync" weight="80" case-sensitive="true"/>
     <glob pattern="*.pptx.dsync" weight="80"/>
@@ -190,6 +209,7 @@
     <comment xml:lang="pt_BR">Texto na nuvem (DriveSync)</comment>
     <sub-class-of type="application/x-drivesync-placeholder"/>
     <icon name="com.rtosta.DriveSync-cloud-text"/>
+    <generic-icon name="text-x-generic"/>
     <glob pattern="*.txt.dsync" weight="80"/>
     <glob pattern="*.TXT.dsync" weight="80" case-sensitive="true"/>
     <glob pattern="*.md.dsync" weight="80"/>
@@ -214,6 +234,7 @@
     <comment xml:lang="pt_BR">Página web na nuvem (DriveSync)</comment>
     <sub-class-of type="application/x-drivesync-placeholder"/>
     <icon name="com.rtosta.DriveSync-cloud-html"/>
+    <generic-icon name="text-x-generic"/>
     <glob pattern="*.html.dsync" weight="80"/>
     <glob pattern="*.HTML.dsync" weight="80" case-sensitive="true"/>
     <glob pattern="*.htm.dsync" weight="80"/>
@@ -230,6 +251,7 @@
     <comment xml:lang="pt_BR">Código-fonte na nuvem (DriveSync)</comment>
     <sub-class-of type="application/x-drivesync-placeholder"/>
     <icon name="com.rtosta.DriveSync-cloud-code"/>
+    <generic-icon name="text-x-script"/>
     <glob pattern="*.sh.dsync" weight="80"/>
     <glob pattern="*.SH.dsync" weight="80" case-sensitive="true"/>
     <glob pattern="*.bash.dsync" weight="80"/>
@@ -282,6 +304,7 @@
     <comment xml:lang="pt_BR">Livro digital na nuvem (DriveSync)</comment>
     <sub-class-of type="application/x-drivesync-placeholder"/>
     <icon name="com.rtosta.DriveSync-cloud-ebook"/>
+    <generic-icon name="x-office-document"/>
     <glob pattern="*.epub.dsync" weight="80"/>
     <glob pattern="*.EPUB.dsync" weight="80" case-sensitive="true"/>
     <glob pattern="*.mobi.dsync" weight="80"/>
@@ -300,6 +323,7 @@
     <comment xml:lang="pt_BR">Fonte na nuvem (DriveSync)</comment>
     <sub-class-of type="application/x-drivesync-placeholder"/>
     <icon name="com.rtosta.DriveSync-cloud-font"/>
+    <generic-icon name="font-x-generic"/>
     <glob pattern="*.ttf.dsync" weight="80"/>
     <glob pattern="*.TTF.dsync" weight="80" case-sensitive="true"/>
     <glob pattern="*.otf.dsync" weight="80"/>
