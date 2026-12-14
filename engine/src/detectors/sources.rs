@@ -457,6 +457,8 @@ async fn local(worker: Arc<SourceWorker>) {
     // the same epoch carries no new evidence, so it is not delivered again; on a
     // polled tree this avoids rebuilding and analyzing every item every interval.
     let mut delivered: Option<(u64, Vec<LocalObservation>)> = None;
+    // Consecutive polls that found the tree unchanged; they lengthen the polling interval.
+    let mut idle_polls = 0u32;
     while !cancel.is_cancelled() && !handle.is_finished() {
         let activity = worker.begin(Source::Local, Phase::Prepare, State::Running);
         let epoch = handle.collection_epoch();
@@ -579,12 +581,14 @@ async fn local(worker: Arc<SourceWorker>) {
                     )
                     .await;
                 let unchanged = coverage == ObservationCoverage::Complete
-                    && delivered
-                        .as_ref()
-                        .is_some_and(|(seen, last)| *seen == epoch && *last == observations);
+                    && delivered.as_ref().is_some_and(|(seen, last)| {
+                        *seen == epoch && same_local(last, &observations)
+                    });
                 if unchanged {
                     crate::performance::event("local_capture_unchanged", observations.len());
+                    idle_polls = idle_polls.saturating_add(1);
                 } else {
+                    idle_polls = 0;
                     delivered = (coverage == ObservationCoverage::Complete)
                         .then(|| (epoch, observations.clone()));
                     if !deliver(
@@ -608,6 +612,7 @@ async fn local(worker: Arc<SourceWorker>) {
             Ok(Err((ScanError::Cancelled, _))) => break,
             Ok(Err((_, _))) => {
                 delivered = None;
+                idle_polls = 0;
                 observer = None;
                 initial = true;
                 worker.health(Source::Local, false, true).await;
@@ -672,7 +677,7 @@ async fn local(worker: Arc<SourceWorker>) {
             _ = tokio::time::sleep(if event_fd.is_some() {
                 super::observation::scanner::HASH_AUDIT_INTERVAL
             } else {
-                interval
+                poll_interval(interval, idle_polls)
             }), if !paused => "interval",
         };
         crate::performance::event("local_wake", wake);
@@ -969,6 +974,36 @@ async fn remote(
     }
 }
 
+/// Longest wait between polls of a tree that cannot be watched and keeps unchanged.
+const IDLE_POLL_INTERVAL: Duration = Duration::from_secs(30);
+
+/// Polling interval for a tree without change notifications, such as the Flatpak
+/// document portal, whose FUSE mount delivers no inotify events. Each unchanged read
+/// doubles the configured interval up to IDLE_POLL_INTERVAL; any change, failure or
+/// refresh request returns to it. The Engine's own operations request a refresh, so
+/// only changes made by other programs wait for the longer interval.
+fn poll_interval(configured: Duration, idle_polls: u32) -> Duration {
+    let ceiling = IDLE_POLL_INTERVAL.max(configured);
+    configured
+        .checked_mul(1u32 << idle_polls.min(8))
+        .map_or(ceiling, |interval| interval.min(ceiling))
+}
+
+/// Whether two complete local reads carry the same evidence. Only the read times differ
+/// between identical reads, so they are ignored.
+fn same_local(previous: &[LocalObservation], current: &[LocalObservation]) -> bool {
+    previous.len() == current.len()
+        && previous.iter().zip(current).all(|(previous, current)| {
+            let mut current = current.clone();
+            current.observed_at = previous.observed_at;
+            if let (Some(event), Some(earlier)) = (current.event.as_mut(), previous.event.as_ref())
+            {
+                event.observed_at = earlier.observed_at;
+            }
+            *previous == current
+        })
+}
+
 /// Identifies a stored checkpoint without keeping a copy of it.
 fn digest(payload: &str) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -1001,6 +1036,40 @@ fn capture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unchanged_tree_is_polled_less_often_up_to_a_ceiling() {
+        let base = Duration::from_secs(2);
+        assert_eq!(poll_interval(base, 0), base);
+        assert_eq!(poll_interval(base, 1), Duration::from_secs(4));
+        assert_eq!(poll_interval(base, 3), Duration::from_secs(16));
+        assert_eq!(poll_interval(base, 4), IDLE_POLL_INTERVAL);
+        assert_eq!(poll_interval(base, u32::MAX), IDLE_POLL_INTERVAL);
+        // A configured interval above the ceiling is kept.
+        let slow = Duration::from_secs(120);
+        assert_eq!(poll_interval(slow, 5), slow);
+    }
+
+    #[test]
+    fn reads_that_differ_only_in_read_time_are_the_same_evidence() {
+        let first = crate::detectors::context::tests::local_observation();
+        let mut later = first.clone();
+        later.observed_at = crate::detectors::observation::scanner::now();
+        if let Some(event) = later.event.as_mut() {
+            event.observed_at = later.observed_at;
+        }
+        assert!(same_local(
+            std::slice::from_ref(&first),
+            std::slice::from_ref(&later)
+        ));
+        let mut grown = later.clone();
+        grown.size = crate::models::Evidence::Known(42);
+        assert!(!same_local(
+            std::slice::from_ref(&first),
+            std::slice::from_ref(&grown)
+        ));
+        assert!(!same_local(std::slice::from_ref(&first), &[]));
+    }
     use crate::detectors::activity::{ActivityChannel, Scope};
 
     #[tokio::test]

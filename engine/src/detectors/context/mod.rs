@@ -445,7 +445,7 @@ impl std::fmt::Display for ContextError {
 impl std::error::Error for ContextError {}
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 mod capture_tests;

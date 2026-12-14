@@ -41,7 +41,7 @@ pub(super) fn context() -> (Context, PathBuf) {
     (context, directory)
 }
 
-pub(super) fn local_observation() -> LocalObservation {
+pub(crate) fn local_observation() -> LocalObservation {
     LocalObservation {
         representation: crate::models::Evidence::Known(
             crate::placeholder::LocalRepresentation::Content,
