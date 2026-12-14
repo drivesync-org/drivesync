@@ -69,7 +69,7 @@ impl Preferences {
     }
 
     /// Maps every boolean preference to its stable GKeyFile key.
-    fn switches(&mut self) -> [(&'static str, &mut bool); 19] {
+    fn switches(&mut self) -> [(&'static str, &mut bool); 21] {
         [
             (
                 "activity-sidebar-visible",
@@ -79,6 +79,11 @@ impl Preferences {
             ("keep-running", &mut self.keep_running),
             ("notify-on-close", &mut self.notifications.background),
             ("notifications-enabled", &mut self.notifications.enabled),
+            ("notify-sync-errors", &mut self.notifications.sync_errors),
+            (
+                "notify-sync-conflicts",
+                &mut self.notifications.sync_conflicts,
+            ),
             (
                 "notify-deletion-confirmation",
                 &mut self.notifications.deletion_confirmation,

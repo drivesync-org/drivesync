@@ -4,6 +4,46 @@ fn account() -> AccountId {
     AccountId("fixture".into())
 }
 
+fn problems(account: &AccountId) -> Problems<'_> {
+    Problems {
+        account,
+        identity: "fixture@example.invalid",
+        count: 2,
+    }
+}
+
+#[test]
+fn problems_open_their_account_and_respect_identity_choice() {
+    let account = account();
+    let shown = Event::SyncConflicts(problems(&account))
+        .content(&NotificationPreferences::default())
+        .unwrap();
+    assert!(shown.body.unwrap().starts_with("fixture@example.invalid"));
+    let review = shown.default_action.unwrap();
+    assert_eq!(review.name, "app.show-problems");
+    assert_eq!(review.target.as_deref(), Some("fixture"));
+    let hidden = NotificationPreferences {
+        show_account_identity: false,
+        ..Default::default()
+    };
+    let body = Event::SyncErrors(problems(&account))
+        .content(&hidden)
+        .unwrap()
+        .body
+        .unwrap();
+    assert!(!body.contains("fixture@example.invalid") && body.contains('2'));
+    let disabled = NotificationPreferences {
+        sync_errors: false,
+        ..Default::default()
+    };
+    assert!(Event::SyncErrors(problems(&account))
+        .content(&disabled)
+        .is_none());
+    assert!(Event::SyncConflicts(problems(&account))
+        .content(&disabled)
+        .is_some());
+}
+
 #[test]
 fn defaults_preserve_existing_notifications() {
     let preferences = NotificationPreferences::default();
@@ -22,6 +62,8 @@ fn defaults_preserve_existing_notifications() {
             identity: "fixture@example.invalid",
         },
         Event::DeletionsChanged(&account),
+        Event::SyncErrors(problems(&account)),
+        Event::SyncConflicts(problems(&account)),
     ] {
         assert!(event.content(&preferences).is_some(), "{event:?}");
     }
@@ -89,5 +131,13 @@ fn events_keep_their_replaceable_identifiers() {
     assert_eq!(
         Event::DeletionsChanged(&account).topic().id(),
         "deletions-fixture"
+    );
+    assert_eq!(
+        Event::SyncErrors(problems(&account)).topic().id(),
+        "sync-errors-fixture"
+    );
+    assert_eq!(
+        Event::SyncConflicts(problems(&account)).topic().id(),
+        "sync-conflicts-fixture"
     );
 }

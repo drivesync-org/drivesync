@@ -258,6 +258,20 @@ fn build_with_context(
     let notifications_sync = adw::PreferencesGroup::builder()
         .title(gettext("Synchronization"))
         .build();
+    let notify_sync_errors = switch(
+        "preferences-notify-sync-errors",
+        &gettext("Synchronization Errors"),
+        &gettext("Notify when errors prevent files or folders from synchronizing"),
+        notices.sync_errors,
+    );
+    notifications_sync.add(&notify_sync_errors);
+    let notify_conflicts = switch(
+        "preferences-notify-conflicts",
+        &gettext("Conflicts"),
+        &gettext("Notify when conflicts need your decision"),
+        notices.sync_conflicts,
+    );
+    notifications_sync.add(&notify_conflicts);
     let notify_deletions = switch(
         "preferences-notify-deletions",
         &gettext("Deletion Confirmation"),
@@ -325,6 +339,8 @@ fn build_with_context(
     notifications_page.add(&notifications_privacy);
     // Individual choices stay stored while the master switch is off.
     for row in [
+        &notify_sync_errors,
+        &notify_conflicts,
         &notify_deletions,
         &notify_download_started,
         &notify_download_completed,
@@ -555,7 +571,7 @@ fn build_with_context(
         value.color_scheme = scheme;
         save_theme(value.save());
     });
-    let fields: [(&adw::SwitchRow, Field); 16] = [
+    let fields: [(&adw::SwitchRow, Field); 18] = [
         (&activity, |p| &mut p.activity_sidebar_visible),
         (&confirm_quit, |p| &mut p.confirm_quit_while_synchronizing),
         (&restore_size, |p| &mut p.restore_window_size),
@@ -563,6 +579,8 @@ fn build_with_context(
         (&restore_page, |p| &mut p.restore_last_page),
         (&notifications_enabled, |p| &mut p.notifications.enabled),
         (&notify, |p| &mut p.notifications.background),
+        (&notify_sync_errors, |p| &mut p.notifications.sync_errors),
+        (&notify_conflicts, |p| &mut p.notifications.sync_conflicts),
         (&notify_deletions, |p| {
             &mut p.notifications.deletion_confirmation
         }),

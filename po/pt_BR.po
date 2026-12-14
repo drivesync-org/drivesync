@@ -1293,6 +1293,31 @@ msgstr "Ativar notificações"
 msgid "Show DriveSync notifications on your desktop"
 msgstr "Mostrar notificações do DriveSync na área de trabalho"
 
+msgid "Synchronization Errors"
+msgstr "Erros de sincronização"
+
+msgid "Notify when errors prevent files or folders from synchronizing"
+msgstr "Notificar quando erros impedirem a sincronização de arquivos ou pastas"
+
+msgid "Conflicts"
+msgstr "Conflitos"
+
+msgid "Notify when conflicts need your decision"
+msgstr "Notificar quando conflitos precisarem da sua decisão"
+
+msgid "Synchronization errors"
+msgstr "Erros de sincronização"
+
+msgid "{count} error prevents files from synchronizing."
+msgid_plural "{count} errors prevent files from synchronizing."
+msgstr[0] "{count} erro impede a sincronização de arquivos."
+msgstr[1] "{count} erros impedem a sincronização de arquivos."
+
+msgid "{count} conflict needs your decision."
+msgid_plural "{count} conflicts need your decision."
+msgstr[0] "{count} conflito precisa da sua decisão."
+msgstr[1] "{count} conflitos precisam da sua decisão."
+
 msgid "Deletion Confirmation"
 msgstr "Confirmação de exclusões"
 

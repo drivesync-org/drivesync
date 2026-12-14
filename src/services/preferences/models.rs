@@ -73,6 +73,10 @@ pub(crate) struct NotificationPreferences {
     pub enabled: bool,
     /// The window was hidden and DriveSync keeps running.
     pub background: bool,
+    /// Failures that prevent files or folders from synchronizing.
+    pub sync_errors: bool,
+    /// Conflicts that need the user's decision.
+    pub sync_conflicts: bool,
     /// Deletions are waiting for the user's approval.
     pub deletion_confirmation: bool,
     pub download_started: bool,
@@ -91,6 +95,8 @@ impl Default for NotificationPreferences {
         Self {
             enabled: true,
             background: true,
+            sync_errors: true,
+            sync_conflicts: true,
             deletion_confirmation: true,
             download_started: true,
             download_completed: false,

@@ -1,0 +1,212 @@
+//! Account-grouped notifications for synchronization errors and conflicts.
+//!
+//! Counts come from the Engine view. A count is announced only after it has
+//! persisted for [`GRACE`], so failures the Engine retries on its own stay quiet,
+//! and an unchanged or decreasing count is never announced again.
+use super::Context;
+use crate::services::notifications::{self, Event, Problems, Topic};
+use adw::{
+    gtk::{gio, glib},
+    prelude::*,
+};
+use drivesync_engine::{AccountId, ListAccountsRequest};
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
+
+const GRACE: Duration = Duration::from_secs(60);
+const INTERVAL: u32 = 5;
+
+pub(super) fn install(app: &adw::Application, context: &Context) {
+    // Presents the window before opening the account's problems page.
+    let action = gio::SimpleAction::new("show-problems", Some(&String::static_variant_type()));
+    let weak_app = app.downgrade();
+    action.connect_activate(move |_, parameter| {
+        let (Some(app), Some(account)) = (
+            weak_app.upgrade(),
+            parameter.and_then(|value| value.get::<String>()),
+        ) else {
+            return;
+        };
+        app.activate_action("show", None);
+        // The dashboard registers its navigation only once an account is set up.
+        if app.has_action("files-root") {
+            app.activate_action("files-root", Some(&(account, "problems").to_variant()));
+        }
+    });
+    app.add_action(&action);
+
+    let app = app.downgrade();
+    let context = context.clone();
+    glib::spawn_future_local(async move {
+        let mut trackers = BTreeMap::<(AccountId, Kind), Tracker>::new();
+        loop {
+            glib::timeout_future_seconds(INTERVAL).await;
+            let Some(app) = app.upgrade() else { break };
+            let Some(engine) = context.engine.borrow().clone() else {
+                continue;
+            };
+            let view = engine.synchronization_view();
+            let now = Instant::now();
+            let mut due = Vec::new();
+            for (account, state) in &view.accounts {
+                let attention = &state.state.attention;
+                for (kind, count) in [
+                    (Kind::Errors, attention.failures),
+                    (Kind::Conflicts, attention.conflicts),
+                ] {
+                    let tracker = trackers.entry((account.clone(), kind)).or_default();
+                    match tracker.observe(count, now) {
+                        Decision::Notify => due.push((account.clone(), kind, count)),
+                        Decision::Withdraw => notifications::withdraw(&app, kind.topic(account)),
+                        Decision::Keep => {}
+                    }
+                }
+            }
+            trackers.retain(|(account, kind), _| {
+                let present = view.accounts.contains_key(account);
+                if !present {
+                    notifications::withdraw(&app, kind.topic(account));
+                }
+                present
+            });
+            if due.is_empty() {
+                continue;
+            }
+            let accounts = engine
+                .list_accounts(ListAccountsRequest { provider: None })
+                .await
+                .map(|list| list.accounts)
+                .unwrap_or_default();
+            for (account, kind, count) in due {
+                let identity = accounts
+                    .iter()
+                    .find(|candidate| candidate.id == account)
+                    .and_then(|candidate| {
+                        candidate
+                            .email
+                            .as_deref()
+                            .or(candidate.display_name.as_deref())
+                    })
+                    .unwrap_or("DriveSync");
+                let problems = Problems {
+                    account: &account,
+                    identity,
+                    count,
+                };
+                let event = match kind {
+                    Kind::Errors => Event::SyncErrors(problems),
+                    Kind::Conflicts => Event::SyncConflicts(problems),
+                };
+                // Unsent counts stay due, so enabling the option applies at once.
+                if notifications::send(&app, event) {
+                    if let Some(tracker) = trackers.get_mut(&(account.clone(), kind)) {
+                        tracker.announced(count);
+                    }
+                }
+            }
+        }
+    });
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+    Errors,
+    Conflicts,
+}
+
+impl Kind {
+    fn topic(self, account: &AccountId) -> Topic<'_> {
+        match self {
+            Self::Errors => Topic::SyncErrors(account),
+            Self::Conflicts => Topic::SyncConflicts(account),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Decision {
+    Notify,
+    Withdraw,
+    Keep,
+}
+
+/// Deduplication state of one account and problem kind.
+#[derive(Debug, Default)]
+struct Tracker {
+    /// Count of the visible notice; zero when none is shown.
+    announced: usize,
+    /// When the count first exceeded the announced one.
+    rising_since: Option<Instant>,
+}
+
+impl Tracker {
+    fn observe(&mut self, count: usize, now: Instant) -> Decision {
+        if count == 0 {
+            self.rising_since = None;
+            return if std::mem::take(&mut self.announced) > 0 {
+                Decision::Withdraw
+            } else {
+                Decision::Keep
+            };
+        }
+        if count <= self.announced {
+            // Resolved problems lower the baseline without a new notice.
+            self.announced = count;
+            self.rising_since = None;
+            return Decision::Keep;
+        }
+        let since = *self.rising_since.get_or_insert(now);
+        if now.duration_since(since) >= GRACE {
+            Decision::Notify
+        } else {
+            Decision::Keep
+        }
+    }
+
+    fn announced(&mut self, count: usize) {
+        self.announced = count;
+        self.rising_since = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn announces_persistent_counts_once() {
+        let start = Instant::now();
+        let mut tracker = Tracker::default();
+        assert_eq!(tracker.observe(2, start), Decision::Keep);
+        assert_eq!(tracker.observe(2, start + GRACE), Decision::Notify);
+        tracker.announced(2);
+        assert_eq!(tracker.observe(2, start + GRACE * 2), Decision::Keep);
+        assert_eq!(tracker.observe(1, start + GRACE * 3), Decision::Keep);
+        assert_eq!(tracker.observe(3, start + GRACE * 4), Decision::Keep);
+        assert_eq!(tracker.observe(3, start + GRACE * 5), Decision::Notify);
+    }
+
+    #[test]
+    fn transient_counts_stay_quiet_and_resolution_withdraws() {
+        let start = Instant::now();
+        let mut tracker = Tracker::default();
+        assert_eq!(tracker.observe(1, start), Decision::Keep);
+        assert_eq!(tracker.observe(0, start + GRACE / 2), Decision::Keep);
+        assert_eq!(tracker.observe(1, start + GRACE), Decision::Keep);
+        assert_eq!(tracker.observe(1, start + GRACE * 2), Decision::Notify);
+        tracker.announced(1);
+        assert_eq!(tracker.observe(0, start + GRACE * 3), Decision::Withdraw);
+        assert_eq!(tracker.observe(0, start + GRACE * 4), Decision::Keep);
+    }
+
+    #[test]
+    fn unsent_counts_remain_due() {
+        let start = Instant::now();
+        let mut tracker = Tracker::default();
+        tracker.observe(1, start);
+        assert_eq!(tracker.observe(1, start + GRACE), Decision::Notify);
+        assert_eq!(tracker.observe(1, start + GRACE * 2), Decision::Notify);
+    }
+}
