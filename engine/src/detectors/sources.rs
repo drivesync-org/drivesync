@@ -640,19 +640,20 @@ async fn local(worker: Arc<SourceWorker>) {
         let interval = settings.borrow_and_update().local_check_interval;
         let mut pause = handle.pause.clone();
         let paused = pause.borrow_and_update().is_some();
-        tokio::select! {
-            _ = cancelled(cancel) => {},
-            _ = handle.local_refresh() => {},
-            _ = settings_changed(&mut settings) => {},
-            _ = pause_changed(&mut pause) => {},
+        let wake = tokio::select! {
+            _ = cancelled(cancel) => "cancelled",
+            _ = handle.local_refresh() => "refresh",
+            _ = settings_changed(&mut settings) => "settings",
+            _ = pause_changed(&mut pause) => "pause",
             _ = async {
                 match &event_fd {
                     Some(fd) => { let _ = fd.readable().await; }
                     None => std::future::pending::<()>().await,
                 }
-            } => {},
-            _ = tokio::time::sleep(interval), if !paused => {},
-        }
+            } => "filesystem",
+            _ = tokio::time::sleep(interval), if !paused => "interval",
+        };
+        crate::performance::event("local_wake", wake);
         waiting.finish(if cancel.is_cancelled() {
             State::Cancelled
         } else {

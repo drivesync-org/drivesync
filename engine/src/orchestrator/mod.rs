@@ -1465,6 +1465,7 @@ impl Orchestrator {
             .iter()
             .any(|active| same_item(active, &item))
         {
+            crate::performance::event("process_defer", "active_item");
             return ProcessingOutcome {
                 decision: DecisionStatus::Defer,
                 results: Vec::new(),
@@ -1491,6 +1492,7 @@ impl Orchestrator {
         // Reobserve it without replacing current work by a wait at its old path.
         if !self.observations.guard(&file).observed_current() {
             outcome.decision = DecisionStatus::Defer;
+            crate::performance::event("process_defer", "stale_observation");
             self.local_refresh.notify_one();
             self.remote_refresh.notify_one();
             return outcome;
@@ -1504,6 +1506,7 @@ impl Orchestrator {
                 ),
             );
             outcome.decision = DecisionStatus::Defer;
+            crate::performance::event("process_defer", "on_demand_mismatch");
             drop(admission);
             self.settle();
             return outcome;
@@ -1511,6 +1514,7 @@ impl Orchestrator {
         if !self.initial_sync.admit(&file, &item) {
             self.block(item, issue(SynchronizationIssueKind::Deferred, true));
             outcome.decision = DecisionStatus::Defer;
+            crate::performance::event("process_defer", "initial_sync");
             drop(admission);
             self.settle();
             return outcome;
@@ -1526,6 +1530,7 @@ impl Orchestrator {
             })
         {
             outcome.decision = DecisionStatus::Defer;
+            crate::performance::event("process_defer", "recovery");
             drop(admission);
             self.settle();
             return outcome;
@@ -1552,6 +1557,7 @@ impl Orchestrator {
                 || !self.affected.current(&file, complete_epoch)
             {
                 outcome.decision = DecisionStatus::Defer;
+                crate::performance::event("process_defer", "refresh_gate");
                 if self.refreshing_confirmed_update() {
                     return outcome;
                 }
@@ -1571,6 +1577,7 @@ impl Orchestrator {
         file.environment.trash_propagation_authorized &= self.config.trash_propagation_authorized;
         if !self.retries.ready(&item, &file, std::time::Instant::now()) {
             outcome.decision = DecisionStatus::Defer;
+            crate::performance::event("process_defer", "retry_backoff");
             drop(admission);
             self.settle();
             return outcome;
