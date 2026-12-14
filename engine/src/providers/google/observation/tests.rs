@@ -822,6 +822,55 @@ fn changes_that_touch_the_scope_are_never_outside_it() {
 }
 
 #[tokio::test]
+async fn newly_required_content_is_read_without_restarting_the_listing() {
+    let sha = "a".repeat(64);
+    let server = Server::start(vec![
+        Reply::json(200, r#"{"startPageToken":"initial"}"#),
+        root(),
+        Reply::json(
+            200,
+            r#"{"files":[{"id":"one","name":"kept","parents":["root"],"mimeType":"text/plain","version":"1","size":"3","trashed":false}],"incompleteSearch":false}"#,
+        ),
+        root(),
+        root(),
+        Reply::json(200, r#"{"changes":[],"newStartPageToken":"continued"}"#),
+        Reply::json(
+            200,
+            &format!(
+                r#"{{"id":"one","name":"kept","parents":["root"],"mimeType":"text/plain","version":"1","size":"3","sha256Checksum":"{sha}","trashed":false}}"#
+            ),
+        ),
+    ]);
+    let observer = observer(&server);
+    let auth = session();
+    let token = CancellationToken::new();
+    let mut first = request(RemoteObserveMode::Initial, 16);
+    first.content_required = Some(BTreeSet::new());
+    let captured = observer
+        .observe(first, &auth, &token, RemoteActivity::default())
+        .await
+        .unwrap();
+    assert!(!matches!(
+        captured.observations[0].checksum,
+        Evidence::Known(_)
+    ));
+    let mut next = request(RemoteObserveMode::Incremental, 16);
+    next.content_required = Some(BTreeSet::from([RemoteId("one".into())]));
+    let updated = observer
+        .observe(next, &auth, &token, RemoteActivity::default())
+        .await
+        .unwrap();
+    assert_eq!(updated.coverage, ObservationCoverage::Complete);
+    assert_eq!(updated.continuation.unwrap().value, "continued");
+    assert!(
+        matches!(&updated.observations[0].checksum, Evidence::Known(hash) if hash.value == sha)
+    );
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 7);
+    assert!(requests[6].target.contains("/files/one"));
+}
+
+#[tokio::test]
 async fn changes_for_the_same_binary_revision_reuse_verified_sha256() {
     let office = serde_json::json!({
         "id": "office", "name": "Minutes.docx", "parents": ["root"],

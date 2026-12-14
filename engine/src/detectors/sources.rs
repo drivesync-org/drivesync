@@ -853,7 +853,8 @@ async fn remote(
                 }
             }
             Err(RemoteObserverError::Cancelled) => break,
-            Err(_) => {
+            Err(error) => {
+                crate::performance::event("remote_round_error", error);
                 if let Some(collection) = collection.take() {
                     collection.finish(State::Failed);
                 }

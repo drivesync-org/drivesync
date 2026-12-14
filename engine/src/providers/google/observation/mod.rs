@@ -64,6 +64,8 @@ struct GoogleObserver {
 }
 struct State {
     content_required: Option<BTreeSet<RemoteId>>,
+    /// Known items that became content-relevant after they were observed.
+    content_pending: BTreeSet<RemoteId>,
     item_limit: usize,
     last_full: Option<Instant>,
     audit_interval: Duration,
@@ -80,6 +82,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             content_required: None,
+            content_pending: BTreeSet::new(),
             item_limit: MAX_ITEMS,
             last_full: None,
             audit_interval: AUDIT_INTERVAL,
@@ -271,14 +274,23 @@ impl GoogleObserver {
         if budget == 0 {
             return Err(RemoteObserverError::IncompleteCoverage);
         }
-        let policy_changed = state.content_required != request.content_required;
+        // On-demand content requirements grow as items are projected. Only the
+        // newly required items need checksums: fetch them instead of relisting.
+        let (reset, added) = match (&state.content_required, &request.content_required) {
+            (old, new) if old == new => (None, Vec::new()),
+            (Some(old), Some(new)) => (None, new.difference(old).cloned().collect()),
+            _ => (Some("content_policy"), Vec::new()),
+        };
+        state.content_pending.extend(added);
+        let reset = reset.or(match request.mode {
+            RemoteObserveMode::Initial => Some("initial"),
+            RemoteObserveMode::Recovery => Some("recovery"),
+            RemoteObserveMode::Incremental => None,
+        });
         state.content_required = request.content_required.clone();
-        if policy_changed
-            || matches!(
-                request.mode,
-                RemoteObserveMode::Initial | RemoteObserveMode::Recovery
-            )
-        {
+        if let Some(reason) = reset {
+            crate::performance::event("google_full_capture_reason", reason);
+            state.content_pending.clear();
             state.capture = None;
             state.cursor = None;
             state.feed_token = None;
@@ -409,6 +421,14 @@ impl GoogleObserver {
                         })
                     {
                         // Missing or structural change evidence requires a scoped listing.
+                        crate::performance::event(
+                            "google_full_capture_reason",
+                            if files.is_none() {
+                                "feed_unclassified"
+                            } else {
+                                "feed_or_audit"
+                            },
+                        );
                         let recovery =
                             activity.verifying(Step::Recover(Recovery::CaptureRequired), None);
                         let capture = self.begin(session, activity).await;
@@ -445,6 +465,36 @@ impl GoogleObserver {
                     state.feed_files = Some(BTreeMap::new());
                     state.feed_seen.clear();
                     break;
+                }
+            }
+            if state.capture.is_none() && state.feed_token.is_none() {
+                let pending = std::mem::take(&mut state.content_pending);
+                let mut remaining = pending.iter();
+                while let Some(id) = remaining.next() {
+                    let Some(previous) = state.known.get(id).cloned() else {
+                        continue;
+                    };
+                    if matches!(&previous.mime_type, Evidence::Known(mime) if mime == FOLDER)
+                        || request
+                            .content_required
+                            .as_ref()
+                            .is_some_and(|ids| !ids.contains(id))
+                    {
+                        continue;
+                    }
+                    let value = match self
+                        .refresh_content(session, id, &previous, &request, activity)
+                        .await
+                    {
+                        Ok(value) => value,
+                        Err(error) => {
+                            state.content_pending.insert(id.clone());
+                            state.content_pending.extend(remaining.cloned());
+                            return Err(error);
+                        }
+                    };
+                    state.known.insert(id.clone(), value);
+                    updated.insert(id.clone());
                 }
             }
             if state.capture.is_none() {
@@ -735,6 +785,46 @@ impl GoogleObserver {
         ))
     }
     /// Fast path for a leaf with a known parent and no change to its observed ancestry.
+    /// Reads one known item again to fill a checksum that became required.
+    async fn refresh_content(
+        &self,
+        session: &GoogleSession,
+        id: &RemoteId,
+        previous: &RemoteObservation,
+        request: &RemoteObserveRequest,
+        activity: RemoteActivity<'_>,
+    ) -> Result<RemoteObservation, RemoteObserverError> {
+        let mut file = activity
+            .response(
+                Step::Metadata,
+                self.client.files_get(
+                    session,
+                    &FileId(id.0.clone()),
+                    FileGetOptions {
+                        fields: Some(FieldMask(FIELDS.into())),
+                        supports_all_drives: Some(true),
+                        ..Default::default()
+                    },
+                ),
+            )
+            .await
+            .map_err(failure)?;
+        if file.id.as_ref().is_none_or(|value| value.0 != id.0) {
+            return Err(RemoteObserverError::IncompleteCoverage);
+        }
+        self.fill_sha256(
+            session,
+            &mut file,
+            Some(previous),
+            request.content_required.as_ref(),
+            activity,
+        )
+        .await;
+        let mut value = normalize::observation(file, &self.config, ObservationCoverage::Complete)?;
+        value.event.as_mut().unwrap().kind = observation_kind(Some(previous), &value);
+        Ok(value)
+    }
+
     /// An item never observed in scope whose parents are all outside it. Known
     /// items and anything placed directly under a known folder stay in scope, so
     /// moves into or out of it are still captured.
