@@ -1,6 +1,6 @@
-//! Native Background portal transport shared by startup and close requests.
-//! Every request preserves automatic startup instead of silently removing its
-//! desktop registration when a window closes. Requests are coalesced in flight.
+//! Native Background portal transport shared by startup, close and preference
+//! requests. Every request carries the stored startup choice, so closing a window
+//! never silently changes the desktop registration. Requests are coalesced in flight.
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 const INTERFACE: &str = "org.freedesktop.portal.Background";
@@ -10,19 +10,20 @@ use adw::{
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 
-use super::Grant;
-pub(super) fn options(token: &str) -> HashMap<&str, glib::Variant> {
+use super::{Grant, Startup};
+pub(super) fn options(token: &str, startup: Startup) -> HashMap<&str, glib::Variant> {
+    let mut commandline = vec!["drivesync"];
+    if startup.hidden {
+        commandline.push("--background");
+    }
     HashMap::from([
         ("handle_token", token.to_variant()),
         (
             "reason",
             "Start DriveSync at login and keep it running when its window is closed".to_variant(),
         ),
-        ("autostart", true.to_variant()),
-        (
-            "commandline",
-            vec!["drivesync", "--background"].to_variant(),
-        ),
+        ("autostart", startup.autostart.to_variant()),
+        ("commandline", commandline.to_variant()),
         ("dbus-activatable", false.to_variant()),
     ])
 }
@@ -43,7 +44,7 @@ pub(super) fn decode(value: &glib::Variant) -> Grant {
 
 /// Requests permission and waits for the portal response, subscribing before
 /// sending the request to avoid a fast-response race. Timeout closes the request.
-pub(super) async fn request_portal() -> Grant {
+pub(super) async fn request_portal(startup: Startup) -> Grant {
     let Ok(bus) = gio::bus_get_future(gio::BusType::Session).await else {
         return Grant::default();
     };
@@ -69,7 +70,7 @@ pub(super) async fn request_portal() -> Grant {
             *received.borrow_mut() = Some(decode(signal.parameters));
         },
     );
-    let options = options(&token);
+    let options = options(&token, startup);
     if bus
         .call_future(
             Some(PORTAL),

@@ -33,6 +33,18 @@ pub(crate) struct Preferences {
     pub notify_on_close: bool,
     /// Shares item names and account labels through the read-only desktop interface.
     pub share_synchronization_details: bool,
+    /// Asks the Background portal to start DriveSync when the user session starts.
+    pub autostart: bool,
+    /// Registers the session-start command with `--background`. Manual launches
+    /// always present the window.
+    pub start_in_background: bool,
+    /// Asks before an explicit quit while synchronization operations are in progress.
+    pub confirm_quit_while_synchronizing: bool,
+    pub restore_window_size: bool,
+    /// Restores the maximized or normal window state.
+    pub restore_window_state: bool,
+    /// Reopens the last dashboard page instead of Home.
+    pub restore_last_page: bool,
 }
 
 impl Default for Preferences {
@@ -44,6 +56,12 @@ impl Default for Preferences {
             keep_running: true,
             notify_on_close: true,
             share_synchronization_details: false,
+            autostart: true,
+            start_in_background: true,
+            confirm_quit_while_synchronizing: true,
+            restore_window_size: true,
+            restore_window_state: true,
+            restore_last_page: false,
         }
     }
 }

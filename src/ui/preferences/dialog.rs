@@ -130,6 +130,7 @@ fn build_with_context(
     let content = adw::NavigationPage::new(&toolbar, &gettext("General"));
     split.set_content(Some(&content));
 
+    let current = Preferences::load();
     let general_page = adw::PreferencesPage::new();
     let appearance = adw::PreferencesGroup::builder()
         .title(gettext("Appearance"))
@@ -142,7 +143,6 @@ fn build_with_context(
         .model(&schemes)
         .build();
     theme.set_widget_name("preferences-theme");
-    let current = Preferences::load();
     theme.set_selected(
         ColorScheme::ALL
             .iter()
@@ -150,35 +150,105 @@ fn build_with_context(
             .unwrap_or(0) as u32,
     );
     appearance.add(&theme);
+    let activity = switch(
+        "preferences-activity-sidebar",
+        &gettext("Show Recent Activity"),
+        &gettext("Show the recent activity sidebar on the dashboard"),
+        current.activity_sidebar_visible,
+    );
+    appearance.add(&activity);
     general_page.add(&appearance);
+
+    let startup = adw::PreferencesGroup::builder()
+        .title(gettext("Startup"))
+        .description(gettext(
+            "Automatic startup requires permission from your desktop.",
+        ))
+        .build();
+    let autostart = switch(
+        "preferences-autostart",
+        &gettext("Start at Login"),
+        &gettext("Start DriveSync automatically when you log in"),
+        current.autostart,
+    );
+    startup.add(&autostart);
+    let start_hidden = switch(
+        "preferences-start-in-background",
+        &gettext("Start in Background"),
+        &gettext("Don't show the main window when starting automatically"),
+        current.start_in_background,
+    );
+    autostart
+        .bind_property("active", &start_hidden, "sensitive")
+        .sync_create()
+        .build();
+    startup.add(&start_hidden);
+    general_page.add(&startup);
 
     let background = adw::PreferencesGroup::builder()
         .title(gettext("Background"))
         .description(gettext("DriveSync can continue running after the window is closed when background execution is allowed."))
         .build();
-    let keep = adw::SwitchRow::builder()
-        .title(gettext("Continue in Background When Closed"))
-        .subtitle(gettext(
-            "Keep DriveSync running after the window is closed; otherwise closing quits",
-        ))
-        .active(current.keep_running)
+    let close_actions = [gettext("Continue in Background"), gettext("Quit DriveSync")];
+    let close_model = gtk::StringList::new(&close_actions.each_ref().map(String::as_str));
+    let close_action = adw::ComboRow::builder()
+        .title(gettext("When the Window Is Closed"))
+        .subtitle(gettext("Quitting from the menu always stops DriveSync"))
+        .model(&close_model)
+        .selected(if current.keep_running { 0 } else { 1 })
         .build();
-    keep.set_widget_name("preferences-keep-running");
-    background.add(&keep);
-    let notify = adw::SwitchRow::builder()
-        .title(gettext("Notify When Running in Background"))
-        .subtitle(gettext("Show a notification when the window is closed"))
-        .active(current.notify_on_close)
-        .sensitive(current.keep_running)
-        .build();
-    notify.set_widget_name("preferences-notify");
+    close_action.set_widget_name("preferences-close-action");
+    background.add(&close_action);
+    let confirm_quit = switch(
+        "preferences-confirm-quit",
+        &gettext("Confirm Quit During Synchronization"),
+        &gettext("Ask before quitting while operations are in progress"),
+        current.confirm_quit_while_synchronizing,
+    );
+    background.add(&confirm_quit);
     general_page.add(&background);
+
+    let window_group = adw::PreferencesGroup::builder()
+        .title(gettext("Window"))
+        .build();
+    let restore_size = switch(
+        "preferences-restore-size",
+        &gettext("Restore Window Size"),
+        &gettext("Keep the size used in the last session"),
+        current.restore_window_size,
+    );
+    let restore_state = switch(
+        "preferences-restore-state",
+        &gettext("Restore Window State"),
+        &gettext("Keep the window maximized or normal as in the last session"),
+        current.restore_window_state,
+    );
+    let restore_page = switch(
+        "preferences-restore-page",
+        &gettext("Restore Last Page"),
+        &gettext("Reopen the last dashboard page instead of Home"),
+        current.restore_last_page,
+    );
+    for row in [&restore_size, &restore_state, &restore_page] {
+        window_group.add(row);
+    }
+    general_page.add(&window_group);
+    pages.add_named(&general_page, Some("general"));
+
+    let notifications_page = adw::PreferencesPage::new();
     let notifications = adw::PreferencesGroup::builder()
         .title(gettext("Notifications"))
         .build();
+    let notify = switch(
+        "preferences-notify",
+        &gettext("Notify When Running in Background"),
+        &gettext("Show a notification when the window is closed"),
+        current.notify_on_close,
+    );
+    notify.set_sensitive(current.keep_running);
     notifications.add(&notify);
-    general_page.add(&notifications);
-    pages.add_named(&general_page, Some("general"));
+    notifications_page.add(&notifications);
+    pages.add_named(&notifications_page, Some("notifications"));
 
     let desktop_page = adw::PreferencesPage::new();
     let desktop = adw::PreferencesGroup::builder()
@@ -248,6 +318,11 @@ fn build_with_context(
     );
     let sections = [
         ("general", "General", "preferences-system-symbolic"),
+        (
+            "notifications",
+            "Notifications",
+            "preferences-system-notifications-symbolic",
+        ),
         ("accounts", "Accounts", "avatar-default-symbolic"),
         (
             "desktop",
@@ -340,15 +415,14 @@ fn build_with_context(
 
     // Handlers re-read the file so each control changes only its own setting.
     let weak_toasts = toasts.downgrade();
-    let report = Rc::new(move |result: Result<(), gtk::glib::Error>| {
+    let report: Rc<dyn Fn(Result<(), gtk::glib::Error>)> = Rc::new(move |result| {
         if let (Err(_), Some(toasts)) = (result, weak_toasts.upgrade()) {
             toasts.add_toast(adw::Toast::new(&gettext("Preferences could not be saved")));
         }
     });
     let save_theme = report.clone();
-    let save_keep = report.clone();
-    let save_notify = report.clone();
     let save_share = report.clone();
+    let save_banner = report.clone();
     let banner_updating = Cell::new(false);
     show_banner.connect_active_notify(move |row| {
         if banner_updating.get() {
@@ -363,7 +437,7 @@ fn build_with_context(
             row.set_active(previous);
             banner_updating.set(false);
         }
-        report(result);
+        save_banner(result);
     });
     theme.connect_selected_notify(move |row| {
         let scheme = ColorScheme::ALL
@@ -375,19 +449,41 @@ fn build_with_context(
         value.color_scheme = scheme;
         save_theme(value.save());
     });
+    let fields: [(&adw::SwitchRow, Field); 8] = [
+        (&activity, |p| &mut p.activity_sidebar_visible),
+        (&confirm_quit, |p| &mut p.confirm_quit_while_synchronizing),
+        (&restore_size, |p| &mut p.restore_window_size),
+        (&restore_state, |p| &mut p.restore_window_state),
+        (&restore_page, |p| &mut p.restore_last_page),
+        (&notify, |p| &mut p.notify_on_close),
+        (&autostart, |p| &mut p.autostart),
+        (&start_hidden, |p| &mut p.start_in_background),
+    ];
+    for (row, field) in fields {
+        let report = report.clone();
+        row.connect_active_notify(move |row| {
+            let mut value = Preferences::load();
+            *field(&mut value) = row.is_active();
+            report(value.save());
+        });
+    }
+    // Registered after saving, so the portal request carries the new choice.
+    for row in [&autostart, &start_hidden] {
+        let toasts = toasts.downgrade();
+        row.connect_active_notify(move |_| register_startup(toasts.clone()));
+    }
     let dependent = notify.downgrade();
-    keep.connect_active_notify(move |row| {
-        if let Some(notify) = dependent.upgrade() {
-            notify.set_sensitive(row.is_active());
+    close_action.connect_selected_notify({
+        let report = report.clone();
+        move |row| {
+            let keep_running = row.selected() == 0;
+            if let Some(notify) = dependent.upgrade() {
+                notify.set_sensitive(keep_running);
+            }
+            let mut value = Preferences::load();
+            value.keep_running = keep_running;
+            report(value.save());
         }
-        let mut value = Preferences::load();
-        value.keep_running = row.is_active();
-        save_keep(value.save());
-    });
-    notify.connect_active_notify(move |row| {
-        let mut value = Preferences::load();
-        value.notify_on_close = row.is_active();
-        save_notify(value.save());
     });
     let share_context = context.clone();
     let updating = Rc::new(Cell::new(false));
@@ -463,6 +559,38 @@ pub(crate) fn show_account(
         Some(account),
         "accounts",
     ));
+}
+
+/// Selects the boolean preference persisted by a switch.
+type Field = fn(&mut Preferences) -> &mut bool;
+
+fn switch(name: &str, title: &str, subtitle: &str, active: bool) -> adw::SwitchRow {
+    let row = adw::SwitchRow::builder()
+        .title(title)
+        .subtitle(subtitle)
+        .active(active)
+        .build();
+    row.set_widget_name(name);
+    row
+}
+
+/// Applies the stored startup choice through the Background portal. The desktop
+/// may refuse it; the choice is kept and retried at the next start.
+fn register_startup(toasts: gtk::glib::WeakRef<adw::ToastOverlay>) {
+    gtk::glib::spawn_future_local(async move {
+        let grant = crate::services::background::request().await;
+        let wanted = crate::services::background::Startup::stored().autostart;
+        let message = if !grant.background {
+            gettext("Background execution is not allowed by your desktop")
+        } else if wanted && !grant.autostart {
+            gettext("Automatic startup could not be enabled")
+        } else {
+            return;
+        };
+        if let Some(toasts) = toasts.upgrade() {
+            toasts.add_toast(adw::Toast::new(&message));
+        }
+    });
 }
 
 /// Reads the displayed, translated copy instead of maintaining a second keyword list.

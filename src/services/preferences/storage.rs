@@ -47,46 +47,50 @@ impl Preferences {
     }
 
     pub(crate) fn from_key_file(file: &glib::KeyFile) -> Self {
-        let defaults = Self::default();
-        Self {
-            show_extensions_banner: file
-                .boolean(GROUP, "show-extensions-banner")
-                .unwrap_or(defaults.show_extensions_banner),
-            activity_sidebar_visible: file
-                .boolean(GROUP, "activity-sidebar-visible")
-                .unwrap_or(defaults.activity_sidebar_visible),
-            color_scheme: file
-                .string(GROUP, "color-scheme")
-                .map(|value| ColorScheme::from_key(&value))
-                .unwrap_or(defaults.color_scheme),
-            keep_running: file
-                .boolean(GROUP, "keep-running")
-                .unwrap_or(defaults.keep_running),
-            notify_on_close: file
-                .boolean(GROUP, "notify-on-close")
-                .unwrap_or(defaults.notify_on_close),
-            share_synchronization_details: file
-                .boolean(GROUP, "share-synchronization-details")
-                .unwrap_or(defaults.share_synchronization_details),
+        let mut value = Self::default();
+        if let Ok(scheme) = file.string(GROUP, "color-scheme") {
+            value.color_scheme = ColorScheme::from_key(&scheme);
         }
+        for (key, field) in value.switches() {
+            if let Ok(stored) = file.boolean(GROUP, key) {
+                *field = stored;
+            }
+        }
+        value
     }
 
-    pub(crate) fn to_key_file(self) -> glib::KeyFile {
+    pub(crate) fn to_key_file(mut self) -> glib::KeyFile {
         let file = glib::KeyFile::new();
         file.set_string(GROUP, "color-scheme", self.color_scheme.key());
-        file.set_boolean(
-            GROUP,
-            "activity-sidebar-visible",
-            self.activity_sidebar_visible,
-        );
-        file.set_boolean(GROUP, "show-extensions-banner", self.show_extensions_banner);
-        file.set_boolean(GROUP, "keep-running", self.keep_running);
-        file.set_boolean(GROUP, "notify-on-close", self.notify_on_close);
-        file.set_boolean(
-            GROUP,
-            "share-synchronization-details",
-            self.share_synchronization_details,
-        );
+        for (key, field) in self.switches() {
+            file.set_boolean(GROUP, key, *field);
+        }
         file
+    }
+
+    /// Maps every boolean preference to its stable GKeyFile key.
+    fn switches(&mut self) -> [(&'static str, &mut bool); 11] {
+        [
+            (
+                "activity-sidebar-visible",
+                &mut self.activity_sidebar_visible,
+            ),
+            ("show-extensions-banner", &mut self.show_extensions_banner),
+            ("keep-running", &mut self.keep_running),
+            ("notify-on-close", &mut self.notify_on_close),
+            (
+                "share-synchronization-details",
+                &mut self.share_synchronization_details,
+            ),
+            ("autostart", &mut self.autostart),
+            ("start-in-background", &mut self.start_in_background),
+            (
+                "confirm-quit-while-synchronizing",
+                &mut self.confirm_quit_while_synchronizing,
+            ),
+            ("restore-window-size", &mut self.restore_window_size),
+            ("restore-window-state", &mut self.restore_window_state),
+            ("restore-last-page", &mut self.restore_last_page),
+        ]
     }
 }

@@ -224,13 +224,17 @@ fn build_with_accounts(
         .transform_to(|_, name: Option<String>| Some(name.as_deref() == Some("home")))
         .sync_create()
         .build();
+    // Preferences is pushed over the dashboard; apply its choices on return.
     navigation.connect_visible_page_notify({
         let banner = desktop_banner.downgrade();
+        let history_split = history_split.downgrade();
         move |_| {
+            let preferences = crate::services::preferences::Preferences::load();
             if let Some(banner) = banner.upgrade() {
-                banner.set_revealed(
-                    crate::services::preferences::Preferences::load().show_extensions_banner,
-                );
+                banner.set_revealed(preferences.show_extensions_banner);
+            }
+            if let Some(split) = history_split.upgrade() {
+                split.set_show_sidebar(preferences.activity_sidebar_visible);
             }
         }
     });
@@ -244,6 +248,8 @@ fn build_with_accounts(
         let title = title.downgrade();
         let pages = pages.downgrade();
         move |account: Option<&Account>| {
+            let page = account.map(|account| account.id.0.clone());
+            crate::services::preferences::WindowState::update(|state| state.last_page = page);
             if let Some(navigation) = navigation.upgrade() {
                 synchronization.select(&context, &navigation, account);
             }
@@ -418,6 +424,13 @@ fn build_with_accounts(
         }
     });
     let generation = Rc::new(Cell::new(0_u64));
+    // One-shot: later refreshes keep the user's current selection.
+    let restore = Rc::new(RefCell::new(
+        crate::services::preferences::Preferences::load()
+            .restore_last_page
+            .then(|| crate::services::preferences::WindowState::load().last_page)
+            .flatten(),
+    ));
     let refresh: Rc<dyn Fn()> = Rc::new({
         let context = context.clone();
         let synchronization = synchronization.clone();
@@ -435,6 +448,7 @@ fn build_with_accounts(
             let request = generation.get().wrapping_add(1);
             generation.set(request);
             let generation = generation.clone();
+            let restore = restore.clone();
             let feedback = feedback.clone();
             let set_accounts = set_accounts.clone();
             let set_unavailable = set_unavailable.clone();
@@ -455,6 +469,9 @@ fn build_with_accounts(
                         }
                         set_accounts(result.accounts.clone());
                         sidebar.set_accounts(result.accounts);
+                        if let Some(page) = restore.borrow_mut().take() {
+                            sidebar.select_id(&page);
+                        }
                         if let Some(label) = feedback.upgrade() {
                             label.set_label("");
                         }

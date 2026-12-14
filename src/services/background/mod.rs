@@ -13,6 +13,22 @@ pub(crate) struct Grant {
     pub background: bool,
     pub autostart: bool,
 }
+/// Session-start registration requested from the portal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Startup {
+    pub autostart: bool,
+    /// Starts without presenting the window; only meaningful with `autostart`.
+    pub hidden: bool,
+}
+impl Startup {
+    pub(crate) fn stored() -> Self {
+        let preferences = crate::services::preferences::Preferences::load();
+        Self {
+            autostart: preferences.autostart,
+            hidden: preferences.start_in_background,
+        }
+    }
+}
 type Reply = Rc<Cell<Option<Grant>>>;
 thread_local! { static WAITERS: RefCell<Option<Vec<Reply>>> = const { RefCell::new(None) }; }
 
@@ -29,7 +45,14 @@ pub(crate) async fn request() -> Grant {
         }
     });
     if leader {
-        let grant = request_portal().await;
+        // A preference changed while a request was in flight must still reach
+        // the portal; repeat until the answered request matches the stored choice.
+        let mut startup = Startup::stored();
+        let mut grant = request_portal(startup).await;
+        while Startup::stored() != startup {
+            startup = Startup::stored();
+            grant = request_portal(startup).await;
+        }
         WAITERS.with(|waiters| {
             for reply in waiters.borrow_mut().take().unwrap_or_default() {
                 reply.set(Some(grant));

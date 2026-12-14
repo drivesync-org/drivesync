@@ -40,16 +40,34 @@ fn grants_distinguish_background_from_actual_autostart_and_fail_closed() {
     );
 }
 #[test]
-fn every_request_preserves_hidden_autostart_with_an_argument_array() {
-    let options = options("test_token");
-    assert_eq!(options["autostart"].get::<bool>(), Some(true));
+fn requests_carry_the_stored_startup_choice_as_an_argument_array() {
+    let hidden = options(
+        "test_token",
+        Startup {
+            autostart: true,
+            hidden: true,
+        },
+    );
+    assert_eq!(hidden["autostart"].get::<bool>(), Some(true));
     assert_eq!(
-        options["commandline"].get::<Vec<String>>(),
+        hidden["commandline"].get::<Vec<String>>(),
         Some(vec!["drivesync".into(), "--background".into()])
     );
-    assert_eq!(options["dbus-activatable"].get::<bool>(), Some(false));
+    assert_eq!(hidden["dbus-activatable"].get::<bool>(), Some(false));
     assert_eq!(
-        options["handle_token"].get::<String>().as_deref(),
+        hidden["handle_token"].get::<String>().as_deref(),
         Some("test_token")
+    );
+    let visible = options(
+        "test_token",
+        Startup {
+            autostart: false,
+            hidden: false,
+        },
+    );
+    assert_eq!(visible["autostart"].get::<bool>(), Some(false));
+    assert_eq!(
+        visible["commandline"].get::<Vec<String>>(),
+        Some(vec!["drivesync".into()])
     );
 }

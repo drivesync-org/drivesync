@@ -136,8 +136,8 @@ fn account_only_layout_and_initial_name_editor() {
         .unwrap()
         .downcast::<gtk::ListBox>()
         .unwrap();
-    assert!(sections.row_at_index(2).is_some());
-    assert!(sections.row_at_index(3).is_none());
+    assert!(sections.row_at_index(3).is_some());
+    assert!(sections.row_at_index(4).is_none());
     let search = find(preferences.upcast_ref(), "preferences-search")
         .unwrap()
         .downcast::<gtk::SearchEntry>()
@@ -150,6 +150,11 @@ fn account_only_layout_and_initial_name_editor() {
         (gettextrs::gettext("Color Scheme"), "general"),
         (
             gettextrs::gettext("Show a notification when the window is closed"),
+            "notifications",
+        ),
+        (gettextrs::gettext("Start at Login"), "general"),
+        (
+            gettextrs::gettext("Reopen the last dashboard page instead of Home"),
             "general",
         ),
         (gettextrs::gettext("Show Extensions Suggestion"), "desktop"),
@@ -170,16 +175,28 @@ fn account_only_layout_and_initial_name_editor() {
     search.set_text("");
     search.emit_by_name::<()>("search-changed", &[]);
     assert!(pages.is_visible());
-    assert!((0..3).all(|index| sections.row_at_index(index).unwrap().is_visible()));
+    assert!((0..4).all(|index| sections.row_at_index(index).unwrap().is_visible()));
 
-    assert!(find(preferences.upcast_ref(), "preferences-keep-running").is_some());
     assert!(find(preferences.upcast_ref(), "preferences-interval").is_none());
-    let keep = find(preferences.upcast_ref(), "preferences-keep-running")
+    let close_action = find(preferences.upcast_ref(), "preferences-close-action")
+        .unwrap()
+        .downcast::<adw::ComboRow>()
+        .unwrap();
+    close_action.set_selected(1);
+    assert!(!crate::services::preferences::Preferences::load().keep_running);
+    let autostart = find(preferences.upcast_ref(), "preferences-autostart")
         .unwrap()
         .downcast::<adw::SwitchRow>()
         .unwrap();
-    keep.set_active(false);
-    assert!(!crate::services::preferences::Preferences::load().keep_running);
+    // Toggling would reach the session's real Background portal.
+    let start_hidden = find(preferences.upcast_ref(), "preferences-start-in-background").unwrap();
+    assert_eq!(start_hidden.is_sensitive(), autostart.is_active());
+    let restore_page = find(preferences.upcast_ref(), "preferences-restore-page")
+        .unwrap()
+        .downcast::<adw::SwitchRow>()
+        .unwrap();
+    restore_page.set_active(true);
+    assert!(crate::services::preferences::Preferences::load().restore_last_page);
     assert!(!find(preferences.upcast_ref(), "preferences-notify")
         .unwrap()
         .is_sensitive());

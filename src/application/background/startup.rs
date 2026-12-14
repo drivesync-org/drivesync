@@ -48,7 +48,7 @@ pub(crate) fn install_startup(
         glib::spawn_future_local(async move {
             let grant = portal::request().await;
             if let (Some(window), Some(toasts)) = (weak_window.upgrade(), weak_toasts.upgrade()) {
-                apply_grant(&window, &toasts, grant);
+                apply_grant(&window, &toasts, grant, portal::Startup::stored().autostart);
             }
         });
     });
@@ -104,9 +104,15 @@ fn dispatch_open(app: &adw::Application, uris: &[String]) {
 
 /// Startup success leaves visibility untouched: normal launches already opened
 /// the window, while session launches remain hidden. Late grants cannot hide a
-/// window that was reopened while the portal was answering.
-fn apply_grant(window: &adw::ApplicationWindow, toasts: &adw::ToastOverlay, grant: portal::Grant) {
-    if !grant.background || !grant.autostart {
+/// window that was reopened while the portal was answering. Missing autostart is
+/// a failure only when the user asked for it.
+fn apply_grant(
+    window: &adw::ApplicationWindow,
+    toasts: &adw::ToastOverlay,
+    grant: portal::Grant,
+    autostart: bool,
+) {
+    if !grant.background || (autostart && !grant.autostart) {
         let target = window
             .application()
             .and_downcast::<adw::Application>()
@@ -145,7 +151,7 @@ mod tests {
             .application(&app)
             .content(&toasts)
             .build();
-        apply_grant(&window, &toasts, portal::Grant::default());
+        apply_grant(&window, &toasts, portal::Grant::default(), true);
         assert!(window.is_visible());
         window.set_visible(false);
         apply_grant(
@@ -155,8 +161,21 @@ mod tests {
                 background: true,
                 autostart: false,
             },
+            true,
         );
         assert!(window.is_visible());
+        window.set_visible(false);
+        apply_grant(
+            &window,
+            &toasts,
+            portal::Grant {
+                background: true,
+                autostart: false,
+            },
+            false,
+        );
+        assert!(!window.is_visible());
+        window.present();
         apply_grant(
             &window,
             &toasts,
@@ -164,6 +183,7 @@ mod tests {
                 background: true,
                 autostart: true,
             },
+            true,
         );
         assert!(window.is_visible());
         window.destroy();

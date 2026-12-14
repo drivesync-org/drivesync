@@ -1283,13 +1283,6 @@ msgstr "Escuro"
 msgid "DriveSync can continue running after the window is closed when background execution is allowed."
 msgstr "O DriveSync pode continuar em execução após fechar a janela quando a execução em segundo plano é permitida."
 
-#: src/ui/preferences/dialog.rs:152
-msgid "Continue in Background When Closed"
-msgstr "Continuar em segundo plano ao fechar"
-
-msgid "Keep DriveSync running after the window is closed; otherwise closing quits"
-msgstr "Manter o DriveSync em execução após fechar a janela; caso contrário, fechar encerra o aplicativo"
-
 #: src/ui/preferences/dialog.rs:161
 msgid "Notify When Running in Background"
 msgstr "Notificar ao executar em segundo plano"
@@ -2174,3 +2167,78 @@ msgstr "Instalada · Incompatível"
 
 msgid "Install extensions separately and enable them in your desktop. Sharing authorization does not confirm installation or activation."
 msgstr "Instale as extensões separadamente e ative-as no seu ambiente gráfico. A autorização de compartilhamento não confirma a instalação nem a ativação."
+
+msgid "Show Recent Activity"
+msgstr "Exibir atividades recentes"
+
+msgid "Show the recent activity sidebar on the dashboard"
+msgstr "Exibir a barra lateral de atividades recentes no painel"
+
+msgid "Startup"
+msgstr "Inicialização"
+
+msgid "Automatic startup requires permission from your desktop."
+msgstr "A inicialização automática requer permissão do seu ambiente de trabalho."
+
+msgid "Start at Login"
+msgstr "Iniciar com o sistema"
+
+msgid "Start DriveSync automatically when you log in"
+msgstr "Iniciar o DriveSync automaticamente ao entrar na sessão"
+
+msgid "Start in Background"
+msgstr "Iniciar em segundo plano"
+
+msgid "Don't show the main window when starting automatically"
+msgstr "Não exibir a janela principal durante a inicialização automática"
+
+msgid "Continue in Background"
+msgstr "Continuar em segundo plano"
+
+msgid "Quit DriveSync"
+msgstr "Encerrar o DriveSync"
+
+msgid "When the Window Is Closed"
+msgstr "Ao fechar a janela"
+
+msgid "Quitting from the menu always stops DriveSync"
+msgstr "Encerrar pelo menu sempre finaliza o DriveSync"
+
+msgid "Confirm Quit During Synchronization"
+msgstr "Confirmar encerramento durante a sincronização"
+
+msgid "Ask before quitting while operations are in progress"
+msgstr "Solicitar confirmação ao encerrar enquanto houver operações em andamento"
+
+msgid "Window"
+msgstr "Janela"
+
+msgid "Restore Window Size"
+msgstr "Restaurar tamanho da janela"
+
+msgid "Keep the size used in the last session"
+msgstr "Manter as dimensões utilizadas na última execução"
+
+msgid "Restore Window State"
+msgstr "Restaurar estado da janela"
+
+msgid "Keep the window maximized or normal as in the last session"
+msgstr "Preservar o estado maximizado ou normal da última execução"
+
+msgid "Restore Last Page"
+msgstr "Restaurar última página acessada"
+
+msgid "Reopen the last dashboard page instead of Home"
+msgstr "Reabrir a última página do painel em vez do Início"
+
+msgid "Background execution is not allowed by your desktop"
+msgstr "A execução em segundo plano não é permitida pelo seu ambiente de trabalho"
+
+msgid "Automatic startup could not be enabled"
+msgstr "Não foi possível ativar a inicialização automática"
+
+msgid "Quit DriveSync?"
+msgstr "Encerrar o DriveSync?"
+
+msgid "Synchronization is in progress. Operations will be stopped safely and resume the next time DriveSync starts."
+msgstr "A sincronização está em andamento. As operações serão interrompidas com segurança e retomadas na próxima vez que o DriveSync for iniciado."

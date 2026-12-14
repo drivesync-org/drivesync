@@ -42,10 +42,11 @@ pub(crate) fn install(app: &adw::Application, window: &adw::ApplicationWindow) {
             return glib::Propagation::Proceed;
         }
         if !crate::services::preferences::Preferences::load().keep_running {
+            // Quitting confirms and stops the Engine before the window goes away.
             if let Some(app) = window.application() {
-                app.quit();
+                app.activate_action("quit", None);
             }
-            return glib::Propagation::Proceed;
+            return glib::Propagation::Stop;
         }
         if pending.replace(true) {
             return glib::Propagation::Stop;
@@ -79,7 +80,7 @@ pub(crate) fn install(app: &adw::Application, window: &adw::ApplicationWindow) {
                 let app = window.application().map(|app| app.downgrade());
                 dialog.connect_response(None, move |_, response| {
                     if response == "quit" {
-                        if let Some(app) = app.as_ref().and_then(|app| app.upgrade()) { app.quit(); }
+                        if let Some(app) = app.as_ref().and_then(|app| app.upgrade()) { app.activate_action("quit", None); }
                     }
                 });
                 dialog.present(Some(&window));

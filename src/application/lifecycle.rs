@@ -48,41 +48,12 @@ pub(crate) fn run() -> adw::gtk::glib::ExitCode {
             }
             shutdown_context.desktop.borrow_mut().take();
         });
-        let quit = adw::gtk::gio::SimpleAction::new("quit", None);
-        let weak = app.downgrade();
-        let weak_window = window.downgrade();
-        quit.connect_activate(move |_, _| {
-            if let Some(window) = weak_window.upgrade() {
-                if window.widget_name() == "drivesync-account-setup" {
-                    window.close();
-                    return;
-                }
-            }
-            if let Some(app) = weak.upgrade() {
-                if let Some(setup) = app
-                    .windows()
-                    .into_iter()
-                    .find(|window| window.widget_name() == "drivesync-account-setup")
-                {
-                    let weak = app.downgrade();
-                    setup.connect_destroy(move |_| {
-                        if let Some(app) = weak.upgrade() {
-                            app.quit();
-                        }
-                    });
-                    setup.close();
-                } else {
-                    app.quit();
-                }
-            }
-        });
-        app.add_action(&quit);
+        super::shutdown::install(app, &window, &context);
         background::install(app, &window);
         background::install_startup(app, &window, &toasts);
         super::activation::install(app, &context);
         main_menu::install(app, &window);
         preferences::install(app, &navigation, &toasts, &context);
-        app.set_accels_for_action("app.quit", &["<Primary>q"]);
     });
     app.run()
 }
