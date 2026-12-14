@@ -280,6 +280,9 @@ fn cards_match_the_home_presentation_for_every_state() {
                     Arc::make_mut(account).state.lifecycle = Lifecycle::Starting;
                 }
             }
+            for account in view.accounts.values_mut() {
+                Arc::make_mut(account).state.paused = paused;
+            }
             for shared in [false, true] {
                 let content = projection_impl::project(&view, &metadata, shared);
                 let home = sync_presentation::home(sync_health::global(&view), paused);
@@ -291,7 +294,10 @@ fn cards_match_the_home_presentation_for_every_state() {
                 for (index, ((id, account), card)) in
                     view.accounts.iter().zip(&content.account_cards).enumerate()
                 {
-                    let status = sync_presentation::health(sync_health::account(account));
+                    let status = sync_presentation::home(
+                        sync_health::account(account),
+                        account.state.paused,
+                    );
                     assert_eq!(card.id, id.0);
                     assert_eq!(content.accounts[index].id, card.id);
                     assert_eq!(card.status.title, status.title);

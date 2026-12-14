@@ -90,7 +90,10 @@ fn project_account_card(
             .and_then(|meta| account_label(meta, details_shared))
             .unwrap_or_else(|| sync_presentation::generic_account_name(index + 1)),
         provider_name: meta.map(|meta| sync_presentation::provider_name(&meta.provider)),
-        status: card(sync_presentation::health(sync_health::account(view))),
+        status: card(sync_presentation::home(
+            sync_health::account(view),
+            view.state.paused,
+        )),
     }
 }
 

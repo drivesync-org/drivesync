@@ -76,7 +76,8 @@ mean "not available or not shared", never zero or false unless the field itself 
 
 `com.rtosta.DriveSync.Indicator1` shares the object path and exposes read-only
 `ApiVersion` and `Presentation` properties. `Presentation` contains only
-`revision`, `home_card` and `account_cards`, with the same card format as Desktop1.
+`revision`, `home_card`, `account_cards` and `panel_icon`. Cards use the same format
+as Desktop1. `panel_icon` names the bundled symbolic cloud icon for the Home status.
 The producer emits `PropertiesChanged` for this interface only when either card
 presentation changes; action and progress changes alone do not trigger it. Consumers
 subscribe to this interface rather than the detailed Desktop1 snapshot.

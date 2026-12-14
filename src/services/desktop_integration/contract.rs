@@ -159,6 +159,13 @@ impl Snapshot {
         let mut dict = HashMap::new();
         put(&mut dict, "revision", self.revision);
         put(&mut dict, "home_card", self.content.home_card.as_dict());
+        let panel_icon = match self.content.home_card.icon.as_str() {
+            "object-select-symbolic" => "drivesync-synced-symbolic",
+            "view-refresh-symbolic" => "drivesync-syncing-symbolic",
+            "media-playback-pause-symbolic" => "drivesync-paused-symbolic",
+            _ => "drivesync-error-symbolic",
+        };
+        put(&mut dict, "panel_icon", panel_icon);
         put(
             &mut dict,
             "account_cards",

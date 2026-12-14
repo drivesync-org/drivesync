@@ -40,3 +40,22 @@ fn indicator_changes_only_when_visible_cards_change() {
     changed.home_card.icon = "changed-symbolic".into();
     assert!(original.indicator_changed(&changed));
 }
+
+#[test]
+fn panel_icon_follows_the_home_card() {
+    for (home_icon, expected) in [
+        ("object-select-symbolic", "drivesync-synced-symbolic"),
+        ("view-refresh-symbolic", "drivesync-syncing-symbolic"),
+        ("media-playback-pause-symbolic", "drivesync-paused-symbolic"),
+        ("dialog-warning-symbolic", "drivesync-error-symbolic"),
+    ] {
+        let mut snapshot = sample_snapshot();
+        snapshot.content.home_card.icon = home_icon.into();
+        let value = snapshot.indicator_variant();
+        let dict = value.get::<HashMap<String, glib::Variant>>().unwrap();
+        assert_eq!(
+            dict["panel_icon"].get::<String>().as_deref(),
+            Some(expected)
+        );
+    }
+}
