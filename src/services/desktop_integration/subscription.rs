@@ -42,7 +42,7 @@ impl Shared {
                     "Desktop integration could not publish indicator presentation"
                 );
             }
-            if dbus.emit(&snapshot).is_err() {
+            if dbus.emit_coalesced(&snapshot).is_err() {
                 glib::g_debug!(
                     "DriveSync",
                     "Desktop integration could not publish a snapshot"

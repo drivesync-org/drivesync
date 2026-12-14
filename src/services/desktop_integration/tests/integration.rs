@@ -816,6 +816,45 @@ fn serves_properties_and_publishes_changes_on_an_isolated_bus() {
     assert!(received.get(), "PropertiesChanged was not observed");
     drop(subscription);
 
+    // A burst publishes its first change at once and then only the newest one.
+    let revisions = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let observed = revisions.clone();
+    let subscription = client.subscribe_to_signal(
+        None,
+        Some("org.freedesktop.DBus.Properties"),
+        Some("PropertiesChanged"),
+        Some(contract_impl::OBJECT_PATH),
+        None,
+        gio::DBusSignalFlags::NONE,
+        move |signal| {
+            let revision = signal
+                .parameters
+                .get::<(String, HashMap<String, glib::Variant>, Vec<String>)>()
+                .filter(|(interface, _, _)| interface == contract_impl::INTERFACE)
+                .and_then(|(_, changed, _)| changed.get("Snapshot").cloned())
+                .and_then(|value| value.get::<HashMap<String, glib::Variant>>())
+                .and_then(|dict| dict.get("revision").and_then(|value| value.get::<u64>()));
+            if let Some(revision) = revision {
+                observed.borrow_mut().push(revision);
+            }
+        },
+    );
+    context.block_on(glib::timeout_future(std::time::Duration::from_millis(100)));
+    for revision in 5..=24 {
+        let mut burst = sample_snapshot();
+        burst.revision = revision;
+        service.emit_coalesced(&burst).unwrap();
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while revisions.borrow().last() != Some(&24) && std::time::Instant::now() < deadline {
+        context.iteration(false);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    context.block_on(glib::timeout_future(std::time::Duration::from_millis(400)));
+    while context.iteration(false) {}
+    assert_eq!(*revisions.borrow(), vec![5, 24]);
+    drop(subscription);
+
     let reply = context
         .block_on(client.call_future(
             Some(name),

@@ -18,6 +18,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 const DBUS: &str = "org.freedesktop.DBus";
@@ -67,6 +68,60 @@ pub(crate) struct DbusService {
     available: Rc<Cell<bool>>,
     name_lost: Option<gio::SignalSubscription>,
     dedicated: bool,
+    snapshot_signal: Rc<SnapshotSignal>,
+}
+
+/// Engine progress can change the snapshot hundreds of times per second. Property
+/// reads always see the newest value; change signals are limited to one per interval,
+/// and the last change in a burst is always sent.
+const SNAPSHOT_SIGNAL_INTERVAL: Duration = Duration::from_millis(250);
+
+#[derive(Default)]
+struct SnapshotSignal {
+    last: Cell<Option<Instant>>,
+    pending: RefCell<Option<Snapshot>>,
+    timer: RefCell<Option<glib::SourceId>>,
+}
+
+#[derive(Clone)]
+struct SignalTarget {
+    bus: gio::DBusConnection,
+    registration: Registration,
+    owned: Rc<Cell<bool>>,
+    available: Rc<Cell<bool>>,
+}
+
+impl SignalTarget {
+    fn is_available(&self) -> bool {
+        if self.bus.is_closed() {
+            self.owned.set(false);
+            self.available.set(false);
+            return false;
+        }
+        self.owned.get() && self.available.get() && !self.registration.borrow().is_empty()
+    }
+
+    fn emit(&self, snapshot: &Snapshot) -> Result<(), glib::Error> {
+        if !self.is_available() {
+            return Ok(());
+        }
+        let changed = HashMap::from([("Snapshot".to_owned(), snapshot.to_variant())]);
+        let invalidated: Vec<String> = Vec::new();
+        let parameters = (INTERFACE, changed, invalidated).to_variant();
+        let result = self.bus.emit_signal(
+            None,
+            OBJECT_PATH,
+            PROPERTIES,
+            "PropertiesChanged",
+            Some(&parameters),
+        );
+        if result.is_err() {
+            // A closed connection cannot serve the object any more. Invalidate without
+            // attempting reconnection; a restart restores the interface.
+            self.available.set(false);
+        }
+        result
+    }
 }
 
 impl DbusService {
@@ -285,30 +340,61 @@ impl DbusService {
             available,
             name_lost,
             dedicated,
+            snapshot_signal: Rc::default(),
         })
+    }
+
+    fn target(&self) -> SignalTarget {
+        SignalTarget {
+            bus: self.bus.clone(),
+            registration: self.registration.clone(),
+            owned: self.owned.clone(),
+            available: self.available.clone(),
+        }
     }
 
     /// Emits the complete snapshot through the standard PropertiesChanged signal.
     pub(crate) fn emit(&self, snapshot: &Snapshot) -> Result<(), glib::Error> {
-        if !self.is_available() {
+        self.target().emit(snapshot)
+    }
+
+    /// Emits a snapshot change at once after a quiet interval; within a burst only
+    /// the newest snapshot is sent when the interval ends.
+    pub(crate) fn emit_coalesced(&self, snapshot: &Snapshot) -> Result<(), glib::Error> {
+        let signal = &self.snapshot_signal;
+        let now = Instant::now();
+        let elapsed = signal.last.get().map(|last| now.duration_since(last));
+        if signal.timer.borrow().is_none()
+            && elapsed.is_none_or(|elapsed| elapsed >= SNAPSHOT_SIGNAL_INTERVAL)
+        {
+            signal.last.set(Some(now));
+            return self.emit(snapshot);
+        }
+        *signal.pending.borrow_mut() = Some(snapshot.clone());
+        if signal.timer.borrow().is_some() {
             return Ok(());
         }
-        let changed = HashMap::from([("Snapshot".to_owned(), snapshot.to_variant())]);
-        let invalidated: Vec<String> = Vec::new();
-        let parameters = (INTERFACE, changed, invalidated).to_variant();
-        let result = self.bus.emit_signal(
-            None,
-            OBJECT_PATH,
-            PROPERTIES,
-            "PropertiesChanged",
-            Some(&parameters),
-        );
-        if result.is_err() {
-            // A closed connection cannot serve the object any more. Invalidate without
-            // attempting reconnection; a restart restores the interface.
-            self.available.set(false);
-        }
-        result
+        let delay = SNAPSHOT_SIGNAL_INTERVAL.saturating_sub(elapsed.unwrap_or_default());
+        let target = self.target();
+        let weak = Rc::downgrade(signal);
+        let timer = glib::timeout_add_local_once(delay, move || {
+            let Some(signal) = weak.upgrade() else {
+                return;
+            };
+            signal.timer.borrow_mut().take();
+            signal.last.set(Some(Instant::now()));
+            let pending = signal.pending.borrow_mut().take();
+            if let Some(snapshot) = pending {
+                if target.emit(&snapshot).is_err() {
+                    glib::g_debug!(
+                        "DriveSync",
+                        "Desktop integration could not publish a snapshot"
+                    );
+                }
+            }
+        });
+        *signal.timer.borrow_mut() = Some(timer);
+        Ok(())
     }
 
     /// Emits only the indicator presentation when its visible content changes.
@@ -375,12 +461,7 @@ impl DbusService {
     }
 
     fn is_available(&self) -> bool {
-        if self.bus.is_closed() {
-            self.owned.set(false);
-            self.available.set(false);
-            return false;
-        }
-        self.owned.get() && self.available.get() && !self.registration.borrow().is_empty()
+        self.target().is_available()
     }
 
     /// Releases the object, signal subscription and acquired name without blocking.
@@ -427,6 +508,9 @@ impl DbusService {
 
 impl Drop for DbusService {
     fn drop(&mut self) {
+        if let Some(timer) = self.snapshot_signal.timer.borrow_mut().take() {
+            timer.remove();
+        }
         self.available.set(false);
         self.name_lost.take();
         unregister(&self.bus, &self.registration);
