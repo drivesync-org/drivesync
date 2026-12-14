@@ -340,6 +340,14 @@ impl GoogleObserver {
                 let processing = activity.verifying(Step::Changes, Some(response.changes.len()));
                 let mut processed = 0;
                 for change in response.changes {
+                    // The feed covers the whole Drive. Changes that never touched this
+                    // scope cannot change its listing and must not force a recapture.
+                    if self.outside_scope(&change, &state.known) {
+                        processed += 1;
+                        state.feed_progress.processed += 1;
+                        processing.advance(processed);
+                        continue;
+                    }
                     let Some(files) = &mut state.feed_files else {
                         break;
                     };
@@ -727,6 +735,47 @@ impl GoogleObserver {
         ))
     }
     /// Fast path for a leaf with a known parent and no change to its observed ancestry.
+    /// An item never observed in scope whose parents are all outside it. Known
+    /// items and anything placed directly under a known folder stay in scope, so
+    /// moves into or out of it are still captured.
+    fn outside_scope(
+        &self,
+        change: &GoogleChange,
+        known: &BTreeMap<RemoteId, RemoteObservation>,
+    ) -> bool {
+        let root = &self.config.remote_root_id;
+        if change.change_type.as_deref() == Some("drive") {
+            return change
+                .drive_id
+                .as_ref()
+                .is_some_and(|drive| drive.0 != root.0);
+        }
+        let Some(id) = change.file_id.as_ref().filter(|id| !id.0.is_empty()) else {
+            return false;
+        };
+        let id = RemoteId(id.0.clone());
+        if &id == root || known.contains_key(&id) || change.change_type.as_deref() != Some("file") {
+            return false;
+        }
+        if change.removed == Some(true) {
+            return true;
+        }
+        let Some(file) = &change.file else {
+            return false;
+        };
+        let Some(parents) = &file.parents else {
+            return false;
+        };
+        !parents.is_empty()
+            && parents.iter().all(|parent| {
+                let parent = RemoteId(parent.0.clone());
+                &parent != root
+                    && !known.get(&parent).is_some_and(|folder| {
+                        matches!(&folder.mime_type, Evidence::Known(mime) if mime == FOLDER)
+                    })
+            })
+    }
+
     fn leaf_change(
         &self,
         id: &RemoteId,

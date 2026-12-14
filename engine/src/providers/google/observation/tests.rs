@@ -732,6 +732,96 @@ async fn a_leaf_change_publishes_its_revision_without_resetting_the_cursor() {
 }
 
 #[tokio::test]
+async fn changes_elsewhere_in_the_drive_do_not_restart_the_scope_listing() {
+    let server = Server::start(vec![
+        Reply::json(200, r#"{"startPageToken":"initial"}"#),
+        root(),
+        Reply::json(
+            200,
+            r#"{"files":[{"id":"one","name":"kept","parents":["root"],"mimeType":"text/plain","version":"1","trashed":false}],"incompleteSearch":false}"#,
+        ),
+        root(),
+        root(),
+        Reply::json(
+            200,
+            r#"{"changes":[
+                {"changeType":"file","removed":false,"fileId":"other","file":{"id":"other","name":"a","parents":["elsewhere"],"mimeType":"text/plain","version":"3","trashed":false}},
+                {"changeType":"file","removed":false,"fileId":"other","file":{"id":"other","name":"b","parents":["elsewhere"],"mimeType":"text/plain","version":"4","trashed":false}},
+                {"changeType":"file","removed":false,"fileId":"album","file":{"id":"album","name":"c","parents":["elsewhere"],"mimeType":"application/vnd.google-apps.folder","trashed":false}},
+                {"changeType":"file","removed":false,"fileId":"old","file":{"id":"old","name":"d","parents":["elsewhere"],"mimeType":"text/plain","trashed":true}},
+                {"changeType":"file","removed":true,"fileId":"gone"},
+                {"changeType":"drive","driveId":"team"}
+            ],"newStartPageToken":"continued"}"#,
+        ),
+    ]);
+    let observer = observer(&server);
+    let auth = session();
+    let token = CancellationToken::new();
+    observer
+        .observe(
+            request(RemoteObserveMode::Initial, 16),
+            &auth,
+            &token,
+            RemoteActivity::default(),
+        )
+        .await
+        .unwrap();
+    let updated = observer
+        .observe(
+            request(RemoteObserveMode::Incremental, 16),
+            &auth,
+            &token,
+            RemoteActivity::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated.coverage, ObservationCoverage::Complete);
+    assert_eq!(updated.continuation.unwrap().value, "continued");
+    assert_eq!(updated.observations.len(), 1);
+    assert_eq!(
+        updated.observations[0].remote_id,
+        Some(RemoteId("one".into()))
+    );
+    // No checkpoint or listing request follows the drained feed.
+    assert_eq!(server.requests.lock().unwrap().len(), 6);
+}
+
+#[test]
+fn changes_that_touch_the_scope_are_never_outside_it() {
+    let server_less = GoogleObserver {
+        client: GoogleDriveClient::with_base_urls(
+            "http://127.0.0.1:9/drive/v3",
+            "http://127.0.0.1:9/upload/drive/v3",
+        )
+        .unwrap(),
+        config: config(),
+        state: Mutex::new(State::default()),
+    };
+    let folder = |id: &str| {
+        let mut value = normalize::missing(RemoteId(id.into()), &config());
+        value.mime_type = Evidence::Known(FOLDER.into());
+        (RemoteId(id.into()), value)
+    };
+    let known = BTreeMap::from([folder("inside"), folder("moved")]);
+    let change = |json: &str| serde_json::from_str::<GoogleChange>(json).unwrap();
+    for json in [
+        // Created under the root or under a known folder.
+        r#"{"changeType":"file","removed":false,"fileId":"new","file":{"id":"new","parents":["root"]}}"#,
+        r#"{"changeType":"file","removed":false,"fileId":"new","file":{"id":"new","parents":["elsewhere","inside"]}}"#,
+        // A known item moving out of scope or being removed.
+        r#"{"changeType":"file","removed":false,"fileId":"moved","file":{"id":"moved","parents":["elsewhere"]}}"#,
+        r#"{"changeType":"file","removed":true,"fileId":"moved"}"#,
+        // Evidence too incomplete to place.
+        r#"{"changeType":"file","removed":false,"fileId":"bare"}"#,
+        r#"{"changeType":"file","removed":false,"fileId":"orphan","file":{"id":"orphan"}}"#,
+        r#"{"changeType":"drive","driveId":"root"}"#,
+        r#"{"changeType":"file","removed":false,"fileId":"root","file":{"id":"root","parents":["elsewhere"]}}"#,
+    ] {
+        assert!(!server_less.outside_scope(&change(json), &known), "{json}");
+    }
+}
+
+#[tokio::test]
 async fn changes_for_the_same_binary_revision_reuse_verified_sha256() {
     let office = serde_json::json!({
         "id": "office", "name": "Minutes.docx", "parents": ["root"],
