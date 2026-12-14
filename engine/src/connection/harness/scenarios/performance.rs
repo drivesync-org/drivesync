@@ -110,3 +110,134 @@ async fn explicit_downloads_follow_the_pause_preference_suite_regular() {
         h.finish().await;
     }
 }
+
+/// Initial on-demand synchronization of a large Drive; run one size per process:
+/// `DRIVESYNC_SIM_FILES=1000 cargo test -p drivesync-engine on_demand_scale -- --ignored --nocapture`
+/// Reports elapsed time, provider requests and projected placeholders.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "manual scale measurement"]
+async fn on_demand_scale_measurement() {
+    let files: usize = std::env::var("DRIVESYNC_SIM_FILES")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(100);
+    let budget = Duration::from_secs(
+        std::env::var("DRIVESYNC_SIM_BUDGET")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(540),
+    );
+    let mut seed = Seed::new();
+    for index in 0..files {
+        let folder = index / 20;
+        seed = seed.remote_file(
+            &format!("group{}/folder{folder}/file{index}.txt", folder / 10),
+            format!("content {index}").as_bytes(),
+        );
+    }
+    let mut h = Scenario::new("on-demand-scale")
+        .concurrency(4)
+        .account("a", seed)
+        .prepare()
+        .await;
+    let latency = std::env::var("DRIVESYNC_SIM_LATENCY_MS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    if latency > 0 {
+        for endpoint in [
+            Endpoint::StartToken,
+            Endpoint::Changes,
+            Endpoint::List,
+            Endpoint::Metadata,
+        ] {
+            h.inject(
+                "a",
+                endpoint,
+                Fault::Delay(Duration::from_millis(latency)),
+                None,
+            );
+        }
+    }
+    let started = std::time::Instant::now();
+    h.start("a", Mode::OnDemand).await;
+    let placeholders = |h: &Harness| {
+        let mut count = 0;
+        let mut pending = vec![h.local("a").root.clone()];
+        while let Some(directory) = pending.pop() {
+            for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else if path.extension().is_some_and(|ext| ext == "dsync") {
+                    count += 1;
+                }
+            }
+        }
+        count
+    };
+    let mut converged = false;
+    let mut all_projected = None;
+    let mut next_report = Duration::from_secs(10);
+    while started.elapsed() < budget {
+        if h.converged("a") {
+            converged = true;
+            break;
+        }
+        let projected = placeholders(&h);
+        if projected >= files && all_projected.is_none() {
+            all_projected = Some(started.elapsed());
+        }
+        if started.elapsed() >= next_report {
+            eprintln!(
+                "sim-progress files={files} t={:.0}s placeholders={projected}",
+                started.elapsed().as_secs_f64()
+            );
+            next_report += Duration::from_secs(10);
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    let elapsed = started.elapsed();
+    eprintln!(
+        "sim-result files={files} converged={converged} seconds={:.1} all_placeholders_at={} placeholders={} list={} changes={} metadata={} download={} start_token={}",
+        elapsed.as_secs_f64(),
+        all_projected.map_or("-".into(), |at| format!("{:.1}", at.as_secs_f64())),
+        placeholders(&h),
+        h.requests("a", Endpoint::List),
+        h.requests("a", Endpoint::Changes),
+        h.requests("a", Endpoint::Metadata),
+        h.requests("a", Endpoint::Download),
+        h.requests("a", Endpoint::StartToken),
+    );
+    let mut targets = std::collections::BTreeMap::<String, usize>::new();
+    for entry in h.sim.log() {
+        if entry.endpoint == Endpoint::Metadata {
+            let id = entry
+                .target
+                .split('?')
+                .next()
+                .unwrap_or_default()
+                .to_owned();
+            *targets.entry(id).or_default() += 1;
+        }
+    }
+    let root = format!("/files/{}", h.acct("a").remote_root);
+    let root_reads = targets
+        .iter()
+        .filter(|(target, _)| target.ends_with(&root))
+        .map(|(_, count)| count)
+        .sum::<usize>();
+    let mut per_item = targets
+        .iter()
+        .filter(|(target, _)| !target.ends_with(&root))
+        .map(|(_, count)| *count)
+        .collect::<Vec<_>>();
+    per_item.sort_unstable();
+    eprintln!(
+        "sim-metadata root={root_reads} items={} per_item_median={} per_item_max={}",
+        per_item.len(),
+        per_item.get(per_item.len() / 2).copied().unwrap_or(0),
+        per_item.last().copied().unwrap_or(0),
+    );
+    h.finish().await;
+}
