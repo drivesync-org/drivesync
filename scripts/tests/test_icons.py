@@ -1,4 +1,4 @@
-"""Check that MIME type icons match their template sources."""
+"""Check that generated icons match their sources."""
 
 from pathlib import Path
 import subprocess
@@ -9,10 +9,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-class MimetypeIconTests(unittest.TestCase):
+class IconTests(unittest.TestCase):
     def test_generated_icons_are_up_to_date(self):
         result = subprocess.run(
-            [sys.executable, "-B", str(ROOT / "scripts/icons/build-mimetype-icons.py"), "--check"],
+            [sys.executable, "-B", str(ROOT / "scripts/icons/build-icons.py"), "--check"],
             capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 

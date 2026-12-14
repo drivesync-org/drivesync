@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Build DriveSync MIME type icons from the template in data/icons/source/mimetypes.
+"""Build DriveSync application and MIME type icons from data/icons/source.
 
-Every icon is assembled from shared tokens (geometry, tones, palette) plus one
-pictogram source per category, in a full-color 64 px and a symbolic 16 px
-variant. Run without arguments to regenerate the hicolor icons; run with
---check to fail when they are stale or when a source breaks a template rule.
+The application icon has one master: the production icon omits its "devel"
+group and the Devel icon shows it; both profiles share one symbolic master.
+Every MIME type icon is assembled from shared tokens (geometry, tones,
+palette) plus one pictogram source per category, in a full-color 64 px and a
+symbolic 16 px variant. Run without arguments to regenerate the hicolor icons;
+run with --check to fail when they are stale or when a source breaks a rule.
 """
 import argparse
 import json
@@ -14,8 +16,12 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'data/icons/source/mimetypes'
-TARGET = ROOT / 'data/icons/hicolor/scalable/mimetypes'
+APP_SOURCE = ROOT / 'data/icons/source'
+SOURCE = APP_SOURCE / 'mimetypes'
+HICOLOR = ROOT / 'data/icons/hicolor'
+TARGET = HICOLOR / 'scalable/mimetypes'
+APP_ID = 'com.rtosta.DriveSync'
+DEVEL_GROUP = re.compile(r'\n *<!--[^>]*-->\n( *<g id="devel") display="none">(.*?</g>)', re.S)
 SVG = 'http://www.w3.org/2000/svg'
 ET.register_namespace('', SVG)
 
@@ -24,7 +30,7 @@ SYMBOLIC_ELEMENTS = {'g', 'path', 'rect', 'circle'}
 
 
 def fail(message: str) -> None:
-    sys.exit(f'build-mimetype-icons: {message}')
+    sys.exit(f'build-icons: {message}')
 
 
 def mix(color: str, other: str, amount: float) -> str:
@@ -119,6 +125,26 @@ def symbolic_icon(tokens: dict, category: str, badge: str) -> str:
 '''
 
 
+def symbolic_document(spec: dict, drawing: str) -> str:
+    size = spec['size']
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {size} {size}">\n'
+            f'  <g fill="{spec["fill"]}">{drawing}</g>\n</svg>\n')
+
+
+def app_icons(tokens: dict) -> dict[Path, str]:
+    master = (APP_SOURCE / f'{APP_ID}.svg').read_text()
+    if len(DEVEL_GROUP.findall(master)) != 1:
+        fail(f'{APP_ID}.svg: expected one commented <g id="devel" display="none"> group')
+    symbolic = symbolic_document(tokens['symbolic'], body(APP_SOURCE / f'{APP_ID}-symbolic.svg', 16, True))
+    apps, symbolic_apps = HICOLOR / 'scalable/apps', HICOLOR / 'symbolic/apps'
+    return {
+        apps / f'{APP_ID}.svg': DEVEL_GROUP.sub('', master),
+        apps / f'{APP_ID}.Devel.svg': DEVEL_GROUP.sub(r'\n\1>\2', master),
+        symbolic_apps / f'{APP_ID}-symbolic.svg': symbolic,
+        symbolic_apps / f'{APP_ID}.Devel-symbolic.svg': symbolic,
+    }
+
+
 def build(tokens: dict) -> dict[Path, str]:
     spec = tokens['color']
     for category, base in tokens['categories'].items():
@@ -132,6 +158,7 @@ def build(tokens: dict) -> dict[Path, str]:
         stem = TARGET / f'{tokens["prefix"]}{name}'
         outputs[stem.with_name(stem.name + '.svg')] = color_icon(tokens, icon['category'], icon['badge'])
         outputs[stem.with_name(stem.name + '-symbolic.svg')] = symbolic_icon(tokens, icon['category'], icon['badge'])
+    outputs.update(app_icons(tokens))
     # Categories without a pictogram leave blank template lines behind.
     return {path: '\n'.join(line for line in text.splitlines() if line.strip()) + '\n'
             for path, text in outputs.items()}
@@ -149,15 +176,15 @@ def main() -> None:
         stale = sorted(p.name for p, text in outputs.items() if not p.exists() or p.read_text() != text)
         extra = sorted(p.name for p in present - expected)
         if stale or extra:
-            fail(f'icons out of date; run scripts/icons/build-mimetype-icons.py (stale: {stale}, unexpected: {extra})')
-        print(f'{len(outputs)} MIME type icons are up to date')
+            fail(f'icons out of date; run scripts/icons/build-icons.py (stale: {stale}, unexpected: {extra})')
+        print(f'{len(outputs)} icons are up to date')
         return
-    TARGET.mkdir(parents=True, exist_ok=True)
     for path, text in outputs.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     for path in present - expected:
         print(f'note: {path.relative_to(ROOT)} is not produced by the template')
-    print(f'wrote {len(outputs)} MIME type icons')
+    print(f'wrote {len(outputs)} icons')
 
 
 if __name__ == '__main__':
