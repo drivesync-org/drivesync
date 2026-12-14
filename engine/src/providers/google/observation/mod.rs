@@ -9,7 +9,7 @@ use crate::{models::*, providers::google::*};
 use std::{
     any::Any,
     collections::{BTreeMap, BTreeSet, VecDeque},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use tokio::sync::Mutex;
 const FIELDS: &str =
@@ -68,6 +68,8 @@ struct State {
     content_pending: BTreeSet<RemoteId>,
     item_limit: usize,
     last_full: Option<Instant>,
+    /// Wall-clock time of the last full listing, kept in checkpoints across restarts.
+    listed_at: Option<SystemTime>,
     audit_interval: Duration,
     known: BTreeMap<RemoteId, RemoteObservation>,
     cursor: Option<String>,
@@ -85,6 +87,7 @@ impl Default for State {
             content_pending: BTreeSet::new(),
             item_limit: MAX_ITEMS,
             last_full: None,
+            listed_at: None,
             audit_interval: AUDIT_INTERVAL,
             has_snapshot: false,
             known: BTreeMap::new(),
@@ -175,6 +178,88 @@ impl RemoteObserver for GoogleObserver {
             tokio::select! {biased;_=cancelled(cancel)=>Err(RemoteObserverError::Cancelled),result=&mut work=>result}
         })
     }
+
+    fn checkpoint(&self) -> RemoteCheckpointFuture<'_> {
+        Box::pin(async move {
+            let state = self.state.lock().await;
+            // Only a drained feed holds a complete view that matches its cursor.
+            if !state.has_snapshot || state.capture.is_some() || state.feed_token.is_some() {
+                return None;
+            }
+            let checkpoint = Checkpoint {
+                version: CHECKPOINT_VERSION,
+                remote_root_id: self.config.remote_root_id.clone(),
+                cursor: state.cursor.clone()?,
+                known: state
+                    .known
+                    .iter()
+                    .map(|(id, value)| (id.clone(), value.clone()))
+                    .collect(),
+                content_required: state.content_required.clone(),
+                content_pending: state.content_pending.clone(),
+                listed_at: state
+                    .listed_at?
+                    .duration_since(SystemTime::UNIX_EPOCH)
+                    .ok()?
+                    .as_secs(),
+                audit_interval: state.audit_interval.as_secs(),
+            };
+            serde_json::to_string(&checkpoint).ok()
+        })
+    }
+
+    fn restore(&self, payload: String) -> RemoteRestoreFuture<'_> {
+        Box::pin(async move {
+            let Ok(checkpoint) = serde_json::from_str::<Checkpoint>(&payload) else {
+                return false;
+            };
+            let mut state = self.state.lock().await;
+            if state.has_snapshot
+                || state.cursor.is_some()
+                || checkpoint.version != CHECKPOINT_VERSION
+                || checkpoint.remote_root_id != self.config.remote_root_id
+                || checkpoint.cursor.is_empty()
+                || checkpoint.known.len() > state.item_limit
+                || checkpoint
+                    .known
+                    .iter()
+                    .any(|(id, value)| value.remote_id.as_ref() != Some(id))
+            {
+                return false;
+            }
+            let listed_at = SystemTime::UNIX_EPOCH + Duration::from_secs(checkpoint.listed_at);
+            // The change feed replays every change after the cursor, whatever its age, so
+            // a restart resumes from it. The periodic listing audit, a safety net against
+            // incomplete feed evidence, is scheduled one interval after the resume.
+            crate::performance::event("google_checkpoint_restored", checkpoint.known.len());
+            state.known = checkpoint.known.into_iter().collect();
+            state.cursor = Some(checkpoint.cursor);
+            state.content_required = checkpoint.content_required;
+            state.content_pending = checkpoint.content_pending;
+            state.listed_at = Some(listed_at);
+            state.last_full = Some(Instant::now());
+            state.audit_interval = Duration::from_secs(checkpoint.audit_interval)
+                .clamp(AUDIT_INTERVAL, MAX_AUDIT_INTERVAL);
+            state.has_snapshot = true;
+            true
+        })
+    }
+}
+
+const CHECKPOINT_VERSION: u32 = 1;
+
+/// A complete remote view with the change-feed position it is current at. Google page
+/// tokens do not expire; an invalid one is recovered by a full listing.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Checkpoint {
+    version: u32,
+    remote_root_id: RemoteId,
+    cursor: String,
+    known: Vec<(RemoteId, RemoteObservation)>,
+    content_required: Option<BTreeSet<RemoteId>>,
+    content_pending: BTreeSet<RemoteId>,
+    listed_at: u64,
+    audit_interval: u64,
 }
 impl GoogleObserver {
     async fn root(
@@ -778,6 +863,7 @@ impl GoogleObserver {
         state.known = next;
         state.has_snapshot = true;
         state.last_full = Some(Instant::now());
+        state.listed_at = Some(SystemTime::now());
         state.audit_interval = audit_interval(capture_duration);
         state.cursor = Some(capture.checkpoint);
         Ok(self.result(

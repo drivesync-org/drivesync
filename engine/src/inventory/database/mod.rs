@@ -76,6 +76,45 @@ impl Database {
         Ok(completed || complete)
     }
 
+    /// The remote observer's resume point for this scope, when it was stored for the
+    /// same remote root.
+    pub(super) fn remote_checkpoint(
+        &self,
+        root: &crate::models::SyncRootId,
+        remote_root: &crate::models::RemoteId,
+    ) -> Result<Option<String>, InventoryError> {
+        self.connection
+            .query_row(
+                "SELECT payload FROM inventory_remote_checkpoints
+                 WHERE account_id=?1 AND sync_root_id=?2 AND remote_root_id=?3",
+                rusqlite::params![self.account_id.0, root.0, remote_root.0],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| InventoryError::Unavailable)
+    }
+
+    /// Replaces the remote observer's resume point for this scope.
+    pub(super) fn store_remote_checkpoint(
+        &mut self,
+        root: &crate::models::SyncRootId,
+        remote_root: &crate::models::RemoteId,
+        payload: &str,
+    ) -> Result<(), InventoryError> {
+        if root.0.is_empty() || remote_root.0.is_empty() {
+            return Err(InventoryError::InvalidConfiguration);
+        }
+        self.connection
+            .execute(
+                "INSERT INTO inventory_remote_checkpoints VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(account_id, sync_root_id)
+                 DO UPDATE SET remote_root_id=excluded.remote_root_id, payload=excluded.payload",
+                rusqlite::params![self.account_id.0, root.0, remote_root.0, payload],
+            )
+            .map(|_| ())
+            .map_err(|_| InventoryError::Unavailable)
+    }
+
     /// Refreshes only the session identity after persistent root admission succeeded.
     pub(super) fn rebind_admitted_scope(
         &mut self,

@@ -473,6 +473,22 @@ impl Context {
 }
 
 impl Context {
+    pub(super) fn remote_checkpoint(&self) -> Result<Option<String>, ContextError> {
+        self.inventory
+            .remote_checkpoint(&self.config.sync_root_id, &self.config.remote_root_id)
+            .map_err(|_| ContextError::InventoryUnavailable)
+    }
+
+    pub(super) fn store_remote_checkpoint(&self, payload: &str) -> Result<(), ContextError> {
+        self.inventory
+            .store_remote_checkpoint(
+                &self.config.sync_root_id,
+                &self.config.remote_root_id,
+                payload,
+            )
+            .map_err(|_| ContextError::InventoryUnavailable)
+    }
+
     pub(super) fn content_required(
         &self,
     ) -> Result<Option<std::collections::BTreeSet<crate::models::RemoteId>>, ContextError> {

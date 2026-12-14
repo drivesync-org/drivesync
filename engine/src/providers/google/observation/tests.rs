@@ -1234,3 +1234,84 @@ fn audit_interval_scales_with_full_listing_cost() {
         MAX_AUDIT_INTERVAL
     );
 }
+#[tokio::test]
+async fn a_checkpoint_resumes_from_the_change_feed_without_relisting() {
+    let listing = Server::start(vec![
+        Reply::json(200, r#"{"startPageToken":"start"}"#),
+        root(),
+        Reply::json(
+            200,
+            r#"{"files":[{"id":"one","name":"a","mimeType":"text/plain","parents":["root"],"trashed":false}],"incompleteSearch":false,"nextPageToken":"next"}"#,
+        ),
+        Reply::json(
+            200,
+            r#"{"files":[{"id":"two","name":"b","mimeType":"text/plain","parents":["root"],"trashed":false}],"incompleteSearch":false}"#,
+        ),
+        root(),
+    ]);
+    let first = observer(&listing);
+    let token = CancellationToken::new();
+    let auth = session();
+    first
+        .observe(
+            request(RemoteObserveMode::Initial, 1),
+            &auth,
+            &token,
+            RemoteActivity::default(),
+        )
+        .await
+        .unwrap();
+    // A partial listing has no resume point.
+    assert!(first.checkpoint().await.is_none());
+    first
+        .observe(
+            request(RemoteObserveMode::Incremental, 1),
+            &auth,
+            &token,
+            RemoteActivity::default(),
+        )
+        .await
+        .unwrap();
+    let payload = first.checkpoint().await.unwrap();
+
+    let feed = Server::start(vec![
+        root(),
+        Reply::json(200, r#"{"changes":[],"newStartPageToken":"latest"}"#),
+    ]);
+    let resumed = observer(&feed);
+    assert!(resumed.restore(payload.clone()).await);
+    // Restoring twice, or into an observer that already has a view, is refused.
+    assert!(!resumed.restore(payload.clone()).await);
+    let result = resumed
+        .observe(
+            request(RemoteObserveMode::Incremental, 1),
+            &auth,
+            &token,
+            RemoteActivity::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.coverage, ObservationCoverage::Complete);
+    assert_eq!(result.observations.len(), 2);
+    assert_eq!(result.continuation.unwrap().value, "latest");
+    let targets: Vec<String> = feed
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|r| r.target.clone())
+        .collect();
+    assert!(targets.iter().any(|t| t.contains("/changes?")));
+    assert!(!targets
+        .iter()
+        .any(|t| t.contains("startPageToken") || t.contains("/files?")));
+
+    let other = GoogleObserver {
+        config: RemoteObserverConfig {
+            remote_root_id: RemoteId("other".into()),
+            ..config()
+        },
+        ..observer(&feed)
+    };
+    assert!(!other.restore(payload).await);
+}

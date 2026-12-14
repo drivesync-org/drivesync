@@ -168,6 +168,16 @@ impl Detectors {
     }
 }
 impl Detectors {
+    /// The remote observer's stored resume point for this scope.
+    pub(crate) fn remote_checkpoint(&self) -> Result<Option<String>, ContextError> {
+        self.context.remote_checkpoint()
+    }
+
+    /// Stores the remote observer's resume point for this scope.
+    pub(crate) fn store_remote_checkpoint(&self, payload: &str) -> Result<(), ContextError> {
+        self.context.store_remote_checkpoint(payload)
+    }
+
     pub(crate) fn content_required(
         &self,
     ) -> Result<Option<std::collections::BTreeSet<crate::models::RemoteId>>, ContextError> {

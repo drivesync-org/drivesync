@@ -723,8 +723,27 @@ async fn remote(
             return;
         }
     };
+    // Resume from the stored change-feed position instead of relisting the whole scope.
+    // Without a usable checkpoint the first round is a full listing, as before.
+    let stored = {
+        let scoped = detectors.clone();
+        tokio::task::spawn_blocking(move || scoped.remote_checkpoint())
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+    };
+    let resumed = match stored.clone() {
+        Some(payload) => observer.restore(payload).await,
+        None => false,
+    };
+    let mut checkpointed = stored.filter(|_| resumed).as_deref().map(digest);
     initialization.finish(State::Complete);
-    let mut mode = RemoteObserveMode::Initial;
+    let mut mode = if resumed {
+        RemoteObserveMode::Incremental
+    } else {
+        RemoteObserveMode::Initial
+    };
     let mut invalidated = false;
     let mut generation = 0;
     let mut collection_epoch = None;
@@ -862,6 +881,20 @@ async fn remote(
                         break;
                     }
                     invalidated = false;
+                    if let Some(payload) = observer.checkpoint().await {
+                        let current = digest(&payload);
+                        if checkpointed != Some(current) {
+                            let scoped = detectors.clone();
+                            let saved = tokio::task::spawn_blocking(move || {
+                                scoped.store_remote_checkpoint(&payload)
+                            })
+                            .await
+                            .is_ok_and(|result| result.is_ok());
+                            if saved {
+                                checkpointed = Some(current);
+                            }
+                        }
+                    }
                     if handle.collection_epoch() > epoch {
                         Duration::ZERO
                     } else {
@@ -934,6 +967,14 @@ async fn remote(
     if !cancel.is_cancelled() && !handle.is_finished() {
         worker.failed(Source::Remote).await;
     }
+}
+
+/// Identifies a stored checkpoint without keeping a copy of it.
+fn digest(payload: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    payload.hash(&mut hasher);
+    hasher.finish()
 }
 
 fn capture(

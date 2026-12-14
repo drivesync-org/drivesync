@@ -57,6 +57,12 @@ impl CancellationToken {
 pub(crate) type RemoteObserverFuture<'a> =
     Pin<Box<dyn Future<Output = Result<RemoteObserveResult, RemoteObserverError>> + Send + 'a>>;
 
+/// Future returned for an observer's durable resume point.
+pub(crate) type RemoteCheckpointFuture<'a> =
+    Pin<Box<dyn Future<Output = Option<String>> + Send + 'a>>;
+/// Future returned when an observer resumes from a stored point.
+pub(crate) type RemoteRestoreFuture<'a> = Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
+
 /// Reads provider resources and converts them to normalized observations.
 ///
 /// Implementations must not query Inventory to decide synchronization actions or mutate local or
@@ -74,6 +80,18 @@ pub(crate) trait RemoteObserver: Send + Sync {
         cancellation: &'a CancellationToken,
         activity: RemoteActivity<'a>,
     ) -> RemoteObserverFuture<'a>;
+
+    /// An opaque payload from which a new observer of the same scope can resume, or None
+    /// while the observer holds no complete view that is consistent with its resume point.
+    fn checkpoint(&self) -> RemoteCheckpointFuture<'_> {
+        Box::pin(async { None })
+    }
+
+    /// Resumes from a payload returned by `checkpoint`. False leaves the observer unchanged,
+    /// so its first round reads the whole scope.
+    fn restore(&self, _payload: String) -> RemoteRestoreFuture<'_> {
+        Box::pin(async { false })
+    }
 }
 
 /// Constructs an observer for one account-derived provider configuration.
@@ -132,6 +150,14 @@ impl RemoteObserver for ScopedRemoteObserver {
         }
         self.observer
             .observe(request, session, cancellation, activity)
+    }
+
+    fn checkpoint(&self) -> RemoteCheckpointFuture<'_> {
+        self.observer.checkpoint()
+    }
+
+    fn restore(&self, payload: String) -> RemoteRestoreFuture<'_> {
+        self.observer.restore(payload)
     }
 }
 

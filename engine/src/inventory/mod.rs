@@ -123,6 +123,29 @@ impl Inventory {
             .initial_scope(root, identity, complete)
     }
 
+    /// The remote observer's stored resume point for one scope and remote root.
+    pub(crate) fn remote_checkpoint(
+        &self,
+        root: &crate::models::SyncRootId,
+        remote_root: &crate::models::RemoteId,
+    ) -> Result<Option<String>, InventoryError> {
+        self.database()
+            .map_err(|_| InventoryError::Unavailable)?
+            .remote_checkpoint(root, remote_root)
+    }
+
+    /// Stores the remote observer's resume point for one scope and remote root.
+    pub(crate) fn store_remote_checkpoint(
+        &self,
+        root: &crate::models::SyncRootId,
+        remote_root: &crate::models::RemoteId,
+        payload: &str,
+    ) -> Result<(), InventoryError> {
+        self.database()
+            .map_err(|_| InventoryError::Unavailable)?
+            .store_remote_checkpoint(root, remote_root, payload)
+    }
+
     /// Refreshes volatile mount identity only after WriterLease verified the durable
     /// scope binding and private root marker. Never changes items or pass completion.
     pub(crate) fn rebind_admitted_scope(
@@ -521,6 +544,34 @@ mod access_tests {
         let saved: crate::models::LocalIdentity = serde_json::from_str(&identity).unwrap();
         assert_eq!(saved, remounted);
         assert!(complete);
+    }
+
+    #[test]
+    fn remote_checkpoints_are_kept_per_scope_and_remote_root() {
+        let (inventory, _, _) = observed_inventory();
+        let root = crate::models::SyncRootId("root".into());
+        let remote = crate::models::RemoteId("drive".into());
+        let other = crate::models::RemoteId("other".into());
+        assert_eq!(inventory.remote_checkpoint(&root, &remote).unwrap(), None);
+        inventory
+            .store_remote_checkpoint(&root, &remote, "first")
+            .unwrap();
+        inventory
+            .store_remote_checkpoint(&root, &remote, "second")
+            .unwrap();
+        assert_eq!(
+            inventory
+                .remote_checkpoint(&root, &remote)
+                .unwrap()
+                .as_deref(),
+            Some("second")
+        );
+        // A checkpoint of another remote root never resumes this one.
+        assert_eq!(inventory.remote_checkpoint(&root, &other).unwrap(), None);
+        inventory
+            .store_remote_checkpoint(&root, &other, "third")
+            .unwrap();
+        assert_eq!(inventory.remote_checkpoint(&root, &remote).unwrap(), None);
     }
 
     #[test]

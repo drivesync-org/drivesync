@@ -129,7 +129,14 @@ pub(super) fn initialize(
                     account_id, sync_root_id, local_device_id, local_inode, local_mount_id
                 );
             CREATE INDEX IF NOT EXISTS inventory_local_path_lookup
-                ON inventory_items (account_id, sync_root_id, local_path);",
+                ON inventory_items (account_id, sync_root_id, local_path);
+            CREATE TABLE IF NOT EXISTS inventory_remote_checkpoints (
+                account_id TEXT NOT NULL,
+                sync_root_id TEXT NOT NULL,
+                remote_root_id TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                PRIMARY KEY(account_id, sync_root_id)
+            );",
         )
         .map_err(|_| InventoryError::Unavailable)?;
     transaction
