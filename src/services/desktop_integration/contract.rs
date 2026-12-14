@@ -14,6 +14,7 @@ pub(crate) const OBJECT_PATH: &str = "/com/rtosta/DriveSync/Desktop";
 /// Versioned interface name shared by production and Devel profiles.
 pub(crate) const INTERFACE: &str = "com.rtosta.DriveSync.Desktop1";
 /// Canonical introspection data embedded in the executable.
+pub(crate) const INDICATOR_INTERFACE: &str = "com.rtosta.DriveSync.Indicator1";
 pub(crate) const INTERFACE_XML: &str = include_str!("interface.xml");
 /// Every profile owns a subname of its native application identity.
 pub(crate) const BUS_NAME_SUFFIX: &str = ".Desktop";
@@ -55,6 +56,10 @@ pub(crate) struct Content {
 }
 
 impl Content {
+    pub(crate) fn indicator_changed(&self, other: &Self) -> bool {
+        self.home_card != other.home_card || self.account_cards != other.account_cards
+    }
+
     fn to_variant(&self) -> HashMap<String, glib::Variant> {
         let mut dict = HashMap::new();
         put(&mut dict, "state", self.state.as_str());
@@ -111,7 +116,7 @@ impl CardSnapshot {
         put(dict, "tone", self.tone.as_str());
     }
 
-    fn as_dict(&self) -> HashMap<String, glib::Variant> {
+    pub(super) fn as_dict(&self) -> HashMap<String, glib::Variant> {
         let mut dict = HashMap::new();
         self.insert(&mut dict);
         dict
@@ -128,7 +133,7 @@ pub(crate) struct AccountCardSnapshot {
 }
 
 impl AccountCardSnapshot {
-    fn as_dict(&self) -> HashMap<String, glib::Variant> {
+    pub(super) fn as_dict(&self) -> HashMap<String, glib::Variant> {
         let mut dict = HashMap::new();
         put(&mut dict, "id", self.id.as_str());
         put(&mut dict, "name", self.name.as_str());
@@ -149,6 +154,23 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
+    /// Presentation consumed by the Shell indicator, independent of progress details.
+    pub(crate) fn indicator_variant(&self) -> glib::Variant {
+        let mut dict = HashMap::new();
+        put(&mut dict, "revision", self.revision);
+        put(&mut dict, "home_card", self.content.home_card.as_dict());
+        put(
+            &mut dict,
+            "account_cards",
+            self.content
+                .account_cards
+                .iter()
+                .map(AccountCardSnapshot::as_dict)
+                .collect::<Vec<_>>(),
+        );
+        dict.to_variant()
+    }
+
     /// Builds the `a{sv}` value returned by the `Snapshot` property.
     pub(crate) fn to_variant(&self) -> glib::Variant {
         let mut dict = HashMap::new();

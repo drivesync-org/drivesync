@@ -3,11 +3,12 @@
 This is the API reference for **third-party applications and extensions** communicating
 with DriveSync over D-Bus. No access to DriveSync's database, account storage or
 internal Rust crates is required. Desktop1 provides read-only synchronization
-snapshots; Files1 provides shared roots, file states and account navigation actions.
+snapshots; Indicator1 provides the Shell presentation; Files1 provides shared roots,
+file states and account navigation actions.
 This API does not expose general synchronization controls or provider credentials.
 
 Start with [Bus contract](#bus-contract), then [Snapshot model](#snapshot-model)
-for status consumers or [Files1](#files1-managed-synchronization-roots) for file-manager
+for status consumers, [Indicator1](#shell-indicator-presentation) for the Shell, or [Files1](#files1-managed-synchronization-roots) for file-manager
 consumers. [Privacy](#privacy), [Publication and lifecycle](#publication-and-lifecycle)
 and [Inspecting the interface](#inspecting-the-interface) apply to external clients.
 
@@ -62,7 +63,7 @@ The Desktop1 interface exposes two standard read-only properties. It defines no 
 private signals. `org.freedesktop.DBus.Properties` and
 `org.freedesktop.DBus.Introspectable` are provided by GDBus.
 
-The executable embeds the canonical [Desktop1 XML](../src/services/desktop_integration/interface.xml). [Files1 XML](../src/services/desktop_integration/files.xml) defines the separate file-manager interface. Consult these definitions for exact wire signatures; the semantics below are part of the consumer contract.
+The executable embeds the canonical [Desktop1 and Indicator1 XML](../src/services/desktop_integration/interface.xml). [Files1 XML](../src/services/desktop_integration/files.xml) defines the separate file-manager interface. Consult these definitions for exact wire signatures; the semantics below are part of the consumer contract.
 
 `ApiVersion` is the unsigned integer `0`. A consumer must check it before interpreting
 `Snapshot`. A future incompatible value model must use a new interface version.
@@ -70,6 +71,15 @@ The executable embeds the canonical [Desktop1 XML](../src/services/desktop_integ
 `Snapshot` is a dictionary of string keys to variants. Every publication is complete; a
 consumer replaces its previous snapshot instead of merging fields. Missing optional keys
 mean "not available or not shared", never zero or false unless the field itself says so.
+
+## Shell indicator presentation
+
+`com.rtosta.DriveSync.Indicator1` shares the object path and exposes read-only
+`ApiVersion` and `Presentation` properties. `Presentation` contains only
+`revision`, `home_card` and `account_cards`, with the same card format as Desktop1.
+The producer emits `PropertiesChanged` for this interface only when either card
+presentation changes; action and progress changes alone do not trigger it. Consumers
+subscribe to this interface rather than the detailed Desktop1 snapshot.
 
 ## Snapshot model
 
@@ -382,7 +392,7 @@ not exposed and no filesystem permission is added. A sandboxed consumer needs it
 
 DriveSync starts, synchronizes and shuts down independently of installed extensions.
 Neither consumer is a service dependency or a progress capability acknowledgement.
-The production GNOME Shell extension renders the Desktop1 API 0 cards without
+The production GNOME Shell extension renders the Indicator1 API 0 cards without
 interpreting status keys; Nautilus consumes
 Files1 using the native Nautilus 4 ABI. Devel has an isolated bus and is not consumed.
 KDE/Dolphin is outside the first Alpha.

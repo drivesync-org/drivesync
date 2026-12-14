@@ -7,7 +7,9 @@
 //! Resources acquired during registration are guarded until the name is known to be
 //! owned. The production connection is private to this adapter, so closing it releases
 //! the name without a synchronous round trip to the bus server.
-use super::contract::{Snapshot, API_VERSION, INTERFACE, INTERFACE_XML, OBJECT_PATH};
+use super::contract::{
+    Snapshot, API_VERSION, INDICATOR_INTERFACE, INTERFACE, INTERFACE_XML, OBJECT_PATH,
+};
 use adw::{
     gtk::{gio, glib},
     prelude::*,
@@ -135,6 +137,28 @@ impl DbusService {
                 }
             })
             .build()?]));
+        let indicator_registration = (|| {
+            let interface = node.lookup_interface(INDICATOR_INTERFACE).ok_or_else(|| {
+                glib::Error::new(gio::IOErrorEnum::InvalidData, "missing indicator interface")
+            })?;
+            let current = snapshot.clone();
+            bus.register_object(OBJECT_PATH, &interface)
+                .property(
+                    move |_bus, _sender, _path, _interface, property| match property {
+                        "ApiVersion" => API_VERSION.to_variant(),
+                        "Presentation" => current.borrow().indicator_variant(),
+                        _ => false.to_variant(),
+                    },
+                )
+                .build()
+        })();
+        match indicator_registration {
+            Ok(id) => registration.borrow_mut().push(id),
+            Err(error) => {
+                unregister(&bus, &registration);
+                return Err(error);
+            }
+        }
         let files_registration = (|| {
             let node = gio::DBusNodeInfo::for_xml(super::files::XML)?;
             let interface = node
@@ -285,6 +309,22 @@ impl DbusService {
             self.available.set(false);
         }
         result
+    }
+
+    /// Emits only the indicator presentation when its visible content changes.
+    pub(crate) fn emit_indicator(&self, snapshot: &Snapshot) -> Result<(), glib::Error> {
+        if !self.is_available() {
+            return Ok(());
+        }
+        let changed = HashMap::from([("Presentation".to_owned(), snapshot.indicator_variant())]);
+        let parameters = (INDICATOR_INTERFACE, changed, Vec::<String>::new()).to_variant();
+        self.bus.emit_signal(
+            None,
+            OBJECT_PATH,
+            PROPERTIES,
+            "PropertiesChanged",
+            Some(&parameters),
+        )
     }
 
     pub(super) fn emit_roots(&self, parameters: &glib::Variant) {

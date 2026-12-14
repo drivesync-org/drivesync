@@ -37,6 +37,10 @@ impl SnapshotStore {
         self.snapshot.borrow().clone()
     }
 
+    pub(crate) fn indicator_changed(&self, content: &Content) -> bool {
+        self.content.indicator_changed(content)
+    }
+
     /// Replaces the snapshot only when the contract content changed.
     pub(crate) fn replace(&mut self, content: Content) -> Option<Snapshot> {
         if content == self.content {

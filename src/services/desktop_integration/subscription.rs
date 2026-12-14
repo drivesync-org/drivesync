@@ -30,10 +30,17 @@ impl Shared {
     pub(super) fn reproject(&mut self) {
         self.publish_roots();
         let content = projection::project(&self.view, &self.metadata, self.details_shared);
+        let indicator_changed = self.store.indicator_changed(&content);
         let Some(snapshot) = self.store.replace(content) else {
             return;
         };
         if let Some(dbus) = &self.dbus {
+            if indicator_changed && dbus.emit_indicator(&snapshot).is_err() {
+                glib::g_debug!(
+                    "DriveSync",
+                    "Desktop integration could not publish indicator presentation"
+                );
+            }
             if dbus.emit(&snapshot).is_err() {
                 glib::g_debug!(
                     "DriveSync",

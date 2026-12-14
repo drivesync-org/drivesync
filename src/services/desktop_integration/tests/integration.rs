@@ -737,6 +737,26 @@ fn serves_properties_and_publishes_changes_on_an_isolated_bus() {
         .block_on(client.call_future(
             Some(name),
             contract_impl::OBJECT_PATH,
+            "org.freedesktop.DBus.Properties",
+            "GetAll",
+            Some(&(contract_impl::INDICATOR_INTERFACE,).to_variant()),
+            Some(glib::VariantTy::new("(a{sv})").unwrap()),
+            gio::DBusCallFlags::NONE,
+            5_000,
+        ))
+        .unwrap();
+    let (indicator,) = reply.get::<(HashMap<String, glib::Variant>,)>().unwrap();
+    let presentation = indicator["Presentation"]
+        .get::<HashMap<String, glib::Variant>>()
+        .unwrap();
+    assert!(presentation.contains_key("home_card"));
+    assert!(presentation.contains_key("account_cards"));
+    assert!(!presentation.contains_key("accounts"));
+
+    let reply = context
+        .block_on(client.call_future(
+            Some(name),
+            contract_impl::OBJECT_PATH,
             "org.freedesktop.DBus.Introspectable",
             "Introspect",
             None,

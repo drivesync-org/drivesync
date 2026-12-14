@@ -98,6 +98,12 @@ pub(super) async fn initialize(
     };
     let initial = shared.borrow().store.current();
     if let Some(dbus) = &shared.borrow().dbus {
+        if dbus.emit_indicator(&initial).is_err() {
+            glib::g_debug!(
+                "DriveSync",
+                "Desktop integration could not publish initial indicator presentation"
+            );
+        }
         if dbus.emit(&initial).is_err() {
             glib::g_debug!(
                 "DriveSync",

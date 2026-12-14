@@ -12,4 +12,12 @@
         value="true"/>
     </property>
   </interface>
+  <interface name="com.rtosta.DriveSync.Indicator1">
+    <property name="ApiVersion" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="Presentation" type="a{sv}" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
+    </property>
+  </interface>
 </node>

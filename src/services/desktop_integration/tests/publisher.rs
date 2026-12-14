@@ -26,3 +26,17 @@ fn health_only_change_advances_publication() {
     assert_eq!(store.replace(content.clone()).unwrap().revision, 2);
     assert!(store.replace(content).is_none());
 }
+
+#[test]
+fn indicator_changes_only_when_visible_cards_change() {
+    let original = sample_content(false);
+    let mut changed = original.clone();
+    changed.state = "checking".into();
+    changed.accounts[0].attention.pending += 1;
+    assert!(!original.indicator_changed(&changed));
+    changed.account_cards[0].status.title = "Changed".into();
+    assert!(original.indicator_changed(&changed));
+    changed = original.clone();
+    changed.home_card.icon = "changed-symbolic".into();
+    assert!(original.indicator_changed(&changed));
+}
