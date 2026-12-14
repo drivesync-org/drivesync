@@ -1,6 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <path d="M10 3h28l14 14v43H10z" fill="#0e7a64"/>
-  <path d="M38 3v14h14z" fill="#fff" opacity=".4"/>
-  <rect x="17" y="19" width="7" height="7" rx="1.5" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/><path d="M18.8 22.5l1.6 1.6 3.4-3.4" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/><rect x="17" y="30" width="7" height="7" rx="1.5" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/><path d="M28 22.5h13M28 33.5h9" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"/>
-  <circle cx="46" cy="50" r="10" fill="#fff" stroke="#0e7a64" stroke-width="2"/><path d="M41 50h9.5m-3.8-3.8 3.8 3.8-3.8 3.8" fill="none" stroke="#0e7a64" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <defs>
+    <linearGradient id="body" x1="0" y1="4" x2="0" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#379987"/><stop offset="1" stop-color="#1a8370"/>
+    </linearGradient>
+    <clipPath id="badge-cut"><path clip-rule="evenodd" d="M0 0h64v64H0zM48 39a11 11 0 1 0 0 22a11 11 0 1 0 0-22z"/></clipPath>
+  </defs>
+  <g clip-path="url(#badge-cut)">
+    <path fill="#146456" d="M14 4H40L54 18V56a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z"/>
+    <path fill="url(#body)" d="M14 4H40L54 18V54a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z"/>
+    <path fill="#ffffff" opacity=".35" d="M40 4v11a3 3 0 0 0 3 3h11z"/>
+    <g fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="20" y="23" width="7" height="7" rx="2" /><path d="M21.8 26.5l1.5 1.5 2.9-3" stroke-width="2" /><g opacity=".72"><rect x="20" y="34" width="7" height="7" rx="2" /><path d="M31 26.5h11M31 37.5h8" /></g></g>
+  </g>
+  <circle cx="48" cy="50" r="9" fill="#fafafa"/>
+  <circle cx="48" cy="50" r="8.5" fill="none" stroke="#000000" stroke-opacity=".08"/>
+  <g color="#146456"><path fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" d="M44 50h8m-3.2-3.2 3.2 3.2-3.2 3.2" /></g>
 </svg>

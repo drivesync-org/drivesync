@@ -1,6 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <path d="M10 3h28l14 14v43H10z" fill="#c64600"/>
-  <path d="M38 3v14h14z" fill="#fff" opacity=".4"/>
-  <circle cx="23" cy="25" r="5.5" fill="#fff"/><path d="M34 18l7 11H27z" fill="#fff" opacity=".7"/><rect x="25" y="29" width="10" height="9" rx="1" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"/>
-  <circle cx="46" cy="50" r="10" fill="#fff" stroke="#c64600" stroke-width="2"/><path d="M41 50h9.5m-3.8-3.8 3.8 3.8-3.8 3.8" fill="none" stroke="#c64600" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <defs>
+    <linearGradient id="body" x1="0" y1="4" x2="0" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#dd6c1f"/><stop offset="1" stop-color="#cb5300"/>
+    </linearGradient>
+    <clipPath id="badge-cut"><path clip-rule="evenodd" d="M0 0h64v64H0zM48 39a11 11 0 1 0 0 22a11 11 0 1 0 0-22z"/></clipPath>
+  </defs>
+  <g clip-path="url(#badge-cut)">
+    <path fill="#9c3f00" d="M14 4H40L54 18V56a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z"/>
+    <path fill="url(#body)" d="M14 4H40L54 18V54a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z"/>
+    <path fill="#ffffff" opacity=".35" d="M40 4v11a3 3 0 0 0 3 3h11z"/>
+    <circle cx="25" cy="28" r="5.5" fill="#ffffff" /><path d="M36 21l6.5 10.5h-13z" fill="#ffffff" opacity=".72" /><g fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="25" y="33" width="11" height="9" rx="2" /></g>
+  </g>
+  <circle cx="48" cy="50" r="9" fill="#fafafa"/>
+  <circle cx="48" cy="50" r="8.5" fill="none" stroke="#000000" stroke-opacity=".08"/>
+  <g color="#9c3f00"><path fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" d="M44 50h8m-3.2-3.2 3.2 3.2-3.2 3.2" /></g>
 </svg>

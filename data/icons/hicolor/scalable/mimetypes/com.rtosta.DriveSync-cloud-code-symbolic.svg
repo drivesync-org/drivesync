@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <defs>
+    <clipPath id="badge-cut"><path clip-rule="evenodd" d="M0 0h16v16H0zM12.5 8.5a4 4 0 1 0 0 8a4 4 0 1 0 0-8z"/></clipPath>
+  </defs>
+  <g fill="#222222">
+    <g clip-path="url(#badge-cut)"><path d="M4.5 2.5l1.06 1.06L3.12 6l2.44 2.44L4.5 9.5 1 6zm7 0-1.06 1.06L12.88 6l-2.44 2.44 1.06 1.06L15 6zM8.6 2H10l-2.6 8H6z" /></g>
+    <path d="M10.6 14.75a1.6 1.6 0 0 1-.2-3.2 2.5 2.5 0 0 1 4.75-.6A1.95 1.95 0 0 1 14.85 14.75z" />
+  </g>
+</svg>
