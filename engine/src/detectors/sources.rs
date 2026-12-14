@@ -4,7 +4,7 @@ use super::{
         ActivityGuard, ActivityPublisher, ActivitySession, Details, Origin, Phase, Progress,
         ScanProgress, ScanState, ScanUpdate, Source, State, Unit, Wait,
     },
-    observation::models::{CaptureEntries, ScopeCapture},
+    observation::models::{CaptureEntries, LocalObservation, ScopeCapture},
     observation::{
         local::LocalObserver,
         remote::{activity::RemoteActivity, interfaces::*, models::*},
@@ -453,6 +453,10 @@ async fn local(worker: Arc<SourceWorker>) {
     let mut observer: Option<Arc<Mutex<LocalObserver>>> = None;
     let mut initial = true;
     let mut generation = 0;
+    // The last complete capture delivered, by collection epoch. An identical read for
+    // the same epoch carries no new evidence, so it is not delivered again; on a
+    // polled tree this avoids rebuilding and analyzing every item every interval.
+    let mut delivered: Option<(u64, Vec<LocalObservation>)> = None;
     while !cancel.is_cancelled() && !handle.is_finished() {
         let activity = worker.begin(Source::Local, Phase::Prepare, State::Running);
         let epoch = handle.collection_epoch();
@@ -574,25 +578,36 @@ async fn local(worker: Arc<SourceWorker>) {
                         coverage != ObservationCoverage::Complete,
                     )
                     .await;
-                if !deliver(
-                    &worker,
-                    vec![capture(
-                        config,
-                        generation,
-                        epoch,
-                        coverage,
-                        CaptureEntries::Local(observations),
-                    )],
-                    &activity,
-                )
-                .await
-                {
-                    break;
+                let unchanged = coverage == ObservationCoverage::Complete
+                    && delivered
+                        .as_ref()
+                        .is_some_and(|(seen, last)| *seen == epoch && *last == observations);
+                if unchanged {
+                    crate::performance::event("local_capture_unchanged", observations.len());
+                } else {
+                    delivered = (coverage == ObservationCoverage::Complete)
+                        .then(|| (epoch, observations.clone()));
+                    if !deliver(
+                        &worker,
+                        vec![capture(
+                            config,
+                            generation,
+                            epoch,
+                            coverage,
+                            CaptureEntries::Local(observations),
+                        )],
+                        &activity,
+                    )
+                    .await
+                    {
+                        break;
+                    }
                 }
                 initial = false;
             }
             Ok(Err((ScanError::Cancelled, _))) => break,
             Ok(Err((_, _))) => {
+                delivered = None;
                 observer = None;
                 initial = true;
                 worker.health(Source::Local, false, true).await;
