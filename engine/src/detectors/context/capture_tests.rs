@@ -1721,13 +1721,25 @@ fn assembly_cost_by_scope_size() {
             .unwrap();
         context.captures.lock().unwrap().consolidated = None;
         crate::performance::profile::begin();
+        let live_before = crate::performance::profile::live_bytes();
         let (_, _, files) = context.current_files().unwrap();
         let counts = crate::performance::profile::end();
+        let with_files = crate::performance::profile::live_bytes();
+        let count = files.len();
+        drop(files);
+        let retained = crate::performance::profile::live_bytes();
+        eprintln!(
+            "retained items={} returned_copy_per_item={} retained_per_item={} size_of_file={}",
+            count,
+            with_files.saturating_sub(retained) / count.max(1) as u64,
+            retained.saturating_sub(live_before) / count.max(1) as u64,
+            std::mem::size_of::<File>()
+        );
         eprintln!(
             "assembly files={} requested_bytes={} per_file={} allocations={} peak_growth={}",
-            files.len(),
+            count,
             counts.requested_bytes,
-            counts.requested_bytes / files.len().max(1) as u64,
+            counts.requested_bytes / count.max(1) as u64,
             counts.allocations,
             counts.peak_heap_growth_bytes
         );

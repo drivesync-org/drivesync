@@ -136,7 +136,7 @@ pub enum SynchronizationConfirmedAction {
 }
 
 /// Why a file could not be represented or verified for synchronization.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq)]
 pub enum SynchronizationProjectionIssue {
     SpecialLocalFile,
     InvalidLocalName,

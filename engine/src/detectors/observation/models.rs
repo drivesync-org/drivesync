@@ -35,7 +35,7 @@ pub(crate) enum LocalObservationSource {
 }
 
 /// Completeness of the declared scope examined by an observation producer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) enum ObservationCoverage {
     /// The declared scope was examined with sufficient coverage.
     Complete,

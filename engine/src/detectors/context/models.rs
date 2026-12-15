@@ -16,7 +16,7 @@ use crate::{
 use std::path::PathBuf;
 
 /// Absolute local synchronization root configured for this Context.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq)]
 pub(crate) struct PathRoot(pub PathBuf);
 
 /// Static synchronization scope and environment information used while consolidating items.
@@ -75,7 +75,7 @@ impl ContextConfig {
 }
 
 /// Current execution environment facts; unknown destinations remain explicit.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq)]
 pub(crate) struct Environment {
     pub on_demand: bool,
     pub materialize: bool,
@@ -177,7 +177,7 @@ pub(crate) struct File {
 }
 
 /// Location correspondence gathered from current captures, without assigning identity.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq)]
 pub(crate) struct AssociationCandidate {
     pub local: LocalState,
     pub remote: RemoteState,

@@ -24,7 +24,7 @@ pub(crate) struct InventoryLookup {
 }
 
 /// Outcome of a read that distinguishes conclusive absence from an unavailable store.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) enum InventoryLookupStatus {
     /// Exactly one snapshot matched all supplied keys.
     Found,
@@ -120,7 +120,7 @@ impl InventorySnapshot {
 }
 
 /// Last confirmed synchronization state; it is never updated by observation alone.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) struct Baseline {
     /// Whether a confirmed baseline exists and is available.
     pub state: BaselineState,
@@ -158,7 +158,7 @@ impl Baseline {
 }
 
 /// Baseline availability states.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) enum BaselineState {
     /// The local and remote states were confirmed as synchronized.
     Synced,
@@ -169,7 +169,7 @@ pub(crate) enum BaselineState {
 }
 
 /// Local replica facts suitable for a confirmed baseline.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) struct LocalState {
     /// Validated local representation observed from bytes, never the suffix.
     pub representation: Evidence<crate::placeholder::LocalRepresentation>,
@@ -200,7 +200,7 @@ pub(crate) struct LocalState {
 }
 
 /// Remote replica facts suitable for a confirmed baseline.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) struct RemoteState {
     /// Whether the item is present and observable remotely.
     pub state: FileState,
@@ -226,7 +226,7 @@ pub(crate) struct RemoteState {
     pub capabilities: Evidence<RemoteCapabilities>,
 }
 /// Physical representation of a local replica.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) enum ProjectionKind {
     /// A normal local file or directory.
     Native,
@@ -237,7 +237,7 @@ pub(crate) enum ProjectionKind {
 }
 
 /// One provider or filesystem operation retained in the item snapshot.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) struct PendingOperation {
     /// Stable identity of this operation execution.
     pub id: Id,
@@ -273,7 +273,7 @@ pub(crate) use crate::models::OperationAction;
 /// `Confirmed` means the verified receipt committed, and a baseline advances only
 /// when both current representations are also proven equivalent. An interrupted
 /// execution is recovered from these facts, never inferred absent from a lost reply.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) enum OperationState {
     /// Recorded but not started.
     Pending,
@@ -288,7 +288,7 @@ pub(crate) enum OperationState {
 }
 
 /// Persistent conflict facts associated with one logical item.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) struct ConflictState {
     /// Stable review and archive identity, replaced when conflicting evidence changes.
     pub id: Id,
@@ -309,7 +309,7 @@ pub(crate) struct ConflictState {
 }
 
 /// Explicit conflict choice, pinned to the evidence reviewed through the public Engine API.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) struct ConflictResolution {
     pub choice: crate::conflicts::ConflictChoice,
     pub expected_local: LocalState,
@@ -317,7 +317,7 @@ pub(crate) struct ConflictResolution {
 }
 
 /// Observed effects of a completed operation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) struct AppliedEffect {
     /// Local state observed after execution, when applicable.
     pub local: Option<LocalState>,
@@ -499,7 +499,7 @@ pub(crate) struct ParentAssociation {
 }
 
 /// Stable, credential-free inputs to one dispatched operation, scoped to its configured roots.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) struct RecoveryRecord {
     pub account_id: AccountId,
     pub provider_id: crate::models::ProviderId,
@@ -533,7 +533,7 @@ pub(crate) struct RecoveryRecord {
     pub local_trash: Option<TrashReference>,
 }
 /// Pinned freedesktop trash object and its original-location receipt.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) struct TrashReference {
     #[serde(with = "path_serde::required")]
     pub destination: Path,
@@ -541,7 +541,7 @@ pub(crate) struct TrashReference {
     pub info_checksum: Checksum,
 }
 /// Sensitive provider transfer handle. No OAuth credential is stored; Debug redacts the URI.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) struct TransferReference {
     pub session_uri: String,
     pub total_bytes: u64,
@@ -565,7 +565,7 @@ pub(crate) enum RecoveryCheckpoint {
     RemoteAncestry(Vec<RemoteState>),
     ConflictArchive(Id),
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) enum RecoveryIssue {
     MissingCommand,
     UnsupportedAction,
@@ -584,7 +584,7 @@ pub(crate) enum RecoveryIssue {
     NotDispatched,
     InventoryConflict,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) struct RecoveryDiagnostic {
     pub outcome: crate::models::ExecutionEffect,
     pub issue: Option<RecoveryIssue>,
