@@ -4,7 +4,7 @@ use super::{
         ActivityGuard, ActivityPublisher, ActivitySession, Details, Origin, Phase, Progress,
         ScanProgress, ScanState, ScanUpdate, Source, State, Unit, Wait,
     },
-    observation::models::{CaptureEntries, LocalObservation, ScopeCapture},
+    observation::models::{CaptureEntries, ScopeCapture},
     observation::{
         local::LocalObserver,
         remote::{activity::RemoteActivity, interfaces::*, models::*},
@@ -448,15 +448,12 @@ async fn local(worker: Arc<SourceWorker>) {
         handle,
         cancel,
         local,
+        detectors,
         ..
     } = worker.as_ref();
     let mut observer: Option<Arc<Mutex<LocalObserver>>> = None;
     let mut initial = true;
     let mut generation = 0;
-    // The last complete capture delivered, by collection epoch. An identical read for
-    // the same epoch carries no new evidence, so it is not delivered again; on a
-    // polled tree this avoids rebuilding and analyzing every item every interval.
-    let mut delivered: Option<(u64, Vec<LocalObservation>)> = None;
     // Consecutive polls that found the tree unchanged; they lengthen the polling interval.
     let mut idle_polls = 0u32;
     while !cancel.is_cancelled() && !handle.is_finished() {
@@ -580,17 +577,16 @@ async fn local(worker: Arc<SourceWorker>) {
                         coverage != ObservationCoverage::Complete,
                     )
                     .await;
+                // A complete read identical to the one the Context holds for the same
+                // collection epoch carries no new evidence, so it is not delivered again; on
+                // a polled tree this avoids rebuilding and analyzing every item every interval.
                 let unchanged = coverage == ObservationCoverage::Complete
-                    && delivered.as_ref().is_some_and(|(seen, last)| {
-                        *seen == epoch && same_local(last, &observations)
-                    });
+                    && detectors.holds_local_capture(epoch, &observations);
                 if unchanged {
                     crate::performance::event("local_capture_unchanged", observations.len());
                     idle_polls = idle_polls.saturating_add(1);
                 } else {
                     idle_polls = 0;
-                    delivered = (coverage == ObservationCoverage::Complete)
-                        .then(|| (epoch, observations.clone()));
                     if !deliver(
                         &worker,
                         vec![capture(
@@ -611,7 +607,6 @@ async fn local(worker: Arc<SourceWorker>) {
             }
             Ok(Err((ScanError::Cancelled, _))) => break,
             Ok(Err((_, _))) => {
-                delivered = None;
                 idle_polls = 0;
                 observer = None;
                 initial = true;
@@ -986,21 +981,6 @@ fn poll_interval(configured: Duration, idle_polls: u32) -> Duration {
         .map_or(ceiling, |interval| interval.min(ceiling))
 }
 
-/// Whether two complete local reads carry the same evidence. Only the read times differ
-/// between identical reads, so they are ignored.
-fn same_local(previous: &[LocalObservation], current: &[LocalObservation]) -> bool {
-    previous.len() == current.len()
-        && previous.iter().zip(current).all(|(previous, current)| {
-            let mut current = current.clone();
-            current.observed_at = previous.observed_at;
-            if let (Some(event), Some(earlier)) = (current.event.as_mut(), previous.event.as_ref())
-            {
-                event.observed_at = earlier.observed_at;
-            }
-            *previous == current
-        })
-}
-
 /// Identifies a stored checkpoint without keeping a copy of it.
 fn digest(payload: &str) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -1055,17 +1035,10 @@ mod tests {
         if let Some(event) = later.event.as_mut() {
             event.observed_at = later.observed_at;
         }
-        assert!(same_local(
-            std::slice::from_ref(&first),
-            std::slice::from_ref(&later)
-        ));
+        assert!(first.same_evidence(&later));
         let mut grown = later.clone();
         grown.size = crate::models::Evidence::Known(42);
-        assert!(!same_local(
-            std::slice::from_ref(&first),
-            std::slice::from_ref(&grown)
-        ));
-        assert!(!same_local(std::slice::from_ref(&first), &[]));
+        assert!(!first.same_evidence(&grown));
     }
     use crate::detectors::activity::{ActivityChannel, Scope};
 
