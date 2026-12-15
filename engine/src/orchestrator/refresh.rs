@@ -1,14 +1,96 @@
 //! Scope invalidation derived from verified Operator receipts.
+use std::collections::{BTreeMap, HashMap};
+
 use crate::{
     detectors::File,
     inventory::models::AppliedEffect,
     models::{Evidence, ItemId, LocalIdentity, Path, RemoteId},
 };
 
+/// Effects whose captures have not been observed yet, indexed by the keys a File can
+/// depend on. Every admitted File is checked against them, and a first synchronization
+/// records one effect per projected item: a linear search made that check quadratic.
 #[derive(Default)]
 pub(super) struct Refresh {
     floor: u64,
-    affected: Vec<(u64, Dependencies)>,
+    /// Epochs of the effects newer than `floor`, in order.
+    epochs: std::collections::BTreeSet<u64>,
+    /// Newest effect epoch per key. Entries at or below `floor` are inert, because only
+    /// effects newer than a File's evidence, itself not older than `floor`, can match.
+    index: Index,
+}
+
+#[derive(Default)]
+struct Index {
+    items: HashMap<ItemId, u64>,
+    local_identities: HashMap<LocalIdentity, u64>,
+    local_paths: BTreeMap<Path, u64>,
+    remote_ids: HashMap<RemoteId, u64>,
+    remote_parents: HashMap<RemoteId, u64>,
+    remote_slots: HashMap<(RemoteId, String), u64>,
+}
+
+fn newest<K: Eq + std::hash::Hash>(map: &mut HashMap<K, u64>, key: K, epoch: u64) {
+    let entry = map.entry(key).or_insert(epoch);
+    *entry = (*entry).max(epoch);
+}
+
+impl Index {
+    fn record(&mut self, epoch: u64, effect: Dependencies) {
+        if let Some(item) = effect.item {
+            newest(&mut self.items, item, epoch);
+        }
+        if let Some(identity) = effect.local_identity {
+            newest(&mut self.local_identities, identity, epoch);
+        }
+        for path in effect.local_paths {
+            let entry = self.local_paths.entry(path).or_insert(epoch);
+            *entry = (*entry).max(epoch);
+        }
+        if let Some(id) = effect.remote_id {
+            newest(&mut self.remote_ids, id, epoch);
+        }
+        for parent in effect.remote_parents {
+            newest(&mut self.remote_parents, parent, epoch);
+        }
+        for slot in effect.remote_slots {
+            newest(&mut self.remote_slots, slot, epoch);
+        }
+    }
+
+    /// Whether an effect newer than `epoch` shares a dependency with `file`: the same
+    /// item, incarnation or remote slot, a path containing or contained by one of the
+    /// File's paths, or a remote parent-child relation in either direction.
+    fn newer(&self, epoch: u64, file: &Dependencies) -> bool {
+        let newer = |found: Option<&u64>| found.is_some_and(|effect| *effect > epoch);
+        file.item
+            .as_ref()
+            .is_some_and(|item| newer(self.items.get(item)))
+            || file
+                .local_identity
+                .as_ref()
+                .is_some_and(|identity| newer(self.local_identities.get(identity)))
+            || file.local_paths.iter().any(|path| {
+                path.ancestors()
+                    .any(|ancestor| newer(self.local_paths.get(ancestor)))
+                    || self
+                        .local_paths
+                        .range::<Path, _>(path..)
+                        .take_while(|(effect, _)| effect.starts_with(path))
+                        .any(|(_, effect)| *effect > epoch)
+            })
+            || file.remote_id.as_ref().is_some_and(|id| {
+                newer(self.remote_ids.get(id)) || newer(self.remote_parents.get(id))
+            })
+            || file
+                .remote_parents
+                .iter()
+                .any(|parent| newer(self.remote_ids.get(parent)))
+            || file
+                .remote_slots
+                .iter()
+                .any(|slot| newer(self.remote_slots.get(slot)))
+    }
 }
 
 #[derive(Default)]
@@ -129,73 +211,49 @@ impl Dependencies {
         self.local_paths.extend(path);
         self
     }
-
-    fn intersects(&self, other: &Self) -> bool {
-        (self.item.is_some() && self.item == other.item)
-            || (self.local_identity.is_some() && self.local_identity == other.local_identity)
-            || self.local_paths.iter().any(|a| {
-                other
-                    .local_paths
-                    .iter()
-                    .any(|b| a.starts_with(b) || b.starts_with(a))
-            })
-            || self.remote_id.as_ref().is_some_and(|id| {
-                Some(id) == other.remote_id.as_ref() || other.remote_parents.contains(id)
-            })
-            || other
-                .remote_id
-                .as_ref()
-                .is_some_and(|id| self.remote_parents.contains(id))
-            || self
-                .remote_slots
-                .iter()
-                .any(|slot| other.remote_slots.contains(slot))
-    }
 }
 
 impl Refresh {
     pub(super) fn record(&mut self, epoch: u64, affected: Dependencies) {
-        self.affected.push((epoch, affected));
+        self.epochs.insert(epoch);
+        self.index.record(epoch, affected);
     }
 
     pub(super) fn advance(&mut self, epoch: u64) {
-        self.floor = self.floor.max(epoch);
-        self.affected.retain(|(epoch, _)| *epoch > self.floor);
+        if epoch <= self.floor {
+            return;
+        }
+        self.floor = epoch;
+        self.epochs = self.epochs.split_off(&(epoch + 1));
+        if self.epochs.is_empty() {
+            self.index = Index::default();
+        }
     }
 
     pub(super) fn latest_epoch(&self) -> u64 {
-        self.affected.last().map_or(self.floor, |(epoch, _)| *epoch)
+        self.epochs.last().copied().unwrap_or(self.floor)
     }
 
     pub(super) fn pending(&self) -> bool {
-        !self.affected.is_empty()
+        !self.epochs.is_empty()
     }
 
     pub(super) fn current(&mut self, file: &File, complete_epoch: Option<u64>) -> bool {
         if let Some(epoch) = complete_epoch {
             // Once both collections have covered an effect, older queued pairs can no longer
             // supersede that evidence. This also bounds the retained mutation history.
-            let covered = self
-                .affected
-                .iter()
-                .rev()
-                .find(|(effect, _)| *effect <= epoch);
-            if let Some((effect, _)) = covered {
-                self.advance(*effect);
+            if let Some(covered) = self.epochs.range(..=epoch).next_back().copied() {
+                self.advance(covered);
             }
         }
         let epoch = complete_epoch.unwrap_or(0);
         if epoch < self.floor {
             return false;
         }
-        if self.affected.is_empty() {
+        if self.epochs.last().is_none_or(|latest| *latest <= epoch) {
             return true;
         }
-        let dependencies = Dependencies::for_file(file);
-        !self
-            .affected
-            .iter()
-            .any(|(effect, affected)| *effect > epoch && affected.intersects(&dependencies))
+        !self.index.newer(epoch, &Dependencies::for_file(file))
     }
 }
 
@@ -324,5 +382,97 @@ mod representation_tests {
         refresh.record(1, dependencies);
         assert!(!refresh.current(&stale, Some(0)));
         assert!(refresh.current(&stale, Some(1)));
+    }
+}
+
+#[cfg(test)]
+mod index_tests {
+    use super::*;
+    use crate::orchestrator::analyzer::tests::fixture;
+
+    fn effect(index: usize) -> Dependencies {
+        Dependencies {
+            item: Some(ItemId(format!("item-{index}"))),
+            local_paths: vec![format!("group/folder/file{index}.txt.dsync").into()],
+            remote_id: Some(RemoteId(format!("remote-{index}"))),
+            remote_parents: vec![RemoteId("folder".into())],
+            remote_slots: vec![(RemoteId("folder".into()), format!("file{index}.txt"))],
+            ..Dependencies::default()
+        }
+    }
+
+    /// One effect per projected item is recorded during a first synchronization; every
+    /// dependency of a File must still find the matching one among them.
+    #[test]
+    fn each_dependency_kind_finds_its_effect_among_many_unrelated_ones() {
+        let mut refresh = Refresh::default();
+        refresh.record(
+            1,
+            Dependencies {
+                item: Some(ItemId("target".into())),
+                local_paths: vec!["group/target".into()],
+                remote_id: Some(RemoteId("target-remote".into())),
+                remote_parents: vec![RemoteId("target-parent".into())],
+                remote_slots: vec![(RemoteId("slot-parent".into()), "slot".into())],
+                ..Dependencies::default()
+            },
+        );
+        for index in 0..2_000 {
+            refresh.record(2 + index as u64, effect(index));
+        }
+        let unrelated = || {
+            let mut file = fixture();
+            file.identity.item_id = None;
+            file.identity.local_identity = Evidence::NotCollected;
+            file.identity.remote_id = Some(RemoteId("unrelated".into()));
+            file.remote.id = file.identity.remote_id.clone();
+            file.remote.parents = Evidence::Known(vec![RemoteId("elsewhere".into())]);
+            file.remote.name = Evidence::Known("unrelated.txt".into());
+            file.baseline.local = None;
+            file.environment.destination_local_parent = Evidence::NotCollected;
+            file.environment.destination_remote_parent_id = Evidence::NotCollected;
+            file.local.path = Some("elsewhere/unrelated.txt".into());
+            file
+        };
+        assert!(refresh.current(&unrelated(), Some(0)));
+
+        let mut same_item = unrelated();
+        same_item.identity.item_id = Some(ItemId("target".into()));
+        let mut inside = unrelated();
+        inside.local.path = Some("group/target/child.txt".into());
+        let mut containing = unrelated();
+        containing.local.path = Some("group".into());
+        let mut same_remote = unrelated();
+        same_remote.identity.remote_id = Some(RemoteId("target-remote".into()));
+        let mut child_of_effect = unrelated();
+        child_of_effect.remote.parents = Evidence::Known(vec![RemoteId("target-remote".into())]);
+        let mut parent_of_effect = unrelated();
+        parent_of_effect.identity.remote_id = Some(RemoteId("target-parent".into()));
+        parent_of_effect.remote.id = parent_of_effect.identity.remote_id.clone();
+        let mut same_slot = unrelated();
+        same_slot.remote.parents = Evidence::Known(vec![RemoteId("slot-parent".into())]);
+        same_slot.remote.name = Evidence::Known("slot".into());
+        for file in [
+            same_item,
+            inside,
+            containing,
+            same_remote,
+            child_of_effect,
+            parent_of_effect,
+            same_slot,
+        ] {
+            assert!(!refresh.current(&file, Some(0)), "{:?}", file.local.path);
+        }
+
+        // Evidence covering an effect admits Files that only that effect blocked.
+        let mut sibling = unrelated();
+        sibling.local.path = Some("group/folder/file7.txt.dsync".into());
+        assert!(!refresh.current(&sibling, Some(8)));
+        assert!(refresh.current(&sibling, Some(9)));
+        assert_eq!(refresh.latest_epoch(), 2_001);
+        refresh.advance(2_001);
+        assert!(!refresh.pending());
+        assert!(!refresh.current(&sibling, Some(2_000)));
+        assert!(refresh.current(&sibling, Some(2_001)));
     }
 }
