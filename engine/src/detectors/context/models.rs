@@ -107,12 +107,15 @@ pub(crate) struct Environment {
     pub remote_move_cycle: Evidence<bool>,
     /// Known remote destination collisions.
     pub destination_remote_matches: Evidence<Vec<RemoteId>>,
+    ///
+    /// The three sibling lists below describe a whole directory and are shared by every
+    /// item in it, so their cost does not multiply with the directory's size.
     /// Raw names occupied by direct remote siblings.
-    pub destination_remote_names: Evidence<Vec<String>>,
+    pub destination_remote_names: Evidence<std::sync::Arc<[String]>>,
     /// Direct remote siblings with a confirmed Inventory association.
-    pub destination_remote_associations: Evidence<Vec<RemoteId>>,
+    pub destination_remote_associations: Evidence<std::sync::Arc<[RemoteId]>>,
     /// Names currently occupying the corresponding local parent directory.
-    pub destination_local_names: Evidence<Vec<String>>,
+    pub destination_local_names: Evidence<std::sync::Arc<[String]>>,
     /// Whether the local destination is occupied, when checked.
     pub destination_local_occupied: Evidence<bool>,
 }
