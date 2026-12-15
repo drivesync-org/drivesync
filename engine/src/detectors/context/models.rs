@@ -181,3 +181,11 @@ pub(crate) struct AssociationCandidate {
     /// Directory associations, not projected names alone, establish corresponding parents.
     pub parents_correspond: Evidence<bool>,
 }
+
+/// Selects one item of the current view.
+pub(crate) enum ItemSelector {
+    /// Logical identity assigned by Inventory.
+    Item(crate::models::ItemId),
+    /// Current relative local path.
+    Path(crate::models::Path),
+}

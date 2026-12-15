@@ -1,6 +1,7 @@
 //! Public demand admission uses current scoped observations and the same account worker.
 use super::*;
 use crate::{
+    detectors::ItemSelector,
     models::{Evidence, FileState, ItemId, Path},
     placeholder::LocalRepresentation,
     synchronization::*,
@@ -56,24 +57,24 @@ impl Engine {
                             SynchronizationErrorKind::Stopped,
                         ));
                     }
+                    // Waiting on one demand reads that item only; its cost does not
+                    // depend on how many other items the account holds.
                     let scoped = detectors.clone();
-                    let (_, stable, files) =
-                        tokio::task::spawn_blocking(move || scoped.current_files())
-                            .await
-                            .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
-                            .map_err(|_| {
-                                super::synchronization::error(
-                                    SynchronizationErrorKind::InventoryUnavailable,
-                                )
-                            })?;
-                    let file = files
-                        .iter()
-                        .find(|f| f.identity.item_id.as_ref() == Some(&item_id))
+                    let selector = ItemSelector::Item(item_id.clone());
+                    let file = tokio::task::spawn_blocking(move || scoped.current_item(&selector))
+                        .await
+                        .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
+                        .map_err(|_| {
+                            super::synchronization::error(
+                                SynchronizationErrorKind::InventoryUnavailable,
+                            )
+                        })?
                         .ok_or_else(|| {
                             super::synchronization::error(
                                 SynchronizationErrorKind::InvalidObservation,
                             )
                         })?;
+                    let file = &file;
                     if file.local.state == FileState::Present
                         && file.local.representation
                             == Evidence::Known(LocalRepresentation::Content)
@@ -82,7 +83,6 @@ impl Engine {
                         && file.baseline.local.as_ref().is_some_and(|old| {
                             old.identity == file.local.identity && old.path == file.local.path
                         })
-                        && stable
                     {
                         return Ok(worker.config().roots.local_root.join(
                             file.local.path.as_ref().ok_or_else(|| {
@@ -208,48 +208,50 @@ impl Engine {
         let (account, relative, detectors, worker) = session;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         let mut updates = worker.subscribe();
-        worker.request_refresh();
+        let mut refreshed = false;
         loop {
             let scoped = detectors.clone();
-            let (_, stable, files) = self
+            let selector = ItemSelector::Path(relative.clone());
+            let file = self
                 .runtime()
-                .spawn_blocking(move || scoped.current_files())
+                .spawn_blocking(move || scoped.current_item(&selector))
                 .await
                 .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
                 .map_err(|_| {
                     super::synchronization::error(SynchronizationErrorKind::InventoryUnavailable)
                 })?;
-            if stable {
-                if let Some(file) = files
-                    .iter()
-                    .find(|file| file.local.path.as_ref() == Some(&relative))
-                {
-                    if let Some(item) = &file.identity.item_id {
-                        if matches!(
-                            file.baseline.projection,
-                            Some(
-                                crate::inventory::models::ProjectionKind::RemoteOnlyShortcut
-                                    | crate::inventory::models::ProjectionKind::Native
-                            )
-                        ) && matches!(
-                            file.local.representation,
-                            Evidence::Known(
-                                LocalRepresentation::Placeholder(_) | LocalRepresentation::Content
-                            )
-                        ) {
-                            return self.materialize(account, item.clone()).await;
-                        }
-                    }
-                    if file.observations.local_coverage
-                        == crate::detectors::ObservationCoverage::Complete
-                        && file.observations.remote_coverage
-                            == crate::detectors::ObservationCoverage::Complete
-                    {
-                        return Err(super::synchronization::error(
-                            SynchronizationErrorKind::InvalidObservation,
-                        ));
+            if let Some(file) = &file {
+                if let Some(item) = &file.identity.item_id {
+                    if matches!(
+                        file.baseline.projection,
+                        Some(
+                            crate::inventory::models::ProjectionKind::RemoteOnlyShortcut
+                                | crate::inventory::models::ProjectionKind::Native
+                        )
+                    ) && matches!(
+                        file.local.representation,
+                        Evidence::Known(
+                            LocalRepresentation::Placeholder(_) | LocalRepresentation::Content
+                        )
+                    ) {
+                        return self.materialize(account, item.clone()).await;
                     }
                 }
+                if file.observations.local_coverage
+                    == crate::detectors::ObservationCoverage::Complete
+                    && file.observations.remote_coverage
+                        == crate::detectors::ObservationCoverage::Complete
+                {
+                    return Err(super::synchronization::error(
+                        SynchronizationErrorKind::InvalidObservation,
+                    ));
+                }
+            }
+            // Fresh evidence is requested only when the current view cannot resolve the path,
+            // such as a cold activation before the first rounds after a restart.
+            if !refreshed {
+                worker.request_refresh();
+                refreshed = true;
             }
             if worker.stopping() || std::time::Instant::now() >= deadline {
                 return Err(super::synchronization::error(

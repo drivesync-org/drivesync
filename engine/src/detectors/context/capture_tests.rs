@@ -1557,3 +1557,88 @@ fn confirmed_trash_history_is_not_an_active_descendant() {
         );
     }
 }
+
+/// Waiting on one demand must read that item alone, and a materialization request must
+/// update only that item's derived fact, whatever the size of the scope. Both reads stay
+/// equal to a complete reassembly of the same evidence.
+#[test]
+fn one_item_reads_and_materialization_requests_do_no_scope_wide_work() {
+    let (context, directory) = context();
+    let count = 24;
+    let (mut locals, mut remotes) = (Vec::new(), Vec::new());
+    for index in 0..count {
+        let name = format!("file-{index}.txt");
+        let (local, remote) = (
+            local(&name, 100 + index, false),
+            remote(&format!("r{index}"), &name, "drive-root", false),
+        );
+        seed(&context, local.clone(), remote.clone());
+        locals.push(local);
+        remotes.push(remote);
+    }
+    context
+        .build_capture(round(
+            &context,
+            1,
+            ObservationCoverage::Complete,
+            CaptureEntries::Local(locals),
+        ))
+        .unwrap();
+    context
+        .build_capture(round(
+            &context,
+            1,
+            ObservationCoverage::Complete,
+            CaptureEntries::Remote(remotes),
+        ))
+        .unwrap();
+    let reassembled = |context: &Context, item: &ItemId| {
+        context.captures.lock().unwrap().consolidated = None;
+        let (_, stable, files) = context.current_files().unwrap();
+        assert!(stable);
+        files
+            .into_iter()
+            .find(|file| file.identity.item_id.as_ref() == Some(item))
+            .unwrap()
+    };
+    let target = ItemId("r7".into());
+    let before = context.scope_work.counts();
+    let by_item = context
+        .current_item(&ItemSelector::Item(target.clone()))
+        .unwrap()
+        .unwrap();
+    let by_path = context
+        .current_item(&ItemSelector::Path(Path::from("file-7.txt")))
+        .unwrap()
+        .unwrap();
+    assert!(context
+        .current_item(&ItemSelector::Path(Path::from("missing.txt")))
+        .unwrap()
+        .is_none());
+    assert_eq!(context.scope_work.counts(), before);
+    assert_eq!(by_item, by_path);
+    assert!(!by_item.environment.materialize);
+    assert_eq!(by_item, reassembled(&context, &target));
+
+    // The reassembly above was retained; requesting one item keeps it for the scope.
+    let before = context.scope_work.counts();
+    context.request_materialization(target.clone());
+    let requested = context
+        .current_item(&ItemSelector::Item(target.clone()))
+        .unwrap()
+        .unwrap();
+    assert!(context.captures.lock().unwrap().consolidated.is_some());
+    assert_eq!(context.scope_work.counts(), before);
+    assert!(requested.environment.materialize);
+    assert_eq!(requested, reassembled(&context, &target));
+    let other = ItemId("r8".into());
+    assert!(
+        !context
+            .current_item(&ItemSelector::Item(other.clone()))
+            .unwrap()
+            .unwrap()
+            .environment
+            .materialize
+    );
+    std::fs::remove_dir_all(directory).unwrap();
+}

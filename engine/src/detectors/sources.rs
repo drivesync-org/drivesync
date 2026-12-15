@@ -781,11 +781,10 @@ async fn remote(
                 State::Waiting(Wait::Worker),
                 Details::default(),
             );
-            let known_remote_ids =
-                tokio::task::spawn_blocking(move || scoped.known_remote_ids(listing))
-                    .await
-                    .map_err(|_| RemoteObserverError::Unavailable)?
-                    .map_err(|_| RemoteObserverError::Unavailable)?;
+            let inputs = tokio::task::spawn_blocking(move || scoped.remote_round_inputs(listing))
+                .await
+                .map_err(|_| RemoteObserverError::Unavailable)?
+                .map_err(|_| RemoteObserverError::Unavailable)?;
             observing.transition(State::Waiting(Wait::Ownership), Details::default);
             let _lease = tokio::select! {biased;_=cancelled(cancel)=>return Err(RemoteObserverError::Cancelled),lease=ownership.clone().read_owned()=>lease};
             observing.transition(State::Waiting(Wait::Authorization), Details::default);
@@ -804,9 +803,7 @@ async fn remote(
             observer
                 .observe(
                     RemoteObserveRequest {
-                        content_required: detectors
-                            .content_required()
-                            .map_err(|_| RemoteObserverError::Unavailable)?,
+                        content_required: inputs.content_required,
                         scope: RemoteScope {
                             account_id: config.roots.account_id.clone(),
                             provider_id: config.provider_id.clone(),
@@ -814,7 +811,7 @@ async fn remote(
                             remote_root_id: config.roots.remote_root_id.clone(),
                         },
                         mode,
-                        known_remote_ids,
+                        known_remote_ids: inputs.known_remote_ids,
                         page_budget: Some(16),
                     },
                     &session,
