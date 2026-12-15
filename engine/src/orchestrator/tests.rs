@@ -900,6 +900,11 @@ async fn a_noop_is_reused_only_for_the_same_decision_evidence() {
         DecisionStatus::NoOp
     );
     assert_eq!(worker.unchanged.len(), 1);
+    // The memo keeps a fingerprint per item, not a copy of its File.
+    assert_eq!(
+        std::mem::size_of_val(worker.unchanged.values().next().unwrap()),
+        std::mem::size_of::<u128>()
+    );
 
     file.observations.local_generation = Some(40);
     assert_eq!(
@@ -913,6 +918,38 @@ async fn a_noop_is_reused_only_for_the_same_decision_evidence() {
     file.observations.remote_epoch = Some(0);
     assert_eq!(worker.process(file).await.decision, DecisionStatus::Ready);
     assert!(!calls.requests.lock().unwrap().is_empty());
+}
+
+#[test]
+fn the_decision_fingerprint_separates_exactly_what_the_decision_input_comparison_does() {
+    let base = fixture();
+    let same_input = |other: &File| {
+        (
+            same_decision_input(&base, other),
+            decision_fingerprint(&base) == decision_fingerprint(other),
+        )
+    };
+    // Provenance that advances without new evidence is not a decision input.
+    let mut provenance = base.clone();
+    provenance.observations.local_generation = Some(99);
+    provenance.observations.observed_at = crate::models::DateTime { unix_millis: 1234 };
+    assert_eq!(same_input(&provenance), (true, true));
+    // Each evidence the Analyzer reads must change the fingerprint as the comparison does.
+    let variants: Vec<fn(&mut File)> = vec![
+        |f| f.local.size = Evidence::Known(4242),
+        |f| f.remote.name = Evidence::Known("other.txt".into()),
+        |f| f.baseline.confirmed_at = Some(crate::models::DateTime { unix_millis: 77 }),
+        |f| f.environment.materialize = !f.environment.materialize,
+        |f| f.environment.destination_remote_names = Evidence::Known(vec!["x".to_owned()].into()),
+        |f| f.observations.local_coverage = ObservationCoverage::Partial,
+        |f| f.inventory_revision = Some(f.inventory_revision.unwrap_or(0) + 1),
+        |f| f.initial_association_authorized = !f.initial_association_authorized,
+    ];
+    for (index, change) in variants.into_iter().enumerate() {
+        let mut other = base.clone();
+        change(&mut other);
+        assert_eq!(same_input(&other), (false, false), "variant {index}");
+    }
 }
 
 #[tokio::test]

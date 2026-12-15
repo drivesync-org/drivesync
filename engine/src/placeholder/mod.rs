@@ -16,7 +16,7 @@ const VERSION: u32 = 0;
 pub const MAX_DESCRIPTOR_BYTES: usize = 16 * 1024;
 
 /// How a provider obtains conventional content. Export is not a reverse import promise.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 #[serde(tag = "method", deny_unknown_fields)]
 pub enum ContentSource {
     Download,
@@ -30,7 +30,7 @@ pub enum ContentSource {
 }
 
 /// Complete logical scope retained when a placeholder is renamed, moved or copied.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlaceholderIdentity {
     pub account_id: AccountId,
@@ -41,7 +41,7 @@ pub struct PlaceholderIdentity {
 }
 
 /// Validated descriptor. The local filename is not part of the remote identity.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize)]
 pub struct Placeholder {
     identity: PlaceholderIdentity,
     source: ContentSource,
@@ -222,7 +222,7 @@ pub fn content_path(placeholder: &Path) -> Result<PathBuf, PlaceholderError> {
 mod tests;
 
 /// Observed local bytes, independent of names and synchronization status.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub enum LocalRepresentation {
     Content,
     Placeholder(Box<Placeholder>),

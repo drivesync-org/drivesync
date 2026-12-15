@@ -660,7 +660,8 @@ struct Orchestrator {
     refresh_after: Option<u64>,
     refresh_wait: Option<crate::performance::Sample>,
     affected: refresh::Refresh,
-    unchanged: BTreeMap<crate::models::ItemId, File>,
+    /// Items whose last complete analysis needed no action, by fingerprint of its inputs.
+    unchanged: BTreeMap<crate::models::ItemId, u128>,
     reconciliation: pending::Reconciliation,
     retries: pending::Retries,
     performance: watch::Receiver<PerformanceSettings>,
@@ -1586,7 +1587,7 @@ impl Orchestrator {
             if self
                 .unchanged
                 .get(id)
-                .is_some_and(|old| same_decision_input(old, &file))
+                .is_some_and(|old| *old == decision_fingerprint(&file))
             {
                 let _sample = crate::performance::Sample::begin("analysis_reuse");
                 self.blockers
@@ -1668,7 +1669,8 @@ impl Orchestrator {
                 if self.unchanged.len() >= 100_000 {
                     self.unchanged.clear();
                 }
-                self.unchanged.insert(id.clone(), file.clone());
+                self.unchanged
+                    .insert(id.clone(), decision_fingerprint(&file));
             }
         }
         if decision.status == DecisionStatus::Conflict
@@ -1939,7 +1941,36 @@ impl Orchestrator {
         outcome
     }
 }
+/// Identifies the Analyzer's decision inputs of one item with 128 bits, so remembering that an
+/// item needed no action costs a few bytes instead of a copy of the whole File. Hashes exactly the
+/// fields `same_decision_input` compares; a collision would only skip one analysis of a changed
+/// item until its next change (probability about 2^-64 per comparison).
+fn decision_fingerprint(file: &File) -> u128 {
+    use std::hash::{Hash, Hasher};
+    let digest = |salt: u64| {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        salt.hash(&mut hasher);
+        file.identity.hash(&mut hasher);
+        file.registration_id.hash(&mut hasher);
+        file.local.hash(&mut hasher);
+        file.remote.hash(&mut hasher);
+        file.baseline.hash(&mut hasher);
+        file.environment.hash(&mut hasher);
+        file.observations.local_coverage.hash(&mut hasher);
+        file.observations.remote_coverage.hash(&mut hasher);
+        file.inventory_lookup.hash(&mut hasher);
+        file.inventory_revision.hash(&mut hasher);
+        file.pending_operations.hash(&mut hasher);
+        file.prior_conflict.hash(&mut hasher);
+        file.initial_association_authorized.hash(&mut hasher);
+        file.association_candidates.hash(&mut hasher);
+        hasher.finish()
+    };
+    (u128::from(digest(0x5eed_0001)) << 64) | u128::from(digest(0x5eed_0002))
+}
+
 // Audit provenance advances independently of the Analyzer's decision inputs.
+#[cfg(test)]
 fn same_decision_input(a: &File, b: &File) -> bool {
     a.identity == b.identity
         && a.registration_id == b.registration_id

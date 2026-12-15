@@ -1,7 +1,7 @@
 //! Normalized command values shared with durable execution storage; no execution or analysis.
 use super::*;
 /// Operation categories shared by pending Inventory records and the executor contract.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(crate) enum OperationAction {
     /// Persist a new unilateral identity without asserting convergence.
     RegisterIdentity,
@@ -44,7 +44,7 @@ pub(crate) enum OperationAction {
 }
 
 /// One ordered operation in a proposed plan.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) struct Operation {
     /// Account-scoped refusal that explicitly authorizes undoing this deletion.
     pub deletion_refusal: Option<Id>,
@@ -75,7 +75,7 @@ pub(crate) struct Operation {
 }
 
 /// Snapshot stability requirements for a planned operation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) struct OperationPreconditions {
     /// Remote version observed during analysis.
     pub observed_remote_version: Option<u64>,
@@ -89,7 +89,7 @@ pub(crate) struct OperationPreconditions {
     pub destination_free: Evidence<bool>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) enum ExecutionEffect {
     NotApplied,
     Applied,

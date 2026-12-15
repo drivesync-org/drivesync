@@ -23,7 +23,7 @@ pub struct AccountId(pub String);
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ProviderId(pub String);
 /// UTC instant with millisecond precision.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub struct Timestamp {
     pub unix_millis: i64,
 }
@@ -37,7 +37,7 @@ pub type DateTime = Timestamp;
 pub type Path = PathBuf;
 
 /// Describes whether an attribute was observed and how trustworthy that observation is.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub enum Evidence<T> {
     /// The source observed a value, including meaningful false, zero, or empty values.
     Known(T),
@@ -54,7 +54,7 @@ pub enum Evidence<T> {
 }
 
 /// Presence or observability of an item within its declared scope.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub enum FileState {
     /// The item was observed to exist.
     Present,
@@ -83,7 +83,7 @@ pub enum ContentAvailability {
 }
 
 /// Broad filesystem entry kind, independent of any remote provider's MIME model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub enum FileKind {
     /// A regular filesystem file.
     Regular,
@@ -98,7 +98,7 @@ pub enum FileKind {
 /// Filesystem identity evidence, scoped by its device and optional mount.
 ///
 /// This is auxiliary evidence only; it must not replace `ItemId` or act as a universal key.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub struct LocalIdentity {
     /// Device or filesystem identifier.
     pub device_id: u64,
@@ -111,7 +111,7 @@ pub struct LocalIdentity {
 }
 
 /// Content digest normalized together with the algorithm that produced it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub struct Checksum {
     /// Digest algorithm name, such as `md5`.
     pub algorithm: String,
@@ -199,7 +199,7 @@ pub struct ObservationEvent {
 }
 
 /// Capabilities observed for a local item.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub struct LocalCapabilities {
     /// Whether content can be read.
     pub can_read: Evidence<bool>,
@@ -212,7 +212,7 @@ pub struct LocalCapabilities {
 }
 
 /// Capabilities reported by a remote provider.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub struct RemoteCapabilities {
     /// Whether content can be downloaded.
     pub can_download: Evidence<bool>,
@@ -227,7 +227,7 @@ pub struct RemoteCapabilities {
 }
 
 /// Correlates a logical item with identities scoped to one account and sync root.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub struct FileIdentity {
     /// Owning account scope.
     pub account_id: AccountId,
