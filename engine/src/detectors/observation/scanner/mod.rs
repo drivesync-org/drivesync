@@ -13,7 +13,7 @@ use std::{
     os::{
         fd::AsRawFd,
         unix::{
-            ffi::OsStrExt,
+            ffi::{OsStrExt, OsStringExt},
             fs::{MetadataExt, OpenOptionsExt},
         },
     },
@@ -72,6 +72,10 @@ pub(crate) struct Scanner {
     pub(super) max_items: usize,
     hashes: RefCell<BTreeMap<Path, CachedHash>>,
     watcher: RefCell<Option<watch::Watches>>,
+    /// The same tree on its native filesystem, when the root is a document-portal path
+    /// and the sandbox can also reach it directly. Only notifications are taken from it;
+    /// every read, and every identity, still comes from the admitted root.
+    mirror: Option<File>,
 }
 fn io_error(error: std::io::Error) -> ScanError {
     if error.kind() == std::io::ErrorKind::PermissionDenied {
@@ -110,7 +114,7 @@ impl Scanner {
         sync_root_id: SyncRootId,
         provider: &ProviderId,
     ) -> Result<Self, ScanError> {
-        Ok(Self {
+        let mut scanner = Self {
             strategy: ContentStrategy::for_provider(provider).ok_or(ScanError::Unavailable)?,
             progress: None,
             traversal: Cell::default(),
@@ -120,7 +124,11 @@ impl Scanner {
             max_items: MAX_ITEMS,
             hashes: RefCell::default(),
             watcher: RefCell::default(),
-        })
+            mirror: None,
+        };
+        scanner.mirror = native_mirror(&scanner.root, &scanner.sync_root_id);
+        crate::performance::event("local_native_mirror", scanner.mirror.is_some());
+        Ok(scanner)
     }
     pub(super) fn set_progress(&mut self, progress: Option<activity::Reporter>) {
         self.progress = progress;
@@ -453,7 +461,9 @@ impl Scanner {
         }
         self.watcher.take();
         let expected = self.check_root()?;
-        let mut watcher = cacheable(&self.root).then(watch::Watches::open).flatten();
+        let mut watcher = (cacheable(&self.root) || self.mirror.is_some())
+            .then(watch::Watches::open)
+            .flatten();
         let mut result = ScanResult {
             entries: BTreeMap::new(),
             coverage: ObservationCoverage::Complete,
@@ -508,9 +518,14 @@ impl Scanner {
                 continue;
             }
             if actual.dev() != expected.dev()
-                || watcher
-                    .as_mut()
-                    .is_some_and(|watcher| watcher.add(&directory, &parent).is_none())
+                || watcher.as_mut().is_some_and(|watcher| {
+                    match &self.mirror {
+                        // Notifications for a portal tree come from its native directory.
+                        Some(mirror) => mirror_directory(mirror, &parent)
+                            .is_none_or(|native| watcher.add(&native, &parent).is_none()),
+                        None => watcher.add(&directory, &parent).is_none(),
+                    }
+                })
             {
                 *watcher = None;
             }
@@ -815,6 +830,75 @@ fn hash(
         return Err(ScanError::Unavailable);
     }
     Ok(verified)
+}
+
+const HOST_PATH: &[u8] = b"user.document-portal.host-path\0";
+
+/// The native directory behind a document-portal root, opened only when it is reachable
+/// from the sandbox, lies on a local filesystem that delivers inotify events, and holds
+/// the same private root marker as the admitted root. The host path comes from the
+/// portal itself; the marker's random token proves it is still the admitted directory.
+fn native_mirror(root: &File, sync_root_id: &SyncRootId) -> Option<File> {
+    if !document_portal(root) {
+        return None;
+    }
+    let mut value = vec![0u8; 4096];
+    let length = unsafe {
+        libc::fgetxattr(
+            root.as_raw_fd(),
+            HOST_PATH.as_ptr().cast(),
+            value.as_mut_ptr().cast(),
+            value.len(),
+        )
+    };
+    let length = usize::try_from(length).ok()?;
+    value.truncate(length);
+    while value.last() == Some(&0) {
+        value.pop();
+    }
+    if value.is_empty() || value.contains(&0) {
+        return None;
+    }
+    verified_mirror(
+        root,
+        &PathBuf::from(std::ffi::OsString::from_vec(value)),
+        sync_root_id,
+    )
+}
+
+/// Opens `host` as the native mirror of `root` when it is a local filesystem directory
+/// that holds the same root marker.
+fn verified_mirror(root: &File, host: &StdPath, sync_root_id: &SyncRootId) -> Option<File> {
+    // Resolves symlinked prefixes such as /home -> /var/home before the no-follow walk.
+    let mirror = self::root(&std::fs::canonicalize(host).ok()?).ok()?;
+    if !cacheable(&mirror) || document_portal(&mirror) {
+        return None;
+    }
+    let marker = |directory: &File| -> Option<Vec<u8>> {
+        let metadata = open_directory(&descriptor(directory).join(".drivesync")).ok()?;
+        let mut file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open(descriptor(&metadata).join(format!("root-{}.json", sync_root_id.0)))
+            .ok()?;
+        let mut bytes = Vec::new();
+        (&mut file).take(4097).read_to_end(&mut bytes).ok()?;
+        (!bytes.is_empty() && bytes.len() <= 4096).then_some(bytes)
+    };
+    let expected = marker(root)?;
+    (marker(&mirror)? == expected).then_some(mirror)
+}
+
+/// Opens a directory below the native mirror without following symlinks.
+fn mirror_directory(mirror: &File, path: &StdPath) -> Option<File> {
+    let mut current = mirror.try_clone().ok()?;
+    for part in path.components() {
+        let Component::Normal(name) = part else {
+            return None;
+        };
+        current = open_directory(&descriptor(&current).join(name)).ok()?;
+    }
+    Some(current)
 }
 
 /// Whether a digest may be reused while the file's stamp is unchanged. Besides local

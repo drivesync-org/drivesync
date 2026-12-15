@@ -502,3 +502,61 @@ fn unknown_provider_cannot_collect_google_digests() {
         Err(ScanError::Unavailable)
     ));
 }
+
+fn marked(directory: &std::path::Path, token: &[u8]) {
+    std::fs::create_dir_all(directory.join(".drivesync")).unwrap();
+    std::fs::write(directory.join(".drivesync/root-mirrored.json"), token).unwrap();
+}
+
+#[test]
+fn a_native_mirror_must_hold_the_same_root_marker() {
+    let admitted = Sandbox::new();
+    let other = Sandbox::new();
+    let root = super::root(&admitted.0).unwrap();
+    let scope = SyncRootId("mirrored".into());
+    marked(&admitted.0, b"token");
+    // The admitted directory itself, also through a symlinked prefix.
+    assert!(super::verified_mirror(&root, &admitted.0, &scope).is_some());
+    let link = other.0.join("link");
+    std::os::unix::fs::symlink(&admitted.0, &link).unwrap();
+    assert!(super::verified_mirror(&root, &link, &scope).is_some());
+    // Another directory, with no marker or a different one, is never a mirror.
+    let copy = other.0.join("copy");
+    std::fs::create_dir(&copy).unwrap();
+    assert!(super::verified_mirror(&root, &copy, &scope).is_none());
+    marked(&copy, b"other");
+    assert!(super::verified_mirror(&root, &copy, &scope).is_none());
+    assert!(super::verified_mirror(&root, &admitted.0, &SyncRootId("x".into())).is_none());
+}
+
+#[test]
+fn notifications_from_a_native_mirror_drive_incremental_reads() {
+    let sandbox = Sandbox::new();
+    marked(&sandbox.0, b"token");
+    std::fs::create_dir(sandbox.0.join("folder")).unwrap();
+    std::fs::write(sandbox.0.join("folder/a"), b"before").unwrap();
+    let cancel = CancellationToken::new();
+    let mut scanner = Scanner::open(
+        sandbox.0.clone(),
+        SyncRootId("mirrored".into()),
+        &crate::ProviderId("google".into()),
+    )
+    .unwrap();
+    scanner.mirror =
+        super::verified_mirror(&scanner.root, &sandbox.0, &SyncRootId("mirrored".into()));
+    assert!(scanner.mirror.is_some());
+    let initial = scanner.poll(None, &cancel).unwrap();
+    assert!(scanner.event_fd().is_some());
+    let started = || scanner.watcher.borrow().as_ref().unwrap().started;
+    let watch = started();
+    std::fs::write(sandbox.0.join("folder/a"), b"after").unwrap();
+    let updated = scanner.poll(Some(&initial.entries), &cancel).unwrap();
+    assert_eq!(started(), watch);
+    assert_eq!(
+        updated.entries[StdPath::new("folder/a")].checksum,
+        Evidence::Known(Checksum {
+            algorithm: "sha256".into(),
+            value: format!("{:x}", Sha256::digest(b"after")),
+        })
+    );
+}
