@@ -8,6 +8,12 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+/// See [`Context::remote_round_inputs`].
+pub(crate) struct RemoteRoundInputs {
+    pub(crate) known_remote_ids: Vec<RemoteId>,
+    pub(crate) content_required: Option<BTreeSet<RemoteId>>,
+}
+
 #[derive(Default)]
 pub(super) struct Captures {
     pub(super) local: Option<ScopeCapture>,
@@ -36,6 +42,11 @@ impl Context {
                 )
             })
             .map_err(|_| ContextError::InventoryUnavailable)?;
+        #[cfg(test)]
+        self.scope_work
+            .record(crate::performance::profile::Work::InventoryEnumeration(
+                snapshots.len(),
+            ));
         let mut filtering = trace.batch(Work::InventoryRecords, snapshots.len());
         snapshots.retain(|snapshot| {
             let keep = !snapshot
@@ -62,20 +73,27 @@ impl Context {
         Ok(snapshots)
     }
 
-    pub(in crate::detectors) fn known_remote_ids(
+    /// Inputs of one remote observation round, read from a single scope enumeration:
+    /// persisted remote IDs (probe candidates, not evidence of current presence) and,
+    /// in on-demand mode, the items whose content must be observed.
+    pub(in crate::detectors) fn remote_round_inputs(
         &self,
         activity: &ActivityGuard,
-    ) -> Result<Vec<RemoteId>, ContextError> {
+    ) -> Result<RemoteRoundInputs, ContextError> {
         let trace = Trace::new(activity);
         let snapshots = self.snapshots_with(trace)?;
+        let content_required = self.content_required_from(&snapshots);
         let mut selecting = trace.batch(Work::InventoryRecords, snapshots.len());
-        let ids = snapshots
+        let known_remote_ids = snapshots
             .into_iter()
             .inspect(|_| selecting.advance())
             .filter_map(|snapshot| snapshot.identity.remote_id)
             .collect();
         selecting.finish();
-        Ok(ids)
+        Ok(RemoteRoundInputs {
+            known_remote_ids,
+            content_required,
+        })
     }
 
     #[cfg(test)]
@@ -211,6 +229,8 @@ impl Context {
         *trace
             .wait(Resource::Context, || self.cache.lock())
             .map_err(|_| ContextError::InvalidCapture)? = cache::Cache::default();
+        // The retained view describes the previous evidence; never leave it behind a failure.
+        captures.consolidated = None;
         let files = self.assemble(&captures, &snapshots, trace)?;
         captures.consolidated = (captures.local.is_some() && captures.remote.is_some())
             .then(|| (snapshots, files.clone()));
@@ -218,23 +238,103 @@ impl Context {
     }
 
     /// Read-only projection input. No collection, audit, dispatch or baseline write occurs.
+    /// The view retained by the last round is reused while the Inventory still matches it;
+    /// only changed inputs cause a new assembly, which is then retained for later readers.
     pub(crate) fn current_files(&self) -> Result<(u64, bool, Vec<File>), ContextError> {
         let _round = self
             .rounds
             .lock()
             .map_err(|_| ContextError::InvalidCapture)?;
         let before = self.snapshots_with(Trace::default())?;
-        let captures = self
+        let mut captures = self
             .captures
             .lock()
             .map_err(|_| ContextError::InvalidCapture)?;
-        let files = self.assemble(&captures, &before, Trace::default())?;
+        let files = match &captures.consolidated {
+            Some((snapshots, files)) if *snapshots == before => {
+                captures.republish(files.clone(), Trace::default())
+            }
+            _ => {
+                let files = self.assemble(&captures, &before, Trace::default())?;
+                if captures.local.is_some() && captures.remote.is_some() {
+                    captures.consolidated = Some((before.clone(), files.clone()));
+                }
+                files
+            }
+        };
         let stable = before == self.snapshots_with(Trace::default())?;
         Ok((
             self.horizon.load(std::sync::atomic::Ordering::SeqCst),
             stable,
             files,
         ))
+    }
+
+    /// Current evidence for one item, selected by logical identity or current local path.
+    ///
+    /// Capture-derived facts come from the view retained by the last round, which is
+    /// assembled only when no round has retained one yet. Persisted facts (baseline,
+    /// pending operations, conflict, revision) are read again for this item alone, so
+    /// waiting on one demand costs one indexed Inventory lookup rather than a scope
+    /// enumeration and assembly. The result is consistent as read: Inventory writes are
+    /// per item and atomic. `None` means the item is not part of the current view.
+    pub(crate) fn current_item(
+        &self,
+        selector: &ItemSelector,
+    ) -> Result<Option<File>, ContextError> {
+        let _round = self
+            .rounds
+            .lock()
+            .map_err(|_| ContextError::InvalidCapture)?;
+        let mut captures = self
+            .captures
+            .lock()
+            .map_err(|_| ContextError::InvalidCapture)?;
+        let selected = |file: &&File| match selector {
+            ItemSelector::Item(id) => file.identity.item_id.as_ref() == Some(id),
+            ItemSelector::Path(path) => file.local.path.as_ref() == Some(path),
+        };
+        let mut file = match &captures.consolidated {
+            Some((_, files)) => files.iter().find(selected).cloned(),
+            None => {
+                let snapshots = self.snapshots_with(Trace::default())?;
+                let files = self.assemble(&captures, &snapshots, Trace::default())?;
+                let file = files.iter().find(selected).cloned();
+                if captures.local.is_some() && captures.remote.is_some() {
+                    captures.consolidated = Some((snapshots, files));
+                }
+                file
+            }
+        };
+        drop(captures);
+        let Some(current) = file.as_mut() else {
+            return Ok(None);
+        };
+        let Some(item_id) = current.identity.item_id.clone() else {
+            return Ok(file);
+        };
+        let lookup = self
+            .inventory
+            .lookup(crate::inventory::models::InventoryLookup {
+                account_id: self.config.account_id.clone(),
+                sync_root_id: self.config.sync_root_id.clone(),
+                item_id: Some(item_id.clone()),
+                remote_id: None,
+                local_identity: Evidence::NotCollected,
+                local_path: None,
+            });
+        match (lookup.status, lookup.snapshot) {
+            (InventoryLookupStatus::Found, Some(snapshot)) => {
+                current.baseline = snapshot.baseline;
+                current.pending_operations = snapshot.pending_operations;
+                current.prior_conflict = snapshot.prior_conflict;
+                current.inventory_revision = Some(snapshot.revision);
+                current.environment.materialize = self.materialization_requested(current);
+                Ok(file)
+            }
+            (InventoryLookupStatus::NotFound, _) => Ok(None),
+            _ => Err(ContextError::InventoryUnavailable),
+        }
     }
 
     fn assemble(
@@ -376,6 +476,11 @@ impl Context {
                 file.identity.item_id.is_none(),
             )
         });
+        #[cfg(test)]
+        self.scope_work
+            .record(crate::performance::profile::Work::ContextAssembly(
+                files.len(),
+            ));
         Ok(files)
     }
 
@@ -398,10 +503,9 @@ impl Context {
         Ok(())
     }
 
-    fn enrich_view(&self, file: &mut File, view: &View<'_>) {
-        file.environment.on_demand = self.on_demand();
-        file.environment.materialize = file
-            .identity
+    /// The only derived fact that depends on the requested-materialization set.
+    pub(super) fn materialization_requested(&self, file: &File) -> bool {
+        file.identity
             .item_id
             .as_ref()
             .is_some_and(|id| self.materializations.lock().unwrap().contains(id))
@@ -410,7 +514,12 @@ impl Context {
                 .iter()
                 .rev()
                 .find(|op| op.action == crate::models::OperationAction::Materialize)
-                .is_some_and(|op| op.state != crate::inventory::models::OperationState::Confirmed);
+                .is_some_and(|op| op.state != crate::inventory::models::OperationState::Confirmed)
+    }
+
+    fn enrich_view(&self, file: &mut File, view: &View<'_>) {
+        file.environment.on_demand = self.on_demand();
+        file.environment.materialize = self.materialization_requested(file);
         let captures = view.captures;
         let local = &view.local;
         let remote = &view.remote;

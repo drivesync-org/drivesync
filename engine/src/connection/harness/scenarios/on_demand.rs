@@ -451,3 +451,52 @@ async fn on_demand_names_with_line_breaks_are_repaired_on_the_provider_suite_reg
     assert_eq!(h.blocker("a"), None);
     h.finish().await;
 }
+
+/// Opening one small TXT while its download is in flight must not rebuild the
+/// account's view or enumerate its Inventory: the wait reads that item alone, so its
+/// cost does not grow with the number of other items the account holds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn on_demand_wait_reads_only_the_requested_item_suite_regular() {
+    let seed = (0..48).fold(
+        Seed::new().remote_file("notes.txt", b"hello"),
+        |seed, index| seed.remote_file(&format!("tree/{}/file-{index}.bin", index % 4), b"other"),
+    );
+    let h = Scenario::new("on-demand-item-wait")
+        .account("a", seed)
+        .launch(Mode::OnDemand)
+        .await;
+    h.converge("a").await;
+    let target = h.remote_id("a", "notes.txt");
+    let download = Gate::new();
+    h.inject_for(
+        "a",
+        Endpoint::Download,
+        &target,
+        Fault::Hold(download.clone()),
+        Some(1),
+    );
+    let scope_work = || async {
+        let sessions = h.engine.inner.synchronizations.lock().await;
+        sessions[&h.acct("a").account.id].detectors.scope_work()
+    };
+    let engine = h.engine.clone();
+    let descriptor = h.local("a").path("notes.txt.dsync");
+    let request = tokio::spawn(async move { engine.materialize_path(descriptor).await });
+    h.wait_gate(&download).await;
+    // While the transfer is held nothing else changes, so the waiting demand is the
+    // only reader. Before item reads it rebuilt the whole view every 200 ms.
+    let before = scope_work().await;
+    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    assert_eq!(
+        scope_work().await,
+        before,
+        "(assemblies, enumerations) while waiting"
+    );
+    assert!(!request.is_finished());
+    download.release();
+    let target = request.await.unwrap().unwrap();
+    assert_eq!(target, h.local("a").path("notes.txt"));
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("notes.txt"), b"hello");
+    h.finish().await;
+}

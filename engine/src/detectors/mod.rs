@@ -8,7 +8,7 @@ use activity::{ActivityChannel, ActivityGuard, Details, Origin, Phase, Scope, St
 #[cfg(test)]
 pub(crate) use context::{AssociationCandidate, Context as TestContext, Environment, Observations};
 use context::{Context, ContextError};
-pub(crate) use context::{ContextConfig, File, PathRoot};
+pub(crate) use context::{ContextConfig, File, ItemSelector, PathRoot};
 #[cfg(test)]
 pub(crate) use observation::{
     models::{CaptureEntries, ScopeCapture},
@@ -36,6 +36,20 @@ impl Detectors {
     }
     pub(crate) fn current_files(&self) -> Result<(u64, bool, Vec<File>), ContextError> {
         self.context.current_files()
+    }
+
+    /// Scope-wide Context work so far: (assemblies, Inventory enumerations).
+    #[cfg(test)]
+    pub(crate) fn scope_work(&self) -> (u64, u64) {
+        self.context.scope_work.counts()
+    }
+
+    /// One item of the current view; see `Context::current_item`.
+    pub(crate) fn current_item(
+        &self,
+        selector: &ItemSelector,
+    ) -> Result<Option<File>, ContextError> {
+        self.context.current_item(selector)
     }
 
     pub(crate) fn horizon(&self) -> Arc<std::sync::atomic::AtomicU64> {
@@ -104,13 +118,13 @@ impl Detectors {
         });
         result
     }
-    /// Persisted remote IDs are probe candidates, not evidence of current presence.
-    pub(crate) fn known_remote_ids(
+    /// Persisted remote IDs and required content for one remote round, from one enumeration.
+    pub(crate) fn remote_round_inputs(
         &self,
         activity: ActivityGuard,
-    ) -> Result<Vec<crate::models::RemoteId>, ContextError> {
+    ) -> Result<context::RemoteRoundInputs, ContextError> {
         activity.set_state(State::Running);
-        let result = self.context.known_remote_ids(&activity);
+        let result = self.context.remote_round_inputs(&activity);
         activity.finish(if result.is_ok() {
             State::Complete
         } else {
@@ -176,11 +190,5 @@ impl Detectors {
     /// Stores the remote observer's resume point for this scope.
     pub(crate) fn store_remote_checkpoint(&self, payload: &str) -> Result<(), ContextError> {
         self.context.store_remote_checkpoint(payload)
-    }
-
-    pub(crate) fn content_required(
-        &self,
-    ) -> Result<Option<std::collections::BTreeSet<crate::models::RemoteId>>, ContextError> {
-        self.context.content_required()
     }
 }

@@ -63,12 +63,15 @@ impl Measurement {
                 "stage":stage,"files":files,"workers":workers,"accounts":h.labels().len(),"initial_remote":remote,
                 "seconds":elapsed,"user_cpu_seconds":(user-self.user_us) as f64 / 1_000_000.0,
                 "system_cpu_seconds":(system-self.system_us) as f64 / 1_000_000.0,
-                "process_peak_rss_kib":rss,"rust_allocation_requests":counts[0],
-                "rust_requested_bytes":counts[1],"inventory_sql_statements_after_open":counts[2],
-                "inventory_select_queries_after_open":counts[3],
+                "process_peak_rss_kib":rss,"rust_allocation_requests":counts.allocations,
+                "rust_requested_bytes":counts.requested_bytes,"inventory_sql_statements_after_open":counts.statements,
+                "inventory_select_queries_after_open":counts.queries,
                 "published_inventory_lookups":if session == self.inventory_session { total_lookups.saturating_sub(self.lookups) } else { total_lookups },
                 "inventory_session_replaced":session != self.inventory_session,
                 "provider_requests":h.sim.log().len()-self.requests,
+                "peak_rust_heap_growth_bytes":counts.peak_heap_growth_bytes,
+                "context_assemblies":counts.context_assemblies,"context_files_built":counts.context_files,
+                "inventory_enumerations":counts.inventory_enumerations,"inventory_rows_read":counts.inventory_rows,
                 "initial_files_per_second":(stage=="initial").then_some((files * h.labels().len()) as f64 / elapsed)
             })
         );
@@ -222,5 +225,39 @@ async fn reconciliation_cost() {
             );
         }
     }
+    h.finish().await;
+}
+
+/// Opening one small TXT placeholder in an already synchronized on-demand account.
+/// Run alone in a fresh process per size, with --ignored --nocapture --test-threads=1;
+/// DRIVESYNC_BENCH_FILES selects how many other items the account already holds.
+/// The requested file is identical for every size, so any growth is scope-wide work.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "manual isolated Engine cost comparison, not a behavioral scenario"]
+async fn txt_materialization_cost() {
+    let files = std::env::var("DRIVESYNC_BENCH_FILES")
+        .ok()
+        .map_or(16, |v| v.parse::<usize>().unwrap());
+    let payload = vec![b'x'; 1024];
+    let seed = (0..files).fold(Seed::new().remote_file("notes.txt", b"hello"), |seed, i| {
+        seed.remote_file(&format!("tree/{}/file-{i}.bin", i % 64), &payload)
+    });
+    let h = Scenario::new("txt-materialization-cost")
+        .account("a", seed)
+        .launch(Mode::OnDemand)
+        .await;
+    h.converge("a").await;
+    let measurement = Measurement::begin(&h).await;
+    let target = h
+        .engine
+        .materialize_path(h.local("a").path("notes.txt.dsync"))
+        .await
+        .unwrap();
+    assert_eq!(target, h.local("a").path("notes.txt"));
+    measurement.emit(&h, "txt_open", files, 4, true).await;
+    let measurement = Measurement::begin(&h).await;
+    h.converge("a").await;
+    measurement.emit(&h, "txt_settle", files, 4, true).await;
+    assert_eq!(h.local("a").read("notes.txt"), b"hello");
     h.finish().await;
 }

@@ -21,10 +21,13 @@ use crate::{
 use activity::{Resource, Trace, Work};
 use std::path::Component;
 
+pub(crate) use capture::RemoteRoundInputs;
 #[allow(unused_imports)]
 // Environment is part of the File contract constructed by Context callers.
 pub(crate) use models::Environment;
-pub(crate) use models::{AssociationCandidate, ContextConfig, File, Observations, PathRoot};
+pub(crate) use models::{
+    AssociationCandidate, ContextConfig, File, ItemSelector, Observations, PathRoot,
+};
 
 /// Builds Analyzer input from one observation and its account-scoped persisted snapshot.
 pub(crate) struct Context {
@@ -36,6 +39,35 @@ pub(crate) struct Context {
     captures: std::sync::Mutex<capture::Captures>,
     rounds: std::sync::Mutex<()>,
     pub(super) horizon: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    #[cfg(test)]
+    pub(crate) scope_work: ScopeWork,
+}
+
+/// Test-only count of the scope-wide reads made by one Context.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct ScopeWork {
+    pub(crate) assemblies: std::sync::atomic::AtomicU64,
+    pub(crate) enumerations: std::sync::atomic::AtomicU64,
+}
+#[cfg(test)]
+impl ScopeWork {
+    fn record(&self, work: crate::performance::profile::Work) {
+        use crate::performance::profile::Work;
+        crate::performance::profile::work(work);
+        match work {
+            Work::ContextAssembly(_) => &self.assemblies,
+            Work::InventoryEnumeration(_) => &self.enumerations,
+        }
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    /// Assemblies and enumerations so far.
+    pub(crate) fn counts(&self) -> (u64, u64) {
+        (
+            self.assemblies.load(std::sync::atomic::Ordering::SeqCst),
+            self.enumerations.load(std::sync::atomic::Ordering::SeqCst),
+        )
+    }
 }
 
 impl Context {
@@ -70,6 +102,8 @@ impl Context {
             captures: std::sync::Mutex::new(capture::Captures::default()),
             rounds: std::sync::Mutex::new(()),
             horizon: Default::default(),
+            #[cfg(test)]
+            scope_work: Default::default(),
         })
     }
 
@@ -460,10 +494,19 @@ impl Context {
         self.horizon
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
+    /// A request changes only the requested item's `environment.materialize`, so the
+    /// retained view is updated for that item instead of being discarded for the scope.
     pub(super) fn request_materialization(&self, item: crate::models::ItemId) {
         let _round = self.rounds.lock().unwrap();
-        self.materializations.lock().unwrap().insert(item);
-        self.captures.lock().unwrap().consolidated = None;
+        self.materializations.lock().unwrap().insert(item.clone());
+        if let Some((_, files)) = self.captures.lock().unwrap().consolidated.as_mut() {
+            for file in files
+                .iter_mut()
+                .filter(|file| file.identity.item_id.as_ref() == Some(&item))
+            {
+                file.environment.materialize = true;
+            }
+        }
         self.horizon
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
@@ -489,18 +532,37 @@ impl Context {
             .map_err(|_| ContextError::InventoryUnavailable)
     }
 
-    pub(super) fn content_required(
+    fn content_required_from(
         &self,
-    ) -> Result<Option<std::collections::BTreeSet<crate::models::RemoteId>>, ContextError> {
+        snapshots: &[crate::inventory::models::InventorySnapshot],
+    ) -> Option<std::collections::BTreeSet<crate::models::RemoteId>> {
+        use crate::inventory::models::{OperationState, ProjectionKind};
         if !self.on_demand() {
-            return Ok(None);
+            return None;
         }
         let requested = self.materializations.lock().unwrap().clone();
-        let snapshots = self.snapshots_with(Trace::default())?;
-        Ok(Some(snapshots.into_iter().filter(|s| {
-            s.identity.item_id.as_ref().is_some_and(|id| requested.contains(id))
-                || s.baseline.projection == Some(crate::inventory::models::ProjectionKind::Native)
-                || s.pending_operations.iter().any(|op| op.action == crate::models::OperationAction::Materialize && matches!(op.state, crate::inventory::models::OperationState::Pending | crate::inventory::models::OperationState::Running | crate::inventory::models::OperationState::AppliedUnconfirmed | crate::inventory::models::OperationState::Failed))
-        }).filter_map(|s| s.identity.remote_id).collect()))
+        Some(
+            snapshots
+                .iter()
+                .filter(|s| {
+                    s.identity
+                        .item_id
+                        .as_ref()
+                        .is_some_and(|id| requested.contains(id))
+                        || s.baseline.projection == Some(ProjectionKind::Native)
+                        || s.pending_operations.iter().any(|op| {
+                            op.action == crate::models::OperationAction::Materialize
+                                && matches!(
+                                    op.state,
+                                    OperationState::Pending
+                                        | OperationState::Running
+                                        | OperationState::AppliedUnconfirmed
+                                        | OperationState::Failed
+                                )
+                        })
+                })
+                .filter_map(|s| s.identity.remote_id.clone())
+                .collect(),
+        )
     }
 }
