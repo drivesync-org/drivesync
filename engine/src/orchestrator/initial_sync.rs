@@ -25,6 +25,11 @@ pub(super) struct InitialSync {
     paths: BTreeMap<RemoteId, crate::models::Path>,
     pub(super) persistence_failed: bool,
     settled: BTreeSet<RemoteId>,
+    /// Identities whose latest analysis needed no further work. Unlike `settled`, a
+    /// redelivery from an older capture does not discard them: every confirmed operation
+    /// starts a new epoch, so during a first pass almost every assessment is stale and
+    /// counting only `settled` made the reported progress fall back to zero.
+    checked: BTreeSet<RemoteId>,
     sealed: bool,
     pub(super) deferred: BTreeSet<SynchronizationItem>,
 }
@@ -38,6 +43,7 @@ impl Default for InitialSync {
             paths: BTreeMap::new(),
             persistence_failed: false,
             settled: BTreeSet::new(),
+            checked: BTreeSet::new(),
             sealed: false,
             deferred: BTreeSet::new(),
         }
@@ -108,12 +114,6 @@ impl InitialSync {
         let Some(id) = file.identity.remote_id.as_ref().or(file.remote.id.as_ref()) else {
             return;
         };
-        if !matches!((file.observations.local_epoch, file.observations.remote_epoch),
-            (Some(local), Some(remote)) if local >= epoch && remote >= epoch)
-        {
-            self.settled.remove(id);
-            return;
-        }
         let terminal = matches!(
             outcome.decision,
             DecisionStatus::NoOp
@@ -152,7 +152,16 @@ impl InitialSync {
                         SynchronizationIssueKind::Deferred | SynchronizationIssueKind::TrashRefused
                     )
             });
-        if terminal || blocked {
+        let done = terminal || blocked;
+        if done {
+            self.checked.insert(id.clone());
+        } else if outcome.decision != DecisionStatus::Defer {
+            // New work was planned for it; a plain deferral carries no new verdict.
+            self.checked.remove(id);
+        }
+        let current = matches!((file.observations.local_epoch, file.observations.remote_epoch),
+            (Some(local), Some(remote)) if local >= epoch && remote >= epoch);
+        if done && current {
             self.settled.insert(id.clone());
         } else {
             self.settled.remove(id);
@@ -163,11 +172,12 @@ impl InitialSync {
             self.sealed = true;
         }
     }
-    /// Remote identities assessed in the first pass, out of those found so far.
-    /// The total is final only once the remote listing is complete.
+    /// Remote identities found so far whose latest analysis left nothing to do. The total
+    /// is final only once the remote listing is complete. Completion still requires every
+    /// identity to be settled with current evidence.
     pub(super) fn progress(&self) -> Option<crate::sync_view::InitialProgress> {
         (self.phase == Phase::Remote).then(|| crate::sync_view::InitialProgress {
-            assessed: self.cohort.intersection(&self.settled).count() as u64,
+            assessed: self.cohort.intersection(&self.checked).count() as u64,
             total: self.cohort.len() as u64,
             listing_complete: self.sealed,
         })
@@ -202,7 +212,7 @@ mod progress_tests {
         sync.phase = Phase::Remote;
         sync.cohort = ["a", "b", "c"].map(|id| RemoteId(id.into())).into();
         // An identity outside the cohort never counts as progress.
-        sync.settled = ["a", "z"].map(|id| RemoteId(id.into())).into();
+        sync.checked = ["a", "z"].map(|id| RemoteId(id.into())).into();
         let progress = sync.progress().unwrap();
         assert_eq!((progress.assessed, progress.total), (1, 3));
         assert!(!progress.listing_complete);
@@ -210,5 +220,55 @@ mod progress_tests {
         assert!(sync.progress().unwrap().listing_complete);
         sync.phase = Phase::Normal;
         assert_eq!(sync.progress(), None);
+    }
+
+    fn assess(sync: &mut InitialSync, decision: DecisionStatus, evidence: u64, epoch: u64) {
+        let mut file = crate::orchestrator::analyzer::tests::fixture();
+        file.observations.local_epoch = Some(evidence);
+        file.observations.remote_epoch = Some(evidence);
+        let outcome = ProcessingOutcome {
+            decision,
+            results: Vec::new(),
+        };
+        sync.assessed(&file, &outcome, epoch, &BTreeMap::new());
+    }
+
+    /// Each confirmed operation starts a new epoch, so most redeliveries during a first pass
+    /// carry older evidence. They must neither erase reported progress nor complete the pass.
+    #[test]
+    fn stale_redeliveries_keep_progress_but_not_completion() {
+        let file = crate::orchestrator::analyzer::tests::fixture();
+        let id = file
+            .identity
+            .remote_id
+            .clone()
+            .or(file.remote.id.clone())
+            .unwrap();
+        let mut sync = InitialSync {
+            phase: Phase::Remote,
+            cohort: [id].into(),
+            sealed: true,
+            ..InitialSync::default()
+        };
+        let assessed = |sync: &InitialSync| sync.progress().unwrap().assessed;
+
+        assess(&mut sync, DecisionStatus::NoOp, 1, 1);
+        assert_eq!(assessed(&sync), 1);
+        assert!(sync.ready());
+
+        // Another item's operation moved the epoch; the redelivery predates it.
+        assess(&mut sync, DecisionStatus::Defer, 1, 2);
+        assert_eq!(assessed(&sync), 1);
+        assert!(!sync.ready());
+        assess(&mut sync, DecisionStatus::NoOp, 1, 2);
+        assert_eq!(assessed(&sync), 1);
+        assert!(!sync.ready());
+
+        // Current evidence completes it again; newly planned work is reported as remaining.
+        assess(&mut sync, DecisionStatus::NoOp, 2, 2);
+        assert!(sync.ready());
+        assess(&mut sync, DecisionStatus::Ready, 2, 2);
+        assert_eq!(assessed(&sync), 0);
+        assert!(!sync.ready());
     }
 }
