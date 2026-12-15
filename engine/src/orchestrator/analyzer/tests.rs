@@ -1215,10 +1215,10 @@ fn remote_name_collision_renames_the_stable_nonassociated_identity() {
         RemoteId("remote-a".into()),
         RemoteId("remote-b".into()),
     ]);
-    file.environment.destination_remote_names = Evidence::Known(vec!["file.txt".into()]);
+    file.environment.destination_remote_names = Evidence::Known(vec!["file.txt".into()].into());
     file.environment.destination_remote_associations =
-        Evidence::Known(vec![RemoteId("remote-b".into())]);
-    file.environment.destination_local_names = Evidence::Known(vec!["file.txt".into()]);
+        Evidence::Known(vec![RemoteId("remote-b".into())].into());
+    file.environment.destination_local_names = Evidence::Known(vec!["file.txt".into()].into());
 
     let result = name_collisions::analyze(&file, validate(&file), compare(&file)).unwrap();
 
@@ -1241,10 +1241,10 @@ fn existing_inventory_association_keeps_the_original_name() {
         RemoteId("remote-a".into()),
         RemoteId("remote-b".into()),
     ]);
-    file.environment.destination_remote_names = Evidence::Known(vec!["file.txt".into()]);
+    file.environment.destination_remote_names = Evidence::Known(vec!["file.txt".into()].into());
     file.environment.destination_remote_associations =
-        Evidence::Known(vec![RemoteId("remote-a".into())]);
-    file.environment.destination_local_names = Evidence::Known(vec!["file.txt".into()]);
+        Evidence::Known(vec![RemoteId("remote-a".into())].into());
+    file.environment.destination_local_names = Evidence::Known(vec!["file.txt".into()].into());
 
     assert!(name_collisions::analyze(&file, validate(&file), compare(&file)).is_none());
 }
@@ -1263,11 +1263,11 @@ fn collision_suffixes_are_unique_for_every_member_and_skip_reserved_names() {
             RemoteId("remote-c".into()),
         ]);
         file.environment.destination_remote_names =
-            Evidence::Known(vec!["file.txt".into(), "file (1).txt".into()]);
+            Evidence::Known(vec!["file.txt".into(), "file (1).txt".into()].into());
         file.environment.destination_remote_associations =
-            Evidence::Known(vec![RemoteId("remote-a".into())]);
+            Evidence::Known(vec![RemoteId("remote-a".into())].into());
         file.environment.destination_local_names =
-            Evidence::Known(vec!["file.txt".into(), "file (2).txt".into()]);
+            Evidence::Known(vec!["file.txt".into(), "file (2).txt".into()].into());
 
         let result = name_collisions::analyze(&file, validate(&file), compare(&file)).unwrap();
         assert_eq!(result.status, DecisionStatus::Ready, "{}", result.reason);
@@ -1289,10 +1289,10 @@ fn new_remote_duplicate_registers_its_identity_before_the_rename() {
         RemoteId("remote-a".into()),
         RemoteId("remote-z".into()),
     ]);
-    file.environment.destination_remote_names = Evidence::Known(vec!["file.txt".into()]);
+    file.environment.destination_remote_names = Evidence::Known(vec!["file.txt".into()].into());
     file.environment.destination_remote_associations =
-        Evidence::Known(vec![RemoteId("remote-a".into())]);
-    file.environment.destination_local_names = Evidence::Known(Vec::new());
+        Evidence::Known(vec![RemoteId("remote-a".into())].into());
+    file.environment.destination_local_names = Evidence::Known(Vec::new().into());
 
     let result = analyze(&file);
 

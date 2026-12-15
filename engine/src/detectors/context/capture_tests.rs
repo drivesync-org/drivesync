@@ -1682,3 +1682,120 @@ fn a_held_local_capture_answers_for_identical_reads_of_its_epoch_only() {
         .unwrap();
     assert!(!context.holds_local_capture(0, &later));
 }
+
+#[test]
+#[ignore = "manual allocation measurement; run alone with --nocapture"]
+fn assembly_cost_by_scope_size() {
+    let sizes: Vec<usize> = std::env::var("DRIVESYNC_ASSEMBLY_SIZES")
+        .map(|v| v.split(',').map(|n| n.parse().unwrap()).collect())
+        .unwrap_or_else(|_| vec![100, 200, 400, 800]);
+    for size in sizes {
+        let (context, _directory) = context();
+        let root = context.config.remote_root_id.0.clone();
+        let mut locals = vec![local("folder", 1, true)];
+        let mut remotes = vec![remote("folder", "folder", &root, true)];
+        seed(&context, locals[0].clone(), remotes[0].clone());
+        for index in 0..size {
+            let name = format!("file-{index}.txt");
+            let l = local(&format!("folder/{name}"), 10 + index as u64, false);
+            let r = remote(&format!("r{index}"), &name, "folder", false);
+            seed(&context, l.clone(), r.clone());
+            locals.push(l);
+            remotes.push(r);
+        }
+        context
+            .build_capture(round(
+                &context,
+                1,
+                ObservationCoverage::Complete,
+                CaptureEntries::Local(locals),
+            ))
+            .unwrap();
+        context
+            .build_capture(round(
+                &context,
+                1,
+                ObservationCoverage::Complete,
+                CaptureEntries::Remote(remotes),
+            ))
+            .unwrap();
+        context.captures.lock().unwrap().consolidated = None;
+        crate::performance::profile::begin();
+        let (_, _, files) = context.current_files().unwrap();
+        let counts = crate::performance::profile::end();
+        eprintln!(
+            "assembly files={} requested_bytes={} per_file={} allocations={} peak_growth={}",
+            files.len(),
+            counts.requested_bytes,
+            counts.requested_bytes / files.len().max(1) as u64,
+            counts.allocations,
+            counts.peak_heap_growth_bytes
+        );
+    }
+}
+
+#[test]
+fn sibling_lists_are_shared_by_every_item_of_a_directory() {
+    let (context, _directory) = context();
+    let root = context.config.remote_root_id.0.clone();
+    let mut locals = vec![local("folder", 1, true)];
+    let mut remotes = vec![remote("folder", "folder", &root, true)];
+    seed(&context, locals[0].clone(), remotes[0].clone());
+    for index in 0..40 {
+        let name = format!("file-{index}.txt");
+        let l = local(&format!("folder/{name}"), 10 + index as u64, false);
+        let r = remote(&format!("r{index}"), &name, "folder", false);
+        seed(&context, l.clone(), r.clone());
+        locals.push(l);
+        remotes.push(r);
+    }
+    for (generation, entries) in [
+        (1, CaptureEntries::Local(locals)),
+        (1, CaptureEntries::Remote(remotes)),
+    ] {
+        context
+            .build_capture(round(
+                &context,
+                generation,
+                ObservationCoverage::Complete,
+                entries,
+            ))
+            .unwrap();
+    }
+    let (_, _, files) = context.current_files().unwrap();
+    let children: Vec<_> = files
+        .iter()
+        .filter(|file| {
+            file.local
+                .path
+                .as_ref()
+                .is_some_and(|path| path.starts_with("folder/"))
+        })
+        .collect();
+    assert!(children.len() >= 40);
+    // Per-item copies of a directory's lists would make a directory of N items cost N * N.
+    let distinct = |pick: fn(&File) -> Option<(*const (), usize)>| {
+        let lists: std::collections::BTreeSet<_> = children
+            .iter()
+            .filter_map(|file| pick(file))
+            .filter(|(_, len)| *len >= 40)
+            .map(|(pointer, len)| (pointer as usize, len))
+            .collect();
+        let holders = children
+            .iter()
+            .filter_map(|file| pick(file))
+            .filter(|(_, len)| *len >= 40)
+            .count();
+        (lists.len(), holders)
+    };
+    let (lists, holders) = distinct(|file| match &file.environment.destination_remote_names {
+        Evidence::Known(names) => Some((names.as_ptr().cast(), names.len())),
+        _ => None,
+    });
+    assert_eq!((lists, holders >= 40), (1, true));
+    let (lists, holders) = distinct(|file| match &file.environment.destination_local_names {
+        Evidence::Known(names) => Some((names.as_ptr().cast(), names.len())),
+        _ => None,
+    });
+    assert_eq!((lists, holders >= 40), (1, true));
+}

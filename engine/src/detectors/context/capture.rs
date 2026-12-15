@@ -7,6 +7,7 @@ use crate::{
     models::{FileKind, RemoteId},
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 /// See [`Context::remote_round_inputs`].
 pub(crate) struct RemoteRoundInputs {
@@ -1082,6 +1083,10 @@ fn identity_key(identity: &Evidence<crate::models::LocalIdentity>) -> Option<Ide
         _ => None,
     }
 }
+/// Raw names and Inventory-associated ids of one remote directory's children, shared by every
+/// child so that a directory of N items does not cost N times N.
+type Siblings = (Arc<[String]>, Arc<[RemoteId]>);
+
 /// Derived once per round. These indexes accelerate reads without introducing identity claims.
 struct View<'a> {
     names: BTreeMap<RemoteId, String>,
@@ -1089,8 +1094,8 @@ struct View<'a> {
     captures: &'a Captures,
     local: BTreeMap<Path, &'a LocalObservation>,
     remote: BTreeMap<RemoteId, &'a RemoteObservation>,
-    siblings: BTreeMap<RemoteId, (Vec<String>, Vec<RemoteId>)>,
-    local_names: BTreeMap<Path, Vec<String>>,
+    siblings: BTreeMap<RemoteId, Siblings>,
+    local_names: BTreeMap<Path, Arc<[String]>>,
     associated: BTreeMap<RemoteId, Path>,
     local_parents: BTreeMap<Path, Vec<RemoteId>>,
     matches: BTreeMap<(RemoteId, String), Vec<RemoteId>>,
@@ -1258,10 +1263,14 @@ impl<'a> View<'a> {
                     .push(name.to_owned());
             }
         }
-        for names in local_names.values_mut() {
-            names.sort();
-            names.dedup();
-        }
+        let local_names: BTreeMap<Path, Arc<[String]>> = local_names
+            .into_iter()
+            .map(|(parent, mut names)| {
+                names.sort();
+                names.dedup();
+                (parent, names.into())
+            })
+            .collect();
         let mut inventory_indexes = trace.batch(Work::Index, snapshots.len() * 2);
         let mut owners = BTreeMap::new();
         let mut persisted_identities = BTreeMap::new();
@@ -1431,12 +1440,16 @@ impl<'a> View<'a> {
             }
         }
         remote_indexes.finish();
-        for (names, associations) in siblings.values_mut() {
-            names.sort();
-            names.dedup();
-            associations.sort();
-            associations.dedup();
-        }
+        let siblings: BTreeMap<RemoteId, Siblings> = siblings
+            .into_iter()
+            .map(|(parent, (mut names, mut associations))| {
+                names.sort();
+                names.dedup();
+                associations.sort();
+                associations.dedup();
+                (parent, (names.into(), associations.into()))
+            })
+            .collect();
         Self {
             names,
             snapshots,
