@@ -79,6 +79,9 @@ struct State {
     feed_seen: BTreeSet<String>,
     feed_progress: FeedProgress,
     has_snapshot: bool,
+    /// Advances whenever a fact stored in a checkpoint may have changed, so an
+    /// unchanged view is not serialized again.
+    revision: u64,
 }
 impl Default for State {
     fn default() -> Self {
@@ -97,6 +100,7 @@ impl Default for State {
             feed_files: Some(BTreeMap::new()),
             feed_seen: BTreeSet::new(),
             feed_progress: FeedProgress::default(),
+            revision: 0,
         }
     }
 }
@@ -206,6 +210,10 @@ impl RemoteObserver for GoogleObserver {
             };
             serde_json::to_string(&checkpoint).ok()
         })
+    }
+
+    fn checkpoint_revision(&self) -> RemoteRevisionFuture<'_> {
+        Box::pin(async move { Some(self.state.lock().await.revision) })
     }
 
     fn restore(&self, payload: String) -> RemoteRestoreFuture<'_> {
@@ -366,6 +374,9 @@ impl GoogleObserver {
             (Some(old), Some(new)) => (None, new.difference(old).cloned().collect()),
             _ => (Some("content_policy"), Vec::new()),
         };
+        if !added.is_empty() || state.content_required != request.content_required {
+            state.revision += 1;
+        }
         state.content_pending.extend(added);
         let reset = reset.or(match request.mode {
             RemoteObserveMode::Initial => Some("initial"),
@@ -375,6 +386,7 @@ impl GoogleObserver {
         state.content_required = request.content_required.clone();
         if let Some(reason) = reset {
             crate::performance::event("google_full_capture_reason", reason);
+            state.revision += 1;
             state.content_pending.clear();
             state.capture = None;
             state.cursor = None;
@@ -425,6 +437,7 @@ impl GoogleObserver {
                             activity
                                 .verifying(Step::Recover(Recovery::InvalidContinuation), None)
                                 .finish(false);
+                            state.revision += 1;
                             state.cursor = None;
                             state.feed_token = None;
                             state.feed_seen.clear();
@@ -525,6 +538,9 @@ impl GoogleObserver {
                         state.capture = Some(capture?);
                     } else {
                         let files = files.unwrap_or_default();
+                        if !files.is_empty() || state.cursor.as_ref() != Some(&next) {
+                            state.revision += 1;
+                        }
                         let total = files.len();
                         let normalizing = activity.verifying(Step::Normalize, Some(total));
                         for (index, (id, mut file)) in files.into_iter().enumerate() {
@@ -558,6 +574,9 @@ impl GoogleObserver {
             }
             if state.capture.is_none() && state.feed_token.is_none() {
                 let pending = std::mem::take(&mut state.content_pending);
+                if !pending.is_empty() {
+                    state.revision += 1;
+                }
                 let mut remaining = pending.iter();
                 while let Some(id) = remaining.next() {
                     let Some(previous) = state.known.get(id).cloned() else {
@@ -691,6 +710,7 @@ impl GoogleObserver {
                 activity
                     .verifying(Step::Recover(Recovery::Coverage), None)
                     .finish(false);
+                state.revision += 1;
                 state.capture = None;
                 state.cursor = None;
                 return Err(RemoteObserverError::IncompleteCoverage);
@@ -752,6 +772,7 @@ impl GoogleObserver {
                     .verifying(Step::Recover(Recovery::Budget), None)
                     .finish(false);
                 state.item_limit = state.item_limit.saturating_mul(2).min(1_600_000);
+                state.revision += 1;
                 state.capture = None;
                 state.cursor = None;
                 return Err(RemoteObserverError::IncompleteCoverage);
@@ -860,6 +881,7 @@ impl GoogleObserver {
             value
         }));
         building.complete(total * 2);
+        state.revision += 1;
         state.known = next;
         state.has_snapshot = true;
         state.last_full = Some(Instant::now());

@@ -738,6 +738,12 @@ async fn remote(
         None => false,
     };
     let mut checkpointed = stored.filter(|_| resumed).as_deref().map(digest);
+    // The observer revision whose payload is stored; an unchanged revision is not rebuilt.
+    let mut checkpointed_revision = if resumed {
+        observer.checkpoint_revision().await
+    } else {
+        None
+    };
     initialization.finish(State::Complete);
     let mut mode = if resumed {
         RemoteObserveMode::Incremental
@@ -878,17 +884,26 @@ async fn remote(
                         break;
                     }
                     invalidated = false;
-                    if let Some(payload) = observer.checkpoint().await {
-                        let current = digest(&payload);
-                        if checkpointed != Some(current) {
-                            let scoped = detectors.clone();
-                            let saved = tokio::task::spawn_blocking(move || {
-                                scoped.store_remote_checkpoint(&payload)
-                            })
-                            .await
-                            .is_ok_and(|result| result.is_ok());
-                            if saved {
-                                checkpointed = Some(current);
+                    // Sampled before the payload: a change in between only makes the next
+                    // round build it again.
+                    let revision = observer.checkpoint_revision().await;
+                    if revision.is_none() || revision != checkpointed_revision {
+                        if let Some(payload) = observer.checkpoint().await {
+                            let current = digest(&payload);
+                            let mut stored = checkpointed == Some(current);
+                            if !stored {
+                                let scoped = detectors.clone();
+                                stored = tokio::task::spawn_blocking(move || {
+                                    scoped.store_remote_checkpoint(&payload)
+                                })
+                                .await
+                                .is_ok_and(|result| result.is_ok());
+                                if stored {
+                                    checkpointed = Some(current);
+                                }
+                            }
+                            if stored {
+                                checkpointed_revision = revision;
                             }
                         }
                     }
