@@ -12,6 +12,11 @@ use super::{
     Database,
 };
 
+/// Another item of the scope already holding the written remote id or local path.
+/// Each key is probed through its own index: a single `OR` of both keys made SQLite
+/// walk every row of the scope, so each write cost grew with the inventory size.
+pub(super) const COLLISION_QUERY: &str = "SELECT EXISTS(SELECT 1 FROM inventory_items WHERE account_id = ?1 AND sync_root_id = ?2 AND ?4 IS NOT NULL AND remote_id = ?4 AND item_id <> ?3) OR EXISTS(SELECT 1 FROM inventory_items WHERE account_id = ?1 AND sync_root_id = ?2 AND ?5 IS NOT NULL AND local_path = ?5 AND item_id <> ?3)";
+
 pub(super) fn write(db: &mut Database, request: InventoryWrite) -> InventoryWriteResult {
     let mut rolled_back = false;
     write_observed(db, request, None, &mut rolled_back, &mut None)
@@ -182,8 +187,16 @@ pub(super) fn write_observed(
     };
 
     let collision: rusqlite::Result<bool> = transaction.query_row(
-        "SELECT EXISTS(SELECT 1 FROM inventory_items WHERE account_id = ?1 AND sync_root_id = ?2 AND item_id <> ?3 AND ((?4 IS NOT NULL AND remote_id = ?4) OR (?5 IS NOT NULL AND local_path = ?5)))",
-        params![request.identity.account_id.0,request.identity.sync_root_id.0,request.item_id.0,indexes.remote_id,indexes.local_path], |row| row.get(0));
+        COLLISION_QUERY,
+        params![
+            request.identity.account_id.0,
+            request.identity.sync_root_id.0,
+            request.item_id.0,
+            indexes.remote_id,
+            indexes.local_path
+        ],
+        |row| row.get(0),
+    );
     if let Err(error) = &collision {
         record_sqlite_failure(sqlite_failure, error);
     }

@@ -608,3 +608,55 @@ fn initial_scope_completion_is_durable_and_bound_to_the_root_incarnation() {
     let mut other = database("account-b");
     assert!(!other.initial_scope(&root, &id, false).unwrap());
 }
+
+#[test]
+fn a_held_remote_id_rejects_another_item_through_its_index() {
+    let mut db = database("account-a");
+    insert_pending(&mut db, "item-a", "remote-a");
+    let result = db.write(write(
+        "item-b",
+        "remote-a",
+        "operation-b",
+        Some(0),
+        PersistedEffect::Pending(pending("item-b", "operation-b", OperationState::Pending, 1)),
+        1,
+    ));
+    assert_eq!(result.status, WriteStatus::RevisionConflict);
+    insert_pending(&mut db, "item-b", "remote-b");
+
+    // Every operation writes several times; a plan that walks the scope made the
+    // first synchronization of a large Drive quadratic in its item count.
+    let plan = db
+        .connection
+        .prepare(&format!(
+            "EXPLAIN QUERY PLAN {}",
+            super::write::COLLISION_QUERY
+        ))
+        .unwrap()
+        .query_map(
+            rusqlite::params![
+                "account-a",
+                "root-a",
+                "item-a",
+                "remote-a",
+                b"path".to_vec()
+            ],
+            |row| row.get::<_, String>(3),
+        )
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let searches = plan
+        .iter()
+        .filter(|step| step.starts_with("SEARCH"))
+        .collect::<Vec<_>>();
+    assert_eq!(searches.len(), 2, "{plan:?}");
+    assert!(
+        searches.iter().any(|step| step.contains("remote_id=?")),
+        "{plan:?}"
+    );
+    assert!(
+        searches.iter().any(|step| step.contains("local_path=?")),
+        "{plan:?}"
+    );
+}
