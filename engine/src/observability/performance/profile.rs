@@ -100,6 +100,11 @@ pub(crate) fn begin() {
     ENABLED.store(true, Ordering::SeqCst);
 }
 
+/// Rust heap bytes live now, including everything retained since the process started.
+pub(crate) fn live_bytes() -> u64 {
+    LIVE_BYTES.load(Ordering::SeqCst)
+}
+
 /// Interval counters; see [`Counts`].
 pub(crate) fn end() -> Counts {
     ENABLED.store(false, Ordering::SeqCst);

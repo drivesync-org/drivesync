@@ -54,6 +54,7 @@ impl Measurement {
     }
     async fn emit(self, h: &Harness, stage: &str, files: usize, workers: usize, remote: bool) {
         let counts = profile::end();
+        let live = profile::live_bytes();
         let elapsed = self.started.elapsed().as_secs_f64();
         let (user, system, rss) = usage();
         let (session, total_lookups) = lookups(h).await;
@@ -69,7 +70,7 @@ impl Measurement {
                 "published_inventory_lookups":if session == self.inventory_session { total_lookups.saturating_sub(self.lookups) } else { total_lookups },
                 "inventory_session_replaced":session != self.inventory_session,
                 "provider_requests":h.sim.log().len()-self.requests,
-                "peak_rust_heap_growth_bytes":counts.peak_heap_growth_bytes,
+                "peak_rust_heap_growth_bytes":counts.peak_heap_growth_bytes,"rust_live_bytes":live,
                 "context_assemblies":counts.context_assemblies,"context_files_built":counts.context_files,
                 "inventory_enumerations":counts.inventory_enumerations,"inventory_rows_read":counts.inventory_rows,
                 "initial_files_per_second":(stage=="initial").then_some((files * h.labels().len()) as f64 / elapsed)
