@@ -60,6 +60,8 @@ pub(crate) type RemoteObserverFuture<'a> =
 /// Future returned for an observer's durable resume point.
 pub(crate) type RemoteCheckpointFuture<'a> =
     Pin<Box<dyn Future<Output = Option<String>> + Send + 'a>>;
+/// Future returned for the revision of an observer's resume point.
+pub(crate) type RemoteRevisionFuture<'a> = Pin<Box<dyn Future<Output = Option<u64>> + Send + 'a>>;
 /// Future returned when an observer resumes from a stored point.
 pub(crate) type RemoteRestoreFuture<'a> = Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
 
@@ -84,6 +86,12 @@ pub(crate) trait RemoteObserver: Send + Sync {
     /// An opaque payload from which a new observer of the same scope can resume, or None
     /// while the observer holds no complete view that is consistent with its resume point.
     fn checkpoint(&self) -> RemoteCheckpointFuture<'_> {
+        Box::pin(async { None })
+    }
+
+    /// A value that changes whenever `checkpoint` may return a different payload, so an
+    /// unchanged resume point is not built again. None when the observer does not track it.
+    fn checkpoint_revision(&self) -> RemoteRevisionFuture<'_> {
         Box::pin(async { None })
     }
 
@@ -154,6 +162,10 @@ impl RemoteObserver for ScopedRemoteObserver {
 
     fn checkpoint(&self) -> RemoteCheckpointFuture<'_> {
         self.observer.checkpoint()
+    }
+
+    fn checkpoint_revision(&self) -> RemoteRevisionFuture<'_> {
+        self.observer.checkpoint_revision()
     }
 
     fn restore(&self, payload: String) -> RemoteRestoreFuture<'_> {

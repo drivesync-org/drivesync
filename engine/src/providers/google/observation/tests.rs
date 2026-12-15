@@ -1315,3 +1315,55 @@ async fn a_checkpoint_resumes_from_the_change_feed_without_relisting() {
     };
     assert!(!other.restore(payload).await);
 }
+#[tokio::test]
+async fn an_unchanged_feed_keeps_the_checkpoint_revision() {
+    let listing = Server::start(vec![
+        Reply::json(200, r#"{"startPageToken":"start"}"#),
+        root(),
+        Reply::json(
+            200,
+            r#"{"files":[{"id":"one","name":"a","mimeType":"text/plain","parents":["root"],"trashed":false}],"incompleteSearch":false}"#,
+        ),
+        root(),
+    ]);
+    let first = observer(&listing);
+    let token = CancellationToken::new();
+    let auth = session();
+    first
+        .observe(
+            request(RemoteObserveMode::Initial, 1),
+            &auth,
+            &token,
+            RemoteActivity::default(),
+        )
+        .await
+        .unwrap();
+    let payload = first.checkpoint().await.unwrap();
+
+    let feed = Server::start(vec![
+        root(),
+        Reply::json(200, r#"{"changes":[],"newStartPageToken":"start"}"#),
+        root(),
+        Reply::json(200, r#"{"changes":[],"newStartPageToken":"latest"}"#),
+    ]);
+    let resumed = observer(&feed);
+    assert!(resumed.restore(payload.clone()).await);
+    let restored = resumed.checkpoint_revision().await;
+    assert!(restored.is_some());
+    let incremental = || {
+        resumed.observe(
+            request(RemoteObserveMode::Incremental, 1),
+            &auth,
+            &token,
+            RemoteActivity::default(),
+        )
+    };
+    // A drained feed with no change and the same position leaves the stored payload valid.
+    incremental().await.unwrap();
+    assert_eq!(resumed.checkpoint_revision().await, restored);
+    assert_eq!(resumed.checkpoint().await.unwrap(), payload);
+    // A new feed position changes what a checkpoint stores.
+    incremental().await.unwrap();
+    assert_ne!(resumed.checkpoint_revision().await, restored);
+    assert_ne!(resumed.checkpoint().await.unwrap(), payload);
+}
