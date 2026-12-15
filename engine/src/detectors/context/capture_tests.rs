@@ -1642,3 +1642,43 @@ fn one_item_reads_and_materialization_requests_do_no_scope_wide_work() {
     );
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn a_held_local_capture_answers_for_identical_reads_of_its_epoch_only() {
+    let (context, _directory) = context();
+    let entries = vec![local("folder", 1, true), local("folder/file.txt", 2, false)];
+    assert!(!context.holds_local_capture(0, &entries));
+    context
+        .build_capture(round(
+            &context,
+            1,
+            ObservationCoverage::Complete,
+            CaptureEntries::Local(entries.clone()),
+        ))
+        .unwrap();
+    // A later read that differs only in when it was collected carries nothing new.
+    let mut later = entries.clone();
+    for entry in &mut later {
+        entry.observed_at = crate::models::DateTime { unix_millis: 99 };
+        if let Some(event) = entry.event.as_mut() {
+            event.observed_at = entry.observed_at;
+        }
+    }
+    assert!(context.holds_local_capture(0, &later));
+    // A new collection epoch, changed evidence or a missing item must be delivered.
+    assert!(!context.holds_local_capture(1, &later));
+    let mut grown = later.clone();
+    grown[1].size = Evidence::Known(42);
+    assert!(!context.holds_local_capture(0, &grown));
+    assert!(!context.holds_local_capture(0, &later[..1]));
+    // A partial capture never stands in for a complete read.
+    context
+        .build_capture(round(
+            &context,
+            2,
+            ObservationCoverage::Partial,
+            CaptureEntries::Local(later[..1].to_vec()),
+        ))
+        .unwrap();
+    assert!(!context.holds_local_capture(0, &later));
+}

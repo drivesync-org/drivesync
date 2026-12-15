@@ -237,6 +237,26 @@ impl Context {
         Ok(files)
     }
 
+    /// Whether the Context holds a complete local capture of `epoch` with the same evidence
+    /// as `observations`. A detector uses it to skip delivering a read that carries nothing new,
+    /// without retaining a copy of its own.
+    pub(crate) fn holds_local_capture(
+        &self,
+        epoch: u64,
+        observations: &[crate::detectors::observation::models::LocalObservation],
+    ) -> bool {
+        let Ok(captures) = self.captures.lock() else {
+            return false;
+        };
+        captures.local.as_ref().is_some_and(|held| {
+            held.coverage == ObservationCoverage::Complete
+                && held.collect_epoch == epoch
+                && matches!(&held.entries, CaptureEntries::Local(entries)
+                    if entries.len() == observations.len()
+                        && entries.iter().zip(observations).all(|(a, b)| a.same_evidence(b)))
+        })
+    }
+
     /// Read-only projection input. No collection, audit, dispatch or baseline write occurs.
     /// The view retained by the last round is reused while the Inventory still matches it;
     /// only changed inputs cause a new assembly, which is then retained for later readers.
@@ -1446,18 +1466,6 @@ fn same_evidence(previous: &ScopeCapture, incoming: &ScopeCapture, trace: Trace<
     {
         return false;
     }
-    let equal_event = |a: &Option<crate::models::ObservationEvent>,
-                       b: &Option<crate::models::ObservationEvent>| {
-        match (a, b) {
-            (Some(a), Some(b)) => {
-                let mut a = a.clone();
-                a.observed_at = b.observed_at;
-                a == *b
-            }
-            (None, None) => true,
-            _ => false,
-        }
-    };
     let total = match &incoming.entries {
         CaptureEntries::Local(entries) => entries.len(),
         CaptureEntries::Remote(entries) => entries.len(),
@@ -1468,19 +1476,14 @@ fn same_evidence(previous: &ScopeCapture, incoming: &ScopeCapture, trace: Trace<
             a.len() == b.len()
                 && a.iter().zip(b).all(|(a, b)| {
                     comparison.advance();
-                    a.previous_path == b.previous_path
-                        && a.coverage == b.coverage
-                        && local_state(a.clone()) == local_state(b.clone())
-                        && equal_event(&a.event, &b.event)
+                    a.same_evidence(b)
                 })
         }
         (CaptureEntries::Remote(a), CaptureEntries::Remote(b)) => {
             a.len() == b.len()
                 && a.iter().zip(b).all(|(a, b)| {
                     comparison.advance();
-                    a.coverage == b.coverage
-                        && remote_state(a.clone()) == remote_state(b.clone())
-                        && equal_event(&a.event, &b.event)
+                    a.same_evidence(b)
                 })
         }
         _ => false,

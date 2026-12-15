@@ -130,6 +130,116 @@ pub(crate) struct RemoteObservation {
     pub event: Option<ObservationEvent>,
 }
 
+impl LocalObservation {
+    /// Whether two reads carry the same evidence. Collection times are not evidence: they
+    /// change on every read. Compares by reference, without allocating.
+    pub(crate) fn same_evidence(&self, other: &Self) -> bool {
+        let Self {
+            representation,
+            sync_root_id,
+            state,
+            path,
+            previous_path,
+            name,
+            parent,
+            kind,
+            identity,
+            size,
+            modified_at,
+            changed_at,
+            checksum,
+            capabilities,
+            observed_at: _,
+            coverage,
+            event,
+        } = self;
+        *representation == other.representation
+            && *sync_root_id == other.sync_root_id
+            && *state == other.state
+            && *path == other.path
+            && *previous_path == other.previous_path
+            && *name == other.name
+            && *parent == other.parent
+            && *kind == other.kind
+            && *identity == other.identity
+            && *size == other.size
+            && *modified_at == other.modified_at
+            && *changed_at == other.changed_at
+            && *checksum == other.checksum
+            && *capabilities == other.capabilities
+            && *coverage == other.coverage
+            && same_event(event, &other.event)
+    }
+}
+
+impl RemoteObservation {
+    /// Whether two reads carry the same evidence. Collection times and the feed position
+    /// that confirmed them are not evidence of the item. Compares by reference, without allocating.
+    pub(crate) fn same_evidence(&self, other: &Self) -> bool {
+        let Self {
+            account_id,
+            provider_id,
+            sync_root_id,
+            state,
+            remote_id,
+            name,
+            parents,
+            mime_type,
+            size,
+            checksum,
+            version,
+            modified_time,
+            trashed,
+            capabilities,
+            observed_at: _,
+            coverage,
+            page_token: _,
+            event,
+        } = self;
+        *account_id == other.account_id
+            && *provider_id == other.provider_id
+            && *sync_root_id == other.sync_root_id
+            && *state == other.state
+            && *remote_id == other.remote_id
+            && *name == other.name
+            && *parents == other.parents
+            && *mime_type == other.mime_type
+            && *size == other.size
+            && *checksum == other.checksum
+            && *version == other.version
+            && *modified_time == other.modified_time
+            && *trashed == other.trashed
+            && *capabilities == other.capabilities
+            && *coverage == other.coverage
+            && same_event(event, &other.event)
+    }
+}
+
+/// Two signals are the same when they differ at most in when they were observed.
+fn same_event(a: &Option<ObservationEvent>, b: &Option<ObservationEvent>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            let ObservationEvent {
+                origin,
+                kind,
+                observed_at: _,
+                old_path,
+                new_path,
+                remote_id,
+                move_cookie,
+            } = a;
+            *origin == b.origin
+                && *kind == b.kind
+                && *old_path == b.old_path
+                && *new_path == b.new_path
+                && *remote_id == b.remote_id
+                && *move_cookie == b.move_cookie
+        }
+        (None, None) => true,
+        _ => false,
+    }
+}
+
 /// A round is ordered by a source-local generation, never by wall-clock time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct ScopeCapture {
