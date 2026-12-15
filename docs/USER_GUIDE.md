@@ -69,6 +69,22 @@ Native Google Workspace documents are represented by local DriveSync references 
 
 **Preferences → Performance** uses the recommended settings in **Automatic** mode. Choose **Custom** to set the local and remote check intervals, concurrent operations per account, download and upload speed limits shared by all accounts, and automatic pauses on metered connections, battery power or power saver mode. Automatic pauses are not errors: running operations finish, pending work is kept, and synchronization resumes when the condition ends. Switching back to Automatic keeps your custom values; **Restore Default Settings** clears them.
 
+### Faster local change detection
+
+DriveSync accesses the folder you select through the XDG Document Portal, so it needs no broad file-system permission. The portal does not report file changes, so DriveSync checks the folder periodically: every local check interval while files change, and up to every 30 seconds while nothing changes. Its own operations are noticed immediately.
+
+You can optionally let DriveSync read the folder directly, for example for `~/GoogleDrive`:
+
+```bash
+flatpak override --user --filesystem=~/GoogleDrive com.rtosta.DriveSync
+```
+
+You can also grant the same access with Flatseal. After you restart DriveSync, it is notified of changes as they happen and reads only the affected items. File access still goes through the portal, so this permission changes only how changes are detected. DriveSync uses it only for the synchronized folder you selected, and only on a local file system. Otherwise it keeps checking periodically. To remove the permission:
+
+```bash
+flatpak override --user --nofilesystem=~/GoogleDrive com.rtosta.DriveSync
+```
+
 ## Desktop integration
 
 DriveSync works without extensions. Optional integrations provide additional desktop feedback:
