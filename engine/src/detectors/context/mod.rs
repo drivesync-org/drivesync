@@ -510,6 +510,18 @@ impl Context {
         self.horizon
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
+    /// Overwrite one item's capture facts in the retained view, as a round taken
+    /// before the latest Inventory writes would have left them.
+    #[cfg(test)]
+    pub(super) fn retain_capture(&self, item: &crate::models::ItemId, update: impl Fn(&mut File)) {
+        let _round = self.rounds.lock().unwrap();
+        if let Some((_, files)) = self.captures.lock().unwrap().consolidated.as_mut() {
+            files
+                .iter_mut()
+                .filter(|file| file.identity.item_id.as_ref() == Some(item))
+                .for_each(update);
+        }
+    }
     pub(super) fn on_demand(&self) -> bool {
         self.on_demand.load(std::sync::atomic::Ordering::Acquire)
     }

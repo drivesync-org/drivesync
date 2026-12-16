@@ -54,6 +54,12 @@ impl Detectors {
         self.context.scope_work.counts()
     }
 
+    /// See `Context::retain_capture`.
+    #[cfg(test)]
+    pub(crate) fn retain_capture(&self, item: &crate::models::ItemId, update: impl Fn(&mut File)) {
+        self.context.retain_capture(item, update);
+    }
+
     /// One item of the current view; see `Context::current_item`.
     pub(crate) fn current_item(
         &self,

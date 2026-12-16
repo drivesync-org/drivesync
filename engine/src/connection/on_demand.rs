@@ -49,6 +49,7 @@ impl Engine {
                 drop(inner);
                 let mut updates = worker.subscribe();
                 let mut admitted = false;
+                let mut refreshed = false;
                 let mut _demand = None;
                 let requested_at = crate::orchestrator::timestamp();
                 loop {
@@ -101,6 +102,20 @@ impl Engine {
                                 | crate::inventory::models::OperationState::Running)
                                 || (op.state == crate::inventory::models::OperationState::AppliedUnconfirmed
                                     && op.applied_effect.as_ref().is_some_and(|effect| effect.verified))));
+                    // Capture facts come from the last round while persisted facts are read
+                    // now. A materialization confirmed after this request can therefore meet
+                    // a projection issue derived from the pre-confirmation baseline, such as
+                    // its own published target. That view is stale: await the next round.
+                    let confirmed = file.pending_operations.iter().any(|op| {
+                        op.action == crate::models::OperationAction::Materialize
+                            && op.state == crate::inventory::models::OperationState::Confirmed
+                            && op.updated_at.unix_millis >= requested_at.unix_millis
+                    });
+                    if confirmed && file.environment.projection_issue.is_some() && !refreshed {
+                        worker.request_refresh();
+                        refreshed = true;
+                    }
+                    let publishing = publishing || confirmed;
                     if (file.environment.projection_issue.is_some() && !publishing) || matches!(&file.remote.capabilities, Evidence::Known(c) if c.can_download == Evidence::Known(false)) {
                         return Err(super::synchronization::error(SynchronizationErrorKind::MaterializationFailed));
                     }

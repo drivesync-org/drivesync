@@ -500,3 +500,55 @@ async fn on_demand_wait_reads_only_the_requested_item_suite_regular() {
     assert_eq!(h.local("a").read("notes.txt"), b"hello");
     h.finish().await;
 }
+
+/// The wait reads capture facts from the last round and persisted facts from Inventory.
+/// Right after its own confirmation, a round taken while the target was being published
+/// still reports that target as a collision. That stale view is not a refusal.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn on_demand_confirmed_materialization_awaits_a_stale_capture_suite_regular() {
+    let h = Scenario::new("on-demand-stale-capture")
+        .account("a", Seed::new().remote_file("notes.txt", b"hello"))
+        .launch(Mode::OnDemand)
+        .await;
+    h.converge("a").await;
+    let descriptor = Placeholder::decode(&h.local("a").read("notes.txt.dsync")).unwrap();
+    let item = descriptor.identity().item_id.clone();
+    let download = Gate::new();
+    h.inject_for(
+        "a",
+        Endpoint::Download,
+        &h.remote_id("a", "notes.txt"),
+        Fault::Hold(download.clone()),
+        Some(1),
+    );
+    let detectors = {
+        let sessions = h.engine.inner.synchronizations.lock().await;
+        sessions[&h.acct("a").account.id].detectors.clone()
+    };
+    let engine = h.engine.clone();
+    let account = h.acct("a").account.id.clone();
+    let requested = item.clone();
+    let request = tokio::spawn(async move { engine.materialize(account, requested).await });
+    h.wait_gate(&download).await;
+    let stale = |file: &mut crate::detectors::File| {
+        file.environment.projection_issue =
+            Some(crate::SynchronizationProjectionIssue::NameCollision);
+    };
+    detectors.retain_capture(&item, stale);
+    download.release();
+    // Keep every read stale until well after the confirmation wakes the wait.
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+    while std::time::Instant::now() < until && !request.is_finished() {
+        detectors.retain_capture(&item, stale);
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
+    let target = tokio::time::timeout(std::time::Duration::from_secs(30), request)
+        .await
+        .unwrap_or_else(|_| h.fail("materialization did not complete"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(target, h.local("a").path("notes.txt"));
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("notes.txt"), b"hello");
+    h.finish().await;
+}
