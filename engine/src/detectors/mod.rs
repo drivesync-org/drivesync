@@ -60,6 +60,12 @@ impl Detectors {
         self.context.retain_capture(item, update);
     }
 
+    /// See `Context::discard_retained_capture`.
+    #[cfg(test)]
+    pub(crate) fn discard_retained_capture(&self) {
+        self.context.discard_retained_capture();
+    }
+
     /// One item of the current view; see `Context::current_item`.
     pub(crate) fn current_item(
         &self,

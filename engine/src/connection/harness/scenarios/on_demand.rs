@@ -548,6 +548,9 @@ async fn on_demand_confirmed_materialization_awaits_a_stale_capture_suite_regula
         .unwrap()
         .unwrap();
     assert_eq!(target, h.local("a").path("notes.txt"));
+    // A round with unchanged evidence reuses the retained view, so the last stale write can
+    // outlive every later round. Real rounds never retain facts older than their evidence.
+    detectors.discard_retained_capture();
     h.converge("a").await;
     assert_eq!(h.local("a").read("notes.txt"), b"hello");
     h.finish().await;

@@ -522,6 +522,14 @@ impl Context {
                 .for_each(update);
         }
     }
+    /// Drop the retained view so the next round assembles it again from current evidence.
+    /// Rounds with unchanged evidence reuse the retained view as is, so a value written by
+    /// `retain_capture` after the last assembly would otherwise outlive the scenario.
+    #[cfg(test)]
+    pub(super) fn discard_retained_capture(&self) {
+        let _round = self.rounds.lock().unwrap();
+        self.captures.lock().unwrap().consolidated = None;
+    }
     pub(super) fn on_demand(&self) -> bool {
         self.on_demand.load(std::sync::atomic::Ordering::Acquire)
     }
