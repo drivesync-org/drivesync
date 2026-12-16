@@ -5,6 +5,7 @@ mod audit;
 mod cache;
 mod capture;
 mod models;
+mod scope;
 
 use crate::{
     detectors::activity::ActivityGuard,

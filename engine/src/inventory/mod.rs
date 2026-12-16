@@ -284,7 +284,7 @@ impl Inventory {
         context: Option<&crate::activity::ActivityContext>,
     ) -> Result<Vec<models::InventorySnapshot>, InventoryError> {
         let mut rows = Vec::new();
-        self.visit_scope(query, context, |row| rows.push(row))?;
+        self.visit_scope(query, context, |row, _| rows.push(row))?;
         Ok(rows)
     }
 
@@ -293,7 +293,7 @@ impl Inventory {
         &self,
         query: models::InventoryScopeQuery,
         context: Option<&crate::activity::ActivityContext>,
-        visit: impl FnMut(models::InventorySnapshot),
+        visit: impl FnMut(models::InventorySnapshot, &str),
     ) -> Result<(), InventoryError> {
         if query.account_id != self.account_id {
             return Err(InventoryError::InvalidConfiguration);

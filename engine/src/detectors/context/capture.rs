@@ -1,4 +1,5 @@
 //! Scoped current evidence and destination resolution. No synchronization writes occur here.
+use super::scope::{JoinRow, ScopeRows};
 use super::*;
 use crate::SynchronizationProjectionIssue as ProjectionIssue;
 use crate::{
@@ -21,7 +22,7 @@ pub(crate) struct RemoteRoundInputs {
 pub(super) struct Captures {
     pub(super) local: Option<ScopeCapture>,
     pub(super) remote: Option<ScopeCapture>,
-    pub(super) consolidated: Option<(Vec<InventorySnapshot>, Vec<Arc<File>>)>,
+    pub(super) consolidated: Option<(ScopeRows, Vec<Arc<File>>)>,
 }
 impl Context {
     #[cfg(test)]
@@ -29,6 +30,7 @@ impl Context {
         self.snapshots_with(Trace::default())
     }
 
+    #[cfg(test)]
     pub(super) fn snapshots_with(
         &self,
         trace: Trace<'_>,
@@ -43,6 +45,17 @@ impl Context {
         trace: Trace<'_>,
         mut visit: impl FnMut(InventorySnapshot),
     ) -> Result<(), ContextError> {
+        self.visit_encoded(trace, |row, _| {
+            visit(row);
+            Ok(())
+        })
+    }
+
+    pub(super) fn visit_encoded(
+        &self,
+        trace: Trace<'_>,
+        mut visit: impl FnMut(InventorySnapshot, &str) -> Result<(), ContextError>,
+    ) -> Result<(), ContextError> {
         let inventory_context = trace.inventory_context();
         let mut status = Ok(());
         #[cfg(test)]
@@ -55,7 +68,7 @@ impl Context {
                         sync_root_id: self.config.sync_root_id.clone(),
                     },
                     inventory_context.as_ref(),
-                    |snapshot| {
+                    |snapshot, json| {
                         #[cfg(test)]
                         {
                             count += 1;
@@ -77,8 +90,7 @@ impl Context {
                                     validate_relative_path(parent)?;
                                 }
                             }
-                            visit(snapshot);
-                            Ok(())
+                            visit(snapshot, json)
                         })();
                     },
                 )
@@ -92,40 +104,18 @@ impl Context {
         status
     }
 
-    /// Reuse the exact ordered prefix. Only materialize a replacement on divergence,
-    /// including truncation, without opening a second SQLite read.
-    pub(super) fn changed_snapshots(
+    fn changed_snapshots(
         &self,
         trace: Trace<'_>,
         captures: &Captures,
-    ) -> Result<Option<Vec<InventorySnapshot>>, ContextError> {
-        let Some((expected, _)) = &captures.consolidated else {
-            return self.snapshots_with(trace).map(Some);
-        };
-        let mut matched = 0;
-        let mut replacement = None;
-        self.visit_snapshots(trace, |row| {
-            if replacement.is_none() && expected.get(matched) == Some(&row) {
-                matched += 1;
-            } else {
-                replacement
-                    .get_or_insert_with(|| expected[..matched].to_vec())
-                    .push(row);
+    ) -> Result<Option<ScopeRows>, ContextError> {
+        if let Some((expected, _)) = &captures.consolidated {
+            if self.matches_inventory(trace, expected)? {
+                return Ok(None);
             }
-        })?;
-        if replacement.is_none() && matched < expected.len() {
-            replacement = Some(expected[..matched].to_vec());
         }
-        Ok(replacement)
-    }
-
-    fn matches_inventory(&self, expected: &[InventorySnapshot]) -> Result<bool, ContextError> {
-        let mut remaining = expected.iter();
-        let mut equal = true;
-        self.visit_snapshots(Trace::default(), |row| {
-            equal &= remaining.next() == Some(&row)
-        })?;
-        Ok(equal && remaining.next().is_none())
+        // Rebuild from a single fresh cursor, never combine separate horizons.
+        self.scope_rows(trace).map(Some)
     }
 
     /// Inputs of one remote observation round, read from a single scope enumeration:
@@ -347,11 +337,11 @@ impl Context {
                     .as_ref()
                     .expect("unchanged inventory requires a retained view");
                 let files = files.clone();
-                (files, self.matches_inventory(snapshots)?)
+                (files, self.matches_inventory(Trace::default(), snapshots)?)
             }
             Some(before) => {
                 let files = self.assemble(&captures, &before, Trace::default())?;
-                let stable = self.matches_inventory(&before)?;
+                let stable = self.matches_inventory(Trace::default(), &before)?;
                 if captures.local.is_some() && captures.remote.is_some() {
                     captures.consolidated = Some((before, files.clone()));
                 }
@@ -392,7 +382,7 @@ impl Context {
         let mut file = match &captures.consolidated {
             Some((_, files)) => files.iter().map(Arc::as_ref).find(selected).cloned(),
             None => {
-                let snapshots = self.snapshots_with(Trace::default())?;
+                let snapshots = self.scope_rows(Trace::default())?;
                 let files = self.assemble(&captures, &snapshots, Trace::default())?;
                 let file = files.iter().map(Arc::as_ref).find(selected).cloned();
                 if captures.local.is_some() && captures.remote.is_some() {
@@ -435,9 +425,10 @@ impl Context {
     fn assemble(
         &self,
         captures: &Captures,
-        snapshots: &[InventorySnapshot],
+        image: &ScopeRows,
         trace: Trace<'_>,
     ) -> Result<Vec<Arc<File>>, ContextError> {
+        let snapshots = &image.rows;
         let (total, mut observations) = captures.observations();
         let view = View::new(
             captures,
@@ -477,7 +468,7 @@ impl Context {
         batch.finish();
         // Reopened Inventory records are revisited even when neither capture lists them.
         let mut revisiting = trace.batch(Work::InventoryRecords, snapshots.len());
-        for snapshot in snapshots {
+        for (ordinal, snapshot) in snapshots.iter().enumerate() {
             revisiting.advance();
             if snapshot
                 .identity
@@ -487,18 +478,19 @@ impl Context {
             {
                 continue;
             }
+            let snapshot = image.read(ordinal)?;
             let mut file = File {
-                identity: snapshot.identity.clone(),
+                identity: snapshot.identity,
                 registration_id: None,
                 local: {
                     let mut local = unknown_local_state();
-                    local.path = snapshot.local_path.clone();
+                    local.path = snapshot.local_path;
                     local
                 },
                 remote: unknown_remote_state(),
-                baseline: snapshot.baseline.clone(),
-                pending_operations: snapshot.pending_operations.clone(),
-                prior_conflict: snapshot.prior_conflict.clone(),
+                baseline: snapshot.baseline,
+                pending_operations: snapshot.pending_operations,
+                prior_conflict: snapshot.prior_conflict,
                 inventory_revision: Some(snapshot.revision),
                 inventory_lookup: InventoryLookupStatus::Found,
                 environment: self.config.environment(),
@@ -601,7 +593,7 @@ impl Context {
         });
         let view = View::new(
             &captures,
-            snapshots,
+            &snapshots.rows,
             &self.config.remote_root_id,
             self.on_demand(),
             trace,
@@ -957,17 +949,23 @@ impl Context {
                         })
                         .collect();
                     if let [snapshot] = matches.as_slice() {
-                        if snapshot.baseline.state == crate::inventory::models::BaselineState::Synced
-                            && snapshot.baseline.local.as_ref().is_some_and(|local| local.state == FileState::Present
-                                && local.kind == Evidence::Known(FileKind::Directory)
-                                && local.identity == snapshot.identity.local_identity)
+                        if snapshot.state == crate::inventory::models::BaselineState::Synced
+                            && snapshot.directory
                             && matches!(snapshot.identity.local_identity, Evidence::Known(_))
-                            && !view.local.values().any(|entry| entry.identity == snapshot.identity.local_identity)
-                            && !snapshot.pending_operations.iter().any(|op| matches!(op.state,
-                                crate::inventory::models::OperationState::Pending | crate::inventory::models::OperationState::Running | crate::inventory::models::OperationState::AppliedUnconfirmed))
-                            && view.remote.get(&parents[0]).is_some_and(|remote| remote.state == FileState::Present && remote.trashed == Evidence::Known(false)) {
-                            file.environment.destination_local_parent = Evidence::Known(parent.clone());
-                            file.environment.destination_remote_parent_id = Evidence::Known(parents[0].clone());
+                            && !view
+                                .local
+                                .values()
+                                .any(|entry| entry.identity == snapshot.identity.local_identity)
+                            && !snapshot.busy
+                            && view.remote.get(&parents[0]).is_some_and(|remote| {
+                                remote.state == FileState::Present
+                                    && remote.trashed == Evidence::Known(false)
+                            })
+                        {
+                            file.environment.destination_local_parent =
+                                Evidence::Known(parent.clone());
+                            file.environment.destination_remote_parent_id =
+                                Evidence::Known(parents[0].clone());
                         }
                     }
                 }
@@ -995,15 +993,22 @@ impl Context {
                         })
                         .collect();
                     if let [snapshot] = candidates.as_slice() {
-                        if snapshot.baseline.state == crate::inventory::models::BaselineState::Synced
-                            && snapshot.baseline.local.as_ref().is_some_and(|local| local.state == FileState::Present && local.kind == Evidence::Known(FileKind::Directory) && local.identity == snapshot.identity.local_identity)
+                        if snapshot.state == crate::inventory::models::BaselineState::Synced
+                            && snapshot.directory
                             && matches!(snapshot.identity.local_identity, Evidence::Known(_))
-                            && view.local.get(parent).is_some_and(|local| local.identity == snapshot.identity.local_identity)
-                            && !snapshot.pending_operations.iter().any(|op| matches!(op.state, crate::inventory::models::OperationState::Pending | crate::inventory::models::OperationState::Running | crate::inventory::models::OperationState::AppliedUnconfirmed))
-                            && view.remote.get(&parents[0]).is_some_and(|remote| remote.state == FileState::Absent && remote.trashed == Evidence::Known(true))
+                            && view.local.get(parent).is_some_and(|local| {
+                                local.identity == snapshot.identity.local_identity
+                            })
+                            && !snapshot.busy
+                            && view.remote.get(&parents[0]).is_some_and(|remote| {
+                                remote.state == FileState::Absent
+                                    && remote.trashed == Evidence::Known(true)
+                            })
                         {
-                            file.environment.destination_local_parent = Evidence::Known(parent.clone());
-                            file.environment.destination_remote_parent_id = Evidence::Known(parents[0].clone());
+                            file.environment.destination_local_parent =
+                                Evidence::Known(parent.clone());
+                            file.environment.destination_remote_parent_id =
+                                Evidence::Known(parents[0].clone());
                         }
                     }
                 }
@@ -1021,7 +1026,7 @@ impl Context {
                     && !view.snapshots.iter().any(|s| s.identity.remote_id.as_ref() == Some(child_id) && view.retired_tombstone(s)))
                 && !view.snapshots.iter().any(|s| s.identity.item_id != file.identity.item_id && !view.retired_tombstone(s) && (
                     s.local_path.as_ref().is_some_and(|p| path.is_some_and(|root| p != root && p.starts_with(root)))
-                    || s.baseline.remote.as_ref().is_some_and(|r| matches!(&r.parents, Evidence::Known(parents) if id.is_some_and(|id| parents.contains(id)))))))
+                    || id.is_some_and(|id| s.parents.contains(id)))))
         } else {
             Evidence::NotCollected
         };
@@ -1176,7 +1181,7 @@ type Siblings = (Arc<[String]>, Arc<[RemoteId]>);
 /// Derived once per round. These indexes accelerate reads without introducing identity claims.
 struct View<'a> {
     names: BTreeMap<RemoteId, String>,
-    snapshots: &'a [InventorySnapshot],
+    snapshots: &'a [JoinRow],
     captures: &'a Captures,
     local: BTreeMap<Path, &'a LocalObservation>,
     remote: BTreeMap<RemoteId, &'a RemoteObservation>,
@@ -1236,20 +1241,12 @@ impl<'a> View<'a> {
     /// History is not an active descendant only when both complete captures still prove
     /// its confirmed trash baseline. Unknown effects, conflicts, restored identities and
     /// reused paths remain blockers. Mere absence or tombstone age is never sufficient.
-    fn retired_tombstone(&self, snapshot: &InventorySnapshot) -> bool {
-        if !self.local_complete || !self.remote_complete || !snapshot.confirmed_trash_tombstone() {
-            return false;
-        }
-        let (Some(local), Some(remote), Some(id)) = (
-            &snapshot.baseline.local,
-            &snapshot.baseline.remote,
-            &snapshot.identity.remote_id,
-        ) else {
+    fn retired_tombstone(&self, snapshot: &JoinRow) -> bool {
+        let (Some(remote), Some(id)) = (&snapshot.tombstone, &snapshot.identity.remote_id) else {
             return false;
         };
-        local.state == FileState::Absent
-            && remote.state == FileState::Absent
-            && remote.trashed == Evidence::Known(true)
+        self.local_complete
+            && self.remote_complete
             && snapshot
                 .local_path
                 .as_ref()
@@ -1301,7 +1298,7 @@ impl<'a> View<'a> {
 
     fn new(
         captures: &'a Captures,
-        snapshots: &'a [InventorySnapshot],
+        snapshots: &'a [JoinRow],
         root: &RemoteId,
         on_demand: bool,
         trace: Trace<'_>,
@@ -1366,7 +1363,7 @@ impl<'a> View<'a> {
             if let Some(path) = snapshot
                 .local_path
                 .as_ref()
-                .filter(|_| !snapshot.confirmed_trash_tombstone())
+                .filter(|_| snapshot.tombstone.is_none())
             {
                 *owners.entry(path.clone()).or_insert(0) += 1;
             }
@@ -1377,17 +1374,13 @@ impl<'a> View<'a> {
                         .or_insert(0) += 1;
                 }
             }
-            if let (Some(id), Some(baseline)) = (
-                &snapshot.identity.remote_id,
-                snapshot.baseline.remote.as_ref(),
-            ) {
-                if snapshot.baseline.state == crate::inventory::models::BaselineState::Synced
-                    && snapshot.baseline.local.is_some()
-                    && baseline.id.as_ref() == Some(id)
-                    && matches!(&snapshot.identity.local_identity, Evidence::Known(_))
-                {
-                    inventory_associations.insert(id.clone());
-                }
+            if let Some(id) = snapshot
+                .identity
+                .remote_id
+                .as_ref()
+                .filter(|_| snapshot.associated)
+            {
+                inventory_associations.insert(id.clone());
             }
         }
         let mut grouped: BTreeMap<_, Vec<_>> = BTreeMap::new();
@@ -1425,15 +1418,8 @@ impl<'a> View<'a> {
             let Some(r) = remote.get(id) else {
                 continue;
             };
-            if snapshot.baseline.state == crate::inventory::models::BaselineState::Synced
-                && !snapshot.pending_operations.iter().any(|op| {
-                    matches!(
-                        op.state,
-                        crate::inventory::models::OperationState::Pending
-                            | crate::inventory::models::OperationState::Running
-                            | crate::inventory::models::OperationState::AppliedUnconfirmed
-                    )
-                })
+            if snapshot.state == crate::inventory::models::BaselineState::Synced
+                && !snapshot.busy
                 && (snapshot.local_path.as_ref() == Some(path)
                     || matches!(&l.identity, Evidence::Known(i) if i.birth_ns.is_some()))
                 && l.kind == Evidence::Known(FileKind::Directory)
@@ -1465,11 +1451,11 @@ impl<'a> View<'a> {
             .filter_map(|(id, entry)| {
                 let snapshot = by_remote.get(id).copied();
                 let deferred = snapshot.is_some_and(|s| {
-                    s.baseline.projection
+                    s.projection
                         == Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut)
                 }) || (on_demand
                     && snapshot.is_none_or(|s| {
-                        s.baseline.state != crate::inventory::models::BaselineState::Synced
+                        s.state != crate::inventory::models::BaselineState::Synced
                     }));
                 match (&entry.name, &entry.mime_type) {
                     (Evidence::Known(name), Evidence::Known(mime)) => {

@@ -1828,28 +1828,52 @@ fn sibling_lists_are_shared_by_every_item_of_a_directory() {
 }
 
 #[test]
-fn ordered_inventory_reuse_detects_length_and_revision_changes() {
+fn inventory_image_detects_length_and_portal_changes_at_equal_revision() {
     let (context, directory) = context();
     seed(
         &context,
         local("a", 1, false),
         remote("a", "a", "drive-root", false),
     );
-    let rows = context.snapshots().unwrap();
-    assert_eq!(rows.len(), 1);
-    let check = |expected| {
-        let held = super::capture::Captures {
-            consolidated: Some((expected, vec![])),
-            ..Default::default()
-        };
-        context.changed_snapshots(Trace::default(), &held).unwrap()
+    let trace = Trace::default();
+    let image = context.scope_rows(trace).unwrap();
+    assert_eq!(image.rows.len(), 1);
+    assert_eq!(image.read(0).unwrap(), context.snapshots().unwrap()[0]);
+    assert!(context.matches_inventory(trace, &image).unwrap());
+    let root = &context.config.sync_root_id;
+    let admitted = LocalIdentity {
+        device_id: 1,
+        inode: 400,
+        mount_id: None,
+        birth_ns: None,
     };
-    assert!(check(rows.clone()).is_none());
-    assert_eq!(check(vec![]).unwrap(), rows);
-    assert_eq!(check([rows.clone(), rows.clone()].concat()).unwrap(), rows);
-    let mut changed = rows.clone();
-    changed[0].revision += 1;
-    assert_eq!(check(changed).unwrap(), rows);
+    context
+        .inventory
+        .initial_scope(root, &admitted, true)
+        .unwrap();
+    context
+        .inventory
+        .rebind_admitted_scope(
+            root,
+            &LocalIdentity {
+                device_id: 2,
+                ..admitted
+            },
+            true,
+        )
+        .unwrap();
+    let updated = context.snapshots().unwrap();
+    assert_eq!(image.read(0).unwrap().revision, updated[0].revision);
+    assert_ne!(image.read(0).unwrap().identity, updated[0].identity);
+    assert!(!context.matches_inventory(trace, &image).unwrap());
+    let image = context.scope_rows(trace).unwrap();
+    assert!(context.matches_inventory(trace, &image).unwrap());
+    seed(
+        &context,
+        local("b", 2, false),
+        remote("b", "b", "drive-root", false),
+    );
+    assert!(!context.matches_inventory(trace, &image).unwrap());
     std::fs::remove_dir_all(directory).unwrap();
 }
 

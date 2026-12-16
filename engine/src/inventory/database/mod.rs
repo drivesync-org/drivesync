@@ -195,7 +195,7 @@ impl Database {
         query: models::InventoryScopeQuery,
     ) -> Result<Vec<models::InventorySnapshot>, models::InventoryError> {
         let mut rows = Vec::new();
-        self.enumerate_observed(query, None, &mut None, |row| rows.push(row))?;
+        self.enumerate_observed(query, None, &mut None, |row, _| rows.push(row))?;
         Ok(rows)
     }
 
@@ -204,7 +204,7 @@ impl Database {
         query: models::InventoryScopeQuery,
         mut activity: Option<&mut super::activity::Guard>,
         sqlite_failure: &mut Option<super::activity::SqliteFailure>,
-        mut visit: impl FnMut(models::InventorySnapshot),
+        mut visit: impl FnMut(models::InventorySnapshot, &str),
     ) -> Result<(), models::InventoryError> {
         if query.account_id != self.account_id || query.sync_root_id.0.trim().is_empty() {
             return Err(models::InventoryError::InvalidConfiguration);
@@ -253,7 +253,7 @@ impl Database {
                 return Err(models::InventoryError::Unavailable);
             }
             snapshot.revision = revision as u64;
-            visit(snapshot);
+            visit(snapshot, &json);
             processed = processed.saturating_add(1);
             if let Some(activity) = activity.as_deref_mut() {
                 activity.progress(processed, None);
