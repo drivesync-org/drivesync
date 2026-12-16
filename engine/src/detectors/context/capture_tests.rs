@@ -268,7 +268,7 @@ fn portal_remount_tree_refresh_requires_verified_admission_and_preserves_invento
                     &context,
                     1,
                     ObservationCoverage::Complete,
-                    CaptureEntries::Remote(remotes),
+                    CaptureEntries::Remote(std::sync::Arc::new(remotes)),
                 ))
                 .unwrap();
             let remounted = locals
@@ -293,7 +293,7 @@ fn portal_remount_tree_refresh_requires_verified_admission_and_preserves_invento
                     &context,
                     1,
                     ObservationCoverage::Complete,
-                    CaptureEntries::Local(remounted),
+                    CaptureEntries::Local(std::sync::Arc::new(remounted)),
                 ))
                 .unwrap();
             let associated: Vec<_> = files
@@ -333,7 +333,7 @@ fn empty_captures_resolve_unilateral_destinations_without_assigning_identity() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![])
+            CaptureEntries::Local(std::sync::Arc::new(vec![]))
         ))
         .unwrap()
         .is_empty());
@@ -342,7 +342,12 @@ fn empty_captures_resolve_unilateral_destinations_without_assigning_identity() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![remote("r", "file", "drive-root", false)]),
+            CaptureEntries::Remote(std::sync::Arc::new(vec![remote(
+                "r",
+                "file",
+                "drive-root",
+                false,
+            )])),
         ))
         .unwrap();
     assert_eq!(files[0].local.state, FileState::Absent);
@@ -358,7 +363,7 @@ fn empty_captures_resolve_unilateral_destinations_without_assigning_identity() {
             &context,
             2,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![local("other", 1, false)]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![local("other", 1, false)])),
         ))
         .unwrap();
     let file = files
@@ -380,7 +385,7 @@ fn duplicate_names_are_candidates_and_collisions_never_a_persisted_join() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![local("file", 1, false)]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![local("file", 1, false)])),
         ))
         .unwrap();
     let files = context
@@ -388,10 +393,10 @@ fn duplicate_names_are_candidates_and_collisions_never_a_persisted_join() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![
+            CaptureEntries::Remote(std::sync::Arc::new(vec![
                 remote("r1", "file", "drive-root", false),
                 remote("r2", "file", "drive-root", false),
-            ]),
+            ])),
         ))
         .unwrap();
     let file = files.iter().find(|f| f.remote.id.is_none()).unwrap();
@@ -431,7 +436,7 @@ fn nested_associated_parents_resolve_both_destinations_at_three_levels() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(locals),
+            CaptureEntries::Local(std::sync::Arc::new(locals)),
         ))
         .unwrap();
     let files = context
@@ -439,7 +444,7 @@ fn nested_associated_parents_resolve_both_destinations_at_three_levels() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(remotes),
+            CaptureEntries::Remote(std::sync::Arc::new(remotes)),
         ))
         .unwrap();
     let file = files
@@ -492,7 +497,7 @@ fn reopened_records_are_revisited_and_remote_omission_is_unknown() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![])),
         ))
         .unwrap();
     let files = context
@@ -500,7 +505,7 @@ fn reopened_records_are_revisited_and_remote_omission_is_unknown() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![]),
+            CaptureEntries::Remote(std::sync::Arc::new(vec![])),
         ))
         .unwrap();
     assert_eq!(files.len(), 1);
@@ -512,7 +517,7 @@ fn reopened_records_are_revisited_and_remote_omission_is_unknown() {
             &context,
             2,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![local("other", 2, false)]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![local("other", 2, false)])),
         ))
         .unwrap();
     let other = files
@@ -540,7 +545,7 @@ fn partial_and_failed_rounds_invalidate_free_destinations_and_absence() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![])),
         ))
         .unwrap();
     for (generation, coverage) in [
@@ -552,7 +557,7 @@ fn partial_and_failed_rounds_invalidate_free_destinations_and_absence() {
                 &context,
                 generation,
                 coverage,
-                CaptureEntries::Local(vec![]),
+                CaptureEntries::Local(std::sync::Arc::new(vec![])),
             ))
             .unwrap();
         assert_ne!(files[0].local.state, FileState::Absent);
@@ -570,7 +575,7 @@ fn captures_reject_crossed_scopes_duplicates_and_stale_generations() {
         &context,
         1,
         ObservationCoverage::Complete,
-        CaptureEntries::Local(vec![]),
+        CaptureEntries::Local(std::sync::Arc::new(vec![])),
     );
     for field in 0..5 {
         let mut invalid = valid.clone();
@@ -597,7 +602,7 @@ fn captures_reject_crossed_scopes_duplicates_and_stale_generations() {
             &context,
             2,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![entry.clone(), entry])
+            CaptureEntries::Local(std::sync::Arc::new(vec![entry.clone(), entry]))
         )),
         Err(ContextError::InvalidCapture)
     );
@@ -616,7 +621,7 @@ fn moved_inode_or_replaced_path_never_proves_a_logical_items_absence_or_identity
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![local("new", 1, false)]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![local("new", 1, false)])),
         ))
         .unwrap();
     assert!(files
@@ -628,7 +633,7 @@ fn moved_inode_or_replaced_path_never_proves_a_logical_items_absence_or_identity
             &context,
             2,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![local("old", 99, false)]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![local("old", 99, false)])),
         ))
         .unwrap();
     assert!(files
@@ -649,7 +654,7 @@ fn unresolved_remote_identity_blocks_absence_even_when_the_listing_is_complete()
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![local("file", 1, false)]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![local("file", 1, false)])),
         ))
         .unwrap();
     let mut unknown = remote("inaccessible", "old-name", "drive-root", false);
@@ -661,7 +666,7 @@ fn unresolved_remote_identity_blocks_absence_even_when_the_listing_is_complete()
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![unknown]),
+            CaptureEntries::Remote(std::sync::Arc::new(vec![unknown])),
         ))
         .unwrap();
     let file = files
@@ -690,7 +695,7 @@ fn three_level_unassociated_tree_gathers_candidates_but_keeps_nested_destination
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(locals),
+            CaptureEntries::Local(std::sync::Arc::new(locals)),
         ))
         .unwrap();
     let remotes = vec![
@@ -704,7 +709,7 @@ fn three_level_unassociated_tree_gathers_candidates_but_keeps_nested_destination
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(remotes),
+            CaptureEntries::Remote(std::sync::Arc::new(remotes)),
         ))
         .unwrap();
     let file = files
@@ -730,7 +735,7 @@ fn duplicate_remote_targets_never_resolve_a_free_local_destination() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![])),
         ))
         .unwrap();
     let files = context
@@ -738,10 +743,10 @@ fn duplicate_remote_targets_never_resolve_a_free_local_destination() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![
+            CaptureEntries::Remote(std::sync::Arc::new(vec![
                 remote("one", "same", "drive-root", false),
                 remote("two", "same", "drive-root", false),
-            ]),
+            ])),
         ))
         .unwrap();
     assert_eq!(files.len(), 2);
@@ -775,7 +780,7 @@ fn atomic_slot_replacement_requires_unchanged_remote_and_absent_old_inode() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![r.clone()]),
+            CaptureEntries::Remote(std::sync::Arc::new(vec![r.clone()])),
         ))))
         .unwrap();
     let replacement = local("file", 2, false);
@@ -784,7 +789,7 @@ fn atomic_slot_replacement_requires_unchanged_remote_and_absent_old_inode() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![replacement.clone()]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![replacement.clone()])),
         ))))
         .unwrap();
     let item = files.iter().find(|f| f.identity.item_id.is_some()).unwrap();
@@ -797,7 +802,7 @@ fn atomic_slot_replacement_requires_unchanged_remote_and_absent_old_inode() {
             &context,
             2,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![replacement.clone(), moved]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![replacement.clone(), moved])),
         ))))
         .unwrap();
     let item = files.iter().find(|f| f.identity.item_id.is_some()).unwrap();
@@ -814,7 +819,7 @@ fn atomic_slot_replacement_requires_unchanged_remote_and_absent_old_inode() {
             &context,
             2,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![changed]),
+            CaptureEntries::Remote(std::sync::Arc::new(vec![changed])),
         ))))
         .unwrap();
     let files = context
@@ -822,7 +827,7 @@ fn atomic_slot_replacement_requires_unchanged_remote_and_absent_old_inode() {
             &context,
             3,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![replacement]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![replacement])),
         ))))
         .unwrap();
     let item = files.iter().find(|f| f.identity.item_id.is_some()).unwrap();
@@ -847,7 +852,7 @@ fn atomic_divergent_slot_becomes_conflict_evidence_without_automatic_overwrite()
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![changed]),
+            CaptureEntries::Remote(std::sync::Arc::new(vec![changed])),
         ))
         .unwrap();
     let mut replacement = local("file", 2, false);
@@ -860,7 +865,7 @@ fn atomic_divergent_slot_becomes_conflict_evidence_without_automatic_overwrite()
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![replacement.clone()]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![replacement.clone()])),
         ))
         .unwrap();
     let item = files.iter().find(|f| f.identity.item_id.is_some()).unwrap();
@@ -921,7 +926,7 @@ fn moved_incarnations_follow_trees_but_recycled_or_aliased_inodes_do_not() {
                 } else {
                     ObservationCoverage::Complete
                 },
-                CaptureEntries::Local(entries),
+                CaptureEntries::Local(std::sync::Arc::new(entries)),
             ))
             .unwrap();
         let files = context
@@ -929,10 +934,10 @@ fn moved_incarnations_follow_trees_but_recycled_or_aliased_inodes_do_not() {
                 &context,
                 1,
                 ObservationCoverage::Complete,
-                CaptureEntries::Remote(vec![
+                CaptureEntries::Remote(std::sync::Arc::new(vec![
                     remote("folder", "a", "remote-root", true),
                     remote("child", "file", "folder", false),
-                ]),
+                ])),
             ))
             .unwrap();
         let file = files
@@ -977,7 +982,7 @@ fn invalid_names_shortcuts_collisions_and_special_locals_are_per_item_refusals()
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![])),
         ))
         .unwrap();
     let files = context
@@ -985,7 +990,7 @@ fn invalid_names_shortcuts_collisions_and_special_locals_are_per_item_refusals()
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![invalid, doc.clone(), shortcut]),
+            CaptureEntries::Remote(std::sync::Arc::new(vec![invalid, doc.clone(), shortcut])),
         ))
         .unwrap();
     assert!(files
@@ -1023,7 +1028,7 @@ fn invalid_names_shortcuts_collisions_and_special_locals_are_per_item_refusals()
             &context,
             2,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![doc, blob]),
+            CaptureEntries::Remote(std::sync::Arc::new(vec![doc, blob])),
         ))
         .unwrap();
     assert!(files
@@ -1039,7 +1044,7 @@ fn invalid_names_shortcuts_collisions_and_special_locals_are_per_item_refusals()
             &context,
             3,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![duplicate_a, duplicate_b, no_hash]),
+            CaptureEntries::Remote(std::sync::Arc::new(vec![duplicate_a, duplicate_b, no_hash])),
         ))
         .unwrap();
     assert!(files
@@ -1057,7 +1062,7 @@ fn invalid_names_shortcuts_collisions_and_special_locals_are_per_item_refusals()
             &context,
             2,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![link, fifo, nonutf]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![link, fifo, nonutf])),
         ))
         .unwrap();
     for path in ["link", "fifo", "bytes"] {
@@ -1085,7 +1090,7 @@ fn folder_trash_evidence_requires_complete_empty_captures_and_no_registered_desc
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![folder.clone()]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![folder.clone()])),
         ))
         .unwrap();
     let files = context
@@ -1093,7 +1098,12 @@ fn folder_trash_evidence_requires_complete_empty_captures_and_no_registered_desc
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![remote("folder", "folder", "drive-root", true)]),
+            CaptureEntries::Remote(std::sync::Arc::new(vec![remote(
+                "folder",
+                "folder",
+                "drive-root",
+                true,
+            )])),
         ))
         .unwrap();
     let parent = files
@@ -1111,7 +1121,7 @@ fn folder_trash_evidence_requires_complete_empty_captures_and_no_registered_desc
             &context,
             2,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![folder.clone()]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![folder.clone()])),
         ))
         .unwrap();
     let parent = files
@@ -1127,10 +1137,10 @@ fn folder_trash_evidence_requires_complete_empty_captures_and_no_registered_desc
             &context,
             2,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![
+            CaptureEntries::Remote(std::sync::Arc::new(vec![
                 remote("folder", "folder", "drive-root", true),
                 removed_child,
-            ]),
+            ])),
         ))
         .unwrap();
     let parent = files
@@ -1143,7 +1153,7 @@ fn folder_trash_evidence_requires_complete_empty_captures_and_no_registered_desc
             &context,
             3,
             ObservationCoverage::Partial,
-            CaptureEntries::Local(vec![folder]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![folder])),
         ))
         .unwrap();
     let parent = files
@@ -1165,7 +1175,7 @@ fn trashed_remote_retains_parent_correspondence_without_claiming_a_free_destinat
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![entry]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![entry])),
         ))
         .unwrap();
     source.state = FileState::Absent;
@@ -1178,7 +1188,7 @@ fn trashed_remote_retains_parent_correspondence_without_claiming_a_free_destinat
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![source, inaccessible]),
+            CaptureEntries::Remote(std::sync::Arc::new(vec![source, inaccessible])),
         ))
         .unwrap();
     let file = files
@@ -1218,7 +1228,7 @@ fn completion_requires_registered_convergence_current_epochs_and_no_unresolved_i
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![])),
         ))
         .unwrap();
     context
@@ -1226,7 +1236,7 @@ fn completion_requires_registered_convergence_current_epochs_and_no_unresolved_i
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![]),
+            CaptureEntries::Remote(std::sync::Arc::new(vec![])),
         ))
         .unwrap();
     assert!(context.audit(0, &expected).unwrap().initial_complete);
@@ -1243,7 +1253,7 @@ fn completion_requires_registered_convergence_current_epochs_and_no_unresolved_i
             &context,
             2,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![item.clone()]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![item.clone()])),
         ))
         .unwrap();
     context
@@ -1251,7 +1261,7 @@ fn completion_requires_registered_convergence_current_epochs_and_no_unresolved_i
             &context,
             2,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![source.clone()]),
+            CaptureEntries::Remote(std::sync::Arc::new(vec![source.clone()])),
         ))
         .unwrap();
     assert!(!context.audit(0, &expected).unwrap().initial_complete);
@@ -1264,7 +1274,7 @@ fn completion_requires_registered_convergence_current_epochs_and_no_unresolved_i
             &context,
             3,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![edited]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![edited])),
         ))
         .unwrap();
     assert!(!context.audit(0, &expected).unwrap().initial_complete);
@@ -1284,13 +1294,13 @@ fn equivalent_complete_capture_refreshes_provenance_without_rebuilding_items() {
         &context,
         1,
         ObservationCoverage::Complete,
-        CaptureEntries::Remote(vec![]),
+        CaptureEntries::Remote(std::sync::Arc::new(vec![])),
     ));
     let first = submit(round(
         &context,
         1,
         ObservationCoverage::Complete,
-        CaptureEntries::Local(vec![file.clone()]),
+        CaptureEntries::Local(std::sync::Arc::new(vec![file.clone()])),
     ));
     assert!(first[0].registration_id.is_some());
 
@@ -1300,7 +1310,7 @@ fn equivalent_complete_capture_refreshes_provenance_without_rebuilding_items() {
         &context,
         2,
         ObservationCoverage::Complete,
-        CaptureEntries::Local(vec![updated]),
+        CaptureEntries::Local(std::sync::Arc::new(vec![updated])),
     );
     capture.collect_epoch = 3;
     let second = submit(capture);
@@ -1314,7 +1324,7 @@ fn equivalent_complete_capture_refreshes_provenance_without_rebuilding_items() {
         &context,
         3,
         ObservationCoverage::Complete,
-        CaptureEntries::Local(vec![changed]),
+        CaptureEntries::Local(std::sync::Arc::new(vec![changed])),
     ));
     assert_eq!(third[0].local.size, Evidence::Known(123));
     assert_ne!(third[0].registration_id, second[0].registration_id);
@@ -1333,7 +1343,7 @@ fn large_context_batch_reports_real_progress_and_keeps_file_evidence() {
         &context,
         1,
         ObservationCoverage::Complete,
-        CaptureEntries::Local(entries),
+        CaptureEntries::Local(std::sync::Arc::new(entries)),
     );
     let channel = ActivityChannel::with_diagnostics(
         Scope {
@@ -1380,7 +1390,7 @@ fn unassociated_workspace_link_is_an_occupied_slot_not_duplicate_names() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![doc.clone()]),
+            CaptureEntries::Remote(std::sync::Arc::new(vec![doc.clone()])),
         ))
         .unwrap();
     let files = context
@@ -1388,7 +1398,11 @@ fn unassociated_workspace_link_is_an_occupied_slot_not_duplicate_names() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![local("Checklist.dsgdoc", 7, false)]),
+            CaptureEntries::Local(std::sync::Arc::new(vec![local(
+                "Checklist.dsgdoc",
+                7,
+                false,
+            )])),
         ))
         .unwrap();
     let unassociated = files
@@ -1410,7 +1424,7 @@ fn unassociated_workspace_link_is_an_occupied_slot_not_duplicate_names() {
             &context,
             2,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(vec![doc, other]),
+            CaptureEntries::Remote(std::sync::Arc::new(vec![doc, other])),
         ))
         .unwrap();
     assert!(files
@@ -1518,7 +1532,7 @@ fn confirmed_trash_history_is_not_an_active_descendant() {
                 &context,
                 1,
                 ObservationCoverage::Complete,
-                CaptureEntries::Local(locals),
+                CaptureEntries::Local(std::sync::Arc::new(locals)),
             ))
             .unwrap();
         if case == "restored-remote" {
@@ -1543,7 +1557,7 @@ fn confirmed_trash_history_is_not_an_active_descendant() {
                 &context,
                 1,
                 ObservationCoverage::Complete,
-                CaptureEntries::Remote(vec![parent, tombstone]),
+                CaptureEntries::Remote(std::sync::Arc::new(vec![parent, tombstone])),
             ))
             .unwrap();
         let folder = files
@@ -1581,7 +1595,7 @@ fn one_item_reads_and_materialization_requests_do_no_scope_wide_work() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(locals),
+            CaptureEntries::Local(std::sync::Arc::new(locals)),
         ))
         .unwrap();
     context
@@ -1589,7 +1603,7 @@ fn one_item_reads_and_materialization_requests_do_no_scope_wide_work() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Remote(remotes),
+            CaptureEntries::Remote(std::sync::Arc::new(remotes)),
         ))
         .unwrap();
     let reassembled = |context: &Context, item: &ItemId| {
@@ -1654,7 +1668,7 @@ fn a_held_local_capture_answers_for_identical_reads_of_its_epoch_only() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(entries.clone()),
+            CaptureEntries::Local(std::sync::Arc::new(entries.clone())),
         ))
         .unwrap();
     // A later read that differs only in when it was collected carries nothing new.
@@ -1678,7 +1692,7 @@ fn a_held_local_capture_answers_for_identical_reads_of_its_epoch_only() {
             &context,
             2,
             ObservationCoverage::Partial,
-            CaptureEntries::Local(later[..1].to_vec()),
+            CaptureEntries::Local(std::sync::Arc::new(later[..1].to_vec())),
         ))
         .unwrap();
     assert!(!context.holds_local_capture(0, &later));
@@ -1709,7 +1723,7 @@ fn assembly_cost_by_scope_size() {
                 &context,
                 1,
                 ObservationCoverage::Complete,
-                CaptureEntries::Local(locals),
+                CaptureEntries::Local(std::sync::Arc::new(locals)),
             ))
             .unwrap();
         context
@@ -1717,7 +1731,7 @@ fn assembly_cost_by_scope_size() {
                 &context,
                 1,
                 ObservationCoverage::Complete,
-                CaptureEntries::Remote(remotes),
+                CaptureEntries::Remote(std::sync::Arc::new(remotes)),
             ))
             .unwrap();
         context.captures.lock().unwrap().consolidated = None;
@@ -1763,8 +1777,8 @@ fn sibling_lists_are_shared_by_every_item_of_a_directory() {
         remotes.push(r);
     }
     for (generation, entries) in [
-        (1, CaptureEntries::Local(locals)),
-        (1, CaptureEntries::Remote(remotes)),
+        (1, CaptureEntries::Local(std::sync::Arc::new(locals))),
+        (1, CaptureEntries::Remote(std::sync::Arc::new(remotes))),
     ] {
         context
             .build_capture(round(
@@ -1859,8 +1873,11 @@ fn portal_round_shares_results_and_joins_across_batch_boundaries() {
             )
             .unwrap()
     };
-    submit(1, CaptureEntries::Local(entries));
-    let delivered = submit(1, CaptureEntries::Remote(vec![counterpart.clone()]));
+    submit(1, CaptureEntries::Local(std::sync::Arc::new(entries)));
+    let delivered = submit(
+        1,
+        CaptureEntries::Remote(std::sync::Arc::new(vec![counterpart.clone()])),
+    );
     let (_, stable, projected) = context.current_files().unwrap();
     assert!(stable);
     assert_eq!(delivered.len(), super::capture::RECONCILIATION_BATCH + 1);
@@ -1883,7 +1900,10 @@ fn portal_round_shares_results_and_joins_across_batch_boundaries() {
     for (i, (before, after)) in delivered.iter().zip(&updated).enumerate() {
         assert_eq!(std::sync::Arc::ptr_eq(before, after), i != index);
     }
-    let next = submit(2, CaptureEntries::Remote(vec![counterpart]));
+    let next = submit(
+        2,
+        CaptureEntries::Remote(std::sync::Arc::new(vec![counterpart])),
+    );
     assert_eq!(next[index].observations.remote_generation, Some(2));
     assert_eq!(delivered[index].observations.remote_generation, Some(1));
     std::fs::remove_dir_all(directory).unwrap();
