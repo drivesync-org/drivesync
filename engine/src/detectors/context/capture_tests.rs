@@ -1811,3 +1811,29 @@ fn sibling_lists_are_shared_by_every_item_of_a_directory() {
     });
     assert_eq!((lists, holders >= 40), (1, true));
 }
+
+#[test]
+fn ordered_inventory_reuse_detects_length_and_revision_changes() {
+    let (context, directory) = context();
+    seed(
+        &context,
+        local("a", 1, false),
+        remote("a", "a", "drive-root", false),
+    );
+    let rows = context.snapshots().unwrap();
+    assert_eq!(rows.len(), 1);
+    let check = |expected| {
+        let held = super::capture::Captures {
+            consolidated: Some((expected, vec![])),
+            ..Default::default()
+        };
+        context.changed_snapshots(Trace::default(), &held).unwrap()
+    };
+    assert!(check(rows.clone()).is_none());
+    assert_eq!(check(vec![]).unwrap(), rows);
+    assert_eq!(check([rows.clone(), rows.clone()].concat()).unwrap(), rows);
+    let mut changed = rows.clone();
+    changed[0].revision += 1;
+    assert_eq!(check(changed).unwrap(), rows);
+    std::fs::remove_dir_all(directory).unwrap();
+}

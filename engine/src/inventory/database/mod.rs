@@ -194,7 +194,9 @@ impl Database {
         &self,
         query: models::InventoryScopeQuery,
     ) -> Result<Vec<models::InventorySnapshot>, models::InventoryError> {
-        self.enumerate_observed(query, None, &mut None)
+        let mut rows = Vec::new();
+        self.enumerate_observed(query, None, &mut None, |row| rows.push(row))?;
+        Ok(rows)
     }
 
     pub(super) fn enumerate_observed(
@@ -202,7 +204,8 @@ impl Database {
         query: models::InventoryScopeQuery,
         mut activity: Option<&mut super::activity::Guard>,
         sqlite_failure: &mut Option<super::activity::SqliteFailure>,
-    ) -> Result<Vec<models::InventorySnapshot>, models::InventoryError> {
+        mut visit: impl FnMut(models::InventorySnapshot),
+    ) -> Result<(), models::InventoryError> {
         if query.account_id != self.account_id || query.sync_root_id.0.trim().is_empty() {
             return Err(models::InventoryError::InvalidConfiguration);
         }
@@ -231,7 +234,6 @@ impl Database {
                 return Err(models::InventoryError::Unavailable);
             }
         };
-        let mut result = Vec::new();
         let mut processed = 0u64;
         for row in rows {
             let (json, revision, item_id) = match row {
@@ -251,13 +253,13 @@ impl Database {
                 return Err(models::InventoryError::Unavailable);
             }
             snapshot.revision = revision as u64;
-            result.push(snapshot);
+            visit(snapshot);
             processed = processed.saturating_add(1);
             if let Some(activity) = activity.as_deref_mut() {
                 activity.progress(processed, None);
             }
         }
-        Ok(result)
+        Ok(())
     }
 
     /// Applies one write in an immediate SQLite transaction.

@@ -552,37 +552,25 @@ impl Context {
             .map_err(|_| ContextError::InventoryUnavailable)
     }
 
-    fn content_required_from(
-        &self,
-        snapshots: &[crate::inventory::models::InventorySnapshot],
-    ) -> Option<std::collections::BTreeSet<crate::models::RemoteId>> {
+    fn content_required(
+        s: &crate::inventory::models::InventorySnapshot,
+        requested: &std::collections::BTreeSet<crate::models::ItemId>,
+    ) -> bool {
         use crate::inventory::models::{OperationState, ProjectionKind};
-        if !self.on_demand() {
-            return None;
-        }
-        let requested = self.materializations.lock().unwrap().clone();
-        Some(
-            snapshots
-                .iter()
-                .filter(|s| {
-                    s.identity
-                        .item_id
-                        .as_ref()
-                        .is_some_and(|id| requested.contains(id))
-                        || s.baseline.projection == Some(ProjectionKind::Native)
-                        || s.pending_operations.iter().any(|op| {
-                            op.action == crate::models::OperationAction::Materialize
-                                && matches!(
-                                    op.state,
-                                    OperationState::Pending
-                                        | OperationState::Running
-                                        | OperationState::AppliedUnconfirmed
-                                        | OperationState::Failed
-                                )
-                        })
-                })
-                .filter_map(|s| s.identity.remote_id.clone())
-                .collect(),
-        )
+        s.identity
+            .item_id
+            .as_ref()
+            .is_some_and(|id| requested.contains(id))
+            || s.baseline.projection == Some(ProjectionKind::Native)
+            || s.pending_operations.iter().any(|op| {
+                op.action == crate::models::OperationAction::Materialize
+                    && matches!(
+                        op.state,
+                        OperationState::Pending
+                            | OperationState::Running
+                            | OperationState::AppliedUnconfirmed
+                            | OperationState::Failed
+                    )
+            })
     }
 }
