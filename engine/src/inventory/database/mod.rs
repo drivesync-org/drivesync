@@ -17,6 +17,9 @@ use super::models;
 pub(super) struct Database {
     pub(super) account_id: AccountId,
     pub(super) connection: Connection,
+    /// Rows this connection changed in the remote checkpoint table. They are left out of
+    /// [`Database::version`], which identifies item records only.
+    checkpoint_changes: u64,
 }
 
 impl Database {
@@ -41,6 +44,7 @@ impl Database {
         Ok(Self {
             account_id,
             connection,
+            checkpoint_changes: 0,
         })
     }
 
@@ -104,7 +108,9 @@ impl Database {
         if root.0.is_empty() || remote_root.0.is_empty() {
             return Err(InventoryError::InvalidConfiguration);
         }
-        self.connection
+        let before = self.connection.total_changes();
+        let result = self
+            .connection
             .execute(
                 "INSERT INTO inventory_remote_checkpoints VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT(account_id, sync_root_id)
@@ -112,7 +118,13 @@ impl Database {
                 rusqlite::params![self.account_id.0, root.0, remote_root.0, payload],
             )
             .map(|_| ())
-            .map_err(|_| InventoryError::Unavailable)
+            .map_err(|_| InventoryError::Unavailable);
+        // A checkpoint is the observer's resume point, not an item fact: storing one
+        // does not make an assembled view of the items stale.
+        self.checkpoint_changes = self
+            .checkpoint_changes
+            .saturating_add(self.connection.total_changes().saturating_sub(before));
+        result
     }
 
     /// Refreshes only the session identity after persistent root admission succeeded.
@@ -186,6 +198,26 @@ impl Database {
         sqlite_failure: &mut Option<super::activity::SqliteFailure>,
     ) -> InventoryLookupResult {
         lookup::lookup(self, request, sqlite_failure)
+    }
+
+    /// Identifies the committed state this connection can read. `PRAGMA data_version`
+    /// changes when another connection commits (<https://sqlite.org/pragma.html#pragma_data_version>);
+    /// `total_changes` counts rows this connection itself modified, including writes later
+    /// rolled back, so an unchanged token proves unchanged item records and a changed one
+    /// only suggests a change. Checkpoints written by another connection also change
+    /// `data_version`; that only costs a reassembly.
+    pub(super) fn version(&self) -> Result<models::InventoryVersion, InventoryError> {
+        let data_version: i64 = self
+            .connection
+            .query_row("PRAGMA data_version", [], |row| row.get(0))
+            .map_err(|_| InventoryError::Unavailable)?;
+        Ok(models::InventoryVersion {
+            data_version,
+            own_changes: self
+                .connection
+                .total_changes()
+                .saturating_sub(self.checkpoint_changes),
+        })
     }
 
     /// Enumerates a consistent scoped view, including unseen and pending items.

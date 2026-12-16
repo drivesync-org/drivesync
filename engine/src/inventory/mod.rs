@@ -270,6 +270,15 @@ impl Inventory {
         result
     }
 
+    /// Version of the committed state this instance reads; see [`models::InventoryVersion`].
+    /// Reading it costs one pragma, so callers can skip a scope enumeration when it is unchanged.
+    pub(crate) fn version(&self) -> Result<models::InventoryVersion, InventoryError> {
+        match self.database() {
+            Ok(database) => database.version(),
+            Err(()) => Err(InventoryError::Unavailable),
+        }
+    }
+
     /// Reads all facts in one account/root, failing rather than returning a partial view.
     pub(crate) fn enumerate(
         &self,

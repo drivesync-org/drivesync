@@ -590,3 +590,11 @@ pub(crate) struct RecoveryDiagnostic {
     pub issue: Option<RecoveryIssue>,
     pub checked_at: DateTime,
 }
+
+/// Committed Inventory state as read through one connection. Equal versions from the same
+/// Inventory instance guarantee that no row changed between the two reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct InventoryVersion {
+    pub(crate) data_version: i64,
+    pub(crate) own_changes: u64,
+}

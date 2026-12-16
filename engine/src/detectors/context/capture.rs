@@ -3,13 +3,14 @@ use super::*;
 use crate::SynchronizationProjectionIssue as ProjectionIssue;
 use crate::{
     detectors::observation::models::{CaptureEntries, ScopeCapture},
-    inventory::models::{InventoryScopeQuery, InventorySnapshot},
+    inventory::models::{InventoryScopeQuery, InventorySnapshot, InventoryVersion},
     models::{FileKind, RemoteId},
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// See [`Context::remote_round_inputs`].
+#[derive(Clone)]
 pub(crate) struct RemoteRoundInputs {
     pub(crate) known_remote_ids: Vec<RemoteId>,
     pub(crate) content_required: Option<BTreeSet<RemoteId>>,
@@ -19,12 +20,31 @@ pub(crate) struct RemoteRoundInputs {
 pub(super) struct Captures {
     pub(super) local: Option<ScopeCapture>,
     pub(super) remote: Option<ScopeCapture>,
-    pub(super) consolidated: Option<(Vec<InventorySnapshot>, Vec<File>)>,
+    /// The assembled view and the Inventory version it was assembled from. Only the
+    /// version is kept: holding the enumerated records too would double the retained view.
+    pub(super) consolidated: Option<(InventoryVersion, Vec<File>)>,
+    /// Remote round inputs and the facts they were derived from; see `remote_round_inputs`.
+    pub(super) round_inputs: Option<(RoundInputsKey, RemoteRoundInputs)>,
+}
+
+#[derive(PartialEq)]
+pub(super) struct RoundInputsKey {
+    version: InventoryVersion,
+    on_demand: bool,
+    requested: BTreeSet<crate::models::ItemId>,
 }
 impl Context {
     #[cfg(test)]
     pub(crate) fn snapshots(&self) -> Result<Vec<InventorySnapshot>, ContextError> {
         self.snapshots_with(Trace::default())
+    }
+
+    /// Version of the Inventory as this Context reads it. Equal versions mean no record
+    /// changed, so work derived from an enumeration at that version is still current.
+    pub(super) fn inventory_version(&self) -> Result<InventoryVersion, ContextError> {
+        self.inventory
+            .version()
+            .map_err(|_| ContextError::InventoryUnavailable)
     }
 
     pub(super) fn snapshots_with(
@@ -82,6 +102,23 @@ impl Context {
         activity: &ActivityGuard,
     ) -> Result<RemoteRoundInputs, ContextError> {
         let trace = Trace::new(activity);
+        // The version is read before any enumeration, so inputs stored under it can only be
+        // older than the records, never newer: a write in between changes the next version.
+        let key = RoundInputsKey {
+            version: self.inventory_version()?,
+            on_demand: self.on_demand(),
+            requested: self.materializations.lock().unwrap().clone(),
+        };
+        if let Some((held, inputs)) = &self
+            .captures
+            .lock()
+            .map_err(|_| ContextError::InvalidCapture)?
+            .round_inputs
+        {
+            if *held == key {
+                return Ok(inputs.clone());
+            }
+        }
         let snapshots = self.snapshots_with(trace)?;
         let content_required = self.content_required_from(&snapshots);
         let mut selecting = trace.batch(Work::InventoryRecords, snapshots.len());
@@ -91,10 +128,15 @@ impl Context {
             .filter_map(|snapshot| snapshot.identity.remote_id)
             .collect();
         selecting.finish();
-        Ok(RemoteRoundInputs {
+        let inputs = RemoteRoundInputs {
             known_remote_ids,
             content_required,
-        })
+        };
+        self.captures
+            .lock()
+            .map_err(|_| ContextError::InvalidCapture)?
+            .round_inputs = Some((key, inputs.clone()));
+        Ok(inputs)
     }
 
     #[cfg(test)]
@@ -182,7 +224,7 @@ impl Context {
             }
         }
         validating.finish();
-        let snapshots = self.snapshots_with(trace)?;
+        let version = self.inventory_version()?;
         let mut captures = trace
             .wait(Resource::Context, || self.captures.lock())
             .map_err(|_| ContextError::InvalidCapture)?;
@@ -214,7 +256,7 @@ impl Context {
                 .is_some_and(|c| c.coverage == ObservationCoverage::Complete)
         {
             if let Some((previous, files)) = &captures.consolidated {
-                if *previous == snapshots {
+                if *previous == version {
                     if epoch_changed {
                         self.horizon
                             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -232,9 +274,11 @@ impl Context {
             .map_err(|_| ContextError::InvalidCapture)? = cache::Cache::default();
         // The retained view describes the previous evidence; never leave it behind a failure.
         captures.consolidated = None;
+        let snapshots = self.snapshots_with(trace)?;
         let files = self.assemble(&captures, &snapshots, trace)?;
+        drop(snapshots);
         captures.consolidated = (captures.local.is_some() && captures.remote.is_some())
-            .then(|| (snapshots, files.clone()));
+            .then(|| (version, files.clone()));
         Ok(files)
     }
 
@@ -266,24 +310,26 @@ impl Context {
             .rounds
             .lock()
             .map_err(|_| ContextError::InvalidCapture)?;
-        let before = self.snapshots_with(Trace::default())?;
+        let before = self.inventory_version()?;
         let mut captures = self
             .captures
             .lock()
             .map_err(|_| ContextError::InvalidCapture)?;
         let files = match &captures.consolidated {
-            Some((snapshots, files)) if *snapshots == before => {
+            Some((version, files)) if *version == before => {
                 captures.republish(files.clone(), Trace::default())
             }
             _ => {
-                let files = self.assemble(&captures, &before, Trace::default())?;
+                let snapshots = self.snapshots_with(Trace::default())?;
+                let files = self.assemble(&captures, &snapshots, Trace::default())?;
+                drop(snapshots);
                 if captures.local.is_some() && captures.remote.is_some() {
-                    captures.consolidated = Some((before.clone(), files.clone()));
+                    captures.consolidated = Some((before, files.clone()));
                 }
                 files
             }
         };
-        let stable = before == self.snapshots_with(Trace::default())?;
+        let stable = before == self.inventory_version()?;
         Ok((
             self.horizon.load(std::sync::atomic::Ordering::SeqCst),
             stable,
@@ -318,11 +364,13 @@ impl Context {
         let mut file = match &captures.consolidated {
             Some((_, files)) => files.iter().find(selected).cloned(),
             None => {
+                let version = self.inventory_version()?;
                 let snapshots = self.snapshots_with(Trace::default())?;
                 let files = self.assemble(&captures, &snapshots, Trace::default())?;
+                drop(snapshots);
                 let file = files.iter().find(selected).cloned();
                 if captures.local.is_some() && captures.remote.is_some() {
-                    captures.consolidated = Some((snapshots, files));
+                    captures.consolidated = Some((version, files));
                 }
                 file
             }

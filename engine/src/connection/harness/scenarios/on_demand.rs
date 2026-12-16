@@ -483,9 +483,20 @@ async fn on_demand_wait_reads_only_the_requested_item_suite_regular() {
     let descriptor = h.local("a").path("notes.txt.dsync");
     let request = tokio::spawn(async move { engine.materialize_path(descriptor).await });
     h.wait_gate(&download).await;
+    // The round that records the started transfer may still be in flight when the
+    // gate opens; it rebuilds the view once because the Inventory did change. Start
+    // counting once the view has settled.
+    let mut before = scope_work().await;
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let now = scope_work().await;
+        if now == before {
+            break;
+        }
+        before = now;
+    }
     // While the transfer is held nothing else changes, so the waiting demand is the
     // only reader. Before item reads it rebuilt the whole view every 200 ms.
-    let before = scope_work().await;
     tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
     assert_eq!(
         scope_work().await,
