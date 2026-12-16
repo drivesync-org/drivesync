@@ -411,7 +411,7 @@ impl Context {
         match (lookup.status, lookup.snapshot) {
             (InventoryLookupStatus::Found, Some(snapshot)) => {
                 current.baseline = snapshot.baseline;
-                current.pending_operations = snapshot.pending_operations;
+                current.pending_operations = models::operation_facts(snapshot.pending_operations);
                 current.prior_conflict = snapshot.prior_conflict;
                 current.inventory_revision = Some(snapshot.revision);
                 current.environment.materialize = self.materialization_requested(current);
@@ -489,7 +489,7 @@ impl Context {
                 },
                 remote: unknown_remote_state(),
                 baseline: snapshot.baseline,
-                pending_operations: snapshot.pending_operations,
+                pending_operations: models::operation_facts(snapshot.pending_operations),
                 prior_conflict: snapshot.prior_conflict,
                 inventory_revision: Some(snapshot.revision),
                 inventory_lookup: InventoryLookupStatus::Found,

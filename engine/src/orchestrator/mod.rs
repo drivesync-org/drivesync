@@ -1461,11 +1461,7 @@ impl Orchestrator {
                     file.pending_operations
                         .iter()
                         .filter(|p| p.state != crate::inventory::models::OperationState::Confirmed)
-                        .find_map(|p| {
-                            p.recovery
-                                .as_ref()
-                                .and_then(|r| r.command.deletion_refusal.clone())
-                        })
+                        .find_map(|p| p.deletion_refusal.clone())
                 })
             })
             .flatten()

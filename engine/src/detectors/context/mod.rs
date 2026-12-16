@@ -28,7 +28,7 @@ pub(crate) use capture::RemoteRoundInputs;
 // Environment is part of the File contract constructed by Context callers.
 pub(crate) use models::Environment;
 pub(crate) use models::{
-    AssociationCandidate, ContextConfig, File, ItemSelector, Observations, PathRoot,
+    AssociationCandidate, ContextConfig, File, ItemSelector, Observations, OperationFact, PathRoot,
 };
 
 /// Builds Analyzer input from one observation and its account-scoped persisted snapshot.
@@ -271,7 +271,7 @@ impl Context {
                     (
                         identity,
                         snapshot.baseline,
-                        snapshot.pending_operations,
+                        models::operation_facts(snapshot.pending_operations),
                         snapshot.prior_conflict,
                         Some(snapshot.revision),
                     )

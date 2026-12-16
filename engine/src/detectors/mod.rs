@@ -8,7 +8,7 @@ use activity::{ActivityChannel, ActivityGuard, Details, Origin, Phase, Scope, St
 #[cfg(test)]
 pub(crate) use context::{AssociationCandidate, Context as TestContext, Environment, Observations};
 use context::{Context, ContextError};
-pub(crate) use context::{ContextConfig, File, ItemSelector, PathRoot};
+pub(crate) use context::{ContextConfig, File, ItemSelector, OperationFact, PathRoot};
 #[cfg(test)]
 pub(crate) use observation::{
     models::{CaptureEntries, ScopeCapture},
