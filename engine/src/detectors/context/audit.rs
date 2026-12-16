@@ -15,6 +15,7 @@ impl Context {
     ) -> Result<SynchronizationAudit, ContextError> {
         self.audit_with(
             epoch,
+            epoch,
             expected,
             Trace::default(),
             crate::SynchronizationPreferences::default(),
@@ -24,16 +25,24 @@ impl Context {
     pub(in crate::detectors) fn audit_observed(
         &self,
         epoch: u64,
+        remote_epoch: u64,
         expected: &LocalIdentity,
         activity: &ActivityGuard,
         preferences: crate::SynchronizationPreferences,
     ) -> Result<SynchronizationAudit, ContextError> {
-        self.audit_with(epoch, expected, Trace::new(activity), preferences)
+        self.audit_with(
+            epoch,
+            remote_epoch,
+            expected,
+            Trace::new(activity),
+            preferences,
+        )
     }
 
     fn audit_with(
         &self,
         epoch: u64,
+        remote_epoch: u64,
         expected: &LocalIdentity,
         trace: Trace<'_>,
         preferences: crate::SynchronizationPreferences,
@@ -63,11 +72,13 @@ impl Context {
         if !root_matches {
             return Err(ContextError::InvalidCapture);
         }
-        let coverage = [&captures.local, &captures.remote].iter().all(|capture| {
-            capture.as_ref().is_some_and(|c| {
-                c.coverage == ObservationCoverage::Complete && c.collect_epoch >= epoch
-            })
-        });
+        let coverage = [(&captures.local, epoch), (&captures.remote, remote_epoch)]
+            .iter()
+            .all(|(capture, required)| {
+                capture.as_ref().is_some_and(|c| {
+                    c.coverage == ObservationCoverage::Complete && c.collect_epoch >= *required
+                })
+            });
         let mut audit = SynchronizationAudit {
             roots: crate::synchronization::StartSynchronizationRequest {
                 on_demand: self.on_demand(),

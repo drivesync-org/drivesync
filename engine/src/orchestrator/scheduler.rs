@@ -439,10 +439,19 @@ impl Orchestrator {
                 self.local_refresh.notify_one();
             } else if expected_action != OperationAction::RegisterIdentity {
                 self.invalidate_transient(&resources);
-                let epoch = self
-                    .capture_epoch
-                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                    + 1;
+                // Projecting a remote item locally leaves the remote replica unchanged;
+                // the effect's remote state only records the evidence it was based on.
+                let local_projection = matches!(
+                    expected_action,
+                    OperationAction::CreatePlaceholder
+                        | OperationAction::CreateLocalDirectory
+                        | OperationAction::CreateLocalShortcut
+                );
+                let epoch = super::epochs::advance(
+                    &self.capture_epoch,
+                    &self.remote_epoch,
+                    !local_projection,
+                );
                 if file.observations.local_epoch.is_some()
                     && file.observations.remote_epoch.is_some()
                 {
@@ -485,7 +494,9 @@ impl Orchestrator {
                 }
                 let _refresh = self.coordinator.begin(Phase::Refresh, correlation.clone());
                 self.local_refresh.notify_one();
-                self.remote_refresh.notify_one();
+                if !local_projection {
+                    self.remote_refresh.notify_one();
+                }
             }
         } else {
             self.invalidate_queued(&resources);
@@ -496,10 +507,7 @@ impl Orchestrator {
                 OperationResultStatus::Succeeded => SynchronizationIssueKind::RecoveryRequired,
                 OperationResultStatus::Failed => SynchronizationIssueKind::OperationFailed,
             };
-            let epoch = self
-                .capture_epoch
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                + 1;
+            let epoch = super::epochs::advance(&self.capture_epoch, &self.remote_epoch, true);
             if file.observations.local_epoch.is_some() && file.observations.remote_epoch.is_some() {
                 self.wait_for_refresh(epoch);
             }

@@ -105,9 +105,11 @@ impl Detectors {
         .await
         .map_err(|_| ContextError::InventoryUnavailable)?
     }
+    /// Remote evidence counts as current from `remote_epoch` on; see the orchestrator's epochs.
     pub(crate) fn audit_with_preferences(
         &self,
         epoch: u64,
+        remote_epoch: u64,
         expected: &crate::models::LocalIdentity,
         preferences: crate::SynchronizationPreferences,
     ) -> Result<crate::SynchronizationAudit, ContextError> {
@@ -118,9 +120,9 @@ impl Detectors {
             State::Running,
             Details::default(),
         );
-        let result = self
-            .context
-            .audit_observed(epoch, expected, &activity, preferences);
+        let result =
+            self.context
+                .audit_observed(epoch, remote_epoch, expected, &activity, preferences);
         activity.finish(if result.is_ok() {
             State::Complete
         } else {

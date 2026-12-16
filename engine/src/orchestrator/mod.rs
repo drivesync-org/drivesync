@@ -32,6 +32,7 @@ mod analyzer;
 mod audit;
 pub(crate) mod consolidation;
 mod demand;
+mod epochs;
 mod initial_sync;
 pub(crate) mod observations;
 use consolidation::{Consolidator, Coordinator, OperationCounts, Phase, Plan, Snapshots};
@@ -137,6 +138,8 @@ pub(crate) struct OrchestratorHandle {
     operation_activities: OperationsInbox,
     inventory_activities: InventoryInbox,
     capture_epoch: Arc<std::sync::atomic::AtomicU64>,
+    /// Newest epoch whose effect may have changed the remote replica.
+    remote_epoch: Arc<std::sync::atomic::AtomicU64>,
     local_refresh: Arc<tokio::sync::Notify>,
     remote_refresh: Arc<tokio::sync::Notify>,
 }
@@ -184,14 +187,22 @@ impl OrchestratorHandle {
 
     /// A reviewed choice invalidates older rounds and wakes both evidence producers.
     pub(crate) fn request_refresh(&self) {
-        self.capture_epoch
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        epochs::advance(&self.capture_epoch, &self.remote_epoch, true);
         self.local_refresh.notify_one();
         self.remote_refresh.notify_one();
     }
     /// Sample before source I/O; effects invalidate captures that started in an older epoch.
     pub(crate) fn collection_epoch(&self) -> u64 {
         self.capture_epoch.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    /// Newest epoch whose effect may have changed the remote replica: remote evidence
+    /// collected before it is no longer current.
+    pub(crate) fn remote_collection_epoch(&self) -> u64 {
+        self.remote_epoch.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    /// Marks the File's remote evidence current while no effect changed the remote replica.
+    pub(crate) fn settle_remote_epoch(&self, file: &mut File) {
+        epochs::settle_remote(&self.capture_epoch, &self.remote_epoch, file);
     }
     /// Await a coalesced request to collect current local evidence.
     pub(crate) async fn local_refresh(&self) {
@@ -512,6 +523,7 @@ fn start_guarded(
     let coordinator = Coordinator::new(&config);
     let observations = Arc::new(observations::Observations::default());
     let capture_epoch = coordinator.epoch.clone();
+    let remote_epoch = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let local_refresh = Arc::new(tokio::sync::Notify::new());
     let remote_refresh = Arc::new(tokio::sync::Notify::new());
     let operation_activities = OperationsInbox::new(OperationsScope {
@@ -541,6 +553,7 @@ fn start_guarded(
         operation_activities: operation_activities.clone(),
         _writer: writer,
         capture_epoch: capture_epoch.clone(),
+        remote_epoch: remote_epoch.clone(),
         local_refresh: local_refresh.clone(),
         remote_refresh: remote_refresh.clone(),
         config: config.clone(),
@@ -611,6 +624,7 @@ fn start_guarded(
         operation_activities,
         inventory_activities,
         capture_epoch,
+        remote_epoch,
         local_refresh,
         remote_refresh,
         performance,
@@ -642,6 +656,7 @@ struct Orchestrator {
     operation_activities: OperationsInbox,
     _writer: Option<Arc<dyn Send + Sync>>,
     capture_epoch: Arc<std::sync::atomic::AtomicU64>,
+    remote_epoch: Arc<std::sync::atomic::AtomicU64>,
     local_refresh: Arc<tokio::sync::Notify>,
     remote_refresh: Arc<tokio::sync::Notify>,
     config: OrchestratorConfig,
@@ -831,7 +846,8 @@ impl Orchestrator {
                 Command::Audit(requested, reply) => {
                     self.audits.requests.push((requested, reply));
                 }
-                Command::File(file, correlation) => {
+                Command::File(mut file, correlation) => {
+                    epochs::settle_remote(&self.capture_epoch, &self.remote_epoch, &mut file);
                     let input = (*file).clone();
                     let result = self.process_correlated(*file, correlation).await;
                     self.initial_sync.assessed(
@@ -956,10 +972,7 @@ impl Orchestrator {
                             .retain(|_, (item, _)| !same_item(item, &result.item));
                         self.pending
                             .retain(|_, pending| !same_item(&pending.item, &result.item));
-                        let epoch = self
-                            .capture_epoch
-                            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                            + 1;
+                        let epoch = epochs::advance(&self.capture_epoch, &self.remote_epoch, true);
                         self.wait_for_refresh(epoch);
                         self.local_refresh.notify_one();
                         self.remote_refresh.notify_one();
@@ -990,7 +1003,10 @@ impl Orchestrator {
     }
     fn advance_initial_sync(&mut self) {
         let epoch = self.capture_epoch.load(std::sync::atomic::Ordering::SeqCst);
-        if !self.reconciliation.current(epoch) {
+        if !self
+            .reconciliation
+            .current(epoch, epochs::remote_required(&self.remote_epoch, epoch))
+        {
             return;
         }
         self.initial_sync.observed(epoch);
@@ -1021,10 +1037,7 @@ impl Orchestrator {
                         self.blockers.remove(&item);
                     }
                 }
-                let next = self
-                    .capture_epoch
-                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                    + 1;
+                let next = epochs::advance(&self.capture_epoch, &self.remote_epoch, true);
                 self.initial_sync.phase = initial_sync::Phase::Reconcile(next);
                 self.wait_for_refresh(next);
                 self.local_refresh.notify_one();
@@ -1064,7 +1077,8 @@ impl Orchestrator {
             .load(std::sync::atomic::Ordering::SeqCst)
             .max(self.refresh_after.unwrap_or(0))
             .max(self.affected.latest_epoch());
-        if !self.reconciliation.current(epoch) {
+        let remote = epochs::remote_required(&self.remote_epoch, epoch);
+        if !self.reconciliation.current(epoch, remote) {
             return;
         }
         // Empty scopes may have no File left to discharge the post-operation observation gate.
@@ -1074,7 +1088,7 @@ impl Orchestrator {
         let obsolete = self
             .pending
             .iter()
-            .filter(|(_, wait)| self.reconciliation.obsolete(wait, epoch))
+            .filter(|(_, wait)| self.reconciliation.obsolete(wait, epoch, remote))
             .map(|(key, _)| key.clone())
             .collect::<Vec<_>>();
         for key in obsolete {
@@ -1113,10 +1127,15 @@ impl Orchestrator {
             .affected
             .latest_epoch()
             .max(self.refresh_after.unwrap_or(0));
+        let remote = epochs::remote_required(&self.remote_epoch, required);
         let read = |source| {
-            self.complete_captures
-                .get(&source)
-                .is_some_and(|epoch| *epoch >= required)
+            self.complete_captures.get(&source).is_some_and(|epoch| {
+                *epoch
+                    >= match source {
+                        Source::Local => required,
+                        Source::Remote => remote,
+                    }
+            })
         };
         SynchronizationVerification {
             local_read: read(Source::Local),
@@ -1494,8 +1513,13 @@ impl Orchestrator {
         if !self.observations.guard(&file).observed_current() {
             outcome.decision = DecisionStatus::Defer;
             crate::performance::event("process_defer", "stale_observation");
+            // The newer observation is already captured; the next local round delivers the
+            // item again with the newest evidence of both sources. A new remote round is
+            // needed only when the remote evidence is not complete.
             self.local_refresh.notify_one();
-            self.remote_refresh.notify_one();
+            if file.observations.remote_coverage != ObservationCoverage::Complete {
+                self.remote_refresh.notify_one();
+            }
             return outcome;
         }
         if file.environment.on_demand != self.on_demand.load(std::sync::atomic::Ordering::Acquire) {

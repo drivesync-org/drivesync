@@ -22,7 +22,7 @@ impl Engine {
                     };
                     (session.detectors.clone(), session.orchestrator.clone())
                 };
-                let (capture_revision, mut stable, files) =
+                let (capture_revision, mut stable, mut files) =
                     tokio::task::spawn_blocking(move || detectors.current_files())
                         .await
                         .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
@@ -31,6 +31,9 @@ impl Engine {
                                 SynchronizationErrorKind::InventoryUnavailable,
                             ))
                         })?;
+                for file in &mut files {
+                    worker.settle_remote_epoch(file);
+                }
                 let root = worker.snapshot();
                 let pending = worker.coordinator.item_pending();
                 let epoch = worker.collection_epoch();
