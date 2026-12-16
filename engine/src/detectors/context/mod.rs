@@ -20,6 +20,7 @@ use crate::{
 };
 use activity::{Resource, Trace, Work};
 use std::path::Component;
+use std::sync::Arc;
 
 pub(crate) use capture::RemoteRoundInputs;
 #[allow(unused_imports)]
@@ -112,24 +113,27 @@ impl Context {
         &self,
         observation: Observation,
         activity: &ActivityGuard,
-    ) -> Result<Vec<File>, ContextError> {
+    ) -> Result<Vec<Arc<File>>, ContextError> {
         self.consolidate_with(observation, Trace::new(activity))
     }
 
     #[cfg(test)]
     pub(crate) fn consolidate(&self, observation: Observation) -> Result<Vec<File>, ContextError> {
         self.consolidate_with(observation, Trace::default())
+            .map(|files| files.into_iter().map(Arc::unwrap_or_clone).collect())
     }
 
     fn consolidate_with(
         &self,
         observation: Observation,
         trace: Trace<'_>,
-    ) -> Result<Vec<File>, ContextError> {
+    ) -> Result<Vec<Arc<File>>, ContextError> {
         let _sample = crate::performance::Sample::begin("context");
         match observation {
             Observation::Capture(capture) => self.build_capture_with(*capture, trace),
-            observation => self.build_with(observation, trace).map(|file| vec![file]),
+            observation => self
+                .build_with(observation, trace)
+                .map(|file| vec![Arc::new(file)]),
         }
     }
 
@@ -504,7 +508,7 @@ impl Context {
                 .iter_mut()
                 .filter(|file| file.identity.item_id.as_ref() == Some(&item))
             {
-                file.environment.materialize = true;
+                Arc::make_mut(file).environment.materialize = true;
             }
         }
         self.horizon
@@ -519,7 +523,7 @@ impl Context {
             files
                 .iter_mut()
                 .filter(|file| file.identity.item_id.as_ref() == Some(item))
-                .for_each(update);
+                .for_each(|file| update(Arc::make_mut(file)));
         }
     }
     /// Drop the retained view so the next round assembles it again from current evidence.

@@ -200,9 +200,11 @@ impl OrchestratorHandle {
     pub(crate) fn remote_collection_epoch(&self) -> u64 {
         self.remote_epoch.load(std::sync::atomic::Ordering::SeqCst)
     }
-    /// Marks the File's remote evidence current while no effect changed the remote replica.
-    pub(crate) fn settle_remote_epoch(&self, file: &mut File) {
-        epochs::settle_remote(&self.capture_epoch, &self.remote_epoch, file);
+    /// Project freshness without modifying the shared capture.
+    pub(crate) fn settled_remote_epoch(&self, file: &File) -> Option<u64> {
+        file.observations.remote_epoch.map(|collected| {
+            epochs::remote_current_through(&self.capture_epoch, &self.remote_epoch, collected)
+        })
     }
     /// Await a coalesced request to collect current local evidence.
     pub(crate) async fn local_refresh(&self) {

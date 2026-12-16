@@ -377,7 +377,7 @@ async fn deliver_now(
 
 async fn deliver_files(
     handle: &OrchestratorHandle,
-    mut files: Vec<super::context::File>,
+    mut files: Vec<Arc<super::context::File>>,
     cancel: &CancellationToken,
     delivery: &ActivityGuard,
 ) -> bool {
@@ -389,9 +389,12 @@ async fn deliver_files(
     let batch = delivery.child(Phase::Deliver, State::Running, progress(0));
     let correlation = batch.reference().map(CorrelationReference);
     for (sent, file) in files.into_iter().enumerate() {
-        let submit = track_admission(handle.submit_correlated(file, correlation.clone()), || {
-            batch.transition(State::Waiting(Wait::Queue), || progress(sent));
-        });
+        let submit = track_admission(
+            handle.submit_correlated(Arc::unwrap_or_clone(file), correlation.clone()),
+            || {
+                batch.transition(State::Waiting(Wait::Queue), || progress(sent));
+            },
+        );
         let (result, waited) = tokio::select! {
             biased;
             _ = cancelled(cancel) => return false,

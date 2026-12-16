@@ -1599,6 +1599,7 @@ fn one_item_reads_and_materialization_requests_do_no_scope_wide_work() {
         files
             .into_iter()
             .find(|file| file.identity.item_id.as_ref() == Some(item))
+            .map(std::sync::Arc::unwrap_or_clone)
             .unwrap()
     };
     let target = ItemId("r7".into());
@@ -1835,5 +1836,55 @@ fn ordered_inventory_reuse_detects_length_and_revision_changes() {
     let mut changed = rows.clone();
     changed[0].revision += 1;
     assert_eq!(check(changed).unwrap(), rows);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn portal_round_shares_results_and_joins_across_batch_boundaries() {
+    let (mut context, directory) = context();
+    context.config.verified_portal_root = true;
+    let target = local("target", 12, false);
+    let counterpart = remote("target-id", "target", "drive-root", false);
+    seed(&context, target.clone(), counterpart.clone());
+    let mut entries = vec![target];
+    entries.extend(
+        (0..super::capture::RECONCILIATION_BATCH)
+            .map(|i| local(&format!("other-{i}"), 5000 + i as u64, true)),
+    );
+    let submit = |generation, entries| {
+        context
+            .build_capture_with(
+                round(&context, generation, ObservationCoverage::Complete, entries),
+                Trace::default(),
+            )
+            .unwrap()
+    };
+    submit(1, CaptureEntries::Local(entries));
+    let delivered = submit(1, CaptureEntries::Remote(vec![counterpart.clone()]));
+    let (_, stable, projected) = context.current_files().unwrap();
+    assert!(stable);
+    assert_eq!(delivered.len(), super::capture::RECONCILIATION_BATCH + 1);
+    assert_eq!(projected.len(), delivered.len());
+    assert!(projected
+        .iter()
+        .zip(&delivered)
+        .all(|(a, b)| std::sync::Arc::ptr_eq(a, b)));
+    let id = ItemId("target-id".into());
+    let index = delivered
+        .iter()
+        .position(|file| file.identity.item_id.as_ref() == Some(&id))
+        .unwrap();
+    assert_eq!(delivered[index].remote.state, FileState::Present);
+    assert_eq!(delivered[index].local.state, FileState::Present);
+    context.request_materialization(id);
+    let (_, _, updated) = context.current_files().unwrap();
+    assert!(!delivered[index].environment.materialize);
+    assert!(updated[index].environment.materialize);
+    for (i, (before, after)) in delivered.iter().zip(&updated).enumerate() {
+        assert_eq!(std::sync::Arc::ptr_eq(before, after), i != index);
+    }
+    let next = submit(2, CaptureEntries::Remote(vec![counterpart]));
+    assert_eq!(next[index].observations.remote_generation, Some(2));
+    assert_eq!(delivered[index].observations.remote_generation, Some(1));
     std::fs::remove_dir_all(directory).unwrap();
 }
