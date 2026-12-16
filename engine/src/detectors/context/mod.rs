@@ -5,6 +5,7 @@ mod audit;
 mod cache;
 mod capture;
 mod models;
+mod scope;
 
 use crate::{
     detectors::activity::ActivityGuard,
@@ -20,13 +21,14 @@ use crate::{
 };
 use activity::{Resource, Trace, Work};
 use std::path::Component;
+use std::sync::Arc;
 
 pub(crate) use capture::RemoteRoundInputs;
 #[allow(unused_imports)]
 // Environment is part of the File contract constructed by Context callers.
 pub(crate) use models::Environment;
 pub(crate) use models::{
-    AssociationCandidate, ContextConfig, File, ItemSelector, Observations, PathRoot,
+    AssociationCandidate, ContextConfig, File, ItemSelector, Observations, OperationFact, PathRoot,
 };
 
 /// Builds Analyzer input from one observation and its account-scoped persisted snapshot.
@@ -112,24 +114,27 @@ impl Context {
         &self,
         observation: Observation,
         activity: &ActivityGuard,
-    ) -> Result<Vec<File>, ContextError> {
+    ) -> Result<Vec<Arc<File>>, ContextError> {
         self.consolidate_with(observation, Trace::new(activity))
     }
 
     #[cfg(test)]
     pub(crate) fn consolidate(&self, observation: Observation) -> Result<Vec<File>, ContextError> {
         self.consolidate_with(observation, Trace::default())
+            .map(|files| files.into_iter().map(Arc::unwrap_or_clone).collect())
     }
 
     fn consolidate_with(
         &self,
         observation: Observation,
         trace: Trace<'_>,
-    ) -> Result<Vec<File>, ContextError> {
+    ) -> Result<Vec<Arc<File>>, ContextError> {
         let _sample = crate::performance::Sample::begin("context");
         match observation {
             Observation::Capture(capture) => self.build_capture_with(*capture, trace),
-            observation => self.build_with(observation, trace).map(|file| vec![file]),
+            observation => self
+                .build_with(observation, trace)
+                .map(|file| vec![Arc::new(file)]),
         }
     }
 
@@ -266,7 +271,7 @@ impl Context {
                     (
                         identity,
                         snapshot.baseline,
-                        analysis_operations(snapshot.pending_operations),
+                        models::operation_facts(snapshot.pending_operations),
                         snapshot.prior_conflict,
                         Some(snapshot.revision),
                     )
@@ -504,7 +509,7 @@ impl Context {
                 .iter_mut()
                 .filter(|file| file.identity.item_id.as_ref() == Some(&item))
             {
-                file.environment.materialize = true;
+                Arc::make_mut(file).environment.materialize = true;
             }
         }
         self.horizon
@@ -519,7 +524,7 @@ impl Context {
             files
                 .iter_mut()
                 .filter(|file| file.identity.item_id.as_ref() == Some(item))
-                .for_each(update);
+                .for_each(|file| update(Arc::make_mut(file)));
         }
     }
     /// Drop the retained view so the next round assembles it again from current evidence.
@@ -552,55 +557,25 @@ impl Context {
             .map_err(|_| ContextError::InventoryUnavailable)
     }
 
-    fn content_required_from(
-        &self,
-        snapshots: &[crate::inventory::models::InventorySnapshot],
-    ) -> Option<std::collections::BTreeSet<crate::models::RemoteId>> {
+    fn content_required(
+        s: &crate::inventory::models::InventorySnapshot,
+        requested: &std::collections::BTreeSet<crate::models::ItemId>,
+    ) -> bool {
         use crate::inventory::models::{OperationState, ProjectionKind};
-        if !self.on_demand() {
-            return None;
-        }
-        let requested = self.materializations.lock().unwrap().clone();
-        Some(
-            snapshots
-                .iter()
-                .filter(|s| {
-                    s.identity
-                        .item_id
-                        .as_ref()
-                        .is_some_and(|id| requested.contains(id))
-                        || s.baseline.projection == Some(ProjectionKind::Native)
-                        || s.pending_operations.iter().any(|op| {
-                            op.action == crate::models::OperationAction::Materialize
-                                && matches!(
-                                    op.state,
-                                    OperationState::Pending
-                                        | OperationState::Running
-                                        | OperationState::AppliedUnconfirmed
-                                        | OperationState::Failed
-                                )
-                        })
-                })
-                .filter_map(|s| s.identity.remote_id.clone())
-                .collect(),
-        )
+        s.identity
+            .item_id
+            .as_ref()
+            .is_some_and(|id| requested.contains(id))
+            || s.baseline.projection == Some(ProjectionKind::Native)
+            || s.pending_operations.iter().any(|op| {
+                op.action == crate::models::OperationAction::Materialize
+                    && matches!(
+                        op.state,
+                        OperationState::Pending
+                            | OperationState::Running
+                            | OperationState::AppliedUnconfirmed
+                            | OperationState::Failed
+                    )
+            })
     }
-}
-
-/// Persisted operations as carried by an assembled File. A Confirmed operation keeps its
-/// identity, action, state and timestamps, which decide later analysis (an unconfirmed
-/// materialization, an idempotency key). Its recovery record and applied effect describe
-/// a dispatch that already finished: recovery reads them from the Inventory, never from a
-/// File, and they made up most of each retained File. Other states keep every field.
-pub(super) fn analysis_operations(
-    mut operations: Vec<crate::inventory::models::PendingOperation>,
-) -> Vec<crate::inventory::models::PendingOperation> {
-    for operation in &mut operations {
-        if operation.state == crate::inventory::models::OperationState::Confirmed {
-            operation.recovery = None;
-            operation.applied_effect = None;
-            operation.recovery_diagnostic = None;
-        }
-    }
-    operations
 }

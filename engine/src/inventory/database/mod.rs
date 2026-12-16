@@ -226,7 +226,9 @@ impl Database {
         &self,
         query: models::InventoryScopeQuery,
     ) -> Result<Vec<models::InventorySnapshot>, models::InventoryError> {
-        self.enumerate_observed(query, None, &mut None)
+        let mut rows = Vec::new();
+        self.enumerate_observed(query, None, &mut None, |row, _| rows.push(row))?;
+        Ok(rows)
     }
 
     pub(super) fn enumerate_observed(
@@ -234,7 +236,8 @@ impl Database {
         query: models::InventoryScopeQuery,
         mut activity: Option<&mut super::activity::Guard>,
         sqlite_failure: &mut Option<super::activity::SqliteFailure>,
-    ) -> Result<Vec<models::InventorySnapshot>, models::InventoryError> {
+        mut visit: impl FnMut(models::InventorySnapshot, &str),
+    ) -> Result<(), models::InventoryError> {
         if query.account_id != self.account_id || query.sync_root_id.0.trim().is_empty() {
             return Err(models::InventoryError::InvalidConfiguration);
         }
@@ -263,7 +266,6 @@ impl Database {
                 return Err(models::InventoryError::Unavailable);
             }
         };
-        let mut result = Vec::new();
         let mut processed = 0u64;
         for row in rows {
             let (json, revision, item_id) = match row {
@@ -283,13 +285,13 @@ impl Database {
                 return Err(models::InventoryError::Unavailable);
             }
             snapshot.revision = revision as u64;
-            result.push(snapshot);
+            visit(snapshot, &json);
             processed = processed.saturating_add(1);
             if let Some(activity) = activity.as_deref_mut() {
                 activity.progress(processed, None);
             }
         }
-        Ok(result)
+        Ok(())
     }
 
     /// Applies one write in an immediate SQLite transaction.
@@ -363,55 +365,67 @@ fn renumber_local_device(
             }
         }
     };
-    let records: Vec<(i64, String)> = {
-        let mut statement = tx
-            .prepare(&format!(
-                "SELECT record_id, snapshot_json FROM inventory_items
-                 WHERE account_id=?1 AND sync_root_id=?2 AND {query}"
-            ))
-            .map_err(|_| InventoryError::Unavailable)?;
-        let rows = statement
-            .query_map(
-                rusqlite::params![account.0, root.0, device.to_string()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .map_err(|_| InventoryError::Unavailable)?;
-        rows.collect::<Result<_, _>>()
-            .map_err(|_| InventoryError::Unavailable)?
-    };
+    // Advance by immutable row ID even when a conflict or unfinished operation
+    // leaves a row matching the stale-device predicate. Keep the original transaction.
+    let mut select = tx
+        .prepare(&format!(
+            "SELECT record_id, snapshot_json FROM inventory_items
+         WHERE account_id=?1 AND sync_root_id=?2 AND {query} AND record_id>=?4
+         ORDER BY record_id LIMIT 256"
+        ))
+        .map_err(|_| InventoryError::Unavailable)?;
+    let mut start = i64::MIN;
     let mut update = tx
         .prepare(
             "UPDATE inventory_items SET local_device_id=?2, snapshot_json=?3 WHERE record_id=?1",
         )
         .map_err(|_| InventoryError::Unavailable)?;
     let mut renumbered = 0;
-    for (record, json) in records {
-        let mut snapshot: models::InventorySnapshot =
-            serde_json::from_str(&json).map_err(|_| InventoryError::Unavailable)?;
-        let unfinished = snapshot.pending_operations.iter().any(|operation| {
-            matches!(
-                operation.state,
-                OperationState::Pending
-                    | OperationState::Running
-                    | OperationState::AppliedUnconfirmed
+    loop {
+        let records = select
+            .query_map(
+                rusqlite::params![account.0, root.0, device.to_string(), start],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
             )
-        });
-        let conflicted = snapshot
-            .prior_conflict
-            .as_ref()
-            .is_some_and(|conflict| !conflict.resolved);
-        if unfinished || conflicted {
-            continue;
-        }
-        renumber(&mut snapshot.identity.local_identity);
-        if let Some(local) = snapshot.baseline.local.as_mut() {
-            renumber(&mut local.identity);
-        }
-        let payload = serde_json::to_string(&snapshot).map_err(|_| InventoryError::Unavailable)?;
-        update
-            .execute(rusqlite::params![record, current.to_string(), payload])
+            .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
             .map_err(|_| InventoryError::Unavailable)?;
-        renumbered += 1;
+        let Some((last, _)) = records.last() else {
+            break;
+        };
+        let next = last.checked_add(1);
+        for (record, json) in records {
+            let mut snapshot: models::InventorySnapshot =
+                serde_json::from_str(&json).map_err(|_| InventoryError::Unavailable)?;
+            let unfinished = snapshot.pending_operations.iter().any(|operation| {
+                matches!(
+                    operation.state,
+                    OperationState::Pending
+                        | OperationState::Running
+                        | OperationState::AppliedUnconfirmed
+                )
+            });
+            let conflicted = snapshot
+                .prior_conflict
+                .as_ref()
+                .is_some_and(|conflict| !conflict.resolved);
+            if unfinished || conflicted {
+                continue;
+            }
+            renumber(&mut snapshot.identity.local_identity);
+            if let Some(local) = snapshot.baseline.local.as_mut() {
+                renumber(&mut local.identity);
+            }
+            let payload =
+                serde_json::to_string(&snapshot).map_err(|_| InventoryError::Unavailable)?;
+            update
+                .execute(rusqlite::params![record, current.to_string(), payload])
+                .map_err(|_| InventoryError::Unavailable)?;
+            renumbered += 1;
+        }
+        let Some(next) = next else {
+            break;
+        };
+        start = next;
     }
     Ok(renumbered)
 }

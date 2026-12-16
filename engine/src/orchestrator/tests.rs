@@ -816,19 +816,22 @@ async fn a_confirmed_directory_waits_for_metadata_and_resumes_without_another_op
     file.baseline.local = Some(file.local.clone());
     file.baseline.remote = Some(file.remote.clone());
 
-    file.pending_operations.push(PendingOperation {
-        id: Id("confirmed-folder".into()),
-        item_id: file.identity.item_id.clone().unwrap(),
-        action: OperationAction::CreateLocalDirectory,
-        state: OperationState::Confirmed,
-        remote_id: file.remote.id.clone(),
-        applied_effect: None,
-        idempotency_key: None,
-        recovery: None,
-        recovery_diagnostic: None,
-        created_at: timestamp(),
-        updated_at: timestamp(),
-    });
+    file.pending_operations.push(
+        PendingOperation {
+            id: Id("confirmed-folder".into()),
+            item_id: file.identity.item_id.clone().unwrap(),
+            action: OperationAction::CreateLocalDirectory,
+            state: OperationState::Confirmed,
+            remote_id: file.remote.id.clone(),
+            applied_effect: None,
+            idempotency_key: None,
+            recovery: None,
+            recovery_diagnostic: None,
+            created_at: timestamp(),
+            updated_at: timestamp(),
+        }
+        .into(),
+    );
     file.remote.trashed = Evidence::NotCollected;
     assert_eq!(
         worker.process(file.clone()).await.decision,
@@ -1876,9 +1879,8 @@ async fn identical_terminal_failure_does_not_execute_again_on_new_round_numbers(
         repeated.observations.local_generation = Some(generation);
         repeated.observations.remote_generation = Some(generation);
         repeated.inventory_revision = Some(100 + generation);
-        repeated
-            .pending_operations
-            .push(crate::inventory::models::PendingOperation {
+        repeated.pending_operations.push(
+            crate::inventory::models::PendingOperation {
                 id: Id(format!("failed-{generation}")),
                 item_id: repeated.identity.item_id.clone().unwrap(),
                 action: OperationAction::UpdateRemoteContent,
@@ -1890,7 +1892,9 @@ async fn identical_terminal_failure_does_not_execute_again_on_new_round_numbers(
                 recovery_diagnostic: None,
                 created_at: timestamp(),
                 updated_at: timestamp(),
-            });
+            }
+            .into(),
+        );
         assert!(worker.process(repeated).await.results.is_empty());
     }
     assert_eq!(calls.requests.lock().unwrap().len(), 1);

@@ -8,7 +8,7 @@ use activity::{ActivityChannel, ActivityGuard, Details, Origin, Phase, Scope, St
 #[cfg(test)]
 pub(crate) use context::{AssociationCandidate, Context as TestContext, Environment, Observations};
 use context::{Context, ContextError};
-pub(crate) use context::{ContextConfig, File, ItemSelector, PathRoot};
+pub(crate) use context::{ContextConfig, File, ItemSelector, OperationFact, PathRoot};
 #[cfg(test)]
 pub(crate) use observation::{
     models::{CaptureEntries, ScopeCapture},
@@ -34,7 +34,7 @@ impl Detectors {
             activities,
         })
     }
-    pub(crate) fn current_files(&self) -> Result<(u64, bool, Vec<File>), ContextError> {
+    pub(crate) fn current_files(&self) -> Result<(u64, bool, Vec<Arc<File>>), ContextError> {
         self.context.current_files()
     }
 
@@ -87,7 +87,7 @@ impl Detectors {
         self: std::sync::Arc<Self>,
         observation: Observation,
         delivery: Option<&ActivityGuard>,
-    ) -> Result<Vec<File>, ContextError> {
+    ) -> Result<Vec<Arc<File>>, ContextError> {
         let state = State::Waiting(Wait::Worker);
         let activity = match delivery {
             Some(delivery) => delivery.child_from(

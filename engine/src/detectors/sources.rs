@@ -389,7 +389,7 @@ async fn deliver_now(
 
 async fn deliver_files(
     handle: &OrchestratorHandle,
-    mut files: Vec<super::context::File>,
+    mut files: Vec<Arc<super::context::File>>,
     cancel: &CancellationToken,
     delivery: &ActivityGuard,
 ) -> bool {
@@ -401,9 +401,12 @@ async fn deliver_files(
     let batch = delivery.child(Phase::Deliver, State::Running, progress(0));
     let correlation = batch.reference().map(CorrelationReference);
     for (sent, file) in files.into_iter().enumerate() {
-        let submit = track_admission(handle.submit_correlated(file, correlation.clone()), || {
-            batch.transition(State::Waiting(Wait::Queue), || progress(sent));
-        });
+        let submit = track_admission(
+            handle.submit_correlated(Arc::unwrap_or_clone(file), correlation.clone()),
+            || {
+                batch.transition(State::Waiting(Wait::Queue), || progress(sent));
+            },
+        );
         let (result, waited) = tokio::select! {
             biased;
             _ = cancelled(cancel) => return false,
@@ -505,7 +508,7 @@ async fn local(worker: Arc<SourceWorker>) {
                     generation,
                     epoch,
                     ObservationCoverage::Unavailable,
-                    CaptureEntries::Local(Vec::new()),
+                    CaptureEntries::Local(std::sync::Arc::new(Vec::new())),
                 )],
                 &activity,
             )
@@ -606,7 +609,7 @@ async fn local(worker: Arc<SourceWorker>) {
                             generation,
                             epoch,
                             coverage,
-                            CaptureEntries::Local(observations),
+                            CaptureEntries::Local(std::sync::Arc::new(observations)),
                         )],
                         &activity,
                     )
@@ -630,7 +633,7 @@ async fn local(worker: Arc<SourceWorker>) {
                         generation,
                         epoch,
                         ObservationCoverage::Unavailable,
-                        CaptureEntries::Local(Vec::new()),
+                        CaptureEntries::Local(std::sync::Arc::new(Vec::new())),
                     )],
                     &activity,
                 )
@@ -887,7 +890,7 @@ async fn remote(
                             generation,
                             epoch,
                             result.coverage,
-                            CaptureEntries::Remote(result.observations),
+                            CaptureEntries::Remote(std::sync::Arc::new(result.observations)),
                         )],
                         &activity,
                     )
@@ -948,7 +951,7 @@ async fn remote(
                             generation,
                             epoch,
                             ObservationCoverage::Unavailable,
-                            CaptureEntries::Remote(Vec::new()),
+                            CaptureEntries::Remote(std::sync::Arc::new(Vec::new())),
                         )],
                         &activity,
                     )

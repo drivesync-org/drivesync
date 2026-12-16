@@ -162,14 +162,14 @@ fn rank(state: ItemState) -> u8 {
     }
 }
 
-pub(crate) fn project_items(
-    files: Vec<File>,
+pub(crate) fn project_items<'a>(
+    files: impl IntoIterator<Item = (&'a File, Option<u64>)>,
     pending: &[SynchronizationPending],
     active: bool,
     epoch: u64,
     stable: bool,
 ) -> Vec<ItemView> {
-    let mut items = files.into_iter().map(|file| {
+    let mut items = files.into_iter().map(|(file, remote_epoch)| {
         let item = SynchronizationItem {
             item_id: file.identity.item_id.clone(), remote_id: file.identity.remote_id.clone(),
             local_path: file.local.path.clone(),
@@ -191,13 +191,13 @@ pub(crate) fn project_items(
         else if !active { (ItemState::Unverified, Some(ItemReason::Observation)) }
         else if file.pending_operations.iter().any(|p| p.state == OperationState::Running) { (ItemState::Synchronizing, Some(ItemReason::Work)) }
         else if file.pending_operations.iter().any(|p| p.state == OperationState::Pending) { (ItemState::Waiting, Some(ItemReason::Work)) }
-        else if !stable || file.observations.local_coverage != ObservationCoverage::Complete || file.observations.remote_coverage != ObservationCoverage::Complete || !matches!((file.observations.local_epoch, file.observations.remote_epoch), (Some(l),Some(r)) if l >= epoch && r >= epoch) { (ItemState::Unverified, Some(ItemReason::Observation)) }
-        else if confirmed(&file) { (ItemState::Synchronized, None) }
+        else if !stable || file.observations.local_coverage != ObservationCoverage::Complete || file.observations.remote_coverage != ObservationCoverage::Complete || !matches!((file.observations.local_epoch, remote_epoch), (Some(l),Some(r)) if l >= epoch && r >= epoch) { (ItemState::Unverified, Some(ItemReason::Observation)) }
+        else if confirmed(file) { (ItemState::Synchronized, None) }
         else if file.environment.projection_issue.is_some() { (ItemState::Attention, Some(ItemReason::Unsupported)) }
         else { (ItemState::Waiting, Some(ItemReason::Confirmation)) };
         let kind = match file.local.kind { Evidence::Known(kind) => Some(kind), _ => None };
         let availability = availability(&file.local, &file.remote, file.baseline.projection);
-        ItemView { identity: file.identity, item, kind, availability, state, reason, subtree_state: None, inventory_revision: file.inventory_revision }
+        ItemView { identity: file.identity.clone(), item, kind, availability, state, reason, subtree_state: None, inventory_revision: file.inventory_revision }
     }).collect::<Vec<_>>();
     aggregate_folders(&mut items);
     items

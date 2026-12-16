@@ -292,6 +292,18 @@ impl Inventory {
         query: models::InventoryScopeQuery,
         context: Option<&crate::activity::ActivityContext>,
     ) -> Result<Vec<models::InventorySnapshot>, InventoryError> {
+        let mut rows = Vec::new();
+        self.visit_scope(query, context, |row, _| rows.push(row))?;
+        Ok(rows)
+    }
+
+    /// Runs under the database lock in one ordered read. Visitors must not reenter Inventory.
+    pub(crate) fn visit_scope(
+        &self,
+        query: models::InventoryScopeQuery,
+        context: Option<&crate::activity::ActivityContext>,
+        visit: impl FnMut(models::InventorySnapshot, &str),
+    ) -> Result<(), InventoryError> {
         if query.account_id != self.account_id {
             return Err(InventoryError::InvalidConfiguration);
         }
@@ -302,7 +314,7 @@ impl Inventory {
         let mut sqlite_failure = None;
         let result = match self.database() {
             Ok(database) => {
-                database.enumerate_observed(query, activity.as_mut(), &mut sqlite_failure)
+                database.enumerate_observed(query, activity.as_mut(), &mut sqlite_failure, visit)
             }
             Err(()) => Err(InventoryError::Unavailable),
         };
