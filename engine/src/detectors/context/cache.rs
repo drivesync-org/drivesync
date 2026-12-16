@@ -1,16 +1,19 @@
 //! Joins only current observations already correlated to the same persisted ItemId.
 use super::*;
 use crate::models::ItemId;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 pub(super) struct Cache {
     limit: usize,
+    order: VecDeque<ItemId>,
     items: BTreeMap<ItemId, Pair>,
 }
 impl Default for Cache {
     fn default() -> Self {
         Self {
-            limit: 100_000,
+            // Bound incremental joins independently of the maximum scan size.
+            limit: 4096,
             items: BTreeMap::new(),
+            order: VecDeque::new(),
         }
     }
 }
@@ -27,25 +30,28 @@ impl Cache {
         if file.inventory_lookup != InventoryLookupStatus::Found {
             return;
         }
-        if !self.items.contains_key(id) && self.items.len() >= self.limit {
-            // Eviction invalidates cached counterparts; complete scope rounds re-enumerate all records.
-            self.items.clear();
+        if !self.items.contains_key(id) {
+            if self.items.len() == self.limit {
+                let oldest = self.order.pop_front().expect("positive cache capacity");
+                self.items.remove(&oldest);
+            }
+            self.order.push_back(id.clone());
         }
         let pair = self.items.entry(id.clone()).or_default();
-        // Each producer delivers serially. UTC wall-clock corrections are not sequence numbers.
+        // Only restore the opposite producer's evidence. The incoming side is current.
         if file.observations.latest_origin == ObservationOrigin::Remote {
             pair.remote = Some((file.remote.clone(), file.observations.remote_coverage));
+            if let Some((local, coverage)) = &pair.local {
+                file.local = local.clone();
+                file.observations.local_coverage = *coverage;
+            }
         } else {
             pair.local = Some((file.local.clone(), file.observations.local_coverage));
-        }
-        if let Some((local, coverage)) = &pair.local {
-            file.local = local.clone();
-            file.observations.local_coverage = *coverage;
-        }
-        if let Some((remote, coverage)) = &pair.remote {
-            if remote.id == file.identity.remote_id {
-                file.remote = remote.clone();
-                file.observations.remote_coverage = *coverage;
+            if let Some((remote, coverage)) = &pair.remote {
+                if remote.id == file.identity.remote_id {
+                    file.remote = remote.clone();
+                    file.observations.remote_coverage = *coverage;
+                }
             }
         }
         file.environment.local_root_available =
@@ -62,6 +68,31 @@ mod tests {
     use super::super::tests::{context, local_observation};
     use super::*;
     #[test]
+    fn fifo_updates_do_not_duplicate_keys_or_flush_recent_pairs() {
+        let (context, directory) = context();
+        let mut file = context
+            .build(Observation::Local {
+                source: LocalObservationSource::Scanner,
+                data: local_observation(),
+            })
+            .unwrap();
+        file.inventory_lookup = InventoryLookupStatus::Found;
+        let mut cache = Cache {
+            limit: 2,
+            ..Default::default()
+        };
+        for key in ["a", "b", "a", "c", "c"] {
+            file.identity.item_id = Some(ItemId(key.into()));
+            cache.consolidate(&mut file);
+            assert_eq!(cache.order.len(), cache.items.len());
+            assert!(cache.items.len() <= 2);
+        }
+        assert!(cache.items.contains_key(&ItemId("b".into())));
+        assert!(!cache.items.contains_key(&ItemId("a".into())));
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn eviction_requires_fresh_counterparts_and_never_discards_persisted_identity() {
         let (context, directory) = context();
         let mut local = context
@@ -76,6 +107,7 @@ mod tests {
         let mut cache = Cache {
             limit: 1,
             items: BTreeMap::new(),
+            order: VecDeque::new(),
         };
         cache.consolidate(&mut local);
         let mut other = local.clone();
