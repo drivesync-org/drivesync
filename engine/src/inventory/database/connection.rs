@@ -84,6 +84,12 @@ pub(super) fn open_connection(path: &Path) -> Result<Connection, InventoryError>
     connection
         .busy_timeout(Duration::from_secs(5))
         .map_err(|_| InventoryError::Unavailable)?;
+    // A rollback journal makes every scope-wide read block writers and costs several
+    // syncs per write. With a write-ahead log readers and the writer proceed together,
+    // and FULL keeps each committed write durable.
+    connection
+        .execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")
+        .map_err(|_| InventoryError::Unavailable)?;
     Ok(connection)
 }
 
@@ -179,6 +185,29 @@ mod tests {
             .to_string_lossy()
             .ends_with(".sqlite3"));
         assert!(!first.to_string_lossy().contains("account/a"));
+    }
+    #[test]
+    fn opened_databases_use_a_durable_write_ahead_log() {
+        let directory = std::env::temp_dir().join(format!(
+            "drivesync-wal-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        ensure_private_directory(&directory).unwrap();
+        let path = database_path(&directory, &AccountId("account".into()));
+        let connection = open_connection(&path).unwrap();
+        let mode: String = connection
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .unwrap();
+        let synchronous: i64 = connection
+            .query_row("PRAGMA synchronous", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!((mode.as_str(), synchronous), ("wal", 2));
+        drop(connection);
+        std::fs::remove_dir_all(directory).unwrap();
     }
     #[test]
     fn unsupported_schema_is_refused_without_resetting_user_data() {

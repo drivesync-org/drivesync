@@ -666,13 +666,16 @@ mod access_tests {
         use models::{InventoryLookup, InventoryLookupStatus};
 
         let (inventory, inbox, path) = observed_inventory();
-        let database_path = inventory
-            .database()
-            .unwrap()
-            .connection
-            .path()
-            .unwrap()
-            .to_owned();
+        let database_path = {
+            let database = inventory.database().unwrap();
+            // The write-ahead log lets readers proceed beside a writer; a rollback
+            // journal still lets an exclusive transaction keep them out.
+            database
+                .connection
+                .execute_batch("PRAGMA journal_mode=DELETE")
+                .unwrap();
+            database.connection.path().unwrap().to_owned()
+        };
         let locker = rusqlite::Connection::open(database_path).unwrap();
         locker.execute_batch("BEGIN EXCLUSIVE").unwrap();
         let result = inventory.lookup(InventoryLookup {
