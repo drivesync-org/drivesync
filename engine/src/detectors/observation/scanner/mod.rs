@@ -363,6 +363,11 @@ impl Scanner {
                 changed_hashes.insert(path.to_path_buf(), None);
                 entries.remove(path);
             }
+            // Writes to an anonymous O_TMPFILE, such as an operation's scratch file, are
+            // reported under a `#<inode>` name that never exists. Absent before and now,
+            // the path changes nothing; rebuilding here reread the whole tree after
+            // every operation.
+            Err(error) if old.is_none() && error.kind() == std::io::ErrorKind::NotFound => {}
             _ => return Ok(false),
         }
         if namespace_changed {
