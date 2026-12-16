@@ -1446,18 +1446,6 @@ msgstr "Salvando informações"
 msgid "Confirming change"
 msgstr "Confirmando alteração"
 
-#: src/ui/dashboard/components/sync_activities_group/mod.rs:133
-msgid "Local files"
-msgstr "Arquivos locais"
-
-#: src/ui/dashboard/components/sync_activities_group/mod.rs:134
-msgid "Remote files"
-msgstr "Arquivos remotos"
-
-#: src/ui/dashboard/components/sync_activities_group/mod.rs:135
-msgid "Change analysis"
-msgstr "Análise de alterações"
-
 #: src/ui/dashboard/components/sync_activities_group/mod.rs:10
 #: src/ui/dashboard/components/sync_activities_group/mod.rs:23
 msgid "Information unavailable"
@@ -2467,12 +2455,39 @@ msgstr "Conta {number}"
 msgid "First synchronization"
 msgstr "Primeira sincronização"
 
-msgid "{remaining} of {total} item left to check"
-msgid_plural "{remaining} of {total} items left to check"
-msgstr[0] "Falta verificar {remaining} de {total} item"
-msgstr[1] "Faltam verificar {remaining} de {total} itens"
+msgid "Waiting for the first check"
+msgstr "Aguardando a primeira verificação"
 
-msgid "{remaining} of {total} item found so far left to check; still listing Drive"
-msgid_plural "{remaining} of {total} items found so far left to check; still listing Drive"
-msgstr[0] "Falta verificar {remaining} de {total} item encontrado até agora; o Drive ainda está sendo listado"
-msgstr[1] "Faltam verificar {remaining} de {total} itens encontrados até agora; o Drive ainda está sendo listado"
+msgid "{count} item"
+msgid_plural "{count} items"
+msgstr[0] "{count} item"
+msgstr[1] "{count} itens"
+
+msgid "{done} of {total} item"
+msgid_plural "{done} of {total} items"
+msgstr[0] "{done} de {total} item"
+msgstr[1] "{done} de {total} itens"
+
+msgid "Files on Drive"
+msgstr "Arquivos no Drive"
+
+msgid "Synchronized files"
+msgstr "Arquivos sincronizados"
+
+msgid "Synchronizing changes"
+msgstr "Sincronizando alterações"
+
+msgid "{count} item in progress. See Recent activity for details."
+msgid_plural "{count} items in progress. See Recent activity for details."
+msgstr[0] "{count} item em andamento. Veja os detalhes em Atividade recente."
+msgstr[1] "{count} itens em andamento. Veja os detalhes em Atividade recente."
+
+msgid "Listing files on Drive: {total} item found so far"
+msgid_plural "Listing files on Drive: {total} items found so far"
+msgstr[0] "Listando arquivos do Drive: {total} item encontrado até agora"
+msgstr[1] "Listando arquivos do Drive: {total} itens encontrados até agora"
+
+msgid "{percent}% complete · {remaining} item left"
+msgid_plural "{percent}% complete · {remaining} items left"
+msgstr[0] "{percent}% concluído · falta {remaining} item"
+msgstr[1] "{percent}% concluído · faltam {remaining} itens"

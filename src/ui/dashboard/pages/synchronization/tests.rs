@@ -367,7 +367,7 @@ fn real_event1_download_updates_the_selected_account_operations() {
         let mut download_visible = false;
         let mut synchronized = false;
         for _ in 0..1800 {
-            if page.operations.contains_item("Relatório-evento-1.bin") {
+            if page.operations.active_visible() {
                 download_visible |= engine
                     .account_synchronization_view(&account.id)
                     .is_some_and(|v| {

@@ -1,4 +1,4 @@
-//! Reusable presentation of the three independent synchronization activities.
+//! What the user needs about synchronization: items found on Drive and items synchronized.
 use crate::ui::dashboard::presentation::{activities::*, operations::format::number};
 use adw::{gtk, prelude::*};
 use drivesync_engine::sync_view::Unit;
@@ -7,7 +7,7 @@ use std::{cell::Cell, rc::Rc};
 
 fn detail(data: ActivityData) -> String {
     let Some(count) = data.count else {
-        return gettext("Information unavailable");
+        return gettext("Waiting for the first check");
     };
     let n = u32::try_from(count.value).unwrap_or(u32::MAX);
     let text = match count.unit {
@@ -15,6 +15,7 @@ fn detail(data: ActivityData) -> String {
         Unit::EntriesCompleted => ngettext("{count} item processed", "{count} items processed", n),
         Unit::ItemsChecked => ngettext("{count} item checked", "{count} items checked", n),
         Unit::ItemsCollected => ngettext("{count} item found", "{count} items found", n),
+        Unit::Items => ngettext("{count} item", "{count} items", n),
         Unit::Analyses => ngettext(
             "{count} analysis performed",
             "{count} analyses performed",
@@ -30,13 +31,28 @@ fn detail(data: ActivityData) -> String {
     }
 }
 
+fn synchronized_detail(data: Synchronized) -> String {
+    let Some((done, total)) = data.count else {
+        return gettext("Waiting for the first check");
+    };
+    let n = u32::try_from(total).unwrap_or(u32::MAX);
+    let text = ngettext("{done} of {total} item", "{done} of {total} items", n)
+        .replace("{done}", &number(done))
+        .replace("{total}", &number(total));
+    if data.partial {
+        gettext("Partial: {count}").replace("{count}", &text)
+    } else {
+        text
+    }
+}
+
 #[derive(Clone)]
 struct ActivityRow {
     row: adw::ActionRow,
     indicator: gtk::Stack,
     image: gtk::Image,
     spinner: gtk::Spinner,
-    last: Rc<Cell<Option<ActivityData>>>,
+    last: Rc<Cell<Option<ActivityStatus>>>,
 }
 impl ActivityRow {
     fn new(title: &str, icon: &str) -> Self {
@@ -65,20 +81,15 @@ impl ActivityRow {
             last: Rc::default(),
         }
     }
-    fn render(&self, data: ActivityData) {
-        let previous = self.last.replace(Some(data));
-        if previous == Some(data) {
+    fn render(&self, text: &str, status: ActivityStatus) {
+        subtitle(&self.row, text);
+        if self.row.tooltip_text().as_deref() != Some(text) {
+            self.row.set_tooltip_text(Some(text));
+        }
+        if self.last.replace(Some(status)) == Some(status) {
             return;
         }
-        if previous.is_none_or(|old| old.count != data.count || old.partial != data.partial) {
-            let text = detail(data);
-            subtitle(&self.row, &text);
-            self.row.set_tooltip_text(Some(&text));
-        }
-        if previous.is_some_and(|old| old.status == data.status) {
-            return;
-        }
-        let (icon, label, style) = match data.status {
+        let (icon, label, style) = match status {
             ActivityStatus::Unknown => (
                 "emoji-recent-symbolic",
                 gettext("Waiting for activity information"),
@@ -96,7 +107,7 @@ impl ActivityRow {
                 "warning",
             ),
         };
-        let running = data.status == ActivityStatus::Running;
+        let running = status == ActivityStatus::Running;
         self.spinner.set_spinning(running);
         if !running {
             self.image.set_icon_name(Some(icon));
@@ -122,30 +133,34 @@ impl ActivityRow {
 #[derive(Clone)]
 pub(in crate::ui::dashboard) struct SyncActivitiesGroup {
     pub(in crate::ui::dashboard) widget: adw::PreferencesGroup,
-    rows: [ActivityRow; 3],
+    remote: ActivityRow,
+    synchronized: ActivityRow,
 }
 impl SyncActivitiesGroup {
     pub(in crate::ui::dashboard) fn new() -> Self {
         let widget = adw::PreferencesGroup::builder()
             .title(gettext("Synchronization activities"))
             .build();
-        let rows = [
-            ActivityRow::new(&gettext("Local files"), "computer-symbolic"),
-            ActivityRow::new(&gettext("Remote files"), "weather-overcast-symbolic"),
-            ActivityRow::new(&gettext("Change analysis"), "edit-find-symbolic"),
-        ];
-        for row in &rows {
-            widget.add(&row.row);
-            row.render(ActivityData::default());
-        }
-        Self { widget, rows }
+        let remote = ActivityRow::new(&gettext("Files on Drive"), "weather-overcast-symbolic");
+        let synchronized =
+            ActivityRow::new(&gettext("Synchronized files"), "object-select-symbolic");
+        widget.add(&remote.row);
+        widget.add(&synchronized.row);
+        let group = Self {
+            widget,
+            remote,
+            synchronized,
+        };
+        group.update(&Overview::default());
+        group
     }
-    /// Render local observation, remote observation and analysis in that order.
     /// Activity completion is not evidence of functional convergence.
-    pub(in crate::ui::dashboard) fn update(&self, data: &SyncActivitiesData) {
-        for (row, data) in self.rows.iter().zip(data) {
-            row.render(*data);
-        }
+    pub(in crate::ui::dashboard) fn update(&self, data: &Overview) {
+        self.remote.render(&detail(data.remote), data.remote.status);
+        self.synchronized.render(
+            &synchronized_detail(data.synchronized),
+            data.synchronized.status,
+        );
     }
 }
 

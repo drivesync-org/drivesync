@@ -8,7 +8,7 @@ use crate::{
             sync_operations_group::SyncOperationsGroup, sync_status_card::SyncStatusCard,
         },
         presentation::{
-            activities::ActivitiesTracker,
+            activities::{ActivitiesTracker, OverviewTracker},
             health::{self as health_adapter, models::SyncHealth},
             operations as operations_adapter,
         },
@@ -49,16 +49,11 @@ pub(in crate::ui::dashboard) fn build(
         let roster = roster.clone();
         let latest = latest.clone();
         let update_list = update_list.clone();
-        let operations = operations.clone();
         move |accounts| {
             update_list(health_adapter::accounts(
                 &accounts,
                 latest.borrow().as_deref(),
             ));
-            if let Some(view) = latest.borrow().as_deref() {
-                operations.update(operations_adapter::global(view, &accounts));
-                operations.set_initial(crate::services::sync_health::global_initial_progress(view));
-            }
             *roster.borrow_mut() = Some(accounts);
         }
     });
@@ -84,14 +79,23 @@ pub(in crate::ui::dashboard) fn build(
         let mut cursor = engine.subscribe_synchronization_view();
         let current = cursor.current();
         card.update(health_adapter::global(&current), current.state.paused);
-        activities.update(&activity_data.borrow_mut().global(&current));
-        operations.update(operations_adapter::global(
-            &current,
-            roster.borrow().as_deref().unwrap_or(&[]),
-        ));
-        operations.set_initial(crate::services::sync_health::global_initial_progress(
-            &current,
-        ));
+        let mut overview_tracker = OverviewTracker::default();
+        let mut refresh =
+            move |view: &EngineView,
+                  activities: &SyncActivitiesGroup,
+                  operations: Option<&SyncOperationsGroup>| {
+                let mut tracker = activity_data.borrow_mut();
+                tracker.global(view);
+                let overview = overview_tracker.global(view, &tracker.remote_by_account());
+                activities.update(&overview);
+                if let Some(operations) = operations {
+                    operations.set(
+                        overview.initial,
+                        operations_adapter::global(view, &[]).len(),
+                    );
+                }
+            };
+        refresh(&current, &activities, Some(&operations));
         *latest.borrow_mut() = Some(current.clone());
         let mut ids: Vec<_> = current.accounts.keys().cloned().collect();
         let update = card.weak_updater();
@@ -107,15 +111,7 @@ pub(in crate::ui::dashboard) fn build(
                 let Some(activities) = weak_activities.upgrade() else {
                     return;
                 };
-                activities.update(&activity_data.borrow_mut().global(&view));
-                if let Some(operations) = weak_operations.upgrade() {
-                    operations.update(operations_adapter::global(
-                        &view,
-                        roster.borrow().as_deref().unwrap_or(&[]),
-                    ));
-                    operations
-                        .set_initial(crate::services::sync_health::global_initial_progress(&view));
-                }
+                refresh(&view, &activities, weak_operations.upgrade().as_deref());
                 let next_ids: Vec<_> = view.accounts.keys().cloned().collect();
                 if ids != next_ids {
                     ids = next_ids;

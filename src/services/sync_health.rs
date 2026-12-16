@@ -1,7 +1,5 @@
 //! Shared functional health classification for desktop consumers.
-use drivesync_engine::sync_view::{
-    AccountView, Convergence, EngineView, InitialProgress, Lifecycle,
-};
+use drivesync_engine::sync_view::{AccountView, Convergence, EngineView, Lifecycle};
 
 /// Functional health, independent of the current operational activity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,23 +50,6 @@ pub(crate) fn account(view: &AccountView) -> SyncHealth {
         return SyncHealth::Checking;
     }
     SyncHealth::Healthy
-}
-
-/// Progress of an account's first pass over its remote scope, while it runs.
-pub(crate) fn initial_progress(view: &AccountView) -> Option<InitialProgress> {
-    view.root.as_ref().and_then(|root| root.initial)
-}
-
-/// Combined first-pass progress of every account still running one.
-pub(crate) fn global_initial_progress(view: &EngineView) -> Option<InitialProgress> {
-    view.accounts
-        .values()
-        .filter_map(|view| initial_progress(view))
-        .reduce(|a, b| InitialProgress {
-            assessed: a.assessed + b.assessed,
-            total: a.total + b.total,
-            listing_complete: a.listing_complete && b.listing_complete,
-        })
 }
 
 /// Aggregate all known accounts conservatively; the view has no configuration roster.

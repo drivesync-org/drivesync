@@ -4,91 +4,69 @@ use super::{
         accounts_group::AccountsGroup,
         recent_activity::{RecentActivityEntry, RecentActivityList},
         sync_activities_group::SyncActivitiesGroup,
-        sync_operations_group::{SyncOperationRow, SyncOperationsGroup},
+        sync_operations_group::SyncOperationsGroup,
         sync_status_card::SyncStatusCard,
     },
     presentation::{
-        activities::{ActivityData, ActivityStatus, Count},
+        activities::{ActivityData, ActivityStatus, Count, Overview, Synchronized},
         health::{self, models::SyncHealth},
-        operations::OperationData,
     },
 };
 use crate::screenshots::{find, settle, Capture};
 use adw::{gtk, prelude::*};
-use drivesync_engine::{sync_view::Unit, Account, RecentActivity, RecentActivityKind, Timestamp};
-use gettextrs::gettext;
+use drivesync_engine::{
+    sync_view::{InitialProgress, Unit},
+    Account, RecentActivity, RecentActivityKind, Timestamp,
+};
 
 fn clear(container: &gtk::Box) {
     while let Some(child) = container.first_child() {
         container.remove(&child);
     }
 }
-fn sample(container: &gtk::Box, health: SyncHealth, running: bool, upload: bool) {
+fn sample(container: &gtk::Box, health: SyncHealth, running: bool) {
     clear(container);
     let card = SyncStatusCard::new();
     card.update(health, None);
     container.append(&card.widget);
     let activities = SyncActivitiesGroup::new();
-    let data = [
-        (Unit::EntriesVisited, 1248),
-        (Unit::ItemsCollected, 1248),
-        (Unit::Analyses, 1248),
-    ]
-    .map(|(unit, value)| ActivityData {
-        count: Some(Count { unit, value }),
-        partial: running,
-        status: if running {
-            ActivityStatus::Running
-        } else if health == SyncHealth::NeedsAttention {
-            ActivityStatus::Interrupted
-        } else {
-            ActivityStatus::Idle
-        },
-    });
-    activities.update(&data);
-    container.append(&activities.widget);
-    if running {
-        let group = adw::PreferencesGroup::builder()
-            .title(gettext("Synchronization operations"))
-            .build();
-        let list = gtk::ListBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .css_classes(["boxed-list"])
-            .build();
-        let row = SyncOperationRow::new();
-        row.update(&OperationData {
-            item: if upload {
-                crate::screenshots::fictional(
-                    "Aurora brand identity.pdf",
-                    "Identidade visual — Aurora.pdf",
-                )
-            } else {
-                crate::screenshots::fictional("Vacation photos.zip", "Fotografias da viagem.zip")
-            }
-            .into(),
-            description: gettext(if upload {
-                "Uploading file"
-            } else {
-                "Downloading file"
-            }),
-            icon: if upload {
-                "document-send-symbolic"
-            } else {
-                "folder-download-symbolic"
-            },
-            fraction: Some(0.64),
-            measurement: "64 MB / 100 MB".into(),
-            percent: "64%".into(),
-            transfer_active: true,
-            speed: "8 MB/s".into(),
-            detail: String::new(),
-        });
-        list.append(&row.widget);
-        group.add(&list);
-        container.append(&group);
+    let status = if running {
+        ActivityStatus::Running
+    } else if health == SyncHealth::NeedsAttention {
+        ActivityStatus::Interrupted
     } else {
-        container.append(&SyncOperationsGroup::new().widget);
+        ActivityStatus::Idle
+    };
+    let synchronized = if running { 836 } else { 1248 };
+    activities.update(&Overview {
+        remote: ActivityData {
+            count: Some(Count {
+                unit: Unit::ItemsCollected,
+                value: 1248,
+            }),
+            partial: false,
+            status,
+        },
+        synchronized: Synchronized {
+            count: Some((synchronized, 1248)),
+            partial: false,
+            status,
+        },
+        initial: None,
+    });
+    container.append(&activities.widget);
+    let operations = SyncOperationsGroup::new();
+    if running {
+        operations.set(
+            Some(InitialProgress {
+                assessed: synchronized,
+                total: 1248,
+                listing_complete: true,
+            }),
+            1,
+        );
     }
+    container.append(&operations.widget);
     container.set_visible(true);
 }
 fn history() -> RecentActivityList {
@@ -184,7 +162,7 @@ pub(crate) fn render(
     let home = find(&page, "dashboard-home")
         .downcast::<gtk::Box>()
         .unwrap();
-    sample(&home, SyncHealth::Checking, true, true);
+    sample(&home, SyncHealth::Checking, true);
     let list = AccountsGroup::new(|_| {});
     let mut summaries = health::accounts(accounts, None);
     for (data, state) in summaries.iter_mut().zip([
@@ -198,7 +176,7 @@ pub(crate) fn render(
     (list.weak_updater())(summaries);
     home.append(&list.widget);
     capture.window(window.upcast_ref(), "02-dashboard-syncing");
-    sample(&home, SyncHealth::Healthy, false, false);
+    sample(&home, SyncHealth::Healthy, false);
     let list = AccountsGroup::new(|_| {});
     let mut summaries = health::accounts(accounts, None);
     for data in &mut summaries {
@@ -224,7 +202,7 @@ pub(crate) fn render(
         .unwrap();
     roster.select_row(roster.row_at_index(1).as_ref());
     settle();
-    sample(&account_body, SyncHealth::Checking, true, true);
+    sample(&account_body, SyncHealth::Checking, true);
     let shortcuts = crate::ui::components::folder_shortcuts::FolderShortcuts::new();
     shortcuts.set_account(Some(&accounts[1]));
     account_body.insert_child_after(&shortcuts.widget, account_body.first_child().as_ref());

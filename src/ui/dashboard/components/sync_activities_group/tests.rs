@@ -1,5 +1,42 @@
 use super::*;
 
+fn overview(status: ActivityStatus) -> Overview {
+    Overview {
+        remote: ActivityData {
+            count: Some(Count {
+                unit: Unit::ItemsCollected,
+                value: 4567,
+            }),
+            status,
+            partial: false,
+        },
+        synchronized: Synchronized {
+            count: Some((3411, 4567)),
+            partial: false,
+            status,
+        },
+        initial: None,
+    }
+}
+
+#[test]
+fn synchronized_detail_reads_as_done_of_total() {
+    let text = synchronized_detail(Synchronized {
+        count: Some((3, 5)),
+        partial: false,
+        status: ActivityStatus::Running,
+    });
+    assert!(text.contains('3') && text.contains('5'), "{text}");
+    assert_eq!(
+        synchronized_detail(Synchronized::default()),
+        gettext("Waiting for the first check")
+    );
+    assert_eq!(
+        detail(ActivityData::default()),
+        gettext("Waiting for the first check")
+    );
+}
+
 #[test]
 #[ignore = "Requires isolated GTK display"]
 fn activities_rows_remain_allocated_across_states() {
@@ -9,7 +46,8 @@ fn activities_rows_remain_allocated_across_states() {
         gettextrs::bindtextdomain("drivesync", dir).unwrap();
     }
     let group = SyncActivitiesGroup::new();
-    for row in &group.rows {
+    let rows = [&group.remote, &group.synchronized];
+    for row in rows {
         assert_eq!(
             row.image.icon_name().as_deref(),
             Some("emoji-recent-symbolic")
@@ -28,12 +66,9 @@ fn activities_rows_remain_allocated_across_states() {
         }
     };
     settle();
-    let rows: Vec<_> = group.rows.iter().map(|row| row.row.clone()).collect();
     let theme = gtk::IconTheme::for_display(&gtk::gdk::Display::default().unwrap());
     for icon in [
-        "computer-symbolic",
         "weather-overcast-symbolic",
-        "edit-find-symbolic",
         "emoji-recent-symbolic",
         "object-select-symbolic",
         "dialog-warning-symbolic",
@@ -47,36 +82,9 @@ fn activities_rows_remain_allocated_across_states() {
         ActivityStatus::Idle,
         ActivityStatus::Interrupted,
     ] {
-        let data = [
-            ActivityData {
-                count: Some(Count {
-                    unit: Unit::EntriesVisited,
-                    value: 238,
-                }),
-                status: state,
-                partial: false,
-            },
-            ActivityData {
-                count: Some(Count {
-                    unit: Unit::ItemsCollected,
-                    value: 836,
-                }),
-                status: state,
-                partial: false,
-            },
-            ActivityData {
-                count: Some(Count {
-                    unit: Unit::Analyses,
-                    value: 5236,
-                }),
-                status: state,
-                partial: false,
-            },
-        ];
-        group.update(&data);
+        group.update(&overview(state));
         settle();
-        let actual: Vec<_> = group
-            .rows
+        let actual: Vec<_> = rows
             .iter()
             .map(|r| (r.row.height(), r.indicator.width(), r.indicator.height()))
             .collect();
@@ -90,52 +98,17 @@ fn activities_rows_remain_allocated_across_states() {
         } else {
             heights = Some(actual);
         }
-        for (expected, row) in rows.iter().zip(&group.rows) {
-            assert_eq!(expected, &row.row);
+        for row in rows {
             assert!(row.row.is_mapped());
             assert_eq!(row.spinner.is_spinning(), state == ActivityStatus::Running);
         }
     }
-    group.update(&[
-        ActivityData {
-            count: Some(Count {
-                unit: Unit::EntriesVisited,
-                value: 238,
-            }),
-            status: ActivityStatus::Running,
-            partial: false,
-        },
-        ActivityData {
-            count: Some(Count {
-                unit: Unit::ItemsCollected,
-                value: 836,
-            }),
-            status: ActivityStatus::Idle,
-            partial: false,
-        },
-        ActivityData {
-            count: Some(Count {
-                unit: Unit::Analyses,
-                value: 5236,
-            }),
-            status: ActivityStatus::Unknown,
-            partial: false,
-        },
-    ]);
-    settle();
-    assert!(group.rows[0].spinner.is_spinning());
-    assert!(!group.rows[1].spinner.is_spinning());
-    assert!(!group.rows[2].spinner.is_spinning());
-    assert_eq!(
-        group.rows[1].image.icon_name().as_deref(),
-        Some("object-select-symbolic")
-    );
-    assert!(group.rows[0].row.subtitle().unwrap().contains("238"));
-    assert!(group.rows[1].row.subtitle().unwrap().contains("836"));
+    assert!(group.remote.row.subtitle().unwrap().contains("4"));
+    assert!(group.synchronized.row.subtitle().unwrap().contains("3"));
     for scheme in [adw::ColorScheme::ForceLight, adw::ColorScheme::ForceDark] {
         adw::StyleManager::default().set_color_scheme(scheme);
         settle();
-        assert!(group.rows.iter().all(|row| row.row.is_mapped()));
+        assert!(rows.iter().all(|row| row.row.is_mapped()));
         if let Ok(dir) = std::env::var("DRIVESYNC_GUI_CAPTURES") {
             let snapshot = gtk::Snapshot::new();
             gtk::WidgetPaintable::new(Some(&window)).snapshot(

@@ -1,75 +1,41 @@
 use super::*;
 
-fn item(name: &str) -> OperationData {
-    OperationData {
-        item: name.into(),
-        description: "Downloading file".into(),
-        icon: "folder-download-symbolic",
-        fraction: None,
-        measurement: String::new(),
-        percent: String::new(),
-        transfer_active: false,
-        speed: String::new(),
-        detail: "Collecting information".into(),
-    }
-}
-
 #[test]
 #[ignore = "requires an isolated GTK display"]
-fn only_the_first_operation_is_presented_and_empty_state_is_explicit() {
+fn first_pass_takes_precedence_and_empty_state_is_explicit() {
     adw::init().unwrap();
     let group = SyncOperationsGroup::new();
-    assert!(group.widget.is_visible());
     assert!(group.state.is_visible());
-    assert!(!group.list.is_visible());
-    let mut current = None;
-    present(
-        &group.list,
-        &group.state,
-        &mut current,
-        Some(('a', item("first"))),
-    );
-    assert!(group.list.is_visible());
-    assert!(!group.state.is_visible());
-    assert!(group.list.first_child().is_some());
-    assert_eq!(current.as_ref().unwrap().1.item_text(), "first");
-    present(
-        &group.list,
-        &group.state,
-        &mut current,
-        Some(('a', item("changed"))),
-    );
-    assert!(group.list.first_child().is_some());
-    assert_eq!(current.as_ref().unwrap().1.item_text(), "changed");
-    present(
-        &group.list,
-        &group.state,
-        &mut current,
-        Some(('b', item("second"))),
-    );
-    assert!(group.list.first_child().is_some());
-    assert_eq!(current.as_ref().unwrap().1.item_text(), "second");
-    present(&group.list, &group.state, &mut current, None);
-    assert!(group.list.first_child().is_none());
-    assert!(!group.list.is_visible());
+    assert!(!group.initial.is_visible() && !group.active.is_visible());
+    group.set(None, 3);
+    assert!(group.active.is_visible() && !group.state.is_visible());
+    assert!(group.active.subtitle().unwrap().contains('3'));
+    let progress = InitialProgress {
+        assessed: 50,
+        total: 100,
+        listing_complete: true,
+    };
+    group.set(Some(progress), 3);
+    assert!(group.initial.is_visible() && !group.active.is_visible());
+    assert_eq!(group.initial_bar.fraction(), 0.5);
+    group.clear();
     assert!(group.state.is_visible());
     assert_eq!(group.state.label(), gettext("No operations at the moment."));
-    assert!(group.widget.is_visible());
 }
 
 #[test]
-fn first_pass_progress_counts_what_is_left() {
+fn first_pass_progress_reports_percent_and_what_is_left() {
     let text = initial_progress(InitialProgress {
         assessed: 1200,
         total: 4566,
         listing_complete: true,
     });
+    assert!(text.starts_with("26%"), "{text}");
     assert!(text.contains("3,366") || text.contains("3366") || text.contains("3.366"));
-    assert!(text.contains("left to check") && !text.contains("still listing"));
-    let partial = initial_progress(InitialProgress {
+    let listing = initial_progress(InitialProgress {
         assessed: 9,
         total: 5,
         listing_complete: false,
     });
-    assert!(partial.starts_with('0') && partial.contains("still listing Drive"));
+    assert!(listing.contains("Listing files on Drive") && listing.contains('5'));
 }

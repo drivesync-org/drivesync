@@ -2,6 +2,12 @@
 use drivesync_engine::{sync_view::*, AccountId};
 use std::{collections::BTreeMap, time::Instant};
 
+mod overview;
+pub(in crate::ui::dashboard) use overview::{Overview, OverviewTracker, Synchronized};
+
+/// Position of remote discovery in [`SyncActivitiesData`].
+pub(in crate::ui::dashboard) const REMOTE: usize = 1;
+
 const KINDS: [(ActionKind, StepKind); 3] = [
     (ActionKind::CheckLocal, StepKind::ReadLocal),
     (ActionKind::CheckRemote, StepKind::ReadRemote),
@@ -267,6 +273,14 @@ impl ActivitiesTracker {
             }
         }
         aggregate(self.accounts.values().map(|account| &account.data))
+    }
+
+    /// Each account's own remote discovery activity, as of the last update.
+    pub(in crate::ui::dashboard) fn remote_by_account(&self) -> BTreeMap<AccountId, ActivityData> {
+        self.accounts
+            .iter()
+            .map(|(id, account)| (id.clone(), account.data[REMOTE]))
+            .collect()
     }
 
     /// Merge newer account counts from the global subscriber without sharing its state.

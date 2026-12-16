@@ -9,8 +9,8 @@ use crate::{
                 sync_operations_group::SyncOperationsGroup, sync_status_card::SyncStatusCard,
             },
             presentation::{
-                activities::ActivitiesTracker, health as health_adapter,
-                operations as operations_adapter,
+                activities::{ActivitiesTracker, OverviewTracker, REMOTE},
+                health as health_adapter, operations as operations_adapter,
             },
         },
     },
@@ -37,6 +37,7 @@ pub(in crate::ui::dashboard) struct SynchronizationView {
     folder_shortcuts: FolderShortcuts,
     activities: SyncActivitiesGroup,
     activity_data: Rc<RefCell<ActivitiesTracker>>,
+    overview: Rc<RefCell<OverviewTracker>>,
     global_activity_data: Rc<RefCell<ActivitiesTracker>>,
     pub(in crate::ui::dashboard) history:
         crate::ui::dashboard::components::recent_activity::RecentActivityList,
@@ -90,6 +91,7 @@ impl SynchronizationView {
             folder_shortcuts,
             activities,
             activity_data: Rc::default(),
+            overview: Rc::default(),
             global_activity_data,
             history: crate::ui::dashboard::components::recent_activity::RecentActivityList::new(),
             history_visible: Rc::default(),
@@ -223,22 +225,21 @@ impl SynchronizationView {
         let initial = cursor.current();
         update_problem_indicator(&self.problem_indicator, &initial.state);
         let initial_operations = operations_adapter::account(&initial, None);
+        let initial_active = initial_operations.len();
         active.borrow_mut().clone_from(&initial_operations);
-        self.operations.update(initial_operations);
-        self.operations
-            .set_initial(crate::services::sync_health::initial_progress(&initial));
         if visible.get() {
             let now = gtk::glib::real_time() / 1000;
             self.history
                 .show(cached.borrow().as_deref(), &active.borrow(), now);
         }
         self.activity_data.borrow_mut().account(&initial);
-        self.activities.update(
-            &self
-                .activity_data
-                .borrow_mut()
-                .supplement(&initial, &self.global_activity_data.borrow()),
-        );
+        let remote = self
+            .activity_data
+            .borrow_mut()
+            .supplement(&initial, &self.global_activity_data.borrow())[REMOTE];
+        let overview = self.overview.borrow_mut().account(&initial, remote);
+        self.activities.update(&overview);
+        self.operations.set(overview.initial, initial_active);
         self.health
             .update(health_adapter::account(&initial), initial.state.paused);
         self.widget.set_visible(true);
@@ -247,6 +248,7 @@ impl SynchronizationView {
         let health = self.health.clone();
         let activities = self.activities.clone();
         let activity_data = self.activity_data.clone();
+        let overview_tracker = self.overview.clone();
         let global_activity_data = self.global_activity_data.clone();
         let widget = self.widget.downgrade();
         let generations = self.generation.clone();
@@ -295,19 +297,19 @@ impl SynchronizationView {
                 }
                 update_problem_indicator(&problem_indicator, &next.state);
                 let next_operations = operations_adapter::account(&next, None);
+                let next_active = next_operations.len();
                 active.borrow_mut().clone_from(&next_operations);
-                operations.update(next_operations);
-                operations.set_initial(crate::services::sync_health::initial_progress(&next));
                 if task_visible.get() {
                     let now = gtk::glib::real_time() / 1000;
                     task_history.show(cached.borrow().as_deref(), &active.borrow(), now);
                 }
                 activity_data.borrow_mut().account(&next);
-                activities.update(
-                    &activity_data
-                        .borrow_mut()
-                        .supplement(&next, &global_activity_data.borrow()),
-                );
+                let remote = activity_data
+                    .borrow_mut()
+                    .supplement(&next, &global_activity_data.borrow())[REMOTE];
+                let overview = overview_tracker.borrow_mut().account(&next, remote);
+                activities.update(&overview);
+                operations.set(overview.initial, next_active);
                 health.update(health_adapter::account(&next), next.state.paused);
                 view = next;
             }
