@@ -79,15 +79,21 @@ impl Reconciliation {
             }
         }
     }
-    pub(super) fn current(&self, epoch: u64) -> bool {
-        matches!((&self.local, self.remote), (Some((local, _)), Some(remote)) if *local >= epoch && remote >= epoch)
+    /// Whether completed rounds cover `epoch`; a remote round is current from `remote` on.
+    pub(super) fn current(&self, epoch: u64, remote: u64) -> bool {
+        matches!((&self.local, self.remote), (Some((local, _)), Some(round)) if *local >= epoch && round >= remote)
     }
-    pub(super) fn obsolete(&self, pending: &SynchronizationPending, epoch: u64) -> bool {
+    pub(super) fn obsolete(
+        &self,
+        pending: &SynchronizationPending,
+        epoch: u64,
+        remote: u64,
+    ) -> bool {
         let (Some((local_epoch, paths)), Some(remote_epoch)) = (&self.local, self.remote) else {
             return false;
         };
         *local_epoch >= epoch
-            && remote_epoch >= epoch
+            && remote_epoch >= remote
             && (transient(pending.issue.kind)
                 || (pending.issue.kind == SynchronizationIssueKind::Conflict
                     && self.unbound_ambiguities.contains(&key(&pending.item))))
@@ -252,18 +258,18 @@ mod tests {
             retained_paths: paths,
             retained_items: items,
         };
-        assert!(!reconciliation.obsolete(&pending, 2));
+        assert!(!reconciliation.obsolete(&pending, 2, 2));
         reconciliation.complete(round(Source::Local, BTreeSet::new(), BTreeSet::new()));
-        assert!(!reconciliation.obsolete(&pending, 2));
+        assert!(!reconciliation.obsolete(&pending, 2, 2));
         reconciliation.complete(round(Source::Remote, BTreeSet::new(), BTreeSet::new()));
         assert!(
-            !reconciliation.obsolete(&pending, 2),
+            !reconciliation.obsolete(&pending, 2, 2),
             "ordinary conflicts remain protected"
         );
         reconciliation.track_unbound_ambiguity(&pending.item);
-        assert!(reconciliation.obsolete(&pending, 2));
+        assert!(reconciliation.obsolete(&pending, 2, 2));
         assert!(
-            !reconciliation.obsolete(&pending, 3),
+            !reconciliation.obsolete(&pending, 3, 3),
             "both rounds must cover the effect epoch"
         );
         reconciliation.complete(round(
@@ -272,7 +278,7 @@ mod tests {
             BTreeSet::new(),
         ));
         assert!(
-            !reconciliation.obsolete(&pending, 2),
+            !reconciliation.obsolete(&pending, 2, 2),
             "an owned namespace slot cannot prove absence"
         );
         reconciliation.complete(round(
@@ -281,19 +287,19 @@ mod tests {
             [pending.item.clone()].into(),
         ));
         assert!(
-            !reconciliation.obsolete(&pending, 2),
+            !reconciliation.obsolete(&pending, 2, 2),
             "a current candidate retains the conflict"
         );
         reconciliation.complete(round(Source::Local, BTreeSet::new(), BTreeSet::new()));
         pending.item.item_id = Some(ItemId("durable".into()));
         assert!(
-            !reconciliation.obsolete(&pending, 2),
+            !reconciliation.obsolete(&pending, 2, 2),
             "identified conflicts are durable"
         );
         pending.item.item_id = None;
         pending.item.remote_id = Some(RemoteId("remote".into()));
         assert!(
-            !reconciliation.obsolete(&pending, 2),
+            !reconciliation.obsolete(&pending, 2, 2),
             "remote identity cannot be discarded"
         );
     }

@@ -174,6 +174,7 @@ async fn assert_initial_download(
         operation_activities: crate::orchestrator::OperationsInbox::disabled(),
         _writer: None,
         capture_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        remote_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         local_refresh: Arc::new(tokio::sync::Notify::new()),
         remote_refresh: Arc::new(tokio::sync::Notify::new()),
         config: worker_config,

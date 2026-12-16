@@ -306,6 +306,7 @@ async fn inconclusive_result_is_not_confirmation_or_a_retry_loop() {
     let (mut worker, _stop, _) = fixture().await;
     worker.audits.pause = None;
     worker.capture_epoch.fetch_add(1, Ordering::SeqCst);
+    worker.remote_epoch.fetch_add(1, Ordering::SeqCst);
     let result = worker.run_audit(Instant::now()).await.unwrap();
     assert!(!result.initial_complete);
     assert!(!result.coverage_complete);

@@ -192,6 +192,7 @@ pub(super) fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sende
             operation_activities: super::OperationsInbox::disabled(),
             _writer: None,
             capture_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            remote_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             local_refresh: Arc::new(Notify::new()),
             remote_refresh: Arc::new(Notify::new()),
             config,
@@ -987,6 +988,10 @@ async fn post_operation_verification_requires_a_fresh_complete_capture_from_each
     let mut subscription = SynchronizationSubscription {
         receiver: worker.status.subscribe(),
     };
+    // The awaited effects may have changed the remote replica.
+    worker
+        .remote_epoch
+        .store(3, std::sync::atomic::Ordering::SeqCst);
     worker.wait_for_refresh(2);
     worker.publish(
         SynchronizationState::Waiting,
@@ -1732,6 +1737,9 @@ async fn vanished_provisional_path_wait_retires_only_after_current_complete_batc
     let (mut worker, _stop) = direct(operator);
     worker
         .capture_epoch
+        .store(1, std::sync::atomic::Ordering::SeqCst);
+    worker
+        .remote_epoch
         .store(1, std::sync::atomic::Ordering::SeqCst);
     worker.wait_for_refresh(1);
     let mut stale = fixture();

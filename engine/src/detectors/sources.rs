@@ -907,7 +907,8 @@ async fn remote(
                             }
                         }
                     }
-                    if handle.collection_epoch() > epoch {
+                    // Effects that left the remote replica unchanged need no new round.
+                    if handle.remote_collection_epoch() > epoch {
                         Duration::ZERO
                     } else {
                         routine

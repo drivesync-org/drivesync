@@ -29,6 +29,10 @@ fn error(kind: SynchronizationErrorKind) -> EngineError {
 }
 
 impl Orchestrator {
+    fn remote_required(&self, epoch: u64) -> u64 {
+        super::epochs::remote_required(&self.remote_epoch, epoch)
+    }
+
     fn audit_key(&self) -> Key {
         (
             self.coordinator.capture_revision(),
@@ -51,11 +55,18 @@ impl Orchestrator {
             && self.sources.values().all(Option::is_none)
             && self.refresh_after.is_none()
             && !self.affected.pending()
-            && self.reconciliation.current(key.1)
-            && [Source::Local, Source::Remote].iter().all(|source| {
+            && self
+                .reconciliation
+                .current(key.1, self.remote_required(key.1))
+            && [
+                (Source::Local, key.1),
+                (Source::Remote, self.remote_required(key.1)),
+            ]
+            .iter()
+            .all(|(source, required)| {
                 self.complete_captures
                     .get(source)
-                    .is_some_and(|epoch| *epoch >= key.1)
+                    .is_some_and(|epoch| epoch >= required)
             })
             && self.audits.last.as_ref().is_none_or(|last| last.key != key)
     }
@@ -93,9 +104,10 @@ impl Orchestrator {
             pause.resume.notified().await;
         }
         let preferences = self.config.preferences;
+        let remote = self.remote_required(key.1);
         let result = tokio::task::spawn_blocking(move || {
             let _duration = crate::performance::Sample::begin("convergence_audit");
-            detectors.audit_with_preferences(key.1, &identity, preferences)
+            detectors.audit_with_preferences(key.1, remote, &identity, preferences)
         })
         .await
         .map_err(|_| EngineError::new(EngineErrorKind::Internal))
