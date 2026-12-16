@@ -87,7 +87,7 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
-    <release version="0.1.0-beta" date="2026-12-16" type="development">
+    <release version="0.2.0-beta" date="2026-12-16" type="development">
       <description>
         <p>First beta release of DriveSync, bringing together everything delivered during the alpha phase. This version is still intended for testing with backed-up files.</p>
         <p xml:lang="pt_BR">Primeira versão beta do DriveSync, reunindo tudo o que foi entregue durante a fase alfa. Esta versão ainda é destinada a testes com arquivos que tenham backup.</p>
