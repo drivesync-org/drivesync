@@ -87,76 +87,27 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
-    <release version="0.1.3-alpha.1" date="2026-12-14" type="development">
+    <release version="0.1.0-beta" date="2026-12-16" type="development">
       <description>
-        <p>Fixes a packaging validation error in the previous alpha.</p>
-        <p xml:lang="pt_BR">Corrige um erro de validação do pacote da versão alfa anterior.</p>
-      </description>
-    </release>
-    <release version="0.1.3-alpha" date="2026-12-14" type="development">
-      <description>
-        <p>More efficient GNOME Shell status updates and improved desktop integration.</p>
-        <p xml:lang="pt_BR">Atualizações de status mais eficientes no GNOME Shell e melhorias na integração com a área de trabalho.</p>
+        <p>First beta release of DriveSync, bringing together everything delivered during the alpha phase. This version is still intended for testing with backed-up files.</p>
+        <p xml:lang="pt_BR">Primeira versão beta do DriveSync, reunindo tudo o que foi entregue durante a fase alfa. Esta versão ainda é destinada a testes com arquivos que tenham backup.</p>
         <ul>
-          <li>Send the GNOME Shell extension status updates only when the displayed cards change, reducing unnecessary desktop work.</li>
-          <li xml:lang="pt_BR">Envie atualizações de status à extensão do GNOME Shell somente quando os cards exibidos mudarem, reduzindo o trabalho desnecessário na área de trabalho.</li>
-          <li>Keep the overall and account status consistent with their cards in DriveSync, including automatic pauses.</li>
-          <li xml:lang="pt_BR">Mantenha os estados geral e das contas consistentes com seus cards no DriveSync, inclusive durante pausas automáticas.</li>
-          <li>Keep updated files visible in Nautilus and improve application and Google file type icons.</li>
-          <li xml:lang="pt_BR">Mantenha os arquivos atualizados visíveis no Nautilus e melhore os ícones do aplicativo e dos tipos de arquivo do Google.</li>
-        </ul>
-      </description>
-    </release>
-    <release version="0.1.2-alpha" date="2026-12-14" type="development">
-      <description>
-        <p>Performance settings, notifications and a GNOME Shell status that matches the DriveSync home page.</p>
-        <p xml:lang="pt_BR">Configurações de desempenho, notificações e um status no GNOME Shell idêntico ao da página inicial do DriveSync.</p>
-        <ul>
-          <li>Pause automatic synchronization on metered connections, on battery power or in power saver mode from the new Performance preferences.</li>
-          <li xml:lang="pt_BR">Pause a sincronização automática em conexões limitadas, na bateria ou no modo de economia de energia, nas novas preferências de Desempenho.</li>
-          <li>Receive notifications for synchronization errors and conflicts, and choose which notices to show.</li>
-          <li xml:lang="pt_BR">Receba notificações de erros e conflitos de sincronização e escolha quais avisos exibir.</li>
-          <li>Configure startup, quit and window behavior in the General preferences.</li>
-          <li xml:lang="pt_BR">Configure a inicialização, o encerramento e o comportamento da janela nas preferências gerais.</li>
-          <li>The GNOME Shell extension now shows the same overall and account status cards, texts and icons as the home page.</li>
-          <li xml:lang="pt_BR">A extensão do GNOME Shell agora exibe os mesmos cards de status geral e das contas, com os mesmos textos e ícones da página inicial.</li>
-          <li>Pending problems are reported before routine waits, and synchronization folder conflicts are explained.</li>
-          <li xml:lang="pt_BR">Problemas pendentes são informados antes das esperas de rotina, e conflitos de pastas de sincronização são explicados.</li>
-        </ul>
-      </description>
-    </release>
-    <release version="0.1.1-alpha.2" date="2026-12-14" type="development"/>
-    <release version="0.1.1-alpha.1" date="2026-12-13" type="development"/>
-    <release version="0.1.1-alpha" date="2026-12-12" type="development">
-      <description>
-        <p>Improved account setup with separate steps for personal credentials, Google sign-in and Google Drive API activation.</p>
-        <p xml:lang="pt_BR">Configuração de conta aprimorada, com etapas separadas para credenciais pessoais, autenticação do Google e ativação da API do Google Drive.</p>
-        <ul>
-          <li>Detect disabled Google Drive API projects, open the activation page and verify access before continuing.</li>
-          <li xml:lang="pt_BR">Detecte projetos com a API do Google Drive desativada, abra a página de ativação e verifique o acesso antes de continuar.</li>
-          <li>Follow clear activation instructions with progress and retry feedback displayed beside the instructions.</li>
-          <li xml:lang="pt_BR">Siga instruções claras de ativação, com progresso e orientações para tentar novamente junto ao conteúdo.</li>
-          <li>Keep all setup pages centered when resizing the window, with scrolling for longer content and navigation that preserves your choices.</li>
-          <li xml:lang="pt_BR">Mantenha todas as telas de configuração centralizadas ao redimensionar a janela, com rolagem para conteúdos maiores e navegação que preserva suas escolhas.</li>
-          <li>Install normal and Devel packages side by side with isolated accounts and a distinctive development icon.</li>
-          <li xml:lang="pt_BR">Instale os pacotes normal e Devel lado a lado, com contas isoladas e um ícone distinto para desenvolvimento.</li>
-        </ul>
-      </description>
-    </release>
-    <release version="0.1.0-alpha.2" date="2026-12-12" type="development"/>
-    <release version="0.1.0-alpha.1" date="2026-12-12" type="development">
-      <description>
-        <p>First public alpha release of DriveSync. This experimental version is intended for testing with backed-up files.</p>
-        <p xml:lang="pt_BR">Primeira versão alfa pública do DriveSync. Esta versão experimental é destinada a testes com arquivos que tenham backup.</p>
-        <ul>
-          <li>Connect multiple Google accounts using personal OAuth credentials and select local and remote synchronization folders.</li>
-          <li xml:lang="pt_BR">Conecte várias contas do Google com credenciais pessoais do OAuth e selecione as pastas locais e remotas de sincronização.</li>
-          <li>Choose synchronization direction, use on-demand files and open native Google Workspace documents in the browser.</li>
-          <li xml:lang="pt_BR">Escolha a direção da sincronização, use arquivos sob demanda e abra documentos nativos do Google Workspace no navegador.</li>
-          <li>Review file conflicts, monitor transfer progress and recent activity, and synchronize in the background with desktop permission.</li>
-          <li xml:lang="pt_BR">Revise conflitos de arquivos, acompanhe o progresso das transferências e as atividades recentes e sincronize em segundo plano com permissão do ambiente de trabalho.</li>
-          <li>Share synchronization status with optional GNOME Shell and Nautilus extensions.</li>
-          <li xml:lang="pt_BR">Compartilhe o estado da sincronização com extensões opcionais para o GNOME Shell e o Nautilus.</li>
+          <li>Connect multiple Google accounts with personal OAuth credentials, following guided steps for Google sign-in and Google Drive API activation.</li>
+          <li xml:lang="pt_BR">Conecte várias contas do Google com credenciais pessoais do OAuth, seguindo etapas guiadas para a autenticação do Google e a ativação da API do Google Drive.</li>
+          <li>Choose the local and remote folders and the synchronization direction of each account, and save disk space with on-demand files downloaded when opened.</li>
+          <li xml:lang="pt_BR">Escolha as pastas locais e remotas e a direção da sincronização de cada conta, e economize espaço em disco com arquivos sob demanda, baixados ao serem abertos.</li>
+          <li>Open native Google Workspace documents in the browser, and keep synchronizing Drive files whose names this computer cannot store by giving them a valid name.</li>
+          <li xml:lang="pt_BR">Abra documentos nativos do Google Workspace no navegador e continue sincronizando arquivos do Drive cujos nomes este computador não aceita, que recebem um nome válido.</li>
+          <li>Follow synchronization in clear status cards, including how many items the first synchronization has left and when every file is up to date.</li>
+          <li xml:lang="pt_BR">Acompanhe a sincronização em cards de status claros, inclusive quantos itens faltam na primeira sincronização e quando todos os arquivos estão atualizados.</li>
+          <li>Resolve file conflicts by choosing the local or remote version, with original contents preserved in recovery copies, and receive notifications for errors and conflicts.</li>
+          <li xml:lang="pt_BR">Resolva conflitos de arquivos escolhendo a versão local ou remota, com o conteúdo original preservado em cópias de recuperação, e receba notificações de erros e conflitos.</li>
+          <li>Pause automatic synchronization on metered connections, on battery power or in power saver mode, and configure startup, quit and window behavior.</li>
+          <li xml:lang="pt_BR">Pause a sincronização automática em conexões limitadas, na bateria ou no modo de economia de energia, e configure a inicialização, o encerramento e o comportamento da janela.</li>
+          <li>Resume from where the last session stopped, detect local and remote changes with less work and use less memory on large drives.</li>
+          <li xml:lang="pt_BR">Retome a sincronização de onde a última sessão parou, detecte alterações locais e remotas com menos trabalho e use menos memória em drives grandes.</li>
+          <li>See the same status cards in the optional GNOME Shell extension and up-to-date file states in Nautilus.</li>
+          <li xml:lang="pt_BR">Veja os mesmos cards de status na extensão opcional do GNOME Shell e o estado atualizado dos arquivos no Nautilus.</li>
         </ul>
       </description>
     </release>
