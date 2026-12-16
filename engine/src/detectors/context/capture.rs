@@ -198,7 +198,7 @@ impl Context {
         );
         match &capture.entries {
             CaptureEntries::Local(entries) => {
-                for entry in entries {
+                for entry in entries.iter() {
                     self.validate_scope(&entry.sync_root_id)?;
                     validate_local_paths(entry)?;
                     let path = entry.path.as_ref().ok_or(ContextError::InvalidCapture)?;
@@ -217,7 +217,7 @@ impl Context {
                 }
             }
             CaptureEntries::Remote(entries) => {
-                for entry in entries {
+                for entry in entries.iter() {
                     self.validate_remote_scope(entry)?;
                     let id = entry
                         .remote_id
@@ -1553,14 +1553,14 @@ fn same_evidence(previous: &ScopeCapture, incoming: &ScopeCapture, trace: Trace<
     let equal = match (&previous.entries, &incoming.entries) {
         (CaptureEntries::Local(a), CaptureEntries::Local(b)) => {
             a.len() == b.len()
-                && a.iter().zip(b).all(|(a, b)| {
+                && a.iter().zip(b.iter()).all(|(a, b)| {
                     comparison.advance();
                     a.same_evidence(b)
                 })
         }
         (CaptureEntries::Remote(a), CaptureEntries::Remote(b)) => {
             a.len() == b.len()
-                && a.iter().zip(b).all(|(a, b)| {
+                && a.iter().zip(b.iter()).all(|(a, b)| {
                     comparison.advance();
                     a.same_evidence(b)
                 })

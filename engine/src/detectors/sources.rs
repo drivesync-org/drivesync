@@ -508,7 +508,7 @@ async fn local(worker: Arc<SourceWorker>) {
                     generation,
                     epoch,
                     ObservationCoverage::Unavailable,
-                    CaptureEntries::Local(Vec::new()),
+                    CaptureEntries::Local(std::sync::Arc::new(Vec::new())),
                 )],
                 &activity,
             )
@@ -609,7 +609,7 @@ async fn local(worker: Arc<SourceWorker>) {
                             generation,
                             epoch,
                             coverage,
-                            CaptureEntries::Local(observations),
+                            CaptureEntries::Local(std::sync::Arc::new(observations)),
                         )],
                         &activity,
                     )
@@ -633,7 +633,7 @@ async fn local(worker: Arc<SourceWorker>) {
                         generation,
                         epoch,
                         ObservationCoverage::Unavailable,
-                        CaptureEntries::Local(Vec::new()),
+                        CaptureEntries::Local(std::sync::Arc::new(Vec::new())),
                     )],
                     &activity,
                 )
@@ -890,7 +890,7 @@ async fn remote(
                             generation,
                             epoch,
                             result.coverage,
-                            CaptureEntries::Remote(result.observations),
+                            CaptureEntries::Remote(std::sync::Arc::new(result.observations)),
                         )],
                         &activity,
                     )
@@ -951,7 +951,7 @@ async fn remote(
                             generation,
                             epoch,
                             ObservationCoverage::Unavailable,
-                            CaptureEntries::Remote(Vec::new()),
+                            CaptureEntries::Remote(std::sync::Arc::new(Vec::new())),
                         )],
                         &activity,
                     )

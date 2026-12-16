@@ -264,6 +264,6 @@ pub(crate) struct ScopeCapture {
 /// Source-specific snapshots; remote departures are explicit per-item probe results.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum CaptureEntries {
-    Local(Vec<LocalObservation>),
-    Remote(Vec<RemoteObservation>),
+    Local(std::sync::Arc<Vec<LocalObservation>>),
+    Remote(std::sync::Arc<Vec<RemoteObservation>>),
 }

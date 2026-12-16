@@ -236,7 +236,10 @@ async fn assert_initial_download(
         worker.refresh_after = None;
         worker.refresh_wait = None;
         context
-            .consolidate(capture(1, CaptureEntries::Remote(remote.clone())))
+            .consolidate(capture(
+                1,
+                CaptureEntries::Remote(std::sync::Arc::new(remote.clone())),
+            ))
             .unwrap();
         // Fresh reads of the unchanged remote tree require no external mutation between levels.
         let _sample = crate::performance::Sample::begin(if pass == 0 {
@@ -252,14 +255,16 @@ async fn assert_initial_download(
             context
                 .consolidate(capture(
                     generation + 1,
-                    CaptureEntries::Remote(remote.clone()),
+                    CaptureEntries::Remote(std::sync::Arc::new(remote.clone())),
                 ))
                 .unwrap();
             let local = scanner.scan(&CancellationToken::new()).unwrap();
             let files = context
                 .consolidate(capture(
                     generation,
-                    CaptureEntries::Local(local.entries.into_values().collect()),
+                    CaptureEntries::Local(std::sync::Arc::new(
+                        local.entries.into_values().collect(),
+                    )),
                 ))
                 .unwrap();
             drop(refreshed);
