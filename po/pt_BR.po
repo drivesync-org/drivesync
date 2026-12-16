@@ -690,10 +690,6 @@ msgstr "Conflitos de sincronização"
 msgid "Loading conflicts…"
 msgstr "Carregando conflitos…"
 
-#: src/ui/dashboard/pages/conflicts/mod.rs:83
-msgid "Conflicts could not be loaded. Check that synchronization is running."
-msgstr "Não foi possível carregar os conflitos. Verifique se a sincronização está em execução."
-
 #: src/ui/dashboard/pages/conflicts/resolver.rs:327
 #: src/ui/dashboard/pages/conflicts/mod.rs:109
 msgid "No unresolved conflicts."
@@ -1847,9 +1843,6 @@ msgstr "Compartilhe nomes de exibição das contas, nomes de arquivos e caminhos
 msgid "Extensions"
 msgstr "Extensões"
 
-msgid "Install extensions separately, then activate GNOME Shell or restart Nautilus. Status is available while DriveSync is running."
-msgstr "Instale as extensões separadamente e ative a extensão do GNOME Shell ou reinicie o Nautilus. O estado fica disponível enquanto o DriveSync está em execução."
-
 msgid "Follow synchronization from the top bar."
 msgstr "Acompanhe a sincronização pela barra superior."
 
@@ -2491,3 +2484,8 @@ msgid "{percent}% complete · {remaining} item left"
 msgid_plural "{percent}% complete · {remaining} items left"
 msgstr[0] "{percent}% concluído · falta {remaining} item"
 msgstr[1] "{percent}% concluído · faltam {remaining} itens"
+
+msgid "All up to date: {total} item synchronized"
+msgid_plural "All up to date: {total} items synchronized"
+msgstr[0] "Tudo em dia: {total} item sincronizado"
+msgstr[1] "Tudo em dia: {total} itens sincronizados"

@@ -36,6 +36,14 @@ fn synchronized_detail(data: Synchronized) -> String {
         return gettext("Waiting for the first check");
     };
     let n = u32::try_from(total).unwrap_or(u32::MAX);
+    if total > 0 && done >= total && !data.partial && data.status == ActivityStatus::Idle {
+        return ngettext(
+            "All up to date: {total} item synchronized",
+            "All up to date: {total} items synchronized",
+            n,
+        )
+        .replace("{total}", &number(total));
+    }
     let text = ngettext("{done} of {total} item", "{done} of {total} items", n)
         .replace("{done}", &number(done))
         .replace("{total}", &number(total));

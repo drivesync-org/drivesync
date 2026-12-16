@@ -27,6 +27,22 @@ fn synchronized_detail_reads_as_done_of_total() {
         status: ActivityStatus::Running,
     });
     assert!(text.contains('3') && text.contains('5'), "{text}");
+    let done = synchronized_detail(Synchronized {
+        count: Some((5, 5)),
+        partial: false,
+        status: ActivityStatus::Idle,
+    });
+    assert!(
+        done.starts_with("All up to date") && done.contains('5'),
+        "{done}"
+    );
+    // Still running at N of N: the Engine has not confirmed completion yet.
+    let running = synchronized_detail(Synchronized {
+        count: Some((5, 5)),
+        partial: false,
+        status: ActivityStatus::Running,
+    });
+    assert!(!running.starts_with("All up to date"), "{running}");
     assert_eq!(
         synchronized_detail(Synchronized::default()),
         gettext("Waiting for the first check")
