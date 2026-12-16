@@ -103,7 +103,7 @@ fn isolated_child_check_rejects_zero_tests_suite_regular() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn locked_inventory_is_unavailable_until_a_real_snapshot_can_be_read_suite_regular() {
+async fn unreadable_inventory_is_unavailable_until_a_real_snapshot_can_be_read_suite_regular() {
     use sha2::{Digest, Sha256};
     let h = super::Scenario::new("inventory-observation-lock")
         .account("a", super::Seed::new())
@@ -115,10 +115,10 @@ async fn locked_inventory_is_unavailable_until_a_real_snapshot_can_be_read_suite
         "{:x}.sqlite3",
         Sha256::digest(h.acct("a").account.id.0.as_bytes())
     ));
-    let writer =
-        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
-            .unwrap();
-    writer.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    // Readers of a write-ahead log are not held off by a writer, and the stopped Engine
+    // still holds the database open, so it is made unreadable by moving it aside.
+    let aside = path.with_extension("aside");
+    std::fs::rename(&path, &aside).unwrap();
     assert!(h.observe_inventory("a").is_err());
     assert!(
         !h.data_converged("a"),
@@ -134,7 +134,7 @@ async fn locked_inventory_is_unavailable_until_a_real_snapshot_can_be_read_suite
         let ready = h.data_converged("a");
         if attempts == 1 {
             assert!(!ready);
-            writer.execute_batch("ROLLBACK").unwrap();
+            std::fs::rename(&aside, &path).unwrap();
         }
         ready
     })
