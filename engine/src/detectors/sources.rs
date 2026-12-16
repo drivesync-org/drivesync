@@ -218,12 +218,22 @@ async fn delivery_loop(
             _ = cancelled(&worker.cancel) => break,
             changed = input.changed() => if changed.is_err() { break; },
         }
-        let next = input.borrow_and_update().clone();
+        // Only the flags are copied. The capture is moved out of the mailbox, which keeps no
+        // copy of a delivered round: the Context retains the one copy it needs.
+        let (scanning, problem) = {
+            let next = input.borrow_and_update();
+            (next.scanning, next.problem)
+        };
+        let mut pending = None;
+        worker.mailbox(source).send_if_modified(|mailbox| {
+            pending = mailbox.capture.take();
+            false
+        });
         tokio::select! { biased;
             _ = cancelled(&worker.cancel) => break,
-            result = worker.handle.source_status(source, next.scanning, next.problem.then(|| issue(source))) => if result.is_err() { break; },
+            result = worker.handle.source_status(source, scanning, problem.then(|| issue(source))) => if result.is_err() { break; },
         }
-        if let Some(capture) = next.capture.filter(|c| c.generation > delivered) {
+        if let Some(capture) = pending.filter(|c| c.generation > delivered) {
             delivered = capture.generation;
             let activity = worker.begin(source, Phase::Deliver, State::Running);
             if !deliver_now(
@@ -255,7 +265,7 @@ async fn deliver(
         };
         worker
             .mailbox(source)
-            .send_modify(|m| m.capture = Some((*capture).clone()));
+            .send_modify(|m| m.capture = Some(*capture));
     }
     !worker.cancel.is_cancelled() && !worker.handle.is_finished()
 }
