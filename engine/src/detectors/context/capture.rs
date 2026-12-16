@@ -22,7 +22,8 @@ pub(super) struct Captures {
     pub(super) remote: Option<ScopeCapture>,
     /// The assembled view and the Inventory version it was assembled from. Only the
     /// version is kept: holding the enumerated records too would double the retained view.
-    pub(super) consolidated: Option<(InventoryVersion, Vec<File>)>,
+    /// Files are shared with their readers, so a read of the view copies no File.
+    pub(super) consolidated: Option<(InventoryVersion, Vec<Arc<File>>)>,
     /// Remote round inputs and the facts they were derived from; see `remote_round_inputs`.
     pub(super) round_inputs: Option<(RoundInputsKey, RemoteRoundInputs)>,
 }
@@ -51,47 +52,55 @@ impl Context {
         &self,
         trace: Trace<'_>,
     ) -> Result<Vec<InventorySnapshot>, ContextError> {
+        let mut snapshots = Vec::new();
+        self.visit_snapshots(trace, |snapshot| snapshots.push(snapshot))?;
+        Ok(snapshots)
+    }
+
+    /// Hands each scoped Inventory record to `visit` as it is read, so a caller that
+    /// needs only some facts of each record never holds the whole scope at once.
+    /// LibreOffice lock files are left out; an invalid stored path fails the read.
+    pub(super) fn visit_snapshots(
+        &self,
+        trace: Trace<'_>,
+        mut visit: impl FnMut(InventorySnapshot),
+    ) -> Result<(), ContextError> {
         let inventory_context = trace.inventory_context();
-        let mut snapshots = trace
+        let mut status = Ok(());
+        #[cfg(test)]
+        let mut count = 0;
+        trace
             .wait(Resource::Inventory, || {
-                self.inventory.enumerate_with_context(
+                self.inventory.visit_with_context(
                     InventoryScopeQuery {
                         account_id: self.config.account_id.clone(),
                         sync_root_id: self.config.sync_root_id.clone(),
                     },
                     inventory_context.as_ref(),
+                    |snapshot| {
+                        #[cfg(test)]
+                        {
+                            count += 1;
+                        }
+                        if status.is_err()
+                            || snapshot
+                                .local_path
+                                .as_deref()
+                                .is_some_and(crate::projections::libreoffice_lock_path)
+                        {
+                            return;
+                        }
+                        status = validate_stored_paths(&snapshot).map(|()| visit(snapshot));
+                    },
                 )
             })
             .map_err(|_| ContextError::InventoryUnavailable)?;
         #[cfg(test)]
         self.scope_work
             .record(crate::performance::profile::Work::InventoryEnumeration(
-                snapshots.len(),
+                count,
             ));
-        let mut filtering = trace.batch(Work::InventoryRecords, snapshots.len());
-        snapshots.retain(|snapshot| {
-            let keep = !snapshot
-                .local_path
-                .as_deref()
-                .is_some_and(crate::projections::libreoffice_lock_path);
-            filtering.advance();
-            keep
-        });
-        filtering.finish();
-        let mut validating = trace.batch(Work::InventoryRecords, snapshots.len());
-        for snapshot in &snapshots {
-            if let Some(local) = &snapshot.baseline.local {
-                if let Some(path) = &local.path {
-                    validate_relative_path(path)?;
-                }
-                if let Evidence::Known(parent) = &local.parent {
-                    validate_relative_path(parent)?;
-                }
-            }
-            validating.advance();
-        }
-        validating.finish();
-        Ok(snapshots)
+        status
     }
 
     /// Inputs of one remote observation round, read from a single scope enumeration:
@@ -119,15 +128,19 @@ impl Context {
                 return Ok(inputs.clone());
             }
         }
-        let snapshots = self.snapshots_with(trace)?;
-        let content_required = self.content_required_from(&snapshots);
-        let mut selecting = trace.batch(Work::InventoryRecords, snapshots.len());
-        let known_remote_ids = snapshots
-            .into_iter()
-            .inspect(|_| selecting.advance())
-            .filter_map(|snapshot| snapshot.identity.remote_id)
-            .collect();
-        selecting.finish();
+        let mut known_remote_ids = Vec::new();
+        let mut content_required = key.on_demand.then(BTreeSet::new);
+        // Read record by record: only remote IDs are kept, never the scope's histories.
+        self.visit_snapshots(trace, |snapshot| {
+            if let (Some(required), Some(id)) =
+                (content_required.as_mut(), &snapshot.identity.remote_id)
+            {
+                if Self::content_required(&snapshot, &key.requested) {
+                    required.insert(id.clone());
+                }
+            }
+            known_remote_ids.extend(snapshot.identity.remote_id);
+        })?;
         let inputs = RemoteRoundInputs {
             known_remote_ids,
             content_required,
@@ -142,6 +155,7 @@ impl Context {
     #[cfg(test)]
     pub(super) fn build_capture(&self, capture: ScopeCapture) -> Result<Vec<File>, ContextError> {
         self.build_capture_with(capture, Trace::default())
+            .map(|files| files.into_iter().map(Arc::unwrap_or_clone).collect())
     }
 
     /// An empty complete round is still evidence; partial rounds replace and invalidate old facts.
@@ -149,7 +163,7 @@ impl Context {
         &self,
         capture: ScopeCapture,
         trace: Trace<'_>,
-    ) -> Result<Vec<File>, ContextError> {
+    ) -> Result<Vec<Arc<File>>, ContextError> {
         let _timing = crate::performance::Sample::begin("context_capture");
         crate::performance::event(
             "capture",
@@ -255,14 +269,18 @@ impl Context {
                 .as_ref()
                 .is_some_and(|c| c.coverage == ObservationCoverage::Complete)
         {
-            if let Some((previous, files)) = &captures.consolidated {
-                if *previous == version {
+            if let Some((previous, mut files)) = captures.consolidated.take() {
+                if previous == version {
                     if epoch_changed {
                         self.horizon
                             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     }
                     let _sample = crate::performance::Sample::begin("context_capture_reuse");
-                    return Ok(captures.republish(files.clone(), trace));
+                    // Republished in place, so the retained view always carries the
+                    // current captures' generations and readers can share it as is.
+                    captures.republish(&mut files, trace);
+                    captures.consolidated = Some((previous, files.clone()));
+                    return Ok(files);
                 }
             }
         }
@@ -275,7 +293,7 @@ impl Context {
         // The retained view describes the previous evidence; never leave it behind a failure.
         captures.consolidated = None;
         let snapshots = self.snapshots_with(trace)?;
-        let files = self.assemble(&captures, &snapshots, trace)?;
+        let files = shared(self.assemble(&captures, &snapshots, trace)?);
         drop(snapshots);
         captures.consolidated = (captures.local.is_some() && captures.remote.is_some())
             .then(|| (version, files.clone()));
@@ -305,7 +323,7 @@ impl Context {
     /// Read-only projection input. No collection, audit, dispatch or baseline write occurs.
     /// The view retained by the last round is reused while the Inventory still matches it;
     /// only changed inputs cause a new assembly, which is then retained for later readers.
-    pub(crate) fn current_files(&self) -> Result<(u64, bool, Vec<File>), ContextError> {
+    pub(crate) fn current_files(&self) -> Result<(u64, bool, Vec<Arc<File>>), ContextError> {
         let _round = self
             .rounds
             .lock()
@@ -316,12 +334,11 @@ impl Context {
             .lock()
             .map_err(|_| ContextError::InvalidCapture)?;
         let files = match &captures.consolidated {
-            Some((version, files)) if *version == before => {
-                captures.republish(files.clone(), Trace::default())
-            }
+            // Every round republishes the retained view in place: shared, not copied.
+            Some((version, files)) if *version == before => files.clone(),
             _ => {
                 let snapshots = self.snapshots_with(Trace::default())?;
-                let files = self.assemble(&captures, &snapshots, Trace::default())?;
+                let files = shared(self.assemble(&captures, &snapshots, Trace::default())?);
                 drop(snapshots);
                 if captures.local.is_some() && captures.remote.is_some() {
                     captures.consolidated = Some((before, files.clone()));
@@ -362,13 +379,13 @@ impl Context {
             ItemSelector::Path(path) => file.local.path.as_ref() == Some(path),
         };
         let mut file = match &captures.consolidated {
-            Some((_, files)) => files.iter().find(selected).cloned(),
+            Some((_, files)) => files.iter().map(Arc::as_ref).find(selected).cloned(),
             None => {
                 let version = self.inventory_version()?;
                 let snapshots = self.snapshots_with(Trace::default())?;
-                let files = self.assemble(&captures, &snapshots, Trace::default())?;
+                let files = shared(self.assemble(&captures, &snapshots, Trace::default())?);
                 drop(snapshots);
-                let file = files.iter().find(selected).cloned();
+                let file = files.iter().map(Arc::as_ref).find(selected).cloned();
                 if captures.local.is_some() && captures.remote.is_some() {
                     captures.consolidated = Some((version, files));
                 }
@@ -412,7 +429,7 @@ impl Context {
         snapshots: &[InventorySnapshot],
         trace: Trace<'_>,
     ) -> Result<Vec<File>, ContextError> {
-        let observations = captures.observations(trace);
+        let (total, observations) = captures.observations();
         let view = View::new(
             captures,
             snapshots,
@@ -422,29 +439,30 @@ impl Context {
         );
         let queries = std::cell::Cell::new(0);
         let building = trace.count_lookups(&queries);
-        let mut batch = building.batch(Work::Build, observations.len());
-        let mut files = observations
-            .into_iter()
-            .map(|observation| {
-                let mut file = self.build_item(observation, building)?;
-                self.enrich_view(&mut file, &view);
-                batch.advance();
-                Ok(file)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        batch.finish();
+        let mut batch = building.batch(Work::Build, total);
+        // Observations are copied out of the captures one at a time, and a File that repeats
+        // an item already built is dropped at once, so neither a second copy of the captures
+        // nor the duplicates are ever held together with the assembled view.
+        let mut files = Vec::new();
         let mut identities = BTreeSet::new();
-        let mut deduplicating = trace.batch(Work::Index, files.len());
-        files.retain(|file| {
-            let unique = file
+        for observation in observations {
+            let mut file = self.build_item(observation, building)?;
+            batch.advance();
+            if file
                 .identity
                 .item_id
                 .as_ref()
-                .is_none_or(|id| identities.insert(id.clone()));
-            deduplicating.advance();
-            unique
-        });
-        deduplicating.finish();
+                .is_some_and(|id| identities.contains(id))
+            {
+                continue;
+            }
+            self.enrich_view(&mut file, &view);
+            if let Some(id) = &file.identity.item_id {
+                identities.insert(id.clone());
+            }
+            files.push(file);
+        }
+        batch.finish();
         // Reopened Inventory records are revisited even when neither capture lists them.
         let mut revisiting = trace.batch(Work::InventoryRecords, snapshots.len());
         for snapshot in snapshots {
@@ -1554,13 +1572,16 @@ fn same_evidence(previous: &ScopeCapture, incoming: &ScopeCapture, trace: Trace<
 }
 
 impl Captures {
-    fn republish(&self, mut files: Vec<File>, trace: Trace<'_>) -> Vec<File> {
+    /// Stamps the current captures' generations, epochs and events on `files`. A File
+    /// still shared with a reader is copied first, so readers never see it change.
+    fn republish(&self, files: &mut [Arc<File>], trace: Trace<'_>) {
         let locals = self.locals(trace);
         let remotes = self.remotes(trace);
         let mut reuse = trace.batch(Work::Reuse, files.len());
         let local = self.local.as_ref().unwrap();
         let remote = self.remote.as_ref().unwrap();
-        for file in &mut files {
+        for file in files.iter_mut() {
+            let file = Arc::make_mut(file);
             let observations = &mut file.observations;
             observations.local_generation = Some(local.generation);
             observations.remote_generation = Some(remote.generation);
@@ -1590,7 +1611,6 @@ impl Captures {
             reuse.advance();
         }
         reuse.finish();
-        files
     }
 
     pub(super) fn locals(&self, trace: Trace<'_>) -> BTreeMap<Path, &LocalObservation> {
@@ -1623,50 +1643,32 @@ impl Captures {
             _ => BTreeMap::new(),
         }
     }
-    fn observations(&self, trace: Trace<'_>) -> Vec<Observation> {
-        let mut result = Vec::new();
-        if let Some(ScopeCapture {
-            entries: CaptureEntries::Local(entries),
-            ..
-        }) = &self.local
-        {
-            let mut batch = trace.batch(Work::Build, entries.len());
-            result.extend(
-                entries
-                    .iter()
-                    .cloned()
-                    .inspect(|_| batch.advance())
-                    .map(|data| Observation::Local {
-                        source: if data
-                            .event
-                            .as_ref()
-                            .is_some_and(|e| e.origin == ObservationOrigin::Local)
-                        {
-                            LocalObservationSource::Watcher
-                        } else {
-                            LocalObservationSource::Scanner
-                        },
-                        data,
-                    }),
-            );
-            batch.finish();
-        }
-        if let Some(ScopeCapture {
-            entries: CaptureEntries::Remote(entries),
-            ..
-        }) = &self.remote
-        {
-            let mut batch = trace.batch(Work::Build, entries.len());
-            result.extend(
-                entries
-                    .iter()
-                    .cloned()
-                    .inspect(|_| batch.advance())
-                    .map(Observation::Remote),
-            );
-            batch.finish();
-        }
-        result
+    /// Every captured observation, local ones first, copied out lazily, with their count.
+    fn observations(&self) -> (usize, impl Iterator<Item = Observation> + '_) {
+        let locals = match self.local.as_ref().map(|c| &c.entries) {
+            Some(CaptureEntries::Local(entries)) => entries.as_slice(),
+            _ => &[],
+        };
+        let remotes = match self.remote.as_ref().map(|c| &c.entries) {
+            Some(CaptureEntries::Remote(entries)) => entries.as_slice(),
+            _ => &[],
+        };
+        let local = locals.iter().cloned().map(|data| Observation::Local {
+            source: if data
+                .event
+                .as_ref()
+                .is_some_and(|e| e.origin == ObservationOrigin::Local)
+            {
+                LocalObservationSource::Watcher
+            } else {
+                LocalObservationSource::Scanner
+            },
+            data,
+        });
+        (
+            locals.len() + remotes.len(),
+            local.chain(remotes.iter().cloned().map(Observation::Remote)),
+        )
     }
 }
 fn valid_name(name: &str) -> bool {
@@ -1737,4 +1739,20 @@ pub(super) fn projected_paths(
     memo.into_iter()
         .filter_map(|(id, path)| path.map(|path| (id, path)))
         .collect()
+}
+
+fn validate_stored_paths(snapshot: &InventorySnapshot) -> Result<(), ContextError> {
+    if let Some(local) = &snapshot.baseline.local {
+        if let Some(path) = &local.path {
+            validate_relative_path(path)?;
+        }
+        if let Evidence::Known(parent) = &local.parent {
+            validate_relative_path(parent)?;
+        }
+    }
+    Ok(())
+}
+
+fn shared(files: Vec<File>) -> Vec<Arc<File>> {
+    files.into_iter().map(Arc::new).collect()
 }

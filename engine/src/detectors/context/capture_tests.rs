@@ -1599,6 +1599,7 @@ fn one_item_reads_and_materialization_requests_do_no_scope_wide_work() {
         files
             .into_iter()
             .find(|file| file.identity.item_id.as_ref() == Some(item))
+            .map(std::sync::Arc::unwrap_or_clone)
             .unwrap()
     };
     let target = ItemId("r7".into());

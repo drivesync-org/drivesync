@@ -22,7 +22,7 @@ impl Engine {
                     };
                     (session.detectors.clone(), session.orchestrator.clone())
                 };
-                let (capture_revision, mut stable, mut files) =
+                let (capture_revision, mut stable, files) =
                     tokio::task::spawn_blocking(move || detectors.current_files())
                         .await
                         .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
@@ -31,9 +31,12 @@ impl Engine {
                                 SynchronizationErrorKind::InventoryUnavailable,
                             ))
                         })?;
-                for file in &mut files {
-                    worker.settle_remote_epoch(file);
-                }
+                // The Files are shared with the retained view: settle the remote epoch
+                // on the projection's input, never on the shared File.
+                let files = files
+                    .iter()
+                    .map(|file| (file.as_ref(), worker.settled_remote_epoch(file)))
+                    .collect::<Vec<_>>();
                 let root = worker.snapshot();
                 let pending = worker.coordinator.item_pending();
                 let epoch = worker.collection_epoch();
@@ -41,8 +44,8 @@ impl Engine {
                 stable &= capture_revision == worker.coordinator.capture_revision();
                 let changed = files
                     .iter()
-                    .filter(|file| !worker.observations.guard(file).current())
-                    .map(|file| file.identity.clone())
+                    .filter(|(file, _)| !worker.observations.guard(file).current())
+                    .map(|(file, _)| file.identity.clone())
                     .collect::<Vec<_>>();
                 let mut items = project_items(files, &pending, active, epoch, stable);
                 for item in &mut items {

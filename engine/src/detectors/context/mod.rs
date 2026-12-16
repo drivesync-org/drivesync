@@ -112,24 +112,27 @@ impl Context {
         &self,
         observation: Observation,
         activity: &ActivityGuard,
-    ) -> Result<Vec<File>, ContextError> {
+    ) -> Result<Vec<std::sync::Arc<File>>, ContextError> {
         self.consolidate_with(observation, Trace::new(activity))
     }
 
     #[cfg(test)]
     pub(crate) fn consolidate(&self, observation: Observation) -> Result<Vec<File>, ContextError> {
         self.consolidate_with(observation, Trace::default())
+            .map(|files| files.into_iter().map(std::sync::Arc::unwrap_or_clone).collect())
     }
 
     fn consolidate_with(
         &self,
         observation: Observation,
         trace: Trace<'_>,
-    ) -> Result<Vec<File>, ContextError> {
+    ) -> Result<Vec<std::sync::Arc<File>>, ContextError> {
         let _sample = crate::performance::Sample::begin("context");
         match observation {
             Observation::Capture(capture) => self.build_capture_with(*capture, trace),
-            observation => self.build_with(observation, trace).map(|file| vec![file]),
+            observation => self
+                .build_with(observation, trace)
+                .map(|file| vec![std::sync::Arc::new(file)]),
         }
     }
 
@@ -504,7 +507,7 @@ impl Context {
                 .iter_mut()
                 .filter(|file| file.identity.item_id.as_ref() == Some(&item))
             {
-                file.environment.materialize = true;
+                std::sync::Arc::make_mut(file).environment.materialize = true;
             }
         }
         self.horizon
@@ -519,7 +522,7 @@ impl Context {
             files
                 .iter_mut()
                 .filter(|file| file.identity.item_id.as_ref() == Some(item))
-                .for_each(update);
+                .for_each(|file| update(std::sync::Arc::make_mut(file)));
         }
     }
     /// Drop the retained view so the next round assembles it again from current evidence.
@@ -552,38 +555,29 @@ impl Context {
             .map_err(|_| ContextError::InventoryUnavailable)
     }
 
-    fn content_required_from(
-        &self,
-        snapshots: &[crate::inventory::models::InventorySnapshot],
-    ) -> Option<std::collections::BTreeSet<crate::models::RemoteId>> {
+    /// Whether an on-demand round must observe this item's content: a requested
+    /// materialization, a native projection, or a materialization still in progress.
+    fn content_required(
+        snapshot: &crate::inventory::models::InventorySnapshot,
+        requested: &std::collections::BTreeSet<crate::models::ItemId>,
+    ) -> bool {
         use crate::inventory::models::{OperationState, ProjectionKind};
-        if !self.on_demand() {
-            return None;
-        }
-        let requested = self.materializations.lock().unwrap().clone();
-        Some(
-            snapshots
-                .iter()
-                .filter(|s| {
-                    s.identity
-                        .item_id
-                        .as_ref()
-                        .is_some_and(|id| requested.contains(id))
-                        || s.baseline.projection == Some(ProjectionKind::Native)
-                        || s.pending_operations.iter().any(|op| {
-                            op.action == crate::models::OperationAction::Materialize
-                                && matches!(
-                                    op.state,
-                                    OperationState::Pending
-                                        | OperationState::Running
-                                        | OperationState::AppliedUnconfirmed
-                                        | OperationState::Failed
-                                )
-                        })
-                })
-                .filter_map(|s| s.identity.remote_id.clone())
-                .collect(),
-        )
+        snapshot
+            .identity
+            .item_id
+            .as_ref()
+            .is_some_and(|id| requested.contains(id))
+            || snapshot.baseline.projection == Some(ProjectionKind::Native)
+            || snapshot.pending_operations.iter().any(|op| {
+                op.action == crate::models::OperationAction::Materialize
+                    && matches!(
+                        op.state,
+                        OperationState::Pending
+                            | OperationState::Running
+                            | OperationState::AppliedUnconfirmed
+                            | OperationState::Failed
+                    )
+            })
     }
 }
 

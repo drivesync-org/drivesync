@@ -60,7 +60,6 @@ impl Context {
         let captures = trace
             .wait(Resource::Context, || self.captures.lock())
             .map_err(|_| ContextError::InvalidCapture)?;
-        let snapshots = self.snapshots_with(trace)?;
         let local = captures.locals(trace);
         let remote = captures.remotes(trace);
         let root = std::fs::symlink_metadata(&self.config.local_root.0)
@@ -91,7 +90,7 @@ impl Context {
             epoch,
             local_entries: local.len(),
             remote_entries: remote.len(),
-            inventory_items: snapshots.len(),
+            inventory_items: 0,
             converged_items: 0,
             ignored_items: 0,
             preferences,
@@ -100,9 +99,17 @@ impl Context {
         };
         let mut owned_local = std::collections::BTreeSet::new();
         let mut owned_remote = std::collections::BTreeSet::new();
-        let mut records = trace.batch(Work::Audit, snapshots.len());
-        for snapshot in &snapshots {
-            records.advance();
+        // Records are read one at a time under the execution lease; only the facts needed
+        // across records (owned replicas, shortcut IDs) are kept, never the scope itself.
+        let mut shortcuts = std::collections::BTreeSet::new();
+        let local_identities = std::cell::OnceCell::new();
+        self.visit_snapshots(trace, |snapshot| {
+            audit.inventory_items += 1;
+            if snapshot.baseline.projection
+                == Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut)
+            {
+                shortcuts.extend(snapshot.identity.remote_id.clone());
+            }
             audit.unconfirmed_operations += snapshot
                 .pending_operations
                 .iter()
@@ -147,28 +154,33 @@ impl Context {
                         }
                     }
                 }
-                continue;
+                return;
             }
             let (Some(old_local), Some(old_remote), Some(id)) = (
                 &snapshot.baseline.local,
                 &snapshot.baseline.remote,
                 &snapshot.identity.remote_id,
             ) else {
-                continue;
+                return;
             };
             let Some(current_remote) = remote.get(id).map(|r| remote_state((*r).clone())) else {
-                continue;
+                return;
             };
             let Some(path) = &snapshot.local_path else {
-                continue;
+                return;
             };
             let local_matches = if old_local.state == FileState::Absent {
                 local.get(path).is_none_or(|entry|
                     matches!((&entry.identity, &snapshot.identity.local_identity),
                         (Evidence::Known(a), Evidence::Known(b)) if a.birth_ns.is_some() && b.birth_ns.is_some() && a != b))
-                    && !local
-                        .values()
-                        .any(|l| l.identity == snapshot.identity.local_identity)
+                    && !local_identities
+                        .get_or_init(|| {
+                            local
+                                .values()
+                                .map(|l| &l.identity)
+                                .collect::<std::collections::HashSet<_>>()
+                        })
+                        .contains(&snapshot.identity.local_identity)
             } else {
                 local.get(path).is_some_and(|l| {
                     let mut content = local_state((*l).clone());
@@ -204,12 +216,11 @@ impl Context {
                     owned_local.insert(path.clone());
                 }
             }
-        }
-        records.finish();
+        })?;
         let mut checking = trace.batch(Work::Audit, local.len() + remote.len());
         let digest_valid = |checksum: &Evidence<crate::models::Checksum>| matches!(checksum,Evidence::Known(c) if crate::providers::valid_checksum(c));
         let representable=local.values().inspect(|_| checking.advance()).all(|l| matches!(&l.name,Evidence::Known(n) if crate::projections::valid_name(n))&&matches!(l.kind,Evidence::Known(crate::models::FileKind::Regular|crate::models::FileKind::Directory))&&(l.kind!=Evidence::Known(crate::models::FileKind::Regular)||digest_valid(&l.checksum)))
-            && remote.values().inspect(|_| checking.advance()).all(|r| matches!((&r.name,&r.mime_type),(Evidence::Known(n),Evidence::Known(m)) if crate::projections::local_name(n,m).is_some()&&match crate::providers::kind(m) {crate::providers::RemoteKind::Binary=>snapshots.iter().any(|s|s.identity.remote_id==r.remote_id && s.baseline.projection==Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut))||(digest_valid(&r.checksum)&&matches!(r.size,Evidence::Known(_))),crate::providers::RemoteKind::Directory|crate::providers::RemoteKind::Workspace=>true,_=>false}));
+            && remote.values().inspect(|_| checking.advance()).all(|r| matches!((&r.name,&r.mime_type),(Evidence::Known(n),Evidence::Known(m)) if crate::projections::local_name(n,m).is_some()&&match crate::providers::kind(m) {crate::providers::RemoteKind::Binary=>r.remote_id.as_ref().is_some_and(|id| shortcuts.contains(id))||(digest_valid(&r.checksum)&&matches!(r.size,Evidence::Known(_))),crate::providers::RemoteKind::Directory|crate::providers::RemoteKind::Workspace=>true,_=>false}));
         checking.finish();
         // Every observed item must have exactly one proven replica owner; names never supply identity.
         let local_owned = preferences.direction == crate::SynchronizationDirection::DownloadOnly

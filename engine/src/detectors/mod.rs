@@ -34,7 +34,9 @@ impl Detectors {
             activities,
         })
     }
-    pub(crate) fn current_files(&self) -> Result<(u64, bool, Vec<File>), ContextError> {
+    pub(crate) fn current_files(
+        &self,
+    ) -> Result<(u64, bool, Vec<std::sync::Arc<File>>), ContextError> {
         self.context.current_files()
     }
 
@@ -87,7 +89,7 @@ impl Detectors {
         self: std::sync::Arc<Self>,
         observation: Observation,
         delivery: Option<&ActivityGuard>,
-    ) -> Result<Vec<File>, ContextError> {
+    ) -> Result<Vec<std::sync::Arc<File>>, ContextError> {
         let state = State::Waiting(Wait::Worker);
         let activity = match delivery {
             Some(delivery) => delivery.child_from(
