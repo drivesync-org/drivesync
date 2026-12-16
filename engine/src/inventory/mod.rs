@@ -147,7 +147,8 @@ impl Inventory {
     }
 
     /// Refreshes volatile mount identity only after WriterLease verified the durable
-    /// scope binding and private root marker. Never changes items or pass completion.
+    /// scope binding and private root marker. Item identities only follow a new device
+    /// number of the same root; pass completion and every other item fact stay unchanged.
     pub(crate) fn rebind_admitted_scope(
         &self,
         root: &crate::models::SyncRootId,

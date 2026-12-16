@@ -140,17 +140,37 @@ impl Database {
         {
             return Err(InventoryError::InvalidConfiguration);
         }
-        if previous == *identity {
-            return Ok(());
+        let tx = self
+            .connection
+            .transaction()
+            .map_err(|_| InventoryError::Unavailable)?;
+        if previous != *identity {
+            let current = serde_json::to_string(identity)
+                .map_err(|_| InventoryError::InvalidConfiguration)?;
+            let changed = tx.execute(
+                "UPDATE inventory_scopes SET root_identity=?3 WHERE account_id=?1 AND sync_root_id=?2 AND root_identity=?4",
+                rusqlite::params![self.account_id.0, root.0, current, stored],
+            ).map_err(|_| InventoryError::Unavailable)?;
+            if changed != 1 {
+                return Err(InventoryError::Unavailable);
+            }
         }
-        let current =
-            serde_json::to_string(identity).map_err(|_| InventoryError::InvalidConfiguration)?;
-        let changed = self.connection.execute(
-            "UPDATE inventory_scopes SET root_identity=?3 WHERE account_id=?1 AND sync_root_id=?2 AND root_identity=?4",
-            rusqlite::params![self.account_id.0, root.0, current, stored],
-        ).map_err(|_| InventoryError::Unavailable)?;
-        if changed != 1 {
-            return Err(InventoryError::Unavailable);
+        // FUSE reports its own device number for every entry, so under a verified portal
+        // root any other number is left over from an earlier mount, including items that
+        // an older version had not finished confirming. A native root can contain other
+        // mounts, so only its own previous number follows it there.
+        let stale = if portal_binding_verified {
+            Stale::AnyOther
+        } else if previous.device_id != identity.device_id {
+            Stale::Device(previous.device_id)
+        } else {
+            Stale::None
+        };
+        let renumbered =
+            renumber_local_device(&tx, &self.account_id, root, stale, identity.device_id)?;
+        tx.commit().map_err(|_| InventoryError::Unavailable)?;
+        if renumbered > 0 {
+            crate::performance::event("inventory_local_device_renumbered", renumbered);
         }
         Ok(())
     }
@@ -261,3 +281,105 @@ impl Database {
 
 #[cfg(test)]
 mod tests;
+
+/// Which stored device numbers belong to an earlier mount of the admitted root.
+enum Stale {
+    None,
+    Device(u64),
+    AnyOther,
+}
+
+impl Stale {
+    fn matches(&self, device: u64, current: u64) -> bool {
+        match self {
+            Self::None => false,
+            Self::Device(previous) => device == *previous,
+            Self::AnyOther => device != current,
+        }
+    }
+}
+
+/// Moves item identities from an earlier device number of the root to the current one.
+///
+/// Document Portal FUSE receives a new device number on every mount, so after a reboot no
+/// stored local identity matched its unchanged file and every item had to be confirmed again
+/// one by one, keeping the scope unverified for hours on large accounts. The admitted root
+/// binding already proved the same directory, so only the device number is renumbered: inode
+/// and birth time must still match the observation. Items with unfinished operations or an
+/// unresolved conflict keep their recorded evidence for the normal recovery path.
+fn renumber_local_device(
+    tx: &rusqlite::Transaction<'_>,
+    account: &AccountId,
+    root: &crate::models::SyncRootId,
+    stale: Stale,
+    current: u64,
+) -> Result<usize, InventoryError> {
+    use crate::models::Evidence;
+    use models::OperationState;
+    let (query, device) = match stale {
+        Stale::None => return Ok(0),
+        Stale::Device(previous) => ("local_device_id=?3", previous),
+        Stale::AnyOther => (
+            "local_device_id IS NOT NULL AND local_device_id<>?3",
+            current,
+        ),
+    };
+    let renumber = |identity: &mut Evidence<crate::models::LocalIdentity>| {
+        if let Evidence::Known(identity) = identity {
+            if stale.matches(identity.device_id, current) {
+                identity.device_id = current;
+            }
+        }
+    };
+    let records: Vec<(i64, String)> = {
+        let mut statement = tx
+            .prepare(&format!(
+                "SELECT record_id, snapshot_json FROM inventory_items
+                 WHERE account_id=?1 AND sync_root_id=?2 AND {query}"
+            ))
+            .map_err(|_| InventoryError::Unavailable)?;
+        let rows = statement
+            .query_map(
+                rusqlite::params![account.0, root.0, device.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(|_| InventoryError::Unavailable)?;
+        rows.collect::<Result<_, _>>()
+            .map_err(|_| InventoryError::Unavailable)?
+    };
+    let mut update = tx
+        .prepare(
+            "UPDATE inventory_items SET local_device_id=?2, snapshot_json=?3 WHERE record_id=?1",
+        )
+        .map_err(|_| InventoryError::Unavailable)?;
+    let mut renumbered = 0;
+    for (record, json) in records {
+        let mut snapshot: models::InventorySnapshot =
+            serde_json::from_str(&json).map_err(|_| InventoryError::Unavailable)?;
+        let unfinished = snapshot.pending_operations.iter().any(|operation| {
+            matches!(
+                operation.state,
+                OperationState::Pending
+                    | OperationState::Running
+                    | OperationState::AppliedUnconfirmed
+            )
+        });
+        let conflicted = snapshot
+            .prior_conflict
+            .as_ref()
+            .is_some_and(|conflict| !conflict.resolved);
+        if unfinished || conflicted {
+            continue;
+        }
+        renumber(&mut snapshot.identity.local_identity);
+        if let Some(local) = snapshot.baseline.local.as_mut() {
+            renumber(&mut local.identity);
+        }
+        let payload = serde_json::to_string(&snapshot).map_err(|_| InventoryError::Unavailable)?;
+        update
+            .execute(rusqlite::params![record, current.to_string(), payload])
+            .map_err(|_| InventoryError::Unavailable)?;
+        renumbered += 1;
+    }
+    Ok(renumbered)
+}

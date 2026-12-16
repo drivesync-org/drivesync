@@ -660,3 +660,99 @@ fn a_held_remote_id_rejects_another_item_through_its_index() {
         "{plan:?}"
     );
 }
+
+#[test]
+fn a_renumbered_root_device_moves_settled_item_identities_with_it() {
+    let mut db = database("account-a");
+    let root = SyncRootId("root-a".into());
+    let admitted = LocalIdentity {
+        device_id: 7,
+        inode: 3,
+        mount_id: None,
+        birth_ns: None,
+    };
+    let baseline = Baseline {
+        state: BaselineState::Synced,
+        local: Some(local_state()),
+        remote: Some(remote_state()),
+        confirmed_at: Some(timestamp(1)),
+        projection: Some(ProjectionKind::Native),
+    };
+    let settled = db.write(write(
+        "item-a",
+        "remote-a",
+        "seed",
+        Some(0),
+        PersistedEffect::ConvergenceConfirmed {
+            baseline: baseline.clone(),
+            effect: Box::new(AppliedEffect {
+                local: baseline.local.clone(),
+                remote: baseline.remote.clone(),
+                remote_id: Some(RemoteId("remote-a".into())),
+                verified: true,
+            }),
+            parent: None,
+        },
+        1,
+    ));
+    assert_eq!(settled.status, WriteStatus::Written);
+    insert_pending(&mut db, "item-p", "remote-p");
+    let mut elsewhere = write(
+        "item-x",
+        "remote-x",
+        "item-x",
+        Some(0),
+        PersistedEffect::ItemRegistered { local_path: None },
+        1,
+    );
+    elsewhere.identity.local_identity = Evidence::Known(LocalIdentity {
+        device_id: 9,
+        inode: 120,
+        mount_id: Some(2),
+        birth_ns: None,
+    });
+    assert_eq!(db.write(elsewhere).status, WriteStatus::Written);
+    assert!(db.initial_scope(&root, &admitted, true).unwrap());
+
+    // The admitted root comes back with a new device number after a reboot.
+    let remounted = LocalIdentity {
+        device_id: 8,
+        ..admitted
+    };
+    db.rebind_admitted_scope(&root, &remounted, false).unwrap();
+    assert!(db.initial_scope(&root, &remounted, false).unwrap());
+
+    let device = |item: &str, db: &Database| {
+        let snapshot = db.lookup(lookup(Some(item), None)).snapshot.unwrap();
+        let Evidence::Known(identity) = &snapshot.identity.local_identity else {
+            panic!("identity is known");
+        };
+        (identity.device_id, snapshot)
+    };
+    let (settled_device, snapshot) = device("item-a", &db);
+    assert_eq!(settled_device, 8);
+    assert_eq!(snapshot.revision, settled.revision.unwrap());
+    let Some(Evidence::Known(baseline_identity)) =
+        snapshot.baseline.local.as_ref().map(|l| &l.identity)
+    else {
+        panic!("baseline identity is known");
+    };
+    assert_eq!(baseline_identity.device_id, 8);
+    assert_eq!(baseline_identity.inode, 97);
+    let mut by_identity = lookup(None, None);
+    by_identity.local_identity = snapshot.identity.local_identity.clone();
+    assert_eq!(
+        db.lookup(by_identity).snapshot.unwrap().identity.item_id,
+        Some(ItemId("item-a".into()))
+    );
+    // Unfinished work keeps its recorded evidence; a native root may hold other mounts.
+    assert_eq!(device("item-p", &db).0, 7);
+    assert_eq!(device("item-x", &db).0, 9);
+
+    // Under Document Portal FUSE every entry has the mount's device number, so any other
+    // number is left over from an earlier mount, even when the root itself is unchanged.
+    db.rebind_admitted_scope(&root, &remounted, true).unwrap();
+    assert_eq!(device("item-x", &db).0, 8);
+    assert_eq!(device("item-p", &db).0, 7);
+    assert_eq!(device("item-a", &db).0, 8);
+}
