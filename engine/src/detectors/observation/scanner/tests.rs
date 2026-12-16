@@ -289,6 +289,42 @@ fn partial_scans_do_not_carry_hash_evidence_into_recovery() {
 }
 
 #[test]
+fn writes_to_an_anonymous_temporary_file_keep_the_incremental_read() {
+    use std::os::unix::ffi::OsStrExt;
+    let sandbox = Sandbox::new();
+    std::fs::write(sandbox.0.join("a"), b"stable").unwrap();
+    let cancel = CancellationToken::new();
+    let scanner = Scanner::open(
+        sandbox.0.clone(),
+        SyncRootId("watched".into()),
+        &crate::ProviderId("google".into()),
+    )
+    .unwrap();
+    let initial = scanner.poll(None, &cancel).unwrap();
+    let started = || scanner.watcher.borrow().as_ref().unwrap().started;
+    let original_watch = started();
+    let root = std::ffi::CString::new(sandbox.0.as_os_str().as_bytes()).unwrap();
+    let fd = unsafe {
+        libc::open(
+            root.as_ptr(),
+            libc::O_TMPFILE | libc::O_RDWR | libc::O_CLOEXEC,
+            0o600,
+        )
+    };
+    if fd < 0 {
+        // The filesystem cannot create anonymous files, so it cannot report them either.
+        return;
+    }
+    let mut scratch = unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(fd) };
+    std::io::Write::write_all(&mut scratch, b"scratch").unwrap();
+    drop(scratch);
+    let after = scanner.poll(Some(&initial.entries), &cancel).unwrap();
+    assert_eq!(started(), original_watch, "a full read was started");
+    assert_eq!(after.coverage, ObservationCoverage::Complete);
+    assert_eq!(after.entries, initial.entries);
+}
+
+#[test]
 fn native_events_recheck_dirty_files_and_rebuild_on_directory_changes() {
     let sandbox = Sandbox::new();
     std::fs::create_dir(sandbox.0.join("folder")).unwrap();
