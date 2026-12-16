@@ -246,6 +246,8 @@ async fn delivery_loop(
                 break;
             }
             activity.finish(State::Complete);
+            // Delivering a round briefly holds a File per item; return what it freed.
+            crate::observability::memory::release_free_heap();
         }
     }
 }
