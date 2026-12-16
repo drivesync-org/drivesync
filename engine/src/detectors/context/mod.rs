@@ -266,7 +266,7 @@ impl Context {
                     (
                         identity,
                         snapshot.baseline,
-                        snapshot.pending_operations,
+                        analysis_operations(snapshot.pending_operations),
                         snapshot.prior_conflict,
                         Some(snapshot.revision),
                     )
@@ -585,4 +585,22 @@ impl Context {
                 .collect(),
         )
     }
+}
+
+/// Persisted operations as carried by an assembled File. A Confirmed operation keeps its
+/// identity, action, state and timestamps, which decide later analysis (an unconfirmed
+/// materialization, an idempotency key). Its recovery record and applied effect describe
+/// a dispatch that already finished: recovery reads them from the Inventory, never from a
+/// File, and they made up most of each retained File. Other states keep every field.
+pub(super) fn analysis_operations(
+    mut operations: Vec<crate::inventory::models::PendingOperation>,
+) -> Vec<crate::inventory::models::PendingOperation> {
+    for operation in &mut operations {
+        if operation.state == crate::inventory::models::OperationState::Confirmed {
+            operation.recovery = None;
+            operation.applied_effect = None;
+            operation.recovery_diagnostic = None;
+        }
+    }
+    operations
 }
