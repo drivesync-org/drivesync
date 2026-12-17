@@ -160,12 +160,9 @@ pub(super) async fn apply_synchronization(
             .is_ok()
         {
             let native = crate::services::local_folder::native_path(&config.local_uri);
-            crate::services::desktop_integration::configured_root(
-                &config.account_id,
-                native.as_deref(),
-            );
+            engine.publish_root(&config.account_id, native.as_deref());
             if native.is_none() {
-                retry_native_publication(config.account_id.clone());
+                retry_native_publication(engine.clone(), config.account_id.clone());
             }
         } else {
             retry_restoration(engine.clone(), config.account_id.clone());
@@ -235,14 +232,11 @@ fn retry_restoration(engine: crate::client::EngineClient, account_id: drivesync_
                         break;
                     }
                     let native = crate::services::local_folder::native_path(&config.local_uri);
-                    crate::services::desktop_integration::configured_root(
-                        &account_id,
-                        native.as_deref(),
-                    );
+                    engine.publish_root(&account_id, native.as_deref());
                     // Starting publication replaces this ticket. Its guard cannot erase
                     // the new task because finalization is conditional on the ticket ID.
                     if native.is_none() {
-                        retry_native_publication(account_id.clone());
+                        retry_native_publication(engine.clone(), account_id.clone());
                     }
                     break;
                 }
@@ -253,7 +247,10 @@ fn retry_restoration(engine: crate::client::EngineClient, account_id: drivesync_
 
 /// Retries only host-path metadata publication; an operational Engine session
 /// must not be reconfigured because the desktop namespace is temporarily hidden.
-fn retry_native_publication(account_id: drivesync_engine::AccountId) {
+fn retry_native_publication(
+    engine: crate::client::EngineClient,
+    account_id: drivesync_engine::AccountId,
+) {
     RECOVERY_TASKS.with(|coordinator| {
         coordinator.spawn(
             account_id.clone(),
@@ -279,10 +276,7 @@ fn retry_native_publication(account_id: drivesync_engine::AccountId) {
                         Err(_) => continue,
                     };
                     let native = crate::services::local_folder::native_path(&config.local_uri);
-                    crate::services::desktop_integration::configured_root(
-                        &account_id,
-                        native.as_deref(),
-                    );
+                    engine.publish_root(&account_id, native.as_deref());
                     if native.is_some() {
                         break;
                     }

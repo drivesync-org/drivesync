@@ -1,5 +1,6 @@
 //! Serves the Engine to interfaces in other processes.
 use crate::client::contract::{self, decode, encode};
+use crate::services::desktop_integration;
 use adw::{
     gtk::{gio, glib},
     prelude::*,
@@ -29,6 +30,7 @@ impl EngineBus {
     pub(crate) fn export(
         bus: &gio::DBusConnection,
         engine: Engine,
+        desktop: desktop_integration::Slot,
         quit: Rc<dyn Fn()>,
     ) -> Result<Self, glib::Error> {
         let node = gio::DBusNodeInfo::for_xml(&contract::xml())?;
@@ -50,6 +52,16 @@ impl EngineBus {
                     if method == contract::QUIT {
                         invocation.return_value(Some(&("null",).to_variant()));
                         quit();
+                        return;
+                    }
+                    if let Some(answered) = desktop_duty(&served, &desktop, method, &arguments) {
+                        match answered {
+                            Some(()) => invocation.return_value(Some(&("null",).to_variant())),
+                            None => invocation.return_dbus_error(
+                                "org.freedesktop.DBus.Error.InvalidArgs",
+                                "Invalid arguments",
+                            ),
+                        }
                         return;
                     }
                     let engine = served.clone();
@@ -121,6 +133,29 @@ async fn follow_account(
     // The account was removed; a later account with the same id is followed again.
     followed.borrow_mut().remove(&id);
     emit(&id.0);
+}
+
+/// Applies a desktop duty; `None` when `method` is not one, `Some(None)` for bad input.
+fn desktop_duty(
+    engine: &Engine,
+    desktop: &desktop_integration::Slot,
+    method: &str,
+    arguments: &str,
+) -> Option<Option<()>> {
+    Some(match method {
+        contract::PUBLISH_ROOT => decode::<(AccountId, Option<std::path::PathBuf>)>(arguments)
+            .map(|(account, path)| desktop_integration::configured_root(&account, path.as_deref())),
+        contract::SHARE_DETAILS => decode::<(bool,)>(arguments)
+            .map(|(value,)| desktop_integration::set_share_details(desktop, value)),
+        contract::ACCOUNTS_CHANGED => {
+            let (desktop, engine) = (desktop.clone(), engine.clone());
+            glib::spawn_future_local(async move {
+                desktop_integration::refresh_accounts(&desktop, &engine).await;
+            });
+            Some(())
+        }
+        _ => return None,
+    })
 }
 
 /// Runs one method with its JSON arguments; `None` for an unknown method or bad input.

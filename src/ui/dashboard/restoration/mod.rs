@@ -2,11 +2,9 @@
 mod view;
 use crate::application::Context;
 use adw::{gtk, prelude::*};
-use drivesync_engine::EngineConfig;
 use std::{cell::Cell, rc::Rc};
-/// Opens the engine once, then loads local accounts through the public API.
+/// Connects to the synchronization service, then loads accounts through its API.
 pub(crate) fn build(
-    config: EngineConfig,
     context: &Context,
     navigation: &adw::NavigationView,
     toasts: &adw::ToastOverlay,
@@ -39,7 +37,6 @@ pub(crate) fn build(
         status.set_title(&gettextrs::gettext("Checking saved accounts…"));
         status.set_description(None);
         status.set_icon_name(None);
-        let config = config.clone();
         let context = context.clone();
         let nav = weak_nav.clone();
         let toasts = weak_toasts.clone();
@@ -48,7 +45,7 @@ pub(crate) fn build(
         let retry = retry.clone();
         let busy = busy.clone();
         gtk::glib::spawn_future_local(async move {
-            let result = crate::application::restore_engine(config, &context).await;
+            let result = crate::application::restore_engine(&context).await;
             busy.set(false);
             spinner.set_visible(false);
             let (Some(nav), Some(toasts)) = (nav.upgrade(), toasts.upgrade()) else {

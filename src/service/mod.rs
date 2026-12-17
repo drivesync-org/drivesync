@@ -210,16 +210,28 @@ async fn start(app: gio::Application, running: Rc<RefCell<Running>>) {
                 app.quit();
             });
         });
-        match EngineBus::export(&connection, engine.clone(), quit) {
+        match EngineBus::export(&connection, engine.clone(), desktop.clone(), quit) {
             Ok(bus) => running.borrow_mut().bus = Some(bus),
             Err(error) => glib::g_warning!("DriveSync", "Cannot export synchronization: {error}"),
         }
     }
-    crate::services::configuration::restore_synchronization(
-        &EngineClient::in_process(engine),
-        &accounts,
-    )
-    .await;
+    let client = EngineClient::in_process(engine);
+    glib::spawn_future_local(crate::application::problems::monitor(
+        app.clone(),
+        client.clone(),
+    ));
+    glib::spawn_future_local(crate::application::deletions::monitor(
+        app.clone(),
+        client.clone(),
+    ));
+    // Running without a window needs the Background permission; the request also
+    // keeps the session startup registration in line with the stored choice.
+    glib::spawn_future_local(async {
+        if crate::services::background::request().await.background {
+            crate::services::background::publish_status();
+        }
+    });
+    crate::services::configuration::restore_synchronization(&client, &accounts).await;
 }
 
 /// Stops admission for every account and waits for current operations, bounded.

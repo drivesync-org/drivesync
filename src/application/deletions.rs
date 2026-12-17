@@ -2,7 +2,7 @@
 use super::Context;
 use crate::services::notifications::{self, Event, Topic};
 use adw::{
-    gtk::{self, glib},
+    gtk::{self, gio, glib},
     prelude::*,
 };
 use drivesync_engine::{DeletionRequest, DeletionTarget, ListAccountsRequest};
@@ -14,14 +14,15 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
     let window = window.downgrade();
     let context = context.clone();
     glib::spawn_future_local(async move {
-        let mut notified = BTreeMap::<drivesync_engine::AccountId, Vec<String>>::new();
-        // Accounts whose notice left by an earlier run was already withdrawn.
-        let mut cleaned = BTreeSet::<drivesync_engine::AccountId>::new();
         loop {
             glib::timeout_future_seconds(2).await;
             let (Some(app), Some(window)) = (app.upgrade(), window.upgrade()) else {
                 break;
             };
+            // Hidden windows leave pending deletions to the service's notification.
+            if !window.is_visible() || window.widget_name() == "drivesync-account-setup" {
+                continue;
+            }
             let Some(engine) = context.engine.borrow().clone() else {
                 continue;
             };
@@ -31,45 +32,15 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
             else {
                 continue;
             };
-            let mut active = BTreeSet::new();
             for account in accounts.accounts {
-                let key = account.id.clone();
                 let topic = Topic::Deletions(&account.id);
-                active.insert(key.clone());
                 let Ok(pending) = engine.pending_deletions(account.id.clone()).await else {
                     continue;
                 };
                 if pending.is_empty() {
-                    // Withdraw only what was sent, or once for a notice left by an
-                    // earlier run; each withdrawal wakes the desktop.
-                    if notified.remove(&key).is_some() | cleaned.insert(key.clone()) {
-                        notifications::withdraw(&app, topic);
-                    }
-                    continue;
-                }
-                let ids: Vec<_> = pending.iter().map(|entry| entry.id.clone()).collect();
-                let can_review =
-                    window.is_visible() && window.widget_name() != "drivesync-account-setup";
-                if !can_review && notified.get(&key) != Some(&ids) {
-                    let identity = account
-                        .email
-                        .as_deref()
-                        .or(account.display_name.as_deref())
-                        .unwrap_or("DriveSync");
-                    // Unsent occurrences stay pending, so enabling notifications applies at once.
-                    let event = Event::DeletionsPending {
-                        account: &account.id,
-                        identity,
-                    };
-                    if notifications::send(&app, event) {
-                        notified.insert(key.clone(), ids);
-                    }
-                }
-                if !can_review {
                     continue;
                 }
                 notifications::withdraw(&app, topic);
-                notified.remove(&key);
                 // Each response covers exactly the displayed account, target and IDs.
                 for target in [DeletionTarget::Computer, DeletionTarget::Remote] {
                     let batch: Vec<_> = pending
@@ -100,18 +71,70 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
                     }
                 }
                 notifications::withdraw(&app, topic);
-                notified.remove(&key);
             }
-            notified.retain(|key, _| {
-                if active.contains(key) {
-                    true
-                } else {
-                    notifications::withdraw(&app, Topic::Deletions(key));
-                    false
-                }
-            });
         }
     });
+}
+
+/// Notifies deletions waiting for review, once per set of items, and withdraws the
+/// notice when nothing is pending, until `app` is gone. A visible window reviews them.
+pub(crate) async fn monitor(app: gio::Application, engine: crate::client::EngineClient) {
+    let app = app.downgrade();
+    let mut notified = BTreeMap::<drivesync_engine::AccountId, Vec<String>>::new();
+    // Accounts whose notice left by an earlier run was already withdrawn.
+    let mut cleaned = BTreeSet::<drivesync_engine::AccountId>::new();
+    loop {
+        glib::timeout_future_seconds(2).await;
+        let Some(app) = app.upgrade() else { break };
+        let Ok(accounts) = engine
+            .list_accounts(ListAccountsRequest { provider: None })
+            .await
+        else {
+            continue;
+        };
+        let mut active = BTreeSet::new();
+        for account in accounts.accounts {
+            let key = account.id.clone();
+            let topic = Topic::Deletions(&account.id);
+            active.insert(key.clone());
+            let Ok(pending) = engine.pending_deletions(account.id.clone()).await else {
+                continue;
+            };
+            if pending.is_empty() {
+                // Withdraw only what was sent, or once for a notice left by an earlier
+                // run; each withdrawal wakes the desktop.
+                if notified.remove(&key).is_some() | cleaned.insert(key.clone()) {
+                    notifications::withdraw(&app, topic);
+                }
+                continue;
+            }
+            let ids: Vec<_> = pending.iter().map(|entry| entry.id.clone()).collect();
+            if notified.get(&key) == Some(&ids) {
+                continue;
+            }
+            let identity = account
+                .email
+                .as_deref()
+                .or(account.display_name.as_deref())
+                .unwrap_or("DriveSync");
+            // Unsent occurrences stay pending, so enabling notifications applies at once.
+            let event = Event::DeletionsPending {
+                account: &account.id,
+                identity,
+            };
+            if notifications::send(&app, event) {
+                notified.insert(key, ids);
+            }
+        }
+        notified.retain(|key, _| {
+            if active.contains(key) {
+                true
+            } else {
+                notifications::withdraw(&app, Topic::Deletions(key));
+                false
+            }
+        });
+    }
 }
 
 fn build_dialog(

@@ -18,9 +18,18 @@ pub(crate) const VIEW_CHANGED: &str = "ViewChanged";
 /// Stops synchronization safely and ends the service; answered before it stops.
 pub(crate) const QUIT: &str = "Quit";
 
+/// Desktop duties of the service that the interface changes: the folder published for
+/// an account, the privacy of the indicator and the account metadata.
+pub(crate) const PUBLISH_ROOT: &str = "PublishRoot";
+pub(crate) const SHARE_DETAILS: &str = "ShareDetails";
+pub(crate) const ACCOUNTS_CHANGED: &str = "AccountsChanged";
+
 /// Methods served by the service, with their D-Bus names.
 pub(crate) const METHODS: &[&str] = &[
     QUIT,
+    PUBLISH_ROOT,
+    SHARE_DETAILS,
+    ACCOUNTS_CHANGED,
     "ListAccounts",
     "UpdateAccount",
     "DisconnectAccount",

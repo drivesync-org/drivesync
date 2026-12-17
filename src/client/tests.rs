@@ -71,7 +71,13 @@ fn bus_client_matches_the_engine_and_follows_its_views() {
     let address = bus.bus_address().expect("isolated bus address");
     let server = isolated_connection(&address);
     let (engine, account) = fixture_engine();
-    let exported = EngineBus::export(&server, engine.clone(), std::rc::Rc::new(|| {})).unwrap();
+    let exported = EngineBus::export(
+        &server,
+        engine.clone(),
+        std::rc::Rc::default(),
+        std::rc::Rc::new(|| {}),
+    )
+    .unwrap();
     let name = server.unique_name().expect("unique name").to_string();
 
     let client = context

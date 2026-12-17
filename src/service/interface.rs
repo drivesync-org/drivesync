@@ -8,9 +8,6 @@ use adw::{
 };
 use std::time::{Duration, Instant};
 
-/// Environment variable that makes the interface a client of the service.
-pub(crate) const SEPARATE_ENGINE: &str = "DRIVESYNC_SEPARATE_ENGINE";
-
 /// How long an action waits for a starting interface to own its name.
 const START_WAIT: Duration = Duration::from_secs(15);
 
@@ -27,7 +24,6 @@ pub(crate) fn launch(arguments: &[String]) {
     };
     let started = std::process::Command::new(executable)
         .args(arguments)
-        .env(SEPARATE_ENGINE, "1")
         .spawn();
     match started {
         // The child is reaped in the background so it never lingers as a zombie.
@@ -35,6 +31,22 @@ pub(crate) fn launch(arguments: &[String]) {
             std::thread::spawn(move || child.wait());
         }
         Err(error) => glib::g_warning!("DriveSync", "Cannot start the interface: {error}"),
+    }
+}
+
+/// Starts the service from the interface when the session bus cannot start it.
+pub(crate) fn start_service() {
+    let Ok(executable) = std::env::current_exe() else {
+        return;
+    };
+    match std::process::Command::new(executable)
+        .arg(super::SERVICE_ARGUMENT)
+        .spawn()
+    {
+        Ok(mut child) => {
+            std::thread::spawn(move || child.wait());
+        }
+        Err(error) => glib::g_warning!("DriveSync", "Cannot start the service: {error}"),
     }
 }
 

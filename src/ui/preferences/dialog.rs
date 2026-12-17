@@ -668,7 +668,9 @@ fn build_with_context(
                     updating.set(true);
                     row.set_active(true);
                     updating.set(false);
-                    crate::services::desktop_integration::set_share_details(&context.desktop, true);
+                    if let Some(engine) = context.engine.borrow().as_ref() {
+                    engine.share_details(&context.desktop, true);
+                }
                 }
                 report(result);
             });
@@ -682,7 +684,9 @@ fn build_with_context(
                 row.set_active(true);
                 updating.set(false);
             } else {
-                crate::services::desktop_integration::set_share_details(&share_context.desktop, false);
+                if let Some(engine) = share_context.engine.borrow().as_ref() {
+                    engine.share_details(&share_context.desktop, false);
+                }
             }
             save_share(result);
         }

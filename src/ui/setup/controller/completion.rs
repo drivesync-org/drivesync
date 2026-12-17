@@ -71,13 +71,7 @@ impl Controller {
             owner.finishing.set(false);
             match result {
                 Ok(_value) => {
-                    if let Some(service) = engine.service_engine() {
-                        crate::services::desktop_integration::refresh_accounts(
-                            &owner.context.desktop,
-                            service,
-                        )
-                        .await;
-                    }
+                    engine.accounts_changed(&owner.context.desktop).await;
                     let close = owner.state.borrow().closing;
                     owner.state.borrow_mut().closed = true;
                     owner

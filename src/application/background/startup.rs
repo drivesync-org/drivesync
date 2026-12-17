@@ -1,6 +1,6 @@
 //! Single-instance command routing and session-start feedback. The --background
 //! mode never hides an already visible window or starts a second engine.
-use super::{portal, publish_status};
+use super::portal::{self, publish_status};
 use adw::{
     gtk::{gio, glib},
     prelude::*,

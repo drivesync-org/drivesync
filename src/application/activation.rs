@@ -24,7 +24,7 @@ pub(super) fn install(app: &adw::Application, context: &Context) {
             glib::spawn_future_local(async move {
                 let _hold = app.hold();
                 let result = async {
-                    let accounts = super::lifecycle::restore_engine(super::lifecycle::config(), &context).await.map_err(|error| Failure::Open(sanitized(&error)))?;
+                    let accounts = super::lifecycle::restore_engine(&context).await.map_err(|error| Failure::Open(sanitized(&error)))?;
                     let engine = context.engine.borrow().clone().ok_or_else(|| Failure::Open((gettext("Synchronization is unavailable. Check the account setup and try again."), false)))?;
                     let mut roots = Vec::new();
                     for account in accounts {

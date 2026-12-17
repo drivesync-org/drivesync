@@ -18,26 +18,17 @@ pub(crate) fn config() -> EngineConfig {
         google_oauth_file: None,
     }
 }
-/// Whether the interface uses the Engine of a running `--service` instead of opening
-/// its own. Experimental until the launcher starts the service by itself.
-fn separate_engine() -> bool {
-    std::env::var_os(crate::service::interface::SEPARATE_ENGINE).is_some()
-}
-
 /// How long the interface waits for a service that is still starting.
-const SERVICE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+const SERVICE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Launches the account interface. All disk/network engine operations are async.
 pub(crate) fn run() -> adw::gtk::glib::ExitCode {
     i18n::init();
-    // The service owns the application's bus name; a separate interface runs under
-    // its own, so that starting it again presents the open window.
-    let id = if separate_engine() {
-        crate::service::interface::name()
-    } else {
-        APP_ID.to_owned()
-    };
-    let app = adw::Application::builder().application_id(id).build();
+    // The service owns the application's bus name; the interface runs under its own,
+    // so that starting it again presents the open window.
+    let app = adw::Application::builder()
+        .application_id(crate::service::interface::name())
+        .build();
     background::configure_application(&app);
     app.connect_startup(|app| {
         super::diagnostics::measure_main_context();
@@ -45,16 +36,11 @@ pub(crate) fn run() -> adw::gtk::glib::ExitCode {
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&navigation));
         let context = Context::default();
-        navigation.add(&restoration::build(
-            config(),
-            &context,
-            &navigation,
-            &toasts,
-        ));
+        navigation.add(&restoration::build(&context, &navigation, &toasts));
         let window = crate::ui::dashboard::window::build(app, &toasts);
         super::diagnostics::install(app, &window, &context);
         super::deletions::install(app, window.upcast_ref(), &context);
-        super::problems::install(app, &context);
+        super::problems::install(app);
         let shutdown_context = context.clone();
         app.connect_shutdown(move |_| {
             if let (Some(engine), Some(id)) = (
@@ -77,7 +63,6 @@ pub(crate) fn run() -> adw::gtk::glib::ExitCode {
 
 /// Restores completed synchronization scopes before presenting the saved accounts.
 pub(crate) async fn restore_engine(
-    config: drivesync_engine::EngineConfig,
     context: &Context,
 ) -> drivesync_engine::EngineResult<Vec<drivesync_engine::Account>> {
     while context.initializing.get() {
@@ -95,10 +80,7 @@ pub(crate) async fn restore_engine(
     let restore_scopes = current.is_none();
     let engine = match current {
         Some(engine) => engine,
-        None if separate_engine() => connect_service().await?,
-        None => {
-            crate::client::EngineClient::in_process(drivesync_engine::Engine::open(config).await?)
-        }
+        None => connect_service().await?,
     };
     let result = engine
         .list_accounts(drivesync_engine::ListAccountsRequest { provider: None })
@@ -130,12 +112,18 @@ pub(crate) async fn restore_engine(
     Ok(result.accounts)
 }
 
-/// Connects to the service, waiting while it starts.
+/// Connects to the service, starting it when it is not running. The session bus
+/// starts it from its D-Bus service file; without one, as in a development build,
+/// the interface starts it directly.
 async fn connect_service() -> drivesync_engine::EngineResult<crate::client::EngineClient> {
     let deadline = std::time::Instant::now() + SERVICE_WAIT;
+    let mut started = false;
     loop {
         if let Some(client) = crate::client::EngineClient::connect(APP_ID).await {
             return Ok(client);
+        }
+        if !std::mem::replace(&mut started, true) {
+            crate::service::interface::start_service();
         }
         if std::time::Instant::now() >= deadline {
             return Err(crate::client::unavailable());

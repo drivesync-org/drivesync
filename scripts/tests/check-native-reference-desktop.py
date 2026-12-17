@@ -72,7 +72,7 @@ with tempfile.TemporaryDirectory(prefix='drivesync-native-mime-') as directory:
         service = configparser.ConfigParser(interpolation=None)
         service.read(ROOT / f'data/dbus/{app_id}.service')
         assert service['D-BUS Service']['Name'] == app_id
-        assert service['D-BUS Service']['Exec'] == '/app/bin/drivesync --gapplication-service'
+        assert service['D-BUS Service']['Exec'] == '/app/bin/drivesync --service'
         manifest = (ROOT / f'flatpak/{app_id}.yml').read_text()
         assert f'/app/share/dbus-1/services/{app_id}.service' in manifest
         subprocess.run(['desktop-file-validate', str(ROOT / f'data/com.rtosta.DriveSync{profile}.desktop')], check=True)

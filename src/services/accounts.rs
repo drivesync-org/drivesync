@@ -108,7 +108,9 @@ pub(crate) async fn disconnect(
             account_id: account_id.clone(),
         })
         .await?;
-    Ok(super::configuration::remove(&account_id).await.is_ok())
+    let removed = super::configuration::remove(&account_id).await.is_ok();
+    engine.publish_root(&account_id, None);
+    Ok(removed)
 }
 
 #[cfg(test)]

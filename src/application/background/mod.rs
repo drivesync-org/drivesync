@@ -1,10 +1,10 @@
 //! Desktop background permission, discoverable notifications and window activation.
 //!
-//! A denied or unavailable portal never silently hides the application. Automatic
-//! startup is requested through the same portal and always uses a hidden mode.
+//! Closing the window ends this process; the synchronization service keeps running
+//! when the user chose so. Automatic startup is requested through the Background
+//! portal and starts only the service.
 use crate::services::background as portal;
 use crate::services::notifications::{self, Event, Topic};
-use portal::publish_status;
 mod startup;
 pub(crate) use startup::{configure_application, install_startup};
 
@@ -33,51 +33,25 @@ pub(crate) fn install(app: &adw::Application, window: &adw::ApplicationWindow) {
     app.connect_activate(|app| app.activate_action("show", None));
     app.connect_shutdown(|app| notifications::withdraw(app, Topic::Background));
 
-    let pending = Rc::new(Cell::new(false));
     window.connect_close_request(move |window| {
         // Setup owns asynchronous logout before exit; background policy must not
         // intercept its close request or hide an unfinished account.
         if window.widget_name() == "drivesync-account-setup" {
             return glib::Propagation::Proceed;
         }
+        let Some(app) = window.application() else {
+            return glib::Propagation::Proceed;
+        };
         if !crate::services::preferences::Preferences::load().keep_running {
-            // Quitting confirms and stops the Engine before the window goes away.
-            if let Some(app) = window.application() {
-                app.activate_action("quit", None);
-            }
+            // Quitting confirms and stops synchronization before the window goes away.
+            app.activate_action("quit", None);
             return glib::Propagation::Stop;
         }
-        if pending.replace(true) {
-            return glib::Propagation::Stop;
-        }
-        let pending = pending.clone();
-        let activations = activations.clone();
-        let requested_at = activations.get();
-        let weak_window = window.downgrade();
-        glib::spawn_future_local(async move {
-            let allowed = portal::request().await.background;
-            pending.set(false);
-            if activations.get() != requested_at { return; }
-            let Some(window) = weak_window.upgrade() else { return; };
-            if allowed {
-                let Some(app) = window.application() else { return; };
-                notifications::send(&app, Event::Background);
-                window.set_visible(false);
-                publish_status();
-            } else {
-                let dialog = adw::AlertDialog::new( Some("Keep DriveSync open?"), Some("Background execution was not allowed or is unavailable. Keep this window open to continue using DriveSync, or quit the application."));
-                dialog.add_responses(&[("keep", "Keep Open"), ("quit", "Quit")]);
-                dialog.set_default_response(Some("keep"));
-                dialog.set_close_response("keep");
-                let app = window.application().map(|app| app.downgrade());
-                dialog.connect_response(None, move |_, response| {
-                    if response == "quit" {
-                        if let Some(app) = app.as_ref().and_then(|app| app.upgrade()) { app.activate_action("quit", None); }
-                    }
-                });
-                dialog.present(Some(&window));
-            }
-        });
+        // The service keeps synchronizing; this process ends with its window and
+        // releases the toolkit's memory.
+        activations.set(activations.get().wrapping_add(1));
+        notifications::send(&app, Event::Background);
+        app.quit();
         glib::Propagation::Stop
     });
 }

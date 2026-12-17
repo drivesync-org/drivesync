@@ -123,6 +123,48 @@ impl EngineClient {
         }
     }
 
+    /// Publishes the local folder of an account to desktop integration.
+    pub(crate) fn publish_root(&self, account: &AccountId, path: Option<&std::path::Path>) {
+        match &self.backend {
+            Backend::InProcess(_) => {
+                crate::services::desktop_integration::configured_root(account, path)
+            }
+            Backend::Bus(bus) => bus.notify(
+                contract::PUBLISH_ROOT,
+                (account.clone(), path.map(std::path::Path::to_path_buf)),
+            ),
+        }
+    }
+
+    /// Applies the indicator privacy choice to desktop integration.
+    pub(crate) fn share_details(
+        &self,
+        desktop: &crate::services::desktop_integration::Slot,
+        value: bool,
+    ) {
+        match &self.backend {
+            Backend::InProcess(_) => {
+                crate::services::desktop_integration::set_share_details(desktop, value)
+            }
+            Backend::Bus(bus) => bus.notify(contract::SHARE_DETAILS, (value,)),
+        }
+    }
+
+    /// Tells desktop integration that account names or the account list changed.
+    pub(crate) async fn accounts_changed(
+        &self,
+        desktop: &crate::services::desktop_integration::Slot,
+    ) {
+        match &self.backend {
+            Backend::InProcess(engine) => {
+                crate::services::desktop_integration::refresh_accounts(desktop, engine).await
+            }
+            Backend::Bus(bus) => {
+                let _: Option<serde_json::Value> = bus.call(contract::ACCOUNTS_CHANGED, &()).await;
+            }
+        }
+    }
+
     pub(crate) async fn list_accounts(
         &self,
         request: ListAccountsRequest,

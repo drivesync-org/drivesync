@@ -1,25 +1,24 @@
 //! Isolated native lifecycle fixtures; no account or filesystem engine access.
 use super::*;
 use std::time::Duration;
-/// Runs only inside an explicitly selected desktop sandbox, without engine data.
+/// Closing the window with "keep running" ends this process; the service is not
+/// involved. Runs only inside an explicitly selected desktop sandbox.
 #[test]
-#[ignore = "requires an isolated desktop sandbox and background portal permission"]
-fn desktop_close_and_reopen() {
+#[ignore = "requires an isolated desktop sandbox"]
+fn closing_the_window_ends_the_interface_process() {
     assert_eq!(
         std::env::var("DRIVESYNC_BACKGROUND_TEST").as_deref(),
         Ok("1")
     );
     let app = adw::Application::builder()
-        .application_id(crate::application::APP_ID)
+        .application_id("com.rtosta.DriveSync.CloseFixture")
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
-    let hidden = Rc::new(Cell::new(false));
-    let reopened = Rc::new(Cell::new(false));
-    let hidden_check = hidden.clone();
-    let reopened_check = reopened.clone();
+    let started = std::time::Instant::now();
     app.connect_startup(move |app| {
         let window = adw::ApplicationWindow::builder()
             .application(app)
-            .title("DriveSync background test")
+            .title("DriveSync close test")
             .build();
         install(app, &window);
         window.present();
@@ -29,19 +28,19 @@ fn desktop_close_and_reopen() {
                 window.close();
             }
         });
-        let app = app.clone();
-        let hidden_check = hidden_check.clone();
-        let reopened_check = reopened_check.clone();
+        // Fails the test instead of hanging when closing does not end the process.
+        let app = app.downgrade();
         glib::timeout_add_local_once(Duration::from_secs(10), move || {
-            hidden_check.set(!window.is_visible());
-            app.activate_action("show", None);
-            reopened_check.set(window.is_visible());
-            app.quit();
+            if let Some(app) = app.upgrade() {
+                app.quit();
+            }
         });
     });
     app.run_with_args::<&str>(&[]);
-    assert!(hidden.get(), "background permission must hide the window");
-    assert!(reopened.get(), "show action must restore the hidden window");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "closing the window must end the interface"
+    );
 }
 
 /// Exercise the actual exported Open method on a private session bus, without OAuth.
