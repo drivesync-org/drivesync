@@ -18,41 +18,10 @@ use std::{
 };
 use tokio::sync::watch;
 
-/// Positions refer to the same immutable capture held by Context and the mailbox.
-/// Compare by key and value so producer ordering does not invalidate a guard.
-struct Indexed<K, T> {
-    entries: Arc<Vec<T>>,
-    positions: BTreeMap<K, usize>,
-}
-impl<K: Ord, T> Indexed<K, T> {
-    fn new(entries: Arc<Vec<T>>, key: impl Fn(&T) -> Option<K>) -> Self {
-        let positions = entries
-            .iter()
-            .enumerate()
-            .filter_map(|(i, e)| key(e).map(|k| (k, i)))
-            .collect();
-        Self { entries, positions }
-    }
-    fn get<Q: Ord + ?Sized>(&self, key: &Q) -> Option<&T>
-    where
-        K: std::borrow::Borrow<Q>,
-    {
-        self.positions.get(key).map(|i| &self.entries[*i])
-    }
-    fn values(&self) -> impl Iterator<Item = &T> {
-        self.positions.values().map(|i| &self.entries[*i])
-    }
-}
-impl<K: Ord, T: PartialEq> PartialEq for Indexed<K, T> {
-    fn eq(&self, other: &Self) -> bool {
-        self.positions.keys().eq(other.positions.keys()) && self.values().eq(other.values())
-    }
-}
-
 #[derive(Default)]
 struct EvidenceSet {
-    local: Option<Indexed<Path, LocalObservation>>,
-    remote: Option<Indexed<RemoteId, RemoteObservation>>,
+    local: Option<BTreeMap<Path, LocalObservation>>,
+    remote: Option<BTreeMap<RemoteId, RemoteObservation>>,
     local_generation: u64,
     remote_generation: u64,
     local_unknown: bool,
@@ -116,16 +85,20 @@ impl Observations {
     }
     #[cfg(test)]
     pub(crate) fn local(&self, entries: &[LocalObservation], coverage: ObservationCoverage) {
-        self.publish_local(&Arc::new(entries.to_vec()), coverage, None);
+        self.publish_local(entries, coverage, None);
     }
     fn publish_local(
         &self,
-        entries: &Arc<Vec<LocalObservation>>,
+        entries: &[LocalObservation],
         coverage: ObservationCoverage,
         generation: Option<u64>,
     ) {
-        let next = (coverage != ObservationCoverage::Unavailable)
-            .then(|| Indexed::new(entries.clone(), |e| e.path.clone()));
+        let next = (coverage != ObservationCoverage::Unavailable).then(|| {
+            entries
+                .iter()
+                .filter_map(|e| e.path.clone().map(|p| (p, e.clone())))
+                .collect::<BTreeMap<_, _>>()
+        });
         let mut latest = self.latest.lock().unwrap();
         if generation.is_some_and(|g| g <= latest.local_generation) {
             return;
@@ -135,7 +108,6 @@ impl Observations {
         }
         let unknown = coverage != ObservationCoverage::Complete;
         if latest.local == next && latest.local_unknown == unknown {
-            latest.local = next;
             return;
         }
         latest.local = next;
@@ -145,16 +117,20 @@ impl Observations {
     }
     #[cfg(test)]
     pub(crate) fn remote(&self, entries: &[RemoteObservation], coverage: ObservationCoverage) {
-        self.publish_remote(&Arc::new(entries.to_vec()), coverage, None);
+        self.publish_remote(entries, coverage, None);
     }
     fn publish_remote(
         &self,
-        entries: &Arc<Vec<RemoteObservation>>,
+        entries: &[RemoteObservation],
         coverage: ObservationCoverage,
         generation: Option<u64>,
     ) {
-        let next = (coverage != ObservationCoverage::Unavailable)
-            .then(|| Indexed::new(entries.clone(), |e| e.remote_id.clone()));
+        let next = (coverage != ObservationCoverage::Unavailable).then(|| {
+            entries
+                .iter()
+                .filter_map(|e| e.remote_id.clone().map(|id| (id, e.clone())))
+                .collect::<BTreeMap<_, _>>()
+        });
         let mut latest = self.latest.lock().unwrap();
         if generation.is_some_and(|g| g <= latest.remote_generation) {
             return;
@@ -164,7 +140,6 @@ impl Observations {
         }
         let unknown = coverage != ObservationCoverage::Complete;
         if latest.remote == next && latest.remote_unknown == unknown {
-            latest.remote = next;
             return;
         }
         latest.remote = next;
@@ -406,24 +381,7 @@ mod tests {
             event: None,
         };
         let guard = observations.guard(&file);
-        let entries = Arc::new(vec![entry.clone()]);
-        observations.publish_remote(&entries, ObservationCoverage::Partial, Some(1));
-        let revision = *observations.revision.borrow();
-        let newer = Arc::new(vec![entry.clone()]);
-        observations.publish_remote(&newer, ObservationCoverage::Partial, Some(2));
-        assert_eq!(*observations.revision.borrow(), revision);
-        assert!(Arc::ptr_eq(
-            &observations
-                .latest
-                .lock()
-                .unwrap()
-                .remote
-                .as_ref()
-                .unwrap()
-                .entries,
-            &newer
-        ));
-        assert_eq!(Arc::strong_count(&entries), 1);
+        observations.remote(&[entry.clone()], ObservationCoverage::Partial);
         assert!(guard.current());
         assert!(!guard.observed_current());
         entry.name = Evidence::NotCollected;
@@ -461,7 +419,7 @@ mod tests {
             generation,
             coverage,
             observed_at: file.observations.observed_at,
-            entries: CaptureEntries::Remote(std::sync::Arc::new(Vec::new())),
+            entries: CaptureEntries::Remote(Vec::new()),
         };
         let guard = observations.guard(&file);
         assert!(guard.current());

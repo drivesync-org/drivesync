@@ -222,7 +222,7 @@ fn same_evidence(a: &File, b: &File) -> bool {
         && a.observations.remote_coverage == b.observations.remote_coverage
 }
 
-fn active(file: &File) -> impl Iterator<Item = &crate::detectors::OperationFact> {
+fn active(file: &File) -> impl Iterator<Item = &crate::inventory::models::PendingOperation> {
     file.pending_operations.iter().filter(|op| {
         matches!(
             op.state,

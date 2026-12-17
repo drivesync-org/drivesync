@@ -750,22 +750,19 @@ fn pending_conflict_effect_is_recovered_before_any_new_conflict_decision() {
     use crate::inventory::models::{OperationState, PendingOperation};
     let mut f = content_conflict();
     f.prior_conflict = Some(stored_conflict(&f, None));
-    f.pending_operations.push(
-        PendingOperation {
-            id: crate::models::Id("lost".into()),
-            item_id: f.identity.item_id.clone().unwrap(),
-            action: OperationAction::UpdateLocalContent,
-            state: OperationState::AppliedUnconfirmed,
-            remote_id: f.remote.id.clone(),
-            applied_effect: None,
-            idempotency_key: None,
-            recovery: None,
-            recovery_diagnostic: None,
-            created_at: timestamp(9),
-            updated_at: timestamp(9),
-        }
-        .into(),
-    );
+    f.pending_operations.push(PendingOperation {
+        id: crate::models::Id("lost".into()),
+        item_id: f.identity.item_id.clone().unwrap(),
+        action: OperationAction::UpdateLocalContent,
+        state: OperationState::AppliedUnconfirmed,
+        remote_id: f.remote.id.clone(),
+        applied_effect: None,
+        idempotency_key: None,
+        recovery: None,
+        recovery_diagnostic: None,
+        created_at: timestamp(9),
+        updated_at: timestamp(9),
+    });
     let d = analyze(&f);
     assert_eq!(d.status, DecisionStatus::Defer);
     assert!(d

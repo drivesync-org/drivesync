@@ -711,10 +711,7 @@ impl Engine {
                     .await
                     .map_err(|_| error(SynchronizationErrorKind::InvalidObservation))?;
                 for file in files {
-                    orchestrator
-                        .submit(std::sync::Arc::unwrap_or_clone(file))
-                        .await
-                        .map_err(error)?;
+                    orchestrator.submit(file).await.map_err(error)?;
                 }
                 Ok(())
             })

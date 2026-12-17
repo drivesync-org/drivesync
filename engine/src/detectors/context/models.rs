@@ -145,46 +145,6 @@ pub(crate) struct Observations {
     pub observed_at: DateTime,
 }
 
-/// Decision and retry evidence only. Operations reopens the durable Inventory for
-/// full receipts and recovery commands; those can each contain another pair of states.
-#[derive(Debug, Clone, PartialEq, Hash, Eq)]
-pub(crate) struct OperationFact {
-    pub id: crate::models::Id,
-    pub item_id: crate::models::ItemId,
-    pub action: crate::models::OperationAction,
-    pub state: crate::inventory::models::OperationState,
-    pub updated_at: DateTime,
-    pub verified: bool,
-    pub deletion_refusal: Option<crate::models::Id>,
-    pub recovery_diagnostic: Option<crate::inventory::models::RecoveryDiagnostic>,
-}
-
-impl From<PendingOperation> for OperationFact {
-    fn from(operation: PendingOperation) -> Self {
-        Self {
-            id: operation.id,
-            item_id: operation.item_id,
-            action: operation.action,
-            state: operation.state,
-            updated_at: operation.updated_at,
-            verified: operation
-                .applied_effect
-                .is_some_and(|effect| effect.verified),
-            deletion_refusal: operation
-                .recovery
-                .and_then(|record| record.command.deletion_refusal),
-            recovery_diagnostic: operation.recovery_diagnostic,
-        }
-    }
-}
-
-pub(super) fn operation_facts(operations: Vec<PendingOperation>) -> Vec<OperationFact> {
-    // Allocate separately: an in-place collect may keep the larger input allocation.
-    let mut facts = Vec::with_capacity(operations.len());
-    facts.extend(operations.into_iter().map(OperationFact::from));
-    facts
-}
-
 /// Complete, provider-neutral facts for one logical item, ready for pure analysis.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct File {
@@ -205,7 +165,7 @@ pub(crate) struct File {
     /// Explicit result of the account/root-scoped Inventory lookup.
     pub inventory_lookup: InventoryLookupStatus,
     /// Persisted operations relevant to recovery and analysis.
-    pub pending_operations: Vec<OperationFact>,
+    pub pending_operations: Vec<PendingOperation>,
     /// Previously recorded unresolved conflict, if any.
     pub prior_conflict: Option<ConflictState>,
     /// Whether policy explicitly allows an initial association.

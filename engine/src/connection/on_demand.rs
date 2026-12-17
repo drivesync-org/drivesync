@@ -101,7 +101,7 @@ impl Engine {
                             && (matches!(op.state, crate::inventory::models::OperationState::Pending
                                 | crate::inventory::models::OperationState::Running)
                                 || (op.state == crate::inventory::models::OperationState::AppliedUnconfirmed
-                                    && op.verified)));
+                                    && op.applied_effect.as_ref().is_some_and(|effect| effect.verified))));
                     // Capture facts come from the last round while persisted facts are read
                     // now. A materialization confirmed after this request can therefore meet
                     // a projection issue derived from the pre-confirmation baseline, such as
@@ -153,7 +153,7 @@ impl Engine {
                     }
                     if file.pending_operations.iter().any(|op| op.action == crate::models::OperationAction::Materialize && op.updated_at.unix_millis >= requested_at.unix_millis && (op.state == crate::inventory::models::OperationState::Failed
                             || (op.state == crate::inventory::models::OperationState::AppliedUnconfirmed
-                                && !op.verified))
+                                && !op.applied_effect.as_ref().is_some_and(|effect| effect.verified)))
                         && !op.recovery_diagnostic.as_ref().is_some_and(|proof|
                             proof.outcome == crate::models::ExecutionEffect::NotApplied
                                 && proof.issue == Some(crate::inventory::models::RecoveryIssue::SourceChanged))) {

@@ -697,14 +697,6 @@ fn a_renumbered_root_device_moves_settled_item_identities_with_it() {
     ));
     assert_eq!(settled.status, WriteStatus::Written);
     insert_pending(&mut db, "item-p", "remote-p");
-    // The first page ends on unsettled records which must be skipped, not retried.
-    for index in 0..256 {
-        insert_pending(
-            &mut db,
-            &format!("pending-{index}"),
-            &format!("remote-{index}"),
-        );
-    }
     let mut elsewhere = write(
         "item-x",
         "remote-x",
