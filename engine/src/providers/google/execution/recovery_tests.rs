@@ -136,6 +136,7 @@ pub(super) fn reopen(s: &Sandbox, old: PersistingOperator) -> PersistingOperator
         ),
         remote: old.remote.clone(),
         gate: tokio::sync::RwLock::new(()),
+        portal_scope: std::sync::Mutex::default(),
     }
 }
 #[tokio::test]

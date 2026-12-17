@@ -332,6 +332,7 @@ async fn real_receipt_loss_and_new_engine_recovery() {
                 client.clone(),
             ))),
             gate: tokio::sync::RwLock::new(()),
+            portal_scope: std::sync::Mutex::default(),
         };
         std::fs::create_dir(local_root.join("remote-dir")).unwrap();
         std::fs::create_dir(local_root.join("uncertain-dir")).unwrap();

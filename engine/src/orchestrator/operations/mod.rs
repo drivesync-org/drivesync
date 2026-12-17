@@ -95,6 +95,7 @@ impl OperatorFactory for DefaultOperatorFactory {
             filesystem,
             remote: self.google.clone(),
             gate: tokio::sync::RwLock::new(()),
+            portal_scope: std::sync::Mutex::default(),
         }))
     }
 }
@@ -104,6 +105,43 @@ struct PersistingOperator {
     filesystem: Filesystem,
     remote: Arc<dyn RemoteExecutor>,
     gate: tokio::sync::RwLock<()>,
+    /// Local identities of one complete scope scan, shared by consecutive Portal identity
+    /// refreshes. See [`PortalScope`].
+    portal_scope: std::sync::Mutex<Option<PortalScope>>,
+}
+
+/// Identity counts from one complete local scope scan under a verified Portal root.
+///
+/// Document Portal FUSE renumbers every inode on each mount, so after a reboot every
+/// synchronized item is revalidated once. Each revalidation needs a complete scan proving
+/// that the item's new identity is unique and its old one is gone. Scanning the whole scope
+/// for every item made that pass quadratic: on an account with 4,566 items it confirmed about
+/// 18 items per minute and kept the scope unverified for hours. Revalidations only write the
+/// Inventory, so they share one scan for a short time. Any other operation discards it, and
+/// the per-item checks of the current path identity and its link count still run fresh.
+struct PortalScope {
+    scanned: std::time::Instant,
+    identities: std::collections::HashMap<crate::models::LocalIdentity, usize>,
+}
+
+/// Discards the shared scan when an operation that may change the local scope ends.
+struct PortalScopeDiscard<'a>(&'a std::sync::Mutex<Option<PortalScope>>);
+
+impl Drop for PortalScopeDiscard<'_> {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap() = None;
+    }
+}
+
+impl PortalScope {
+    const REUSE: std::time::Duration = std::time::Duration::from_secs(30);
+
+    fn count(&self, identity: &Evidence<crate::models::LocalIdentity>) -> usize {
+        match identity {
+            Evidence::Known(identity) => self.identities.get(identity).copied().unwrap_or(0),
+            _ => 0,
+        }
+    }
 }
 pub(super) fn now() -> DateTime {
     DateTime {
@@ -415,23 +453,51 @@ impl PersistingOperator {
             return Err(filesystem::stale());
         }
         self.filesystem.check(&r.local)?;
-        let entries = activity::measured(Phase::VerifyLocalScope, State::Running, || {
-            verify_local_scope(
-                self.config.local_root.clone(),
-                self.config.sync_root_id.clone(),
-                &self.config.provider_id,
-                LocalVerification::ExpandLimit,
-            )
-            .map_err(|_| filesystem::stale())
-        })?;
-        if entries
-            .values()
-            .any(|e| e.identity == stored.identity.local_identity)
-            || entries
+        let scan = || {
+            activity::measured(Phase::VerifyLocalScope, State::Running, || {
+                verify_local_scope(
+                    self.config.local_root.clone(),
+                    self.config.sync_root_id.clone(),
+                    &self.config.provider_id,
+                    LocalVerification::ExpandLimit,
+                )
+                .map_err(|_| filesystem::stale())
+            })
+        };
+        if !portal_revalidation {
+            let entries = scan()?;
+            if entries
                 .values()
-                .filter(|e| e.identity == r.local.identity)
-                .count()
-                != 1
+                .any(|e| e.identity == stored.identity.local_identity)
+                || entries
+                    .values()
+                    .filter(|e| e.identity == r.local.identity)
+                    .count()
+                    != 1
+            {
+                return Err(filesystem::stale());
+            }
+            return Ok(());
+        }
+        let mut shared = self.portal_scope.lock().unwrap();
+        if shared
+            .as_ref()
+            .is_none_or(|scope| scope.scanned.elapsed() > PortalScope::REUSE)
+        {
+            let scanned = std::time::Instant::now();
+            let mut identities = std::collections::HashMap::new();
+            for entry in scan()?.into_values() {
+                if let Evidence::Known(identity) = entry.identity {
+                    *identities.entry(identity).or_insert(0) += 1;
+                }
+            }
+            *shared = Some(PortalScope {
+                scanned,
+                identities,
+            });
+        }
+        let scope = shared.as_ref().expect("scope scanned above");
+        if scope.count(&stored.identity.local_identity) != 0 || scope.count(&r.local.identity) != 1
         {
             return Err(filesystem::stale());
         }
@@ -867,6 +933,11 @@ impl PersistingOperator {
     ) -> OperationResult {
         span.phase(Phase::Acquire, State::Waiting(Wait::OperatorGate));
         let _guard = self.gate.read().await;
+        let revalidation = r.operation.action == OperationAction::ConfirmBaseline;
+        if !revalidation {
+            *self.portal_scope.lock().unwrap() = None;
+        }
+        let _discard = (!revalidation).then(|| PortalScopeDiscard(&self.portal_scope));
         let mut result = OperationResult {
             operation_id: r.execution_id.clone(),
             item_id: r.operation.item_ref.clone(),

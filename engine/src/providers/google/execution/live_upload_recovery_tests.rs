@@ -195,6 +195,7 @@ async fn real_partial_upload_recovers_the_same_session_in_a_new_engine() {
             inventory: inventory.clone(),
             remote: Arc::new(FirstChunk(GoogleOperator::new(accounts, client))),
             gate: tokio::sync::RwLock::new(()),
+            portal_scope: std::sync::Mutex::default(),
         };
         let mut r = fixture_request(
             &executor,

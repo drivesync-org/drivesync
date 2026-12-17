@@ -107,6 +107,7 @@ pub(super) fn setup(s: &Sandbox) -> PersistingOperator {
             .unwrap(),
         ),
         filesystem: Filesystem::open(&root).unwrap(),
+        portal_scope: std::sync::Mutex::default(),
         remote: Arc::new(LocalBackend),
         gate: tokio::sync::RwLock::new(()),
     }
@@ -622,6 +623,73 @@ fn directory_identity_refresh_rechecks_the_slot_and_requires_portal_admission() 
     executor.validate_replacement(&r, &stored).unwrap();
     r.remote.name = Evidence::Known("different".into());
     assert!(executor.validate_replacement(&r, &stored).is_err());
+}
+
+#[test]
+fn portal_identity_refreshes_share_one_scope_scan_until_another_operation() {
+    let s = Sandbox::new();
+    let mut executor = setup(&s);
+    executor.config.verified_portal_root = true;
+    let mut refreshed = Vec::new();
+    for name in ["first", "second"] {
+        let path = executor.config.local_root.join(name);
+        fs::create_dir(&path).unwrap();
+        let mut r = request(&executor, OperationAction::ConfirmBaseline);
+        r.local = executor
+            .filesystem
+            .observe(std::path::Path::new(name))
+            .unwrap();
+        r.identity.local_identity = r.local.identity.clone();
+        r.remote.name = Evidence::Known(name.into());
+        let stored = InventorySnapshot {
+            identity: r.identity.clone(),
+            baseline: Baseline {
+                state: BaselineState::Synced,
+                local: Some(r.local.clone()),
+                remote: Some(r.remote.clone()),
+                confirmed_at: Some(now()),
+                projection: Some(crate::inventory::models::ProjectionKind::Native),
+            },
+            local_path: r.local.path.clone(),
+            pending_operations: vec![],
+            prior_conflict: None,
+            revision: 1,
+        };
+        fs::rename(&path, s.0.join(format!("previous-{name}"))).unwrap();
+        fs::create_dir(&path).unwrap();
+        r.local = executor
+            .filesystem
+            .observe(std::path::Path::new(name))
+            .unwrap();
+        refreshed.push((r, stored));
+    }
+    let scanned = |executor: &PersistingOperator| {
+        executor
+            .portal_scope
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|scope| scope.scanned)
+    };
+    executor
+        .validate_replacement(&refreshed[0].0, &refreshed[0].1)
+        .unwrap();
+    let first = scanned(&executor).expect("the refresh scanned the scope");
+    executor
+        .validate_replacement(&refreshed[1].0, &refreshed[1].1)
+        .unwrap();
+    assert_eq!(scanned(&executor), Some(first));
+    // The old incarnation returning to the scope is seen once the shared scan is discarded,
+    // as it is by every operation other than an identity refresh.
+    fs::rename(
+        s.0.join("previous-first"),
+        executor.config.local_root.join("returned"),
+    )
+    .unwrap();
+    *executor.portal_scope.lock().unwrap() = None;
+    assert!(executor
+        .validate_replacement(&refreshed[0].0, &refreshed[0].1)
+        .is_err());
 }
 
 fn association_request(
