@@ -481,13 +481,10 @@ async fn missing_item_ancestry_errors_cycles_and_wrong_ids_remain_inconclusive()
 }
 
 #[tokio::test]
-async fn a_soft_item_limit_retries_the_same_unchanged_tree_with_larger_capacity() {
+async fn a_soft_item_limit_grows_during_a_listing_without_reading_it_again() {
     let page = r#"{"files":[{"id":"one","name":"a","mimeType":"text/plain","parents":["root"],"trashed":false},{"id":"two","name":"b","mimeType":"text/plain","parents":["root"],"trashed":false}],"incompleteSearch":false}"#;
     let server = Server::start(vec![
         Reply::json(200, r#"{"startPageToken":"start"}"#),
-        root(),
-        Reply::json(200, page),
-        Reply::json(200, r#"{"startPageToken":"retry"}"#),
         root(),
         Reply::json(200, page),
         root(),
@@ -504,29 +501,26 @@ async fn a_soft_item_limit_retries_the_same_unchanged_tree_with_larger_capacity(
             ..Default::default()
         }),
     };
-    assert!(matches!(
-        observer
-            .observe(
-                request(RemoteObserveMode::Initial, 16),
-                &session(),
-                &CancellationToken::new(),
-                RemoteActivity::default()
-            )
-            .await,
-        Err(RemoteObserverError::IncompleteCoverage)
-    ));
-    assert_eq!(observer.state.lock().await.item_limit, 2);
-    let retried = observer
+    let listed = observer
         .observe(
-            request(RemoteObserveMode::Recovery, 16),
+            request(RemoteObserveMode::Initial, 16),
             &session(),
             &CancellationToken::new(),
             RemoteActivity::default(),
         )
         .await
         .unwrap();
-    assert_eq!(retried.coverage, ObservationCoverage::Complete);
-    assert_eq!(retried.observations.len(), 2);
+    assert_eq!(listed.coverage, ObservationCoverage::Complete);
+    assert_eq!(listed.observations.len(), 2);
+    assert_eq!(observer.state.lock().await.item_limit, 2);
+}
+
+#[test]
+fn capacity_doubles_to_fit_and_stops_at_the_maximum() {
+    assert_eq!(capacity(INITIAL_ITEMS, 10), Some(INITIAL_ITEMS));
+    assert_eq!(capacity(INITIAL_ITEMS, 500_000), Some(800_000));
+    assert_eq!(capacity(INITIAL_ITEMS, MAX_ITEMS), Some(MAX_ITEMS));
+    assert_eq!(capacity(INITIAL_ITEMS, MAX_ITEMS + 1), None);
 }
 
 #[tokio::test]

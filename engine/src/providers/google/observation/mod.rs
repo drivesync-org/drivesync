@@ -20,7 +20,10 @@ const AUDIT_INTERVAL: Duration = Duration::from_secs(30);
 /// so the change feed can confirm operations between them on large accounts.
 const AUDIT_COST_RATIO: u32 = 9;
 const MAX_AUDIT_INTERVAL: Duration = Duration::from_secs(60 * 60);
-const MAX_ITEMS: usize = 100_000;
+/// Initial item capacity of one scope; it doubles as larger scopes are observed.
+const INITIAL_ITEMS: usize = 100_000;
+/// Most items kept for one scope; a larger scope is reported as incomplete.
+const MAX_ITEMS: usize = 1_600_000;
 /// Opaque authorized adapter bound to the account that acquired this session through Accounts.
 pub(crate) struct GoogleObserverSession {
     pub account_id: AccountId,
@@ -88,7 +91,7 @@ impl Default for State {
         Self {
             content_required: None,
             content_pending: BTreeSet::new(),
-            item_limit: MAX_ITEMS,
+            item_limit: INITIAL_ITEMS,
             last_full: None,
             listed_at: None,
             audit_interval: AUDIT_INTERVAL,
@@ -227,7 +230,6 @@ impl RemoteObserver for GoogleObserver {
                 || checkpoint.version != CHECKPOINT_VERSION
                 || checkpoint.remote_root_id != self.config.remote_root_id
                 || checkpoint.cursor.is_empty()
-                || checkpoint.known.len() > state.item_limit
                 || checkpoint
                     .known
                     .iter()
@@ -235,6 +237,11 @@ impl RemoteObserver for GoogleObserver {
             {
                 return false;
             }
+            // A checkpoint larger than the initial capacity is resumed, not relisted.
+            let Some(item_limit) = capacity(state.item_limit, checkpoint.known.len()) else {
+                return false;
+            };
+            state.item_limit = item_limit;
             let listed_at = SystemTime::UNIX_EPOCH + Duration::from_secs(checkpoint.listed_at);
             // The change feed replays every change after the cursor, whatever its age, so
             // a restart resumes from it. The periodic listing audit, a safety net against
@@ -356,12 +363,14 @@ impl GoogleObserver {
         let waiting = activity.state_lock();
         let mut state = self.state.lock().await;
         waiting.finish(true);
-        if request.known_remote_ids.len() > state.item_limit {
-            activity
-                .verifying(Step::Recover(Recovery::Budget), None)
-                .finish(false);
-            state.item_limit = state.item_limit.saturating_mul(2).min(1_600_000);
-            return Err(RemoteObserverError::IncompleteCoverage);
+        match capacity(state.item_limit, request.known_remote_ids.len()) {
+            Some(limit) => state.item_limit = limit,
+            None => {
+                activity
+                    .verifying(Step::Recover(Recovery::Budget), None)
+                    .finish(false);
+                return Err(RemoteObserverError::IncompleteCoverage);
+            }
         }
         let budget = request.page_budget.unwrap_or(16).min(64);
         if budget == 0 {
@@ -397,7 +406,7 @@ impl GoogleObserver {
         if state.capture.is_none() && state.cursor.is_none() {
             state.capture = Some(self.begin(session, activity).await?);
         }
-        let item_limit = state.item_limit;
+        let mut item_limit = state.item_limit;
         let mut pages = 0;
         let mut last_read_parent = None;
         if state.capture.is_none() {
@@ -767,15 +776,18 @@ impl GoogleObserver {
                     return Err(error);
                 }
             };
-            if capture.items.len() + items.len() > item_limit {
-                activity
-                    .verifying(Step::Recover(Recovery::Budget), None)
-                    .finish(false);
-                state.item_limit = state.item_limit.saturating_mul(2).min(1_600_000);
-                state.revision += 1;
-                state.capture = None;
-                state.cursor = None;
-                return Err(RemoteObserverError::IncompleteCoverage);
+            // Grow in place: discarding the pages read so far would only repeat them.
+            match capacity(item_limit, capture.items.len() + items.len()) {
+                Some(limit) => item_limit = limit,
+                None => {
+                    activity
+                        .verifying(Step::Recover(Recovery::Budget), None)
+                        .finish(false);
+                    state.revision += 1;
+                    state.capture = None;
+                    state.cursor = None;
+                    return Err(RemoteObserverError::IncompleteCoverage);
+                }
             }
             if let Some(next) = &response.next_page_token {
                 if next.is_empty()
@@ -819,6 +831,7 @@ impl GoogleObserver {
                 break;
             }
         }
+        state.item_limit = item_limit;
         let capture = state
             .capture
             .as_ref()
@@ -845,12 +858,14 @@ impl GoogleObserver {
             .cloned()
             .chain(request.known_remote_ids)
             .collect();
-        if ids.len() > state.item_limit {
-            activity
-                .verifying(Step::Recover(Recovery::Budget), None)
-                .finish(false);
-            state.item_limit = state.item_limit.saturating_mul(2).min(1_600_000);
-            return Err(RemoteObserverError::IncompleteCoverage);
+        match capacity(state.item_limit, ids.len()) {
+            Some(limit) => state.item_limit = limit,
+            None => {
+                activity
+                    .verifying(Step::Recover(Recovery::Budget), None)
+                    .finish(false);
+                return Err(RemoteObserverError::IncompleteCoverage);
+            }
         }
         let mut observations = Vec::new();
         let total = ids.len();
@@ -1232,6 +1247,17 @@ fn failure(error: GoogleApiFailure) -> RemoteObserverError {
         GoogleApiError::ExpiredCursor => RemoteObserverError::InvalidCursor,
         _ => RemoteObserverError::Unavailable,
     }
+}
+/// The doubled capacity that fits `needed` items, or None beyond [`MAX_ITEMS`].
+fn capacity(current: usize, needed: usize) -> Option<usize> {
+    if needed > MAX_ITEMS {
+        return None;
+    }
+    let mut limit = current.max(1);
+    while limit < needed {
+        limit = limit.saturating_mul(2);
+    }
+    Some(limit.min(MAX_ITEMS))
 }
 fn audit_interval(capture: Duration) -> Duration {
     capture
