@@ -773,7 +773,7 @@ fn new_context(accounts: &[Account]) -> Context {
             },
         ))
         .unwrap();
-    *context.engine.borrow_mut() = Some(engine);
+    *context.engine.borrow_mut() = Some(crate::client::EngineClient::in_process(engine));
     context
 }
 fn visible_windows() -> usize {

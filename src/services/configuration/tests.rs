@@ -117,7 +117,7 @@ fn final_validation_rejects_an_absent_account_without_persisting_choices() {
     context
         .with_thread_default(|| {
             context.block_on(async {
-                let engine = Engine::open(drivesync_engine::EngineConfig {
+                let engine = drivesync_engine::Engine::open(drivesync_engine::EngineConfig {
                     data_directory: dir.clone(),
                     application_id: "com.rtosta.ConfigurationFixture".into(),
                     google_oauth_file: None,
@@ -131,7 +131,13 @@ fn final_validation_rejects_an_absent_account_without_persisting_choices() {
                 write(&target, &original).await.unwrap();
                 let mut changed = original.clone();
                 changed.remote_id = "different-folder".into();
-                let result = save_checked_to(&engine, changed, &target, Some("Work")).await;
+                let result = save_checked_to(
+                    &crate::client::EngineClient::in_process(engine.clone()),
+                    changed,
+                    &target,
+                    Some("Work"),
+                )
+                .await;
                 assert_eq!(
                     result.unwrap_err(),
                     gettext("Authorize your account before completing setup.")

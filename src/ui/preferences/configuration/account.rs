@@ -2,7 +2,7 @@
 use super::account_label;
 use crate::application::Context;
 use adw::{gtk, prelude::*};
-use drivesync_engine::{Account, Engine};
+use drivesync_engine::Account;
 use gettextrs::gettext;
 use std::{
     cell::{Cell, RefCell},
@@ -11,7 +11,7 @@ use std::{
 
 /// Saves the local nickname independently of folder access or authorization checks.
 pub(super) fn nickname_editor(
-    engine: &Engine,
+    engine: &crate::client::EngineClient,
     account: &Account,
     summary: &adw::ActionRow,
     heading: &adw::ActionRow,
@@ -55,7 +55,11 @@ pub(super) fn nickname_editor(
         gtk::glib::spawn_future_local(async move {
             let result = crate::services::accounts::rename(&engine, id, name).await;
             if result.is_ok() {
-                crate::services::desktop_integration::refresh_accounts(&desktop, &engine).await;
+                crate::services::desktop_integration::refresh_accounts(
+                    &desktop,
+                    engine.service_engine(),
+                )
+                .await;
             }
             if let Ok(account) = &result {
                 *selected.borrow_mut() = account.clone();

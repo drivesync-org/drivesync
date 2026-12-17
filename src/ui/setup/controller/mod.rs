@@ -11,7 +11,7 @@ use crate::{
     },
 };
 use adw::{gtk, prelude::*};
-use drivesync_engine::{Account, Engine};
+use drivesync_engine::Account;
 use gettextrs::gettext;
 use std::{
     cell::{Cell, RefCell},
@@ -201,7 +201,7 @@ impl Controller {
         let state = self.state.borrow();
         self.view.render(&state);
     }
-    fn engine(&self) -> Option<Engine> {
+    fn engine(&self) -> Option<crate::client::EngineClient> {
         self.context.engine.borrow().clone()
     }
     fn handle(self: &Rc<Self>, event: Event) {

@@ -2,7 +2,7 @@
 use drivesync_engine::*;
 /// Begins provider-specific authorization through the public connection API.
 pub(crate) async fn begin(
-    engine: &Engine,
+    engine: &crate::client::EngineClient,
     account_id: Option<AccountId>,
 ) -> EngineResult<BeginGoogleSignInResult> {
     engine
@@ -11,7 +11,7 @@ pub(crate) async fn begin(
 }
 /// Imports a user-selected desktop file and prepares its OAuth attempt.
 pub(crate) async fn begin_personal(
-    engine: &Engine,
+    engine: &crate::client::EngineClient,
     account_id: Option<AccountId>,
     path: std::path::PathBuf,
 ) -> EngineResult<BeginGoogleSignInResult> {
@@ -21,14 +21,14 @@ pub(crate) async fn begin_personal(
 }
 /// Reuses the sign-in validator without starting authorization or storing credentials.
 pub(crate) async fn check_personal_credentials(
-    engine: &Engine,
+    engine: &crate::client::EngineClient,
     path: std::path::PathBuf,
 ) -> EngineResult<()> {
     engine.validate_personal_google_credentials(path).await
 }
 /// Waits for authorization and secure account persistence.
 pub(crate) async fn finish(
-    engine: &Engine,
+    engine: &crate::client::EngineClient,
     connection_id: GoogleSignInId,
 ) -> EngineResult<FinishGoogleSignInResult> {
     let result = engine
@@ -44,7 +44,7 @@ pub(crate) async fn finish(
     Ok(result)
 }
 /// Cancels an attempt without promising rollback of persistence already underway.
-pub(crate) fn cancel(engine: &Engine, connection_id: GoogleSignInId) -> bool {
+pub(crate) fn cancel(engine: &crate::client::EngineClient, connection_id: GoogleSignInId) -> bool {
     engine
         .cancel_google_sign_in(CancelGoogleSignInRequest { connection_id })
         .cancelled
@@ -85,7 +85,7 @@ pub(crate) async fn open_drive_api_activation(url: &str) -> Result<(), adw::gtk:
 }
 /// Changes only the local display name and returns the authoritative saved record.
 pub(crate) async fn rename(
-    engine: &Engine,
+    engine: &crate::client::EngineClient,
     account_id: AccountId,
     display_name: Option<String>,
 ) -> EngineResult<Account> {
@@ -99,7 +99,10 @@ pub(crate) async fn rename(
 }
 
 /// Removes credentials and metadata before the completed configuration.
-pub(crate) async fn disconnect(engine: &Engine, account_id: AccountId) -> EngineResult<bool> {
+pub(crate) async fn disconnect(
+    engine: &crate::client::EngineClient,
+    account_id: AccountId,
+) -> EngineResult<bool> {
     engine
         .disconnect_account(RemoveAccountRequest {
             account_id: account_id.clone(),

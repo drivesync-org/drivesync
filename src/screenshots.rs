@@ -203,7 +203,9 @@ pub(crate) fn context(accounts: &[Account]) -> crate::application::Context {
         })
         .await
         .unwrap();
-        context.engine.replace(Some(engine));
+        context
+            .engine
+            .replace(Some(crate::client::EngineClient::in_process(engine)));
         for (index, account) in accounts.iter().enumerate() {
             crate::services::configuration::seed_for_test(
                 &crate::services::configuration::Configuration {

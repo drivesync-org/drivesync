@@ -25,7 +25,7 @@ fn real_conflict_button_submits_reviewed_choice_and_preserves_both_versions() {
             .to_str()
             .unwrap()
             .starts_with("DriveSync-stage8-validation-"));
-        let engine = Engine::open(drivesync_engine::EngineConfig {
+        let engine = drivesync_engine::Engine::open(drivesync_engine::EngineConfig {
             data_directory: env("DRIVESYNC_REAL_ACCOUNTS_DIRECTORY").into(),
             application_id: "com.rtosta.DriveSync.Devel".into(),
             google_oauth_file: Some(env("DRIVESYNC_REAL_OAUTH_FILE").into()),
@@ -83,7 +83,11 @@ fn real_conflict_button_submits_reviewed_choice_and_preserves_both_versions() {
         let button = gtk::Button::with_label("review");
         parent.set_child(Some(&button));
         parent.present();
-        let dialog = present(&button, engine.clone(), account.clone());
+        let dialog = present(
+            &button,
+            crate::client::EngineClient::in_process(engine.clone()),
+            account.clone(),
+        );
         let mut clicked = false;
         for _ in 0..200 {
             if let Some(review) = named(dialog.upcast_ref(), "conflict-review") {

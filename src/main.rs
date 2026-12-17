@@ -1,5 +1,6 @@
 //! Native DriveSync desktop application entry point.
 mod application;
+mod client;
 mod core;
 mod services;
 mod ui;

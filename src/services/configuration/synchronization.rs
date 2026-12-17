@@ -1,7 +1,7 @@
 //! Applies saved roots through the public Engine API.
 use super::{load, Configuration};
 use adw::gtk::gio;
-use drivesync_engine::{Account, Engine, StartSynchronizationRequest};
+use drivesync_engine::{Account, StartSynchronizationRequest};
 use gio::prelude::*;
 use std::future::Future;
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
@@ -123,7 +123,10 @@ pub(super) fn request(config: &Configuration) -> Option<StartSynchronizationRequ
 }
 
 /// Hands completed account scopes to the Engine during application startup.
-pub(crate) async fn restore_synchronization(engine: &Engine, accounts: &[Account]) {
+pub(crate) async fn restore_synchronization(
+    engine: &crate::client::EngineClient,
+    accounts: &[Account],
+) {
     for account in accounts {
         match load(&account.id).await {
             Ok(Some(mut config)) => {
@@ -145,7 +148,10 @@ pub(crate) async fn restore_synchronization(engine: &Engine, accounts: &[Account
     }
 }
 
-pub(super) async fn apply_synchronization(engine: &Engine, config: &Configuration) {
+pub(super) async fn apply_synchronization(
+    engine: &crate::client::EngineClient,
+    config: &Configuration,
+) {
     // The saved URI resolves to the sandbox-visible document-portal path when applicable.
     if let Some(request) = request(config) {
         if engine
@@ -179,7 +185,7 @@ fn recoverable_start_error(error: &drivesync_engine::EngineError) -> bool {
         )
 }
 
-fn retry_restoration(engine: Engine, account_id: drivesync_engine::AccountId) {
+fn retry_restoration(engine: crate::client::EngineClient, account_id: drivesync_engine::AccountId) {
     RECOVERY_TASKS.with(|coordinator| {
         coordinator.spawn(
             account_id.clone(),

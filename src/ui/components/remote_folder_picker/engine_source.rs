@@ -3,13 +3,13 @@ use crate::ui::components::remote_folder_picker::{
     FolderFuture, FolderPage, FolderSourceError, RemoteFolder, RemoteFolderId, RemoteFolderSource,
 };
 use drivesync_engine::{
-    AccountId, AccountsError, Engine, EngineError, EngineErrorKind, ListRemoteFoldersRequest,
+    AccountId, AccountsError, EngineError, EngineErrorKind, ListRemoteFoldersRequest,
     RemoteFolderErrorKind,
 };
 use std::{cell::Cell, rc::Rc};
 /// Account binding is immutable for the lifetime of a picker.
 pub(crate) struct EngineFolderSource {
-    engine: Engine,
+    engine: crate::client::EngineClient,
     account: AccountId,
     authorization_required: Rc<Cell<bool>>,
     activation_opened: Cell<bool>,
@@ -17,7 +17,7 @@ pub(crate) struct EngineFolderSource {
 impl EngineFolderSource {
     /// Resolves the real root before opening the picker; no credentials enter GTK.
     pub(crate) async fn open(
-        engine: Engine,
+        engine: crate::client::EngineClient,
         account: AccountId,
     ) -> Result<(RemoteFolder, Self), EngineError> {
         let root = engine.remote_folder_root(account.clone()).await?;

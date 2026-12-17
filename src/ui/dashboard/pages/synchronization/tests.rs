@@ -60,7 +60,11 @@ fn public_dashboard_account_selection() {
             .find(|a| a.email.as_deref() == Some("rtosta.coc@gmail.com"))
             .unwrap();
         let context = Context::default();
-        context.engine.replace(Some(engine.clone()));
+        context
+            .engine
+            .replace(Some(crate::client::EngineClient::in_process(
+                engine.clone(),
+            )));
         let navigation = adw::NavigationView::new();
         let page = SynchronizationView::new(Rc::default());
         let global = crate::ui::dashboard::navigation::build(&context, &navigation);
@@ -147,7 +151,11 @@ fn public_dashboard_two_profiles() {
         .await
         .unwrap();
         let context = Context::default();
-        context.engine.replace(Some(engine.clone()));
+        context
+            .engine
+            .replace(Some(crate::client::EngineClient::in_process(
+                engine.clone(),
+            )));
         let navigation = adw::NavigationView::new();
         let page = SynchronizationView::new(Rc::default());
         assert_eq!(
@@ -347,7 +355,11 @@ fn real_event1_download_updates_the_selected_account_operations() {
             panic!("expected one test account")
         };
         let context = Context::default();
-        context.engine.replace(Some(engine.clone()));
+        context
+            .engine
+            .replace(Some(crate::client::EngineClient::in_process(
+                engine.clone(),
+            )));
         let page = SynchronizationView::new(Rc::default());
         let nav = adw::NavigationView::new();
         let window = gtk::Window::builder().child(&page.widget).build();

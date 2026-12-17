@@ -5,7 +5,7 @@ use crate::ui::components::remote_folder_picker::{
     RemoteFolderPickerResult,
 };
 use adw::{gtk, prelude::*};
-use drivesync_engine::{Account, Engine};
+use drivesync_engine::Account;
 use gettextrs::gettext;
 use std::{
     cell::{Cell, RefCell},
@@ -13,7 +13,7 @@ use std::{
 };
 
 pub(super) fn editor(
-    engine: &Engine,
+    engine: &crate::client::EngineClient,
     account: &Account,
     value: Configuration,
     toasts: &adw::ToastOverlay,

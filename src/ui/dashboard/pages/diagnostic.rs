@@ -2,14 +2,14 @@
 use super::{conflicts, duplicate_names};
 use adw::{gtk, prelude::*};
 use drivesync_engine::{
-    Account, Engine, SynchronizationFailureDetail, SynchronizationIssue, SynchronizationIssueKind,
+    Account, SynchronizationFailureDetail, SynchronizationIssue, SynchronizationIssueKind,
     SynchronizationItem, SynchronizationState,
 };
 use gettextrs::gettext;
 
 pub(in crate::ui::dashboard) fn show(
     navigation: &adw::NavigationView,
-    engine: &Engine,
+    engine: &crate::client::EngineClient,
     account: &Account,
     state: (
         &drivesync_engine::sync_view::AccountView,

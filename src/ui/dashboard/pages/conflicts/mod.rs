@@ -4,7 +4,7 @@ mod resolver;
 use adw::{gtk, prelude::*};
 use drivesync_engine::{
     conflicts::{ConflictChoice, ConflictError, ConflictResolutionStatus, ResolveConflictRequest},
-    Account, Engine,
+    Account,
 };
 use gettextrs::gettext;
 use resolver::{
@@ -13,7 +13,7 @@ use resolver::{
 #[cfg(test)]
 pub(in crate::ui::dashboard) fn present(
     parent: &impl IsA<gtk::Widget>,
-    engine: Engine,
+    engine: crate::client::EngineClient,
     account: Account,
 ) -> gtk::Window {
     let window = gtk::Window::builder()
@@ -48,7 +48,7 @@ pub(in crate::ui::dashboard) fn present(
 pub(in crate::ui::dashboard) fn populate(
     body: &gtk::Box,
     feedback: &gtk::Label,
-    engine: Engine,
+    engine: crate::client::EngineClient,
     account: Account,
     navigation: Option<adw::NavigationView>,
     empty_state: bool,
@@ -324,7 +324,7 @@ pub(in crate::ui::dashboard) fn populate(
 }
 
 async fn apply_choice(
-    engine: Engine,
+    engine: crate::client::EngineClient,
     request: ResolveConflictRequest,
     resolver: std::rc::Weak<ConflictResolver>,
     review: gtk::glib::WeakRef<gtk::Button>,

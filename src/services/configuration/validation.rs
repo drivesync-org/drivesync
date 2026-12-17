@@ -1,8 +1,11 @@
 //! Fresh read-only checks before a configuration transaction.
 use super::Configuration;
-use drivesync_engine::{Account, AccountState, Engine, ListAccountsRequest};
+use drivesync_engine::{Account, AccountState, ListAccountsRequest};
 use gettextrs::gettext;
-pub(super) async fn validate(engine: &Engine, value: &Configuration) -> Result<Account, String> {
+pub(super) async fn validate(
+    engine: &crate::client::EngineClient,
+    value: &Configuration,
+) -> Result<Account, String> {
     Configuration::decode(&value.account_id, &value.encode())
         .map_err(|_| gettext("The configuration is incomplete."))?;
     let accounts = engine

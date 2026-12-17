@@ -79,14 +79,16 @@ pub(crate) async fn restore_engine(
     let restore_scopes = current.is_none();
     let engine = match current {
         Some(engine) => engine,
-        None => drivesync_engine::Engine::open(config).await?,
+        None => {
+            crate::client::EngineClient::in_process(drivesync_engine::Engine::open(config).await?)
+        }
     };
     let result = engine
         .list_accounts(drivesync_engine::ListAccountsRequest { provider: None })
         .await?;
     crate::services::desktop_integration::attach(
         &context.desktop,
-        &engine,
+        engine.service_engine(),
         &result.accounts,
         APP_ID,
     );
@@ -98,7 +100,7 @@ pub(crate) async fn restore_engine(
             .performance
             .settings(),
     );
-    crate::services::system_conditions::install(&engine);
+    crate::services::system_conditions::install(engine.service_engine());
     if restore_scopes {
         crate::services::configuration::restore_synchronization(&engine, &result.accounts).await;
     }

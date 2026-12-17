@@ -73,7 +73,7 @@ impl Controller {
                 Ok(_value) => {
                     crate::services::desktop_integration::refresh_accounts(
                         &owner.context.desktop,
-                        &engine,
+                        engine.service_engine(),
                     )
                     .await;
                     let close = owner.state.borrow().closing;

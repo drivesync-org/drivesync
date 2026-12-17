@@ -4,7 +4,6 @@ mod storage;
 mod synchronization;
 mod validation;
 use adw::gtk::gio;
-use drivesync_engine::Engine;
 use gettextrs::gettext;
 pub(crate) use models::Configuration;
 use storage::{file, write};
@@ -14,7 +13,7 @@ pub(crate) use synchronization::restore_synchronization;
 /// Rechecks account authorization, local access and the exact remote folder before
 /// replacing saved choices. Failure leaves any previously completed record intact.
 pub(crate) async fn save_checked(
-    engine: &Engine,
+    engine: &crate::client::EngineClient,
     value: Configuration,
 ) -> Result<Configuration, String> {
     let target = file(&value.account_id);
@@ -22,7 +21,7 @@ pub(crate) async fn save_checked(
 }
 /// Final setup also applies an optional local nickname through the Accounts API.
 pub(crate) async fn save_checked_with_nickname(
-    engine: &Engine,
+    engine: &crate::client::EngineClient,
     value: Configuration,
     nickname: &str,
 ) -> Result<Configuration, String> {
@@ -30,7 +29,7 @@ pub(crate) async fn save_checked_with_nickname(
     save_checked_to(engine, value, &target, Some(nickname)).await
 }
 async fn save_checked_to(
-    engine: &Engine,
+    engine: &crate::client::EngineClient,
     mut value: Configuration,
     target: &gio::File,
     nickname: Option<&str>,

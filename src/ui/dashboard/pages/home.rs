@@ -15,7 +15,7 @@ use crate::{
     },
 };
 use adw::{gtk, prelude::*};
-use drivesync_engine::{sync_view::EngineView, Account, Engine, ListAccountsRequest};
+use drivesync_engine::{sync_view::EngineView, Account, ListAccountsRequest};
 use gettextrs::gettext;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
@@ -165,7 +165,7 @@ pub(in crate::ui::dashboard) fn build(
     }
 }
 
-fn show_problems(navigation: &adw::NavigationView, engine: &Engine) {
+fn show_problems(navigation: &adw::NavigationView, engine: &crate::client::EngineClient) {
     let page = adw::PreferencesPage::new();
     let group = adw::PreferencesGroup::builder()
         .title(gettext("Synchronization problems"))

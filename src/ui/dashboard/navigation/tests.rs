@@ -60,7 +60,9 @@ fn home_and_account_navigation() {
         .await
         .unwrap();
         let context = Context::default();
-        context.engine.replace(Some(engine));
+        context
+            .engine
+            .replace(Some(crate::client::EngineClient::in_process(engine)));
         let page = build_with_accounts(&context, &navigation, vec![account, second]);
         navigation.add(&page);
         let window = gtk::Window::builder().child(&navigation).build();
