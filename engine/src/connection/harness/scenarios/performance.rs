@@ -241,3 +241,85 @@ async fn on_demand_scale_measurement() {
     );
     h.finish().await;
 }
+
+/// Memory of one on-demand account at rest, against the scale targets; one size per process:
+/// `DRIVESYNC_SIM_FILES=10000 cargo test --release -p drivesync-engine memory_at_rest -- --ignored --nocapture`
+///
+/// The simulated Drive and the Harness share the process, and the Harness keeps diagnostics
+/// that grow with run time, so the Engine's share is the live Rust heap at rest minus the
+/// heap still live once the account's session is stopped. RSS also includes the allocator's
+/// retained pages, the simulator and the test binary, never GTK. With
+/// `DRIVESYNC_SIM_HEAP_LIMIT_MB` the Engine's heap at rest is asserted against that budget.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "manual scale measurement"]
+async fn memory_at_rest_measurement() {
+    fn rss_mb() -> f64 {
+        std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|status| {
+                status
+                    .lines()
+                    .find(|line| line.starts_with("VmRSS:"))
+                    .and_then(|line| line.split_whitespace().nth(1)?.parse::<f64>().ok())
+            })
+            .map_or(0.0, |kb| kb / 1024.0)
+    }
+    let mb = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
+    fn env<T: std::str::FromStr>(name: &str) -> Option<T> {
+        std::env::var(name)
+            .ok()
+            .and_then(|value| value.parse().ok())
+    }
+    let files: usize = env("DRIVESYNC_SIM_FILES").unwrap_or(1000);
+    let rest = Duration::from_secs(env("DRIVESYNC_SIM_REST_SECONDS").unwrap_or(60));
+    let mut seed = Seed::new();
+    for index in 0..files {
+        let folder = index / 20;
+        seed = seed.remote_file(
+            &format!("group{}/folder{folder}/file{index}.txt", folder / 10),
+            format!("content {index}").as_bytes(),
+        );
+    }
+    let mut h = Scenario::new("memory-at-rest")
+        .concurrency(4)
+        .account("a", seed)
+        .prepare()
+        .await;
+    crate::performance::profile::begin();
+    let started = std::time::Instant::now();
+    h.start("a", Mode::OnDemand).await;
+    // Each convergence check audits the whole scope; checking rarely keeps the Harness's
+    // own diagnostics out of the measurement.
+    while !h.converged("a") && started.elapsed() < Duration::from_secs(3600) {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    let synchronization = started.elapsed();
+    let first_pass = crate::performance::profile::end();
+    tokio::time::sleep(rest / 3).await;
+    crate::performance::profile::begin();
+    tokio::time::sleep(rest).await;
+    let idle = crate::performance::profile::end();
+    let rss = rss_mb();
+    let converged = h.converged("a");
+    let at_rest = crate::performance::profile::live_bytes();
+    h.stop("a").await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let engine = at_rest.saturating_sub(crate::performance::profile::live_bytes());
+    eprintln!(
+        "memory-at-rest files={files} converged={} sync_s={:.1} engine_heap_mb={:.1} \
+         engine_heap_kb_per_item={:.1} peak_heap_growth_mb={:.1} rss_mb={:.1} \
+         idle_alloc_mb_per_min={:.1} idle_allocations_per_min={:.0}",
+        converged,
+        synchronization.as_secs_f64(),
+        mb(engine),
+        engine as f64 / 1024.0 / files.max(1) as f64,
+        mb(first_pass.peak_heap_growth_bytes),
+        rss,
+        mb(idle.requested_bytes) * 60.0 / rest.as_secs_f64(),
+        idle.allocations as f64 * 60.0 / rest.as_secs_f64(),
+    );
+    if let Some(limit) = env::<f64>("DRIVESYNC_SIM_HEAP_LIMIT_MB") {
+        assert!(mb(engine) <= limit, "Engine heap at rest above {limit} MB");
+    }
+    h.finish().await;
+}
