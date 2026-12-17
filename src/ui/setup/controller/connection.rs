@@ -118,8 +118,18 @@ impl Controller {
             let app = window.application();
             window.destroy();
             if !self.separate_window {
+                // Setup in the main window means no account is configured yet, so
+                // closing it ends DriveSync completely, background service included.
                 if let Some(app) = app {
-                    app.quit();
+                    let engine = self.engine();
+                    let hold = app.hold();
+                    gtk::glib::spawn_future_local(async move {
+                        if let Some(engine) = engine {
+                            engine.quit_service().await;
+                        }
+                        drop(hold);
+                        app.quit();
+                    });
                 }
             }
         }
