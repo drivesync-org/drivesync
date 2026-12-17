@@ -51,7 +51,7 @@
       "width": 1200
     },
     {
-      "dialog_over_application": true,
+      "dialog_over_application": false,
       "file": "09-deletion-confirmation.png",
       "height": 1000,
       "width": 1200
