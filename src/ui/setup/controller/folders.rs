@@ -159,6 +159,27 @@ impl Controller {
         picker.present(&window);
         *self.remote_picker.borrow_mut() = Some(picker);
     }
+    /// New setups start with `~/DriveSync/<account>`, the folder read without the portal.
+    pub(super) fn propose_default_local_folder(&self) {
+        let mut state = self.state.borrow_mut();
+        if state.folders_only
+            || state.step != Step::Folders
+            || state.draft.local_uri.is_some()
+            || !state.authorized()
+        {
+            return;
+        }
+        let Some(account) = state.account.as_ref() else {
+            return;
+        };
+        let label = account
+            .email
+            .as_deref()
+            .or(account.display_name.as_deref())
+            .unwrap_or(&account.provider_user_id)
+            .to_owned();
+        state.draft.local_uri = crate::services::local_folder::prepare_default_folder(&label);
+    }
     pub(super) fn choose_local(self: &Rc<Self>) {
         let Some(window) = self.view.window() else {
             return;
@@ -171,6 +192,11 @@ impl Controller {
             .build();
         if let Some(uri) = self.state.borrow().draft.local_uri.as_deref() {
             picker.set_initial_folder(Some(&gtk::gio::File::for_uri(uri)));
+        } else {
+            let root = crate::services::local_folder::default_root();
+            if root.is_dir() {
+                picker.set_initial_folder(Some(&gtk::gio::File::for_path(root)));
+            }
         }
         let owner = self.clone();
         let weak_window = window.downgrade();

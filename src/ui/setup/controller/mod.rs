@@ -41,7 +41,10 @@ impl Controller {
         toasts: &adw::ToastOverlay,
         account: Option<Account>,
     ) -> gtk::Window {
-        Self::build(context, navigation, toasts, account).0
+        let (window, owner) = Self::build(context, navigation, toasts, account);
+        owner.propose_default_local_folder();
+        owner.render();
+        window
     }
     fn build(
         context: &Context,
@@ -58,7 +61,10 @@ impl Controller {
         toasts: &adw::ToastOverlay,
         account: Option<Account>,
     ) -> gtk::Window {
-        Self::build_mode(context, navigation, toasts, account, true).0
+        let (window, owner) = Self::build_mode(context, navigation, toasts, account, true);
+        owner.propose_default_local_folder();
+        owner.render();
+        window
     }
     pub(crate) fn attach_folders(
         context: &Context,

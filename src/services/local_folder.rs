@@ -33,6 +33,46 @@ impl Drop for PortalTiming {
     }
 }
 
+/// Folder that the production manifest grants directly (`--filesystem=~/DriveSync:create`).
+/// Roots inside it are read without the Document Portal, so native change notifications work.
+pub(crate) fn default_root() -> PathBuf {
+    glib::home_dir().join("DriveSync")
+}
+
+/// Whether a host path lies inside the directly granted default root.
+pub(crate) fn is_direct(path: &Path) -> bool {
+    is_direct_in(path, &default_root())
+}
+
+fn is_direct_in(path: &Path, root: &Path) -> bool {
+    validated_native_path(path).is_some_and(|path| path.starts_with(root) && path != root)
+}
+
+/// Proposed per-account folder name inside the default root; never escapes it.
+pub(crate) fn default_folder_name(label: &str) -> Option<String> {
+    let name: String = label
+        .trim()
+        .chars()
+        .map(|c| if c == '/' || c.is_control() { '_' } else { c })
+        .collect();
+    let name = name.trim_start_matches('.').trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// Whether a configured URI is read directly rather than through the Document Portal.
+pub(crate) fn is_direct_uri(uri: &str) -> bool {
+    gio::File::for_uri(uri)
+        .path()
+        .is_some_and(|path| !is_portal(&path) && is_direct(&path))
+}
+
+/// Creates the account's default folder and returns its URI; `None` if unavailable.
+pub(crate) fn prepare_default_folder(label: &str) -> Option<String> {
+    let path = default_root().join(default_folder_name(label)?);
+    std::fs::create_dir_all(&path).ok()?;
+    Some(gio::File::for_path(path).uri().to_string())
+}
+
 fn is_portal(path: &Path) -> bool {
     path.starts_with(glib::user_runtime_dir().join("doc")) || path.starts_with("/run/flatpak/doc")
 }
@@ -245,10 +285,21 @@ pub(crate) async fn operational_path(file: &gio::File) -> Result<PathBuf, glib::
         )
     })?;
     if let Some(portal_path) = flatpak_document_path(&path, &glib::user_runtime_dir()) {
+        // A portal grant inside the default root is reached directly once the
+        // static permission exists, so native change notifications apply to it.
+        if let Some(host) = native_path(file.uri().as_str()).filter(|host| is_direct(host)) {
+            if std::fs::metadata(&host).is_ok() {
+                return Ok(host);
+            }
+        }
         validate_portal_target(&portal_path)?;
         return Ok(portal_path);
     }
     let direct_error = std::fs::metadata(&path).err();
+    // The default root is granted statically; a portal grant covering it must not win.
+    if direct_error.is_none() && is_direct(&path) {
+        return Ok(path);
+    }
     let mut roots = vec![
         glib::user_runtime_dir().join("doc"),
         PathBuf::from("/run/flatpak/doc"),
@@ -373,6 +424,33 @@ mod tests {
                 });
             })
             .unwrap();
+    }
+
+    #[test]
+    fn default_folders_stay_inside_the_direct_root() {
+        let root = Path::new("/home/user/DriveSync");
+        assert!(is_direct_in(
+            Path::new("/home/user/DriveSync/me@example.com"),
+            root
+        ));
+        assert!(is_direct_in(Path::new("/home/user/DriveSync/a/b"), root));
+        for path in [
+            "/home/user/DriveSync",
+            "/home/user/DriveSyncOther/a",
+            "/home/user/DriveSync/../a",
+            "/run/flatpak/doc/x/DriveSync/a",
+        ] {
+            assert!(!is_direct_in(Path::new(path), root), "{path}");
+        }
+        assert_eq!(
+            default_folder_name("me@example.com").as_deref(),
+            Some("me@example.com")
+        );
+        assert_eq!(default_folder_name(" a/b ").as_deref(), Some("a_b"));
+        assert_eq!(default_folder_name("../x").as_deref(), Some("_x"));
+        for empty in ["", " ", ".", ".."] {
+            assert_eq!(default_folder_name(empty), None);
+        }
     }
 
     #[test]

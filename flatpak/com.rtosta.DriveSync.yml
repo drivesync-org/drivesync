@@ -17,7 +17,10 @@ finish-args:
   # Read-only battery state for the optional pause on battery power.
   - --system-talk-name=org.freedesktop.UPower
   # The app ID and its subnames are implicitly owned; no extra bus grant.
-  # Synchronization folders are granted exclusively through the Document Portal.
+  # Default synchronization folders (~/DriveSync/<account>). The Document Portal
+  # FUSE mount does not deliver inotify events, so direct access is what lets
+  # changes be detected as they happen. Other folders still use the portal.
+  - --filesystem=~/DriveSync:create
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
 modules:

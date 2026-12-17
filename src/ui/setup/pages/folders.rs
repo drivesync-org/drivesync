@@ -103,6 +103,9 @@ impl FolderSelectionPage {
             .set_subtitle(remote.unwrap_or(&gettext("Choose a folder")));
         self.choose_remote.set_sensitive(enabled);
     }
+    pub(crate) fn set_direct_access(&self, direct: Option<bool>) {
+        self.local.set_direct_access(direct);
+    }
     pub(crate) fn on_nickname(&self, callback: impl Fn(String) + 'static) {
         let updating = self.updating_nickname.clone();
         self.nickname.connect_changed(move |row| {

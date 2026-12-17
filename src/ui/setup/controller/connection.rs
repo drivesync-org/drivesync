@@ -439,6 +439,7 @@ impl Controller {
             state.busy = false;
             state.finish_api_check(result);
             drop(state);
+            owner.propose_default_local_folder();
             owner.render();
         });
     }

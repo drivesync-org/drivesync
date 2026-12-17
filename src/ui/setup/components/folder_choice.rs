@@ -39,6 +39,15 @@ impl FolderChoice {
             .set_subtitle(path.unwrap_or(&gettext("Choose a folder")));
         self.choose.set_sensitive(enabled);
     }
+    /// Explains the Document Portal limitation before and after a folder is chosen.
+    pub(crate) fn set_direct_access(&self, direct: Option<bool>) {
+        let description = match direct {
+            None => gettext("Folders inside ~/DriveSync are recommended: changes there are detected as soon as they happen."),
+            Some(true) => gettext("DriveSync reads this folder directly and detects changes as soon as they happen."),
+            Some(false) => gettext("This folder is outside ~/DriveSync, so DriveSync reaches it through the desktop file portal. Changes made by other apps are found by periodic checks, which can take up to 30 seconds, and synchronization stops if the folder permission is revoked."),
+        };
+        self.root.set_description(Some(&description));
+    }
     pub(crate) fn on_choose(&self, callback: impl Fn() + 'static) {
         self.choose.connect_clicked(move |_| callback());
     }

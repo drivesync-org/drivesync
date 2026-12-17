@@ -79,6 +79,9 @@ def run_inside_sdk(output):
             path = profile / child
             path.mkdir(mode=0o700)
             isolated[variable] = str(path)
+        # New setups create ~/DriveSync/<account>; keep it out of the real home.
+        (profile / "home").mkdir(mode=0o700)
+        isolated["HOME"] = str(profile / "home")
         isolated.update(GDK_BACKEND=backend, GSK_RENDERER="cairo", DRIVESYNC_UI_PREVIEW_DIR=str(output))
         with (output / (fixture + ".log")).open("w") as log:
             try:

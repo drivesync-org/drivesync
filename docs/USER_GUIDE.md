@@ -51,7 +51,7 @@ flatpak uninstall --user com.rtosta.DriveSync
 3. Select **Create personal credentials**, sign in to the Google account you want to synchronize and create a Personal Mode Desktop OAuth client.
 4. Download its JSON credentials and confirm that the Google Drive API is enabled in the same project under **APIs & Services → Library**.
 5. Select **Import credentials** in DriveSync and authorize access in your browser.
-6. Choose your local and remote folders, review synchronization preferences and complete setup.
+6. Choose the remote folder, keep the suggested local folder in `~/DriveSync` or choose another one, review synchronization preferences and complete setup.
 
 Each Google account needs its own personal credentials. The same account can reuse its credentials on another computer. Keep the JSON private.
 
@@ -69,17 +69,30 @@ Native Google Workspace documents are represented by local DriveSync references 
 
 **Preferences → Performance** uses the recommended settings in **Automatic** mode. Choose **Custom** to set the local and remote check intervals, concurrent operations per account, download and upload speed limits shared by all accounts, and automatic pauses on metered connections, battery power or power saver mode. Automatic pauses are not errors: running operations finish, pending work is kept, and synchronization resumes when the condition ends. Switching back to Automatic keeps your custom values; **Restore Default Settings** clears them.
 
-### Faster local change detection
+### Local folder and change detection
 
-DriveSync accesses the folder you select through the XDG Document Portal, so it needs no broad file-system permission. The portal does not report file changes, so DriveSync checks the folder periodically: every local check interval while files change, and up to every 30 seconds while nothing changes. Its own operations are noticed immediately.
+New accounts start with `~/DriveSync/<account>` as their local folder. DriveSync
+has direct access to `~/DriveSync` only, so it is notified of changes there as
+they happen and reads only the affected items.
 
-You can optionally let DriveSync read the folder directly, for example for `~/GoogleDrive`:
+You can choose any other folder during setup or later in the account
+preferences. Folders outside `~/DriveSync` are reached through the XDG Document
+Portal, so DriveSync needs no broad file-system permission, but the portal does
+not report file changes. DriveSync then checks the folder periodically: every
+local check interval while files change, and up to every 30 seconds while
+nothing changes. Its own operations are noticed immediately. Synchronization
+stops if the folder permission is revoked, and the setup screen explains this
+when you choose such a folder.
+
+To get immediate change detection for another folder, for example
+`~/GoogleDrive`, grant it directly:
 
 ```bash
 flatpak override --user --filesystem=~/GoogleDrive com.rtosta.DriveSync
 ```
 
-You can also grant the same access with Flatseal. After you restart DriveSync, it is notified of changes as they happen and reads only the affected items. File access still goes through the portal, so this permission changes only how changes are detected. DriveSync uses it only for the synchronized folder you selected, and only on a local file system. Otherwise it keeps checking periodically. To remove the permission:
+You can also grant the same access with Flatseal, then restart DriveSync. To
+remove the permission:
 
 ```bash
 flatpak override --user --nofilesystem=~/GoogleDrive com.rtosta.DriveSync
