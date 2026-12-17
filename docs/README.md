@@ -9,6 +9,7 @@ For contributions, see [Contributing](../CONTRIBUTING.md).
 | Goal | Documentation |
 | --- | --- |
 | Install, update or configure DriveSync | [Installation and user guide](USER_GUIDE.md) |
+| Create the Google credentials an account needs | [Google credentials setup](GOOGLE_CREDENTIALS.md) |
 | Build or package DriveSync; prepare a release | [Development and packaging](DEVELOPMENT.md) |
 | Create a third-party application or extension | [Public D-Bus API](DESKTOP_INTEGRATION.md): bus names, objects, versioning, properties, methods, signals and privacy |
 | Understand or change DriveSync internals | Use the task table below and the [Engine overview](engine/README.md) |

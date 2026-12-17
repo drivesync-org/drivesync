@@ -16,7 +16,7 @@ DriveSync is a free and open-source desktop application for keeping your local f
 
 DriveSync follows GNOME design guidelines and can also be used on other Linux desktops with compatible system services.
 
-> **Experimental Alpha:** DriveSync is under active development. Back up important files and start with a dedicated test folder before synchronizing valuable data.
+> **Early release:** DriveSync is young software. Keep backups of important files, as with any synchronization tool.
 
 ## Features
 
@@ -33,11 +33,11 @@ DriveSync follows GNOME design guidelines and can also be used on other Linux de
 Download a Flatpak for **x86_64 Linux** from [GitHub Releases](https://github.com/drivesync-org/drivesync/releases) when available.
 Follow the [installation and user guide](docs/USER_GUIDE.md) for installation, updates and account setup.
 
-You need a Google account and your own Google OAuth credentials; the application guides you through setup. DriveSync is not currently distributed through Flathub.
+You need a Google account and your own Google OAuth credentials; the application guides you through setup, and the [Google credentials guide](docs/GOOGLE_CREDENTIALS.md) explains each step. DriveSync is not currently distributed through Flathub.
 
 ## Current limitations
 
-Google Drive is the only supported cloud provider. Each account uses one local and remote folder pair. On-demand downloads and Google Workspace documents require internet access. GNOME is the primary desktop target; KDE/Dolphin integration is not included in this Alpha.
+Google Drive is the only supported cloud provider. Each account uses one local and remote folder pair. On-demand downloads and Google Workspace documents require internet access. GNOME is the primary desktop target; KDE/Dolphin integration is not included yet.
 
 See the [user guide](docs/USER_GUIDE.md) for requirements and synchronization behavior.
 

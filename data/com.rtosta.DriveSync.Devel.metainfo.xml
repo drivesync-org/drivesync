@@ -32,15 +32,18 @@
       <li>Extend desktop integration with optional GNOME Shell and Nautilus extensions.</li>
       <li xml:lang="pt_BR">Amplie a integração com o ambiente de trabalho usando extensões opcionais para o GNOME Shell e o Nautilus.</li>
     </ul>
-    <p>DriveSync uses personal Google OAuth credentials and follows GNOME design guidelines. It is an independent project and is not affiliated with Google.</p>
-    <p xml:lang="pt_BR">O DriveSync usa credenciais pessoais do Google OAuth e segue as diretrizes de design do GNOME. É um projeto independente, sem afiliação com o Google.</p>
-    <p>This is an experimental application under active development. Back up important files and start with a dedicated test folder.</p>
-    <p xml:lang="pt_BR">Este é um aplicativo experimental em desenvolvimento ativo. Faça backup dos arquivos importantes e comece com uma pasta dedicada a testes.</p>
+    <p>Setup required after installation: DriveSync does not include a shared Google sign-in. Each Google account needs its own personal OAuth credentials, created once for free in Google Cloud. The setup assistant guides you through every step, and a step-by-step guide is linked in the Help section of this page.</p>
+    <p xml:lang="pt_BR">Configuração necessária após a instalação: o DriveSync não inclui um login compartilhado do Google. Cada conta do Google precisa de credenciais pessoais do OAuth, criadas uma única vez e gratuitamente no Google Cloud. O assistente de configuração guia você em cada etapa, e um guia passo a passo está no link de Ajuda desta página.</p>
+    <p>Credentials and sign-in tokens are stored only in your desktop keyring. DriveSync follows GNOME design guidelines. It is an independent project and is not affiliated with Google.</p>
+    <p xml:lang="pt_BR">As credenciais e os tokens de acesso ficam guardados somente no chaveiro do seu ambiente de trabalho. O DriveSync segue as diretrizes de design do GNOME. É um projeto independente, sem afiliação com o Google.</p>
+    <p>Files are kept in ~/DriveSync by default, where changes are detected immediately. Other folders can be chosen and are accessed through the desktop file portal.</p>
+    <p xml:lang="pt_BR">Os arquivos ficam em ~/DriveSync por padrão, onde as alterações são detectadas imediatamente. Outras pastas podem ser escolhidas e são acessadas pelo portal de arquivos do ambiente de trabalho.</p>
   </description>
   <launchable type="desktop-id">com.rtosta.DriveSync.Devel.desktop</launchable>
   <translation type="gettext">drivesync</translation>
   <url type="homepage">https://drivesync-org.github.io/</url>
   <url type="vcs-browser">https://github.com/drivesync-org/drivesync</url>
+  <url type="help">https://github.com/drivesync-org/drivesync/blob/main/docs/GOOGLE_CREDENTIALS.md</url>
   <url type="bugtracker">https://github.com/drivesync-org/drivesync/issues</url>
   <url type="contact">https://github.com/drivesync-org/drivesync/issues</url>
   <url type="donation">https://drivesync-org.github.io/doacoes/</url>
@@ -87,27 +90,23 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
-    <release version="0.2.0-beta" date="2026-12-16" type="development">
+    <release version="0.1.0" date="2026-12-17" type="stable">
       <description>
-        <p>First beta release of DriveSync, bringing together everything delivered during the alpha phase. This version is still intended for testing with backed-up files.</p>
-        <p xml:lang="pt_BR">Primeira versão beta do DriveSync, reunindo tudo o que foi entregue durante a fase alfa. Esta versão ainda é destinada a testes com arquivos que tenham backup.</p>
+        <p>First stable release of DriveSync.</p>
+        <p xml:lang="pt_BR">Primeira versão estável do DriveSync.</p>
         <ul>
-          <li>Connect multiple Google accounts with personal OAuth credentials, following guided steps for Google sign-in and Google Drive API activation.</li>
-          <li xml:lang="pt_BR">Conecte várias contas do Google com credenciais pessoais do OAuth, seguindo etapas guiadas para a autenticação do Google e a ativação da API do Google Drive.</li>
-          <li>Choose the local and remote folders and the synchronization direction of each account, and save disk space with on-demand files downloaded when opened.</li>
-          <li xml:lang="pt_BR">Escolha as pastas locais e remotas e a direção da sincronização de cada conta, e economize espaço em disco com arquivos sob demanda, baixados ao serem abertos.</li>
-          <li>Open native Google Workspace documents in the browser, and keep synchronizing Drive files whose names this computer cannot store by giving them a valid name.</li>
-          <li xml:lang="pt_BR">Abra documentos nativos do Google Workspace no navegador e continue sincronizando arquivos do Drive cujos nomes este computador não aceita, que recebem um nome válido.</li>
-          <li>Follow synchronization in clear status cards, including how many items the first synchronization has left and when every file is up to date.</li>
-          <li xml:lang="pt_BR">Acompanhe a sincronização em cards de status claros, inclusive quantos itens faltam na primeira sincronização e quando todos os arquivos estão atualizados.</li>
-          <li>Resolve file conflicts by choosing the local or remote version, with original contents preserved in recovery copies, and receive notifications for errors and conflicts.</li>
-          <li xml:lang="pt_BR">Resolva conflitos de arquivos escolhendo a versão local ou remota, com o conteúdo original preservado em cópias de recuperação, e receba notificações de erros e conflitos.</li>
-          <li>Pause automatic synchronization on metered connections, on battery power or in power saver mode, and configure startup, quit and window behavior.</li>
-          <li xml:lang="pt_BR">Pause a sincronização automática em conexões limitadas, na bateria ou no modo de economia de energia, e configure a inicialização, o encerramento e o comportamento da janela.</li>
-          <li>Resume from where the last session stopped, detect local and remote changes with less work and use less memory on large drives.</li>
-          <li xml:lang="pt_BR">Retome a sincronização de onde a última sessão parou, detecte alterações locais e remotas com menos trabalho e use menos memória em drives grandes.</li>
-          <li>See the same status cards in the optional GNOME Shell extension and up-to-date file states in Nautilus.</li>
-          <li xml:lang="pt_BR">Veja os mesmos cards de status na extensão opcional do GNOME Shell e o estado atualizado dos arquivos no Nautilus.</li>
+          <li>Connect multiple Google accounts with personal OAuth credentials, guided by a setup assistant and a step-by-step guide.</li>
+          <li xml:lang="pt_BR">Conecte várias contas do Google com credenciais pessoais do OAuth, com um assistente de configuração e um guia passo a passo.</li>
+          <li>Keep each account in ~/DriveSync with immediate change detection, or choose any other folder.</li>
+          <li xml:lang="pt_BR">Mantenha cada conta em ~/DriveSync, com detecção imediata de alterações, ou escolha qualquer outra pasta.</li>
+          <li>Choose the synchronization direction of each account, and save disk space with on-demand files downloaded when opened.</li>
+          <li xml:lang="pt_BR">Escolha a direção da sincronização de cada conta e economize espaço em disco com arquivos sob demanda, baixados ao serem abertos.</li>
+          <li>Open native Google Workspace documents in the browser.</li>
+          <li xml:lang="pt_BR">Abra documentos nativos do Google Workspace no navegador.</li>
+          <li>Follow synchronization in clear status cards, resolve conflicts with recovery copies and confirm every deletion.</li>
+          <li xml:lang="pt_BR">Acompanhe a sincronização em cards de status claros, resolva conflitos com cópias de recuperação e confirme cada exclusão.</li>
+          <li>Synchronize in a lightweight background service that keeps running when the window is closed, with automatic pauses on metered connections, battery power or power saver mode.</li>
+          <li xml:lang="pt_BR">Sincronize em um serviço leve em segundo plano, que continua com a janela fechada e pausa automaticamente em conexões limitadas, na bateria ou no modo de economia de energia.</li>
         </ul>
       </description>
     </release>

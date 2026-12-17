@@ -81,6 +81,13 @@ impl GoogleSetupGuide {
             ),
             -1,
         );
+        links.insert(
+            &gtk::LinkButton::with_label(
+                crate::core::build_info::CREDENTIALS_GUIDE_URL,
+                &gettext("Step-by-step guide"),
+            ),
+            -1,
+        );
         if !credentials_only {
             root.append(&links);
         }

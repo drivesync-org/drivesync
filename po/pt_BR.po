@@ -2505,3 +2505,6 @@ msgstr "O DriveSync lê esta pasta diretamente e detecta as alterações assim q
 
 msgid "This folder is outside ~/DriveSync, so DriveSync reaches it through the desktop file portal. Changes made by other apps are found by periodic checks, which can take up to 30 seconds, and synchronization stops if the folder permission is revoked."
 msgstr "Esta pasta fica fora de ~/DriveSync, então o DriveSync a acessa pelo portal de arquivos do ambiente de trabalho. Alterações feitas por outros aplicativos são encontradas por verificações periódicas, que podem levar até 30 segundos, e a sincronização para se a permissão da pasta for revogada."
+
+msgid "Step-by-step guide"
+msgstr "Guia passo a passo"
