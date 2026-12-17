@@ -1157,7 +1157,7 @@ async fn detector_telemetry_bypasses_a_busy_operator_without_granting_coverage()
         id: crate::activity::ActivityId(21),
     });
     handle
-        .submit_correlated(changed_file(), Some(delivery.clone()))
+        .submit_correlated(Arc::new(changed_file()), Some(delivery.clone()))
         .await
         .unwrap();
     pause.started.notified().await;
@@ -2478,11 +2478,15 @@ async fn uncertain_effect_retires_unstarted_conflicting_plans_and_preserves_reco
     let (operator, calls) = mock(OperationResultStatus::Unconfirmed);
     let (mut worker, _stop) = direct(operator);
     let file = changed_file();
-    worker.process_correlated(file.clone(), None).await;
+    worker
+        .process_correlated(std::sync::Arc::new(file.clone()), None)
+        .await;
     let first = worker.queued.pop_front().unwrap();
     let mut waiting = file;
     waiting.identity.item_id = Some(crate::models::ItemId("waiting".into()));
-    worker.process_correlated(waiting, None).await;
+    worker
+        .process_correlated(std::sync::Arc::new(waiting), None)
+        .await;
     assert_eq!(worker.queued.len(), 1);
     let Ok(flight) = worker.next_step(first).await else {
         panic!("first operation must dispatch");

@@ -143,7 +143,9 @@ async fn waiting_audit_yields_to_queued_work_and_does_not_fail_an_operation() {
     let mut file = super::super::tests::changed_file();
     file.environment.local_root = PathRoot(worker.config.roots.local_root.clone());
     let (tx, rx) = mpsc::channel(32);
-    tx.send(Command::File(Box::new(file), None)).await.unwrap();
+    tx.send(Command::File(std::sync::Arc::new(file), None))
+        .await
+        .unwrap();
     let explicit = request(&tx, Instant::now()).await;
     let coordinator = worker.coordinator.clone();
     let task = tokio::spawn(async move {
@@ -246,7 +248,9 @@ async fn operation_and_assisted_inventory_write_wait_for_running_audit() {
             .await
             .is_pending()
     );
-    tx.send(Command::File(Box::new(file), None)).await.unwrap();
+    tx.send(Command::File(std::sync::Arc::new(file), None))
+        .await
+        .unwrap();
     pause.resume.notify_one();
     let admission = waiting.await;
     let inventory = Inventory::open(InventoryConfig {

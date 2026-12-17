@@ -297,19 +297,21 @@ impl OrchestratorHandle {
     }
     /// Backpressure keeps observations bounded; a stopped worker rejects new work.
     pub(crate) async fn submit(&self, file: File) -> Result<(), SynchronizationErrorKind> {
-        self.submit_correlated(file, None).await
+        self.submit_correlated(Arc::new(file), None).await
     }
 
+    /// Hands a File to the worker. It stays shared with the sender's assembled view and is
+    /// copied only if the worker has to change it, so an idle round copies no File.
     pub(crate) async fn submit_correlated(
         &self,
-        file: File,
+        file: Arc<File>,
         correlation: Option<CorrelationReference>,
     ) -> Result<(), SynchronizationErrorKind> {
         if *self.stop.borrow() || self.is_finished() {
             return Err(SynchronizationErrorKind::Stopped);
         }
         self.files
-            .send(Command::File(Box::new(file), correlation))
+            .send(Command::File(file, correlation))
             .await
             .map_err(|_| SynchronizationErrorKind::Stopped)
     }
@@ -640,7 +642,7 @@ enum Command {
         std::time::Instant,
         tokio::sync::oneshot::Sender<crate::EngineResult<SynchronizationAudit>>,
     ),
-    File(Box<File>, Option<CorrelationReference>),
+    File(Arc<File>, Option<CorrelationReference>),
     Source(Source, bool, Option<SynchronizationIssue>),
     Capture(Source, Option<u64>),
     RoundCompleted(pending::CompletedRound),
@@ -851,9 +853,18 @@ impl Orchestrator {
                     self.audits.requests.push((requested, reply));
                 }
                 Command::File(mut file, correlation) => {
-                    epochs::settle_remote(&self.capture_epoch, &self.remote_epoch, &mut file);
-                    let input = (*file).clone();
-                    let result = self.process_correlated(*file, correlation).await;
+                    if let Some(collected) = file.observations.remote_epoch {
+                        let current = epochs::remote_current_through(
+                            &self.capture_epoch,
+                            &self.remote_epoch,
+                            collected,
+                        );
+                        if current != collected {
+                            Arc::make_mut(&mut file).observations.remote_epoch = Some(current);
+                        }
+                    }
+                    let input = file.clone();
+                    let result = self.process_correlated(file, correlation).await;
                     self.initial_sync.assessed(
                         &input,
                         &result,
@@ -1437,7 +1448,7 @@ impl Orchestrator {
     }
     #[cfg(test)]
     async fn process(&mut self, file: File) -> ProcessingOutcome {
-        let mut outcome = self.process_correlated(file, None).await;
+        let mut outcome = self.process_correlated(Arc::new(file), None).await;
         while let Some(plan) = self.queued.pop_front() {
             match self.next_step(plan).await {
                 Ok(flight) => {
@@ -1460,11 +1471,11 @@ impl Orchestrator {
 
     async fn process_correlated(
         &mut self,
-        mut file: File,
+        mut file: Arc<File>,
         correlation: Option<CorrelationReference>,
     ) -> ProcessingOutcome {
         self.consent.observe(&file);
-        file.environment.restore_deletion = (file.local.state == crate::models::FileState::Absent
+        let restore_deletion = (file.local.state == crate::models::FileState::Absent
             || file.remote.state == crate::models::FileState::Absent)
             .then(|| {
                 self.consent.restores(&file).or_else(|| {
@@ -1480,6 +1491,10 @@ impl Orchestrator {
             })
             .flatten()
             .map(Arc::new);
+        // Copy the shared File only when the worker's own facts change it.
+        if file.environment.restore_deletion != restore_deletion {
+            Arc::make_mut(&mut file).environment.restore_deletion = restore_deletion;
+        }
         let _sample = crate::performance::Sample::begin("process");
         let item = SynchronizationItem {
             item_id: file.identity.item_id.clone(),
@@ -1610,8 +1625,15 @@ impl Orchestrator {
                 self.refresh_wait = None;
             }
         }
-        file.initial_association_authorized &= self.config.initial_association_authorized;
-        file.environment.trash_propagation_authorized &= self.config.trash_propagation_authorized;
+        if (file.initial_association_authorized && !self.config.initial_association_authorized)
+            || (file.environment.trash_propagation_authorized
+                && !self.config.trash_propagation_authorized)
+        {
+            let file = Arc::make_mut(&mut file);
+            file.initial_association_authorized &= self.config.initial_association_authorized;
+            file.environment.trash_propagation_authorized &=
+                self.config.trash_propagation_authorized;
+        }
         if !self.retries.ready(&item, &file, std::time::Instant::now()) {
             outcome.decision = DecisionStatus::Defer;
             crate::performance::event("process_defer", "retry_backoff");
@@ -1952,8 +1974,8 @@ impl Orchestrator {
         let remaining = operations.into_iter();
         self.active_items.insert(item.clone());
         self.queued.push_back(scheduler::ExecutionPlan {
-            input: file.clone(),
-            file,
+            input: (*file).clone(),
+            file: Arc::unwrap_or_clone(file),
             item,
             correlation,
             outcome: ProcessingOutcome {

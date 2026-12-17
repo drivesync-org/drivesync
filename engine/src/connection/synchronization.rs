@@ -699,7 +699,7 @@ impl Engine {
                     .map_err(|_| error(SynchronizationErrorKind::InvalidObservation))?;
                 for file in files {
                     orchestrator
-                        .submit(std::sync::Arc::unwrap_or_clone(file))
+                        .submit_correlated(file, None)
                         .await
                         .map_err(error)?;
                 }
