@@ -192,6 +192,12 @@ impl InitialSync {
                 .map_err(|_| ())?;
         }
         self.phase = Phase::Reconcile(epoch);
+        // The cohort and its assessments only serve the Remote phase, which never
+        // returns in this session; release them instead of keeping them for its rest.
+        self.cohort = BTreeSet::new();
+        self.paths = BTreeMap::new();
+        self.settled = BTreeSet::new();
+        self.checked = BTreeSet::new();
         Ok(std::mem::take(&mut self.deferred))
     }
     pub(super) fn observed(&mut self, epoch: u64) {
