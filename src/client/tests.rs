@@ -110,15 +110,21 @@ fn bus_client_matches_the_engine_and_follows_its_views() {
             .keys()
             .collect::<Vec<_>>()
     );
-    // Errors keep their kind across the bus.
+    // Results and error kinds cross the bus unchanged; `updated_at` is the time of
+    // each answer, so it is left out.
     let missing = AccountId("missing".into());
+    let status =
+        |result: drivesync_engine::EngineResult<drivesync_engine::SynchronizationStatus>| {
+            result
+                .map(|mut status| {
+                    status.updated_at = drivesync_engine::Timestamp { unix_millis: 0 };
+                    status
+                })
+                .map_err(|error| error.kind)
+        };
     assert_eq!(
-        context
-            .block_on(client.synchronization_status(missing.clone()))
-            .map_err(|error| error.kind),
-        context
-            .block_on(local.synchronization_status(missing))
-            .map_err(|error| error.kind)
+        status(context.block_on(client.synchronization_status(missing.clone()))),
+        status(context.block_on(local.synchronization_status(missing)))
     );
 
     let renamed = context
