@@ -1,0 +1,103 @@
+//! File activation in the service: materializes placeholders and opens them without
+//! a toolkit, through GIO, which uses the desktop portal inside the sandbox.
+use crate::application::activation::{named, report, sanitized, Failure};
+use crate::services::notifications::{self, Event, Topic};
+use adw::{
+    gtk::{gio, glib},
+    prelude::*,
+};
+use drivesync_engine::{Engine, ListAccountsRequest};
+use gettextrs::gettext;
+
+/// Opens one activated file, reporting failures as the interface does.
+pub(super) async fn open(app: gio::Application, engine: Engine, file: gio::File) {
+    let _hold = app.hold();
+    if let Err(failure) = open_file(&app, &engine, &file).await {
+        report(&app, failure);
+    }
+}
+
+async fn open_file(
+    app: &gio::Application,
+    engine: &Engine,
+    file: &gio::File,
+) -> Result<(), Failure> {
+    let accounts = engine
+        .list_accounts(ListAccountsRequest { provider: None })
+        .await
+        .map_err(|error| Failure::Open(sanitized(&error)))?
+        .accounts;
+    let mut roots = Vec::new();
+    for account in accounts {
+        if let Ok(Some(config)) = crate::services::configuration::load(&account.id).await {
+            roots.push(config.local_uri);
+        }
+    }
+    let path = crate::services::local_folder::activation_path(file, &roots)
+        .await
+        .map_err(|error| Failure::Open(named(error)))?;
+    if path.extension().is_none_or(|suffix| suffix != "dsync") {
+        let url = engine
+            .native_reference_url(path)
+            .await
+            .map_err(|error| Failure::Open(sanitized(&error)))?;
+        return gio::AppInfo::launch_default_for_uri_future(&url, None::<&gio::AppLaunchContext>)
+            .await
+            .map_err(|error| Failure::Open(named(error)));
+    }
+    notifications::send(app, Event::DownloadStarted);
+    let target = engine
+        .materialize_path(path)
+        .await
+        .map_err(|error| Failure::Download(sanitized(&error)))?;
+    if !notifications::send(app, Event::DownloadCompleted) {
+        notifications::withdraw(app, Topic::Materialization);
+    }
+    // The reserved suffix has DriveSync as its default handler. Conventional content
+    // with that original suffix needs a chooser to avoid reactivation.
+    if target.extension().is_some_and(|suffix| suffix == "dsync") {
+        return choose_application(&target).await.map_err(Failure::Open);
+    }
+    let uri = gio::File::for_path(&target).uri();
+    gio::AppInfo::launch_default_for_uri_future(&uri, None::<&gio::AppLaunchContext>)
+        .await
+        .map_err(|error| Failure::Open(named(error)))
+}
+
+/// Asks the desktop portal to open `target` with an application the user chooses.
+async fn choose_application(target: &std::path::Path) -> Result<(), (String, bool)> {
+    let unavailable = || {
+        (
+            gettext("No application chooser is available to open this file."),
+            false,
+        )
+    };
+    let file = std::fs::File::open(target).map_err(|_| unavailable())?;
+    let connection = gio::bus_get_future(gio::BusType::Session)
+        .await
+        .map_err(|_| unavailable())?;
+    let descriptors = gio::UnixFDList::new();
+    let index = descriptors.append(&file).map_err(|_| unavailable())?;
+    let options = glib::VariantDict::new(None);
+    options.insert("ask", true);
+    let parameters = glib::Variant::tuple_from_iter([
+        "".to_variant(),
+        glib::variant::Handle(index).to_variant(),
+        options.end(),
+    ]);
+    connection
+        .call_with_unix_fd_list_future(
+            Some("org.freedesktop.portal.Desktop"),
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.OpenURI",
+            "OpenFile",
+            Some(&parameters),
+            None,
+            gio::DBusCallFlags::NONE,
+            -1,
+            Some(&descriptors),
+        )
+        .await
+        .map(|_| ())
+        .map_err(|_| unavailable())
+}

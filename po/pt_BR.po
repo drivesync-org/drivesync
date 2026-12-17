@@ -2017,6 +2017,9 @@ msgstr "O arquivo será aberto quando o download terminar."
 msgid "Synchronization is unavailable. Check the account setup and try again."
 msgstr "A sincronização está indisponível. Verifique a configuração da conta e tente novamente."
 
+msgid "No application chooser is available to open this file."
+msgstr "Nenhum seletor de aplicativos está disponível para abrir este arquivo."
+
 msgid "Review the files before they are moved to the trash."
 msgstr "Revise os arquivos antes de movê-los para a lixeira."
 

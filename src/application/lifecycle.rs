@@ -21,7 +21,7 @@ pub(crate) fn config() -> EngineConfig {
 /// Whether the interface uses the Engine of a running `--service` instead of opening
 /// its own. Experimental until the launcher starts the service by itself.
 fn separate_engine() -> bool {
-    std::env::var_os("DRIVESYNC_SEPARATE_ENGINE").is_some()
+    std::env::var_os(crate::service::interface::SEPARATE_ENGINE).is_some()
 }
 
 /// How long the interface waits for a service that is still starting.
@@ -30,13 +30,15 @@ const SERVICE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 /// Launches the account interface. All disk/network engine operations are async.
 pub(crate) fn run() -> adw::gtk::glib::ExitCode {
     i18n::init();
-    let app = adw::Application::builder().application_id(APP_ID).build();
+    // The service owns the application's bus name; a separate interface runs under
+    // its own, so that starting it again presents the open window.
+    let id = if separate_engine() {
+        crate::service::interface::name()
+    } else {
+        APP_ID.to_owned()
+    };
+    let app = adw::Application::builder().application_id(id).build();
     background::configure_application(&app);
-    if separate_engine() {
-        // The service owns the application's bus name; the interface keeps the
-        // application id for its windows and notifications.
-        app.set_flags(app.flags() | adw::gtk::gio::ApplicationFlags::NON_UNIQUE);
-    }
     app.connect_startup(|app| {
         super::diagnostics::measure_main_context();
         let navigation = adw::NavigationView::new();

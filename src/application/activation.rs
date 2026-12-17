@@ -53,14 +53,7 @@ pub(super) fn install(app: &adw::Application, context: &Context) {
                     Ok(())
                 }.await;
                 if let Err(failure) = result {
-                    let event = match &failure {
-                        Failure::Download((message, names_items)) => Event::DownloadFailed(Detail { message, names_items: *names_items }),
-                        Failure::Open((message, names_items)) => Event::OpenFailed(Detail { message, names_items: *names_items }),
-                    };
-                    // A suppressed failure must not leave the download notice behind.
-                    if !notifications::send(&app, event) {
-                        notifications::withdraw(&app, Topic::Materialization);
-                    }
+                    report(&app, failure);
                 }
             });
         }
@@ -68,21 +61,39 @@ pub(super) fn install(app: &adw::Application, context: &Context) {
     app.add_action(&action);
 }
 
+/// Notifies a failed activation. A suppressed failure must not leave the download
+/// notice behind.
+pub(crate) fn report(app: &impl IsA<gio::Application>, failure: Failure) {
+    let event = match &failure {
+        Failure::Download((message, names_items)) => Event::DownloadFailed(Detail {
+            message,
+            names_items: *names_items,
+        }),
+        Failure::Open((message, names_items)) => Event::OpenFailed(Detail {
+            message,
+            names_items: *names_items,
+        }),
+    };
+    if !notifications::send(app, event) {
+        notifications::withdraw(app, Topic::Materialization);
+    }
+}
+
 /// Message and whether it can contain file or folder names.
 type Message = (String, bool);
 
 /// Separates download failures from launch failures, which are not synchronization failures.
-enum Failure {
+pub(crate) enum Failure {
     Download(Message),
     Open(Message),
 }
 
 /// Engine messages are fixed, localized categories without item names.
-fn sanitized(error: &drivesync_engine::EngineError) -> Message {
+pub(crate) fn sanitized(error: &drivesync_engine::EngineError) -> Message {
     (crate::core::error_messages::engine_error(error), false)
 }
 
 /// System errors can quote paths.
-fn named(error: glib::Error) -> Message {
+pub(crate) fn named(error: glib::Error) -> Message {
     (error.to_string(), true)
 }

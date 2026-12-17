@@ -6,6 +6,8 @@
 //! Engine through [`engine_bus`]. GTK is linked but never initialized here, so no
 //! renderer or GPU library is loaded.
 pub(crate) mod engine_bus;
+pub(crate) mod interface;
+mod open;
 
 use crate::{
     application::{config, APP_ID},
@@ -31,6 +33,9 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 /// Resources owned while the service runs; dropped in order on shutdown.
 #[derive(Default)]
 struct Running {
+    engine: Option<Engine>,
+    /// Files activated before the Engine opened.
+    waiting: Vec<gio::File>,
     bus: Option<EngineBus>,
     desktop: desktop_integration::Slot,
     hold: Option<gio::ApplicationHoldGuard>,
@@ -39,15 +44,63 @@ struct Running {
 /// Runs the service until asked to quit or its Engine cannot open.
 pub(crate) fn run() -> glib::ExitCode {
     i18n::init();
-    let app = gio::Application::builder().application_id(APP_ID).build();
+    let app = gio::Application::builder()
+        .application_id(APP_ID)
+        .flags(gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::HANDLES_COMMAND_LINE)
+        .build();
+    // Options of other launches forwarded here, so they parse instead of failing.
+    for (name, description) in [
+        ("service", "Run the synchronization service"),
+        ("background", "Start without presenting a window"),
+    ] {
+        app.add_main_option(
+            name,
+            glib::Char::from(0),
+            glib::OptionFlags::NONE,
+            glib::OptionArg::None,
+            description,
+            None,
+        );
+    }
     let running: Rc<RefCell<Running>> = Rc::default();
     let started = running.clone();
     app.connect_startup(move |app| {
         started.borrow_mut().hold = Some(app.hold());
+        install_actions(app, &started);
         glib::spawn_future_local(start(app.clone(), started.clone()));
     });
-    // A second `--service` reaches this one and ends; nothing to present.
-    app.connect_activate(|_| {});
+    app.connect_activate(|_| interface::launch(&[]));
+    let opened = running.clone();
+    app.connect_open(move |app, files, _| {
+        for file in files {
+            open_activated(app, &opened, file.clone());
+        }
+    });
+    let commanded = running.clone();
+    app.connect_command_line(move |app, command| {
+        // This process's own start, or a launch that only asks for the service.
+        let options = command.options_dict();
+        if !command.is_remote() || options.contains("service") {
+            return glib::ExitCode::SUCCESS;
+        }
+        let arguments: Vec<_> = command
+            .arguments()
+            .into_iter()
+            .skip(1)
+            .filter(|argument| argument.to_str().is_some_and(|text| !text.starts_with('-')))
+            .map(|argument| command.create_file_for_arg(&argument))
+            .collect();
+        if arguments.is_empty() {
+            if !options.contains("background") {
+                app.activate();
+            }
+            return glib::ExitCode::SUCCESS;
+        }
+        for file in arguments {
+            open_activated(app, &commanded, file);
+        }
+        glib::ExitCode::SUCCESS
+    });
     let stopped = running.clone();
     app.connect_shutdown(move |_| {
         let mut running = stopped.borrow_mut();
@@ -55,6 +108,61 @@ pub(crate) fn run() -> glib::ExitCode {
         running.desktop.borrow_mut().take();
     });
     app.run_with_args::<&str>(&[])
+}
+
+/// Opens a managed file here; anything else, such as a sign-in return address,
+/// belongs to the interface.
+fn open_activated(app: &gio::Application, running: &Rc<RefCell<Running>>, file: gio::File) {
+    let uri = file.uri();
+    if uri.starts_with("drivesync:") || uri.starts_with("drivesync-devel:") {
+        interface::launch(&[uri.to_string()]);
+        return;
+    }
+    let engine = running.borrow().engine.clone();
+    match engine {
+        Some(engine) => {
+            glib::spawn_future_local(open::open(app.clone(), engine, file));
+        }
+        None => running.borrow_mut().waiting.push(file),
+    }
+}
+
+/// Notification actions reach the service, which owns the application id; they are
+/// carried out by the interface.
+fn install_actions(app: &gio::Application, running: &Rc<RefCell<Running>>) {
+    let show = gio::SimpleAction::new("show", None);
+    show.connect_activate(|_, _| {
+        glib::spawn_future_local(interface::activate_action("show", None));
+    });
+    app.add_action(&show);
+    let problems = gio::SimpleAction::new("show-problems", Some(glib::VariantTy::STRING));
+    problems.connect_activate(|_, parameter| {
+        let parameter = parameter.cloned();
+        glib::spawn_future_local(interface::activate_action("show-problems", parameter));
+    });
+    app.add_action(&problems);
+    // An open interface confirms and quits both processes; otherwise stop here.
+    let quit = gio::SimpleAction::new("quit", None);
+    let weak = app.downgrade();
+    let running = running.clone();
+    quit.connect_activate(move |_, _| {
+        let Some(app) = weak.upgrade() else { return };
+        let engine = running.borrow().engine.clone();
+        glib::spawn_future_local(async move {
+            let Ok(connection) = gio::bus_get_future(gio::BusType::Session).await else {
+                return;
+            };
+            if interface::running(&connection).await {
+                interface::activate_action("quit", None).await;
+            } else {
+                if let Some(engine) = engine {
+                    stop(&engine).await;
+                }
+                app.quit();
+            }
+        });
+    });
+    app.add_action(&quit);
 }
 
 async fn start(app: gio::Application, running: Rc<RefCell<Running>>) {
@@ -76,6 +184,11 @@ async fn start(app: gio::Application, running: Rc<RefCell<Running>>) {
             Vec::new()
         }
     };
+    running.borrow_mut().engine = Some(engine.clone());
+    let waiting = std::mem::take(&mut running.borrow_mut().waiting);
+    for file in waiting {
+        glib::spawn_future_local(open::open(app.clone(), engine.clone(), file));
+    }
     let desktop = running.borrow().desktop.clone();
     desktop_integration::attach(&desktop, &engine, &accounts, APP_ID);
     // Saved choices were validated when stored; a rejected set keeps Engine defaults.
