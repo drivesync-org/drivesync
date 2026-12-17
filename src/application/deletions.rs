@@ -15,6 +15,8 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
     let context = context.clone();
     glib::spawn_future_local(async move {
         let mut notified = BTreeMap::<drivesync_engine::AccountId, Vec<String>>::new();
+        // Accounts whose notice left by an earlier run was already withdrawn.
+        let mut cleaned = BTreeSet::<drivesync_engine::AccountId>::new();
         loop {
             glib::timeout_future_seconds(2).await;
             let (Some(app), Some(window)) = (app.upgrade(), window.upgrade()) else {
@@ -38,8 +40,11 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
                     continue;
                 };
                 if pending.is_empty() {
-                    notifications::withdraw(&app, topic);
-                    notified.remove(&key);
+                    // Withdraw only what was sent, or once for a notice left by an
+                    // earlier run; each withdrawal wakes the desktop.
+                    if notified.remove(&key).is_some() | cleaned.insert(key.clone()) {
+                        notifications::withdraw(&app, topic);
+                    }
                     continue;
                 }
                 let ids: Vec<_> = pending.iter().map(|entry| entry.id.clone()).collect();
