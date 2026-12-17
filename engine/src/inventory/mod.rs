@@ -332,6 +332,18 @@ impl Inventory {
         result
     }
 
+    /// Newest confirmed user-visible activities of one account/root, newest first.
+    pub(crate) fn recent_activity(
+        &self,
+        query: models::InventoryScopeQuery,
+        limit: usize,
+    ) -> Result<Vec<models::ConfirmedActivity>, InventoryError> {
+        match self.database() {
+            Ok(database) => database.recent_activity(&query, limit),
+            Err(()) => Err(InventoryError::Unavailable),
+        }
+    }
+
     /// Atomically records a typed operation effect with optional optimistic revision checking.
     pub(crate) fn write(&self, request: InventoryWrite) -> InventoryWriteResult {
         self.write_with_context(request, None)

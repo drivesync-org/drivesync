@@ -1,6 +1,7 @@
 //! Private SQLite storage for Inventory snapshots.
 
 mod connection;
+mod history;
 mod lookup;
 mod write;
 
@@ -39,6 +40,7 @@ impl Database {
         account_id: AccountId,
     ) -> Result<Self, InventoryError> {
         connection::initialize(&connection, &account_id)?;
+        history::compact_stored(&connection).map_err(|_| InventoryError::Unavailable)?;
         #[cfg(test)]
         crate::performance::profile::trace(&connection);
         Ok(Self {
@@ -78,6 +80,24 @@ impl Database {
         }
         tx.commit().map_err(|_| InventoryError::Unavailable)?;
         Ok(completed || complete)
+    }
+
+    /// Newest confirmed activities of one scope, newest first, without reading its records.
+    pub(super) fn recent_activity(
+        &self,
+        query: &models::InventoryScopeQuery,
+        limit: usize,
+    ) -> Result<Vec<models::ConfirmedActivity>, InventoryError> {
+        if query.account_id != self.account_id {
+            return Err(InventoryError::InvalidConfiguration);
+        }
+        history::recent(
+            &self.connection,
+            &query.account_id.0,
+            &query.sync_root_id.0,
+            limit,
+        )
+        .map_err(|_| InventoryError::Unavailable)
     }
 
     /// The remote observer's resume point for this scope, when it was stored for the

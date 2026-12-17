@@ -287,6 +287,16 @@ pub(crate) enum OperationState {
     Failed,
 }
 
+/// User-visible facts of one confirmed operation, kept after its dispatch record is
+/// compacted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ConfirmedActivity {
+    pub action: OperationAction,
+    pub name: String,
+    pub size: Option<u64>,
+    pub confirmed_at: DateTime,
+}
+
 /// Persistent conflict facts associated with one logical item.
 #[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) struct ConflictState {

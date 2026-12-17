@@ -88,10 +88,12 @@ fn stage_owners(inventory: &[InventorySnapshot]) -> Vec<StageOwner> {
             old_size: record.local.size.clone(),
             old_checksum: record.local.checksum.clone(),
             stage_checkpointed: record.stage_identity.is_some(),
-            effect_verified: operation
-                .applied_effect
-                .as_ref()
-                .is_some_and(|effect| effect.verified),
+            // Confirmation requires a verified effect, which compaction then drops.
+            effect_verified: operation.state == OperationState::Confirmed
+                || operation
+                    .applied_effect
+                    .as_ref()
+                    .is_some_and(|effect| effect.verified),
         });
     }
     owners

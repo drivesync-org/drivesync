@@ -280,6 +280,134 @@ fn verified_operation_can_confirm_a_baseline() {
         snapshot.pending_operations[0].state,
         OperationState::Confirmed
     );
+    // The finished dispatch is compacted and its user-visible facts move to the history.
+    assert!(snapshot.pending_operations[0].applied_effect.is_none());
+    let scope = InventoryScopeQuery {
+        account_id: AccountId("account-a".into()),
+        sync_root_id: SyncRootId("root-a".into()),
+    };
+    let history = db.recent_activity(&scope, 10).unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].action, OperationAction::Upload);
+    assert_eq!(history[0].name, "file.txt");
+    assert_eq!(history[0].size, Some(12));
+    assert_eq!(history[0].confirmed_at, timestamp(4));
+}
+
+/// A record written before confirmations were compacted, with two finished uploads.
+fn legacy_snapshot(item: &str, at: i64) -> crate::inventory::models::InventorySnapshot {
+    let effect = AppliedEffect {
+        local: Some(local_state()),
+        remote: Some(remote_state()),
+        remote_id: Some(RemoteId(format!("remote-{item}"))),
+        verified: true,
+    };
+    let confirmed = |operation: &str, at: i64| PendingOperation {
+        applied_effect: Some(effect.clone()),
+        ..pending(item, operation, OperationState::Confirmed, at)
+    };
+    crate::inventory::models::InventorySnapshot {
+        identity: identity(item, &format!("remote-{item}")),
+        baseline: Baseline::never_synced(),
+        local_path: None,
+        pending_operations: vec![
+            confirmed(&format!("{item}-old"), at),
+            confirmed(&format!("{item}-new"), at + 1),
+            pending(item, &format!("{item}-failed"), OperationState::Failed, at),
+        ],
+        prior_conflict: None,
+        revision: 3,
+    }
+}
+
+#[test]
+fn opening_compacts_stored_confirmations_once_and_keeps_their_history() {
+    let connection = Connection::open_in_memory().unwrap();
+    super::connection::initialize(&connection, &AccountId("account-a".into())).unwrap();
+    for (record, item) in ["item-a", "item-b"].iter().enumerate() {
+        let snapshot = legacy_snapshot(item, 10 * record as i64);
+        connection
+            .execute(
+                "INSERT INTO inventory_items (account_id, sync_root_id, item_id, remote_id, snapshot_json, revision)
+                 VALUES ('account-a', 'root-a', ?1, ?2, ?3, 3)",
+                rusqlite::params![item, format!("remote-{item}"), serde_json::to_string(&snapshot).unwrap()],
+            )
+            .unwrap();
+    }
+    let db = Database::from_connection(connection, AccountId("account-a".into())).unwrap();
+    let scope = InventoryScopeQuery {
+        account_id: AccountId("account-a".into()),
+        sync_root_id: SyncRootId("root-a".into()),
+    };
+    let records = db.enumerate(scope.clone()).unwrap();
+    for record in &records {
+        // The newest confirmation of each action stays, without its dispatch record;
+        // other states are untouched.
+        let states: Vec<_> = record
+            .pending_operations
+            .iter()
+            .map(|operation| (operation.id.0.as_str(), operation.state))
+            .collect();
+        let item = record.identity.item_id.as_ref().unwrap().0.as_str();
+        assert_eq!(
+            states,
+            [
+                (format!("{item}-new").as_str(), OperationState::Confirmed),
+                (format!("{item}-failed").as_str(), OperationState::Failed),
+            ]
+        );
+        assert!(record.pending_operations[0].applied_effect.is_none());
+        // Readers holding the old revision see that the record changed.
+        assert_eq!(record.revision, 4);
+    }
+    let history = db.recent_activity(&scope, 10).unwrap();
+    let order: Vec<_> = history
+        .iter()
+        .map(|activity| activity.confirmed_at.unix_millis)
+        .collect();
+    assert_eq!(order, [11, 10, 1, 0]);
+    let version: i64 = db
+        .connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 1);
+    // Already compacted: opening again rewrites nothing.
+    let before = db.connection.total_changes();
+    super::history::compact_stored(&db.connection).unwrap();
+    assert_eq!(db.connection.total_changes(), before);
+}
+
+#[test]
+fn confirmed_history_keeps_only_the_newest_activities() {
+    let connection = Connection::open_in_memory().unwrap();
+    super::connection::initialize(&connection, &AccountId("account-a".into())).unwrap();
+    let limit = super::history::HISTORY_LIMIT;
+    for index in 0..=limit / 2 {
+        let item = format!("item-{index}");
+        let snapshot = legacy_snapshot(&item, 10 * index as i64);
+        connection
+            .execute(
+                "INSERT INTO inventory_items (account_id, sync_root_id, item_id, remote_id, snapshot_json, revision)
+                 VALUES ('account-a', 'root-a', ?1, ?2, ?3, 3)",
+                rusqlite::params![item, format!("remote-{item}"), serde_json::to_string(&snapshot).unwrap()],
+            )
+            .unwrap();
+    }
+    let db = Database::from_connection(connection, AccountId("account-a".into())).unwrap();
+    let scope = InventoryScopeQuery {
+        account_id: AccountId("account-a".into()),
+        sync_root_id: SyncRootId("root-a".into()),
+    };
+    let history = db.recent_activity(&scope, usize::MAX).unwrap();
+    assert_eq!(history.len(), limit);
+    assert_eq!(
+        history[0].confirmed_at.unix_millis,
+        10 * (limit / 2) as i64 + 1
+    );
+    // Two activities per item: the oldest item's both fell out of the bounded history.
+    assert!(history
+        .iter()
+        .all(|activity| activity.confirmed_at.unix_millis >= 10));
 }
 
 fn local_state() -> LocalState {

@@ -634,30 +634,17 @@ impl Engine {
                     account_id: account_id.clone(),
                 })
                 .map_err(|_| unavailable())?;
-                let rows = inventory
-                    .enumerate(InventoryScopeQuery {
-                        account_id,
-                        sync_root_id,
-                    })
-                    .map_err(|_| unavailable())?;
-                let mut activities: Vec<_> = rows
-                    .iter()
-                    .flat_map(|row| &row.pending_operations)
-                    .filter_map(|operation| {
-                        recent_activity(operation).map(|activity| (&operation.id.0, activity))
-                    })
-                    .collect();
-                activities.sort_unstable_by(|(left_id, left), (right_id, right)| {
-                    right
-                        .confirmed_at
-                        .unix_millis
-                        .cmp(&left.confirmed_at.unix_millis)
-                        .then_with(|| left_id.cmp(right_id))
-                });
-                Ok(activities
+                Ok(inventory
+                    .recent_activity(
+                        InventoryScopeQuery {
+                            account_id,
+                            sync_root_id,
+                        },
+                        limit,
+                    )
+                    .map_err(|_| unavailable())?
                     .into_iter()
-                    .take(limit)
-                    .map(|(_, activity)| activity)
+                    .filter_map(recent_activity)
                     .collect())
             })
             .await
@@ -726,16 +713,12 @@ impl Engine {
 use crate::detectors::Observation;
 
 fn recent_activity(
-    operation: &crate::inventory::models::PendingOperation,
+    activity: crate::inventory::models::ConfirmedActivity,
 ) -> Option<RecentActivity> {
-    use crate::inventory::models::{OperationAction as Action, OperationState};
-    use crate::models::Evidence;
+    use crate::inventory::models::OperationAction as Action;
     use RecentActivityKind as Kind;
 
-    if operation.state != OperationState::Confirmed {
-        return None;
-    }
-    let kind = match operation.action {
+    let kind = match activity.action {
         Action::Upload => Kind::Upload,
         Action::Materialize => Kind::Materialize,
         Action::Download => Kind::Download,
@@ -748,60 +731,10 @@ fn recent_activity(
         Action::CreateLocalShortcut | Action::CreatePlaceholder => Kind::ProjectShortcut,
         Action::RegisterIdentity | Action::Adopt | Action::ConfirmBaseline => return None,
     };
-    let effect = operation.applied_effect.as_ref()?;
-    let record = operation.recovery.as_deref();
-    let path_name = |path: &std::path::Path| {
-        path.file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-    };
-    let local_name = effect
-        .local
-        .as_ref()
-        .and_then(|local| local.path.as_deref())
-        .and_then(path_name);
-    let remote_name = effect
-        .remote
-        .as_ref()
-        .and_then(|remote| match &remote.name {
-            Evidence::Known(name) => Some(name.clone()),
-            _ => None,
-        });
-    let name = match operation.action {
-        Action::RenameRemote => {
-            let previous = record.and_then(|record| match &record.remote.name {
-                Evidence::Known(name) => Some(name.as_str()),
-                _ => None,
-            });
-            match (previous, remote_name.as_deref()) {
-                (Some(previous), Some(current)) => Some(format!("{previous} → {current}")),
-                _ => remote_name.or(local_name),
-            }
-        }
-        _ => local_name.or(remote_name),
-    }
-    .or_else(|| record.and_then(|record| record.command.name.clone()))
-    .or_else(|| {
-        record
-            .and_then(|record| record.command.local_path.as_deref())
-            .and_then(path_name)
-    })?;
-
-    let size = match operation.action {
-        Action::Upload | Action::UpdateRemoteContent => {
-            effect.remote.as_ref().map(|remote| &remote.size)
-        }
-        Action::Download | Action::UpdateLocalContent | Action::Materialize => {
-            effect.local.as_ref().map(|local| &local.size)
-        }
-        _ => None,
-    };
     Some(RecentActivity {
         kind,
-        name,
-        size: match size {
-            Some(Evidence::Known(bytes)) => Some(*bytes),
-            _ => None,
-        },
-        confirmed_at: operation.updated_at,
+        name: activity.name,
+        size: activity.size,
+        confirmed_at: activity.confirmed_at,
     })
 }

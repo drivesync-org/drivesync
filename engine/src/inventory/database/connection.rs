@@ -146,6 +146,9 @@ pub(super) fn initialize(
         )
         .map_err(|_| InventoryError::Unavailable)?;
     transaction
+        .execute_batch(super::history::SCHEMA)
+        .map_err(|_| InventoryError::Unavailable)?;
+    transaction
         .execute(
             "INSERT OR IGNORE INTO inventory_meta (singleton, schema_version, account_id)
              VALUES (1, ?1, ?2)",

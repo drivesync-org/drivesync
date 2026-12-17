@@ -149,6 +149,16 @@ pub(super) fn write_observed(
             request.recorded_at,
         );
     }
+    // A confirmation finishes its dispatch: keep what later decisions read and move
+    // its user-visible facts to the bounded history, in this same transaction.
+    let history = if matches!(
+        request.effect,
+        PersistedEffect::OperationConfirmed | PersistedEffect::BaselineConfirmed { .. }
+    ) {
+        super::history::compact(&mut snapshot).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     if let Some(activity) = activity.as_deref_mut() {
         activity.phase(
             super::super::activity::Phase::Apply,
@@ -248,6 +258,10 @@ pub(super) fn write_observed(
     };
     if let Err(error) = &persisted {
         record_sqlite_failure(sqlite_failure, error);
+        return unavailable();
+    }
+    if let Err(error) = super::history::record(&transaction, &snapshot, &history) {
+        record_sqlite_failure(sqlite_failure, &error);
         return unavailable();
     }
     if let Some(activity) = activity {
