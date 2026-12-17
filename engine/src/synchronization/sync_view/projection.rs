@@ -657,6 +657,10 @@ pub(crate) fn project_root(root: &c::RootSnapshot, previous: Option<&RootView>) 
             Convergence::Confirmed
         } else if proof.audit.coverage_complete {
             Convergence::Pending
+        } else if !work.reading_sources.is_empty() {
+            // A source is still reading the scope that the audit found incomplete,
+            // such as the first full listing of a large Drive after startup.
+            Convergence::Checking
         } else {
             Convergence::CannotConfirm
         }

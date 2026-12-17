@@ -1622,6 +1622,36 @@ pub(super) async fn download_cursor_contract() {
             .convergence,
         crate::sync_view::Convergence::Checking
     );
+    // A current audit that found the scope incomplete waits while a source still reads
+    // it, and only then reports that synchronization cannot be confirmed.
+    let mut partial = (*worker.snapshot()).clone();
+    let mut evidence = crate::orchestrator::consolidation::AuditEvidence {
+        audit: partial.audit.as_ref().unwrap().audit.clone(),
+        requested: partial.audit.as_ref().unwrap().requested,
+        horizon: partial.audit.as_ref().unwrap().horizon,
+    };
+    evidence.audit.initial_complete = false;
+    evidence.audit.coverage_complete = false;
+    partial.audit = Some(std::sync::Arc::new(evidence));
+    // Idle functional state: nothing queued, no issue and no source reading.
+    partial.work = std::sync::Arc::new(crate::orchestrator::consolidation::Functional::default());
+    assert_eq!(
+        crate::sync_view::project_root(&partial, None)
+            .state
+            .convergence,
+        crate::sync_view::Convergence::CannotConfirm
+    );
+    let mut reading = crate::orchestrator::consolidation::Functional::default();
+    reading
+        .reading_sources
+        .insert(crate::orchestrator::Source::Remote);
+    partial.work = std::sync::Arc::new(reading);
+    assert_eq!(
+        crate::sync_view::project_root(&partial, None)
+            .state
+            .convergence,
+        crate::sync_view::Convergence::Checking
+    );
     // Observe a genuine changes poll; a repeated capture can satisfy an audit before
     // the next provider request. Polling must retain the original cursor.
     h.observe_autonomous_cycles("a", 1).await;
