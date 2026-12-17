@@ -326,7 +326,7 @@ impl GoogleDriveClient {
             .http
             .as_ref()
             .map_err(Clone::clone)?
-            .request(method, url)
+            .request(method.clone(), url.clone())
             .header(header::AUTHORIZATION, authorization);
         if let Some(timeout) = timeout {
             request = request.timeout(timeout);
@@ -344,6 +344,9 @@ impl GoogleDriveClient {
             request = request.header(*key, value);
         }
         let _sample = crate::performance::Sample::begin("provider_request");
+        if crate::performance::enabled() {
+            crate::performance::event("provider_request_kind", request_kind(&method, &url));
+        }
         request.send().await.map_err(transport_failure)
     }
 
@@ -409,4 +412,69 @@ pub(super) fn cursor_failure(mut failure: GoogleApiFailure) -> GoogleApiFailure 
         failure.retryable = false;
     }
     failure
+}
+
+/// Method and endpoint shape of a request for opt-in measurements. Identifiers and query
+/// values are left out; only the names of the query parameters that change the request's
+/// cost are kept.
+fn request_kind(method: &reqwest::Method, url: &Url) -> String {
+    const WORDS: &[&str] = &[
+        "drive",
+        "upload",
+        "v3",
+        "files",
+        "changes",
+        "about",
+        "startPageToken",
+        "permissions",
+        "revisions",
+        "copy",
+        "watch",
+        "drives",
+        "token",
+        "oauth2",
+    ];
+    let path = url
+        .path_segments()
+        .map(|segments| {
+            segments
+                .map(|segment| {
+                    if WORDS.contains(&segment) {
+                        segment
+                    } else {
+                        "{id}"
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .unwrap_or_default();
+    let mut query = url
+        .query_pairs()
+        .filter_map(|(key, value)| match key.as_ref() {
+            "alt" => Some(format!("alt={value}")),
+            "q" if value.contains(" in parents") => Some("q=parent".to_owned()),
+            "q" => Some("q".to_owned()),
+            "pageToken" => Some("pageToken".to_owned()),
+            "uploadType" => Some(format!("uploadType={value}")),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    query.sort();
+    format!("{method} {path} {}", query.join("&"))
+}
+
+#[cfg(test)]
+mod request_kind_tests {
+    #[test]
+    fn request_kind_leaves_out_identifiers_and_query_values() {
+        let url = super::Url::parse(
+            "https://www.googleapis.com/drive/v3/files/secret-id?alt=media&q=%27p%27%20in%20parents%20and%20name%3D%27private%27&fields=x",
+        )
+        .unwrap();
+        assert_eq!(
+            super::request_kind(&reqwest::Method::GET, &url),
+            "GET drive/v3/files/{id} alt=media&q=parent"
+        );
+    }
 }
