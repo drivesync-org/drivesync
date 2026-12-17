@@ -679,6 +679,7 @@ struct Orchestrator {
     refresh_wait: Option<crate::performance::Sample>,
     affected: refresh::Refresh,
     /// Items whose last complete analysis needed no action, by fingerprint of its inputs.
+    /// Entries are dropped when an item leaves both replicas' latest complete rounds.
     unchanged: BTreeMap<crate::models::ItemId, u128>,
     reconciliation: pending::Reconciliation,
     retries: pending::Retries,
@@ -866,7 +867,15 @@ impl Orchestrator {
                 }
                 Command::RoundCompleted(round) => {
                     self.initial_sync.seal(round.source, round.epoch.is_some());
+                    let complete = round.epoch.is_some();
                     self.reconciliation.complete(round);
+                    if complete {
+                        // Forget items that left both replicas' latest rounds, so the
+                        // fingerprints stay bounded by the scope without a size cap.
+                        let reconciliation = &self.reconciliation;
+                        self.unchanged
+                            .retain(|id, _| reconciliation.retains_item(id));
+                    }
                     self.reconcile_pending();
                     self.settle();
                 }
@@ -1693,9 +1702,6 @@ impl Orchestrator {
         }
         if decision.status == DecisionStatus::NoOp && complete_epoch.is_some() {
             if let Some(id) = &file.identity.item_id {
-                if self.unchanged.len() >= 100_000 {
-                    self.unchanged.clear();
-                }
                 self.unchanged
                     .insert(id.clone(), decision_fingerprint(&file));
             }

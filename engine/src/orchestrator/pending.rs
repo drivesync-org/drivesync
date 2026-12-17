@@ -79,6 +79,10 @@ impl Reconciliation {
             }
         }
     }
+    /// Whether either replica's latest round delivered a File for this item.
+    pub(super) fn retains_item(&self, id: &ItemId) -> bool {
+        self.local_items.items.contains(id) || self.remote_items.items.contains(id)
+    }
     /// Whether completed rounds cover `epoch`; a remote round is current from `remote` on.
     pub(super) fn current(&self, epoch: u64, remote: u64) -> bool {
         matches!((&self.local, self.remote), (Some((local, _)), Some(round)) if *local >= epoch && round >= remote)
