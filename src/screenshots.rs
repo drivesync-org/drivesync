@@ -212,10 +212,10 @@ pub(crate) fn context(accounts: &[Account]) -> crate::application::Context {
                     account_id: account.id.clone(),
                     on_demand: index == 2,
                     preferences: Default::default(),
-                    local_uri: format!("file:///home/alex/GoogleDrive/{}", account.id.0),
+                    local_uri: format!("file:///home/alex/DriveSync/{}", account.id.0),
                     local_display_path: format!(
-                        "/home/alex/Google Drive/{}",
-                        account.display_name.as_deref().unwrap()
+                        "/home/alex/DriveSync/{}",
+                        account.email.as_deref().unwrap()
                     ),
                     remote_id: format!("demo-folder-{index}"),
                     remote_path: format!(
@@ -294,7 +294,7 @@ pub(crate) fn conflicts() -> Vec<drivesync_engine::conflicts::ConflictSummary> {
         id: Id(format!("demo-{i}")),
         item_id: ItemId(format!("demo-{i}")),
         revision: 1,
-        local_path: Some(format!("/home/alex/GoogleDrive/{name}").into()),
+        local_path: Some(format!("/home/alex/DriveSync/{name}").into()),
         reason: "Content".into(),
         local: ConflictVersion {
             size: Some(128_000),

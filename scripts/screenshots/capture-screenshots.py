@@ -98,8 +98,12 @@ def main():
     if cache is None:
         raise RuntimeError('Cache Cargo indisponível. Compile o projeto no SDK antes de gerar a galeria offline.')
     with tempfile.TemporaryDirectory(prefix='drivesync-screenshot-run-') as folder:
+        # Git inside the SDK cannot read the checkout, so the host supplies the
+        # revision shown next to the version in the captures.
+        revision = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True)
+        revision_env = [f'--env=DRIVESYNC_BUILD_REVISION={revision.stdout.strip()}'] if revision.returncode == 0 else []
         command = [
-            'flatpak', 'run', '--devel', '--unshare=network', '--no-talk-name=org.freedesktop.secrets',
+            'flatpak', 'run', '--devel', *revision_env, '--unshare=network', '--no-talk-name=org.freedesktop.secrets',
             '--command=python3', f'--filesystem={ROOT}', f'--filesystem={cache}', f'--filesystem={output}',
             app, str(Path(__file__).resolve()), '--inside-sdk', '--language', args.language,
             '--output', str(output), '--cargo-cache', str(cache),
