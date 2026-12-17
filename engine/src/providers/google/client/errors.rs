@@ -32,7 +32,7 @@ pub enum GoogleApiError {
 }
 
 /// Official Drive API recovery link. Only validated Google error metadata can construct it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GoogleApiActivationUrl(String);
 impl GoogleApiActivationUrl {
     pub fn as_str(&self) -> &str {

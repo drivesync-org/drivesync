@@ -9,7 +9,7 @@ pub struct EngineConfig {
     pub google_oauth_file: Option<PathBuf>,
 }
 /// A sign-in capability belonging to one engine instance, without a public constructor.
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct GoogleSignInId(pub(super) String);
 impl std::fmt::Debug for GoogleSignInId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -17,11 +17,12 @@ impl std::fmt::Debug for GoogleSignInId {
     }
 }
 /// None adds an account; Some reauthorizes that exact account identity.
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct BeginGoogleSignInRequest {
     pub account_id: Option<AccountId>,
 }
 /// The only browser-facing data. Never contains tokens or the PKCE verifier.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct BeginGoogleSignInResult {
     pub connection_id: GoogleSignInId,
     pub authorization_url: String,
@@ -32,26 +33,28 @@ impl std::fmt::Debug for BeginGoogleSignInResult {
     }
 }
 /// Consume one pending sign-in attempt.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct FinishGoogleSignInRequest {
     pub connection_id: GoogleSignInId,
 }
 /// Success is returned only after Accounts securely persists authorization.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct FinishGoogleSignInResult {
     pub account: Account,
     pub created: bool,
 }
 /// Cancel without promising rollback of a commit already started.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct CancelGoogleSignInRequest {
     pub connection_id: GoogleSignInId,
 }
 /// False means absent, completed, or already committing.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct CancelGoogleSignInResult {
     pub cancelled: bool,
 }
 /// Application-facing error category, independent of provider implementation types.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EngineErrorKind {
     InvalidConfiguration,
     AuthorizationUnavailable,
@@ -70,7 +73,7 @@ pub enum EngineErrorKind {
     Synchronization(crate::SynchronizationErrorKind),
 }
 /// Sanitized error, without backend text, OAuth codes or credential material.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EngineError {
     pub kind: EngineErrorKind,
     pub retryable: bool,
@@ -108,26 +111,27 @@ impl From<crate::accounts::AccountsFailure> for EngineError {
 }
 
 /// Metadata-only folder reference; IDs belong to the selected account's provider.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RemoteFolder {
     pub id: String,
     pub name: String,
     pub parent_id: Option<String>,
 }
 /// One page of immediate folders; continuation tokens are opaque.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RemoteFolderPage {
     pub folders: Vec<RemoteFolder>,
     pub next_page_token: Option<String>,
 }
 /// A read-only query scoped to one locally registered account.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct ListRemoteFoldersRequest {
     pub account_id: AccountId,
     pub parent_id: String,
     pub page_token: Option<String>,
 }
 /// Stable remote browsing failures; no server diagnostics or credentials escape.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RemoteFolderErrorKind {
     AuthorizationRequired,
     ApiDisabled,

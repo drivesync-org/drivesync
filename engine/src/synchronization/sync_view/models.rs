@@ -6,7 +6,9 @@ use crate::{
 use std::{collections::BTreeMap, sync::Arc, time::Instant};
 
 /// Opaque process-local identity. Equality includes worker session, producer and generation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct ActivityKey {
     pub(super) session: u64,
     pub(super) namespace: Namespace,
@@ -14,7 +16,9 @@ pub struct ActivityKey {
     pub(super) generation: u64,
     pub(super) serial: u64,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 #[repr(u8)]
 pub(super) enum Namespace {
     Coordination,
@@ -38,7 +42,9 @@ impl ActivityKey {
 }
 
 /// A producer span can change phase in place. Progress and waits preserve the occurrence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct StepId {
     pub activity: ActivityKey,
     pub transition: u64,
@@ -46,7 +52,7 @@ pub struct StepId {
 
 macro_rules! categories {
     ($name:ident { $($variant:ident => $key:literal),+ $(,)? }) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
         #[non_exhaustive]
         pub enum $name { $($variant),+ }
         impl $name {
@@ -78,12 +84,12 @@ categories!(StepKind {
     Compare => "step.compare", Deliver => "step.deliver", RollBack => "step.roll-back"
 });
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Direction {
     ToLocal,
     ToRemote,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum WaitReason {
     Resource,
     Ownership,
@@ -98,13 +104,13 @@ pub enum WaitReason {
     Verification,
     Confirmation(SynchronizationWait),
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ActivityState {
     Running,
     Waiting(WaitReason),
     Finished(Outcome),
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Outcome {
     Completed,
     Confirmed,
@@ -116,7 +122,7 @@ pub enum Outcome {
 }
 
 /// Independent quantities. In particular, submitted bytes are distinct from confirmed bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Unit {
     Bytes,
     BytesRead,
@@ -150,20 +156,20 @@ pub enum Unit {
     Analyses,
     PlanOperations,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Quantity {
     pub unit: Unit,
     pub processed: u64,
     pub total: Option<u64>,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Coverage {
     Unavailable,
     Indeterminate,
     Partial,
     Determined,
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Progress {
     pub coverage: Coverage,
     /// Preferred display quantity for this measurement, when one exists.
@@ -193,7 +199,7 @@ impl Progress {
         }
     }
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Step {
     pub id: StepId,
     /// Mean bytes per second in the current transfer attempt, when sampled long enough.
@@ -202,15 +208,17 @@ pub struct Step {
     pub state: ActivityState,
     pub progress: Progress,
     pub item: Option<SynchronizationItem>,
+    #[serde(with = "instant_age")]
     pub started: Instant,
+    #[serde(with = "instant_age")]
     pub updated: Instant,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CompletedStep {
     pub step: Step,
     pub outcome: Outcome,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 /// One operational purpose within one worker lifetime. All steps belong to this action.
 pub struct Action {
     pub id: ActivityKey,
@@ -224,7 +232,9 @@ pub struct Action {
     pub analysis_origin: Option<crate::models::ObservationOrigin>,
     pub direction: Option<Direction>,
     pub state: ActivityState,
+    #[serde(with = "instant_age")]
     pub started: Instant,
+    #[serde(with = "instant_age")]
     pub updated: Instant,
     /// First entry is the selected current step. Remaining entries are simultaneous related work.
     pub steps: Vec<Step>,
@@ -240,15 +250,16 @@ impl Action {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ActionResult {
     pub id: ActivityKey,
     pub kind: ActionKind,
     pub item: Option<SynchronizationItem>,
+    #[serde(with = "instant_age")]
     pub finished: Instant,
     pub outcome: Outcome,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Lifecycle {
     NotStarted,
     Starting,
@@ -256,13 +267,13 @@ pub enum Lifecycle {
     Stopping,
     Closed,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Operational {
     Working,
     Waiting,
     Idle,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Convergence {
     Unverified,
     Checking,
@@ -271,7 +282,7 @@ pub enum Convergence {
     Pending,
     CannotConfirm,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Summary {
     NotStarted,
     Starting,
@@ -287,7 +298,7 @@ pub enum Summary {
     Stopped,
     Unavailable,
 }
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Attention {
     pub conflicts: usize,
     pub failures: usize,
@@ -305,7 +316,7 @@ impl Attention {
         self.has_problem() || self.pending > 0 || self.unconfirmed_effects
     }
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Functional {
     Checking,
     Synchronizing,
@@ -314,7 +325,7 @@ pub enum Functional {
     Interrupted,
     Unavailable,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 /// Orthogonal state dimensions and their compact presentation classification.
 pub struct State {
     pub functional: Functional,
@@ -327,13 +338,14 @@ pub struct State {
     pub paused: Option<crate::PauseReason>,
     pub summary: Summary,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 /// Last successful audit, retained as history when its capture revision or effect epoch expires.
 pub struct AuditHorizon {
     /// Both the capture revision and effect epoch still match this root sample.
     pub current: bool,
     pub epoch: u64,
     pub capture_revision: u64,
+    #[serde(with = "instant_age")]
     pub checked: Instant,
     pub complete: bool,
     pub coverage_complete: bool,
@@ -344,16 +356,17 @@ pub struct AuditHorizon {
     pub unresolved_conflicts: usize,
     pub unconfirmed_operations: usize,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct UnattachedStep {
     pub parent: ActivityKey,
     pub step: Step,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 /// Immutable sample for a configured synchronization scope. Revision restarts with the session.
 pub struct RootView {
     /// Time of the source publication, on the process monotonic clock.
+    #[serde(with = "instant_age")]
     pub updated: Instant,
     pub audit_in_progress: bool,
     pub root: SyncRootId,
@@ -374,7 +387,7 @@ pub struct RootView {
     pub audit: Option<AuditHorizon>,
 }
 /// Remote items the first synchronization pass has assessed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InitialProgress {
     pub assessed: u64,
     /// Items found so far; final only when `listing_complete` is set.
@@ -382,7 +395,7 @@ pub struct InitialProgress {
     pub listing_complete: bool,
 }
 /// The current Engine supports one configured root per account.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AccountView {
     pub account: AccountId,
     pub revision: u64,
@@ -400,7 +413,7 @@ impl AccountView {
         Some(&self.root.as_ref()?.progress)
     }
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 /// Connection-wide composition. Shared action instances can also be found under each account.
 pub struct EngineView {
     pub revision: u64,
@@ -426,5 +439,44 @@ impl<T> ViewSubscription<T> {
     pub async fn changed(&mut self) -> Option<Arc<T>> {
         self.0.changed().await.ok()?;
         Some(self.current())
+    }
+}
+
+/// Monotonic times cross a process boundary as their age, since an `Instant` has no
+/// meaning in another process. The receiver places them the same age before its own now.
+mod instant_age {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::time::{Duration, Instant};
+
+    pub(super) fn serialize<S: Serializer>(at: &Instant, serializer: S) -> Result<S::Ok, S::Error> {
+        at.elapsed().serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Instant, D::Error> {
+        let age = Duration::deserialize(deserializer)?;
+        let now = Instant::now();
+        Ok(now.checked_sub(age).unwrap_or(now))
+    }
+}
+
+#[cfg(test)]
+mod serialization_tests {
+    use std::time::{Duration, Instant};
+
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Stamped {
+        #[serde(with = "super::instant_age")]
+        at: Instant,
+    }
+
+    #[test]
+    fn instants_keep_their_age_across_serialization() {
+        let at = Instant::now() - Duration::from_secs(5);
+        let json = serde_json::to_string(&Stamped { at }).unwrap();
+        let back: Stamped = serde_json::from_str(&json).unwrap();
+        let age = back.at.elapsed();
+        assert!(age >= Duration::from_secs(5) && age < Duration::from_secs(6));
     }
 }

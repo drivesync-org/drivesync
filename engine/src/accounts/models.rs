@@ -23,7 +23,7 @@ pub enum AccountState {
     Unavailable,
 }
 /// Stable failure category without backend diagnostics or private data.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AccountsError {
     InvalidRequest,
     UnsupportedProvider,
@@ -76,21 +76,23 @@ pub struct GetAccountResult {
     pub account: Account,
 }
 /// Optional provider filter; None selects all services.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct ListAccountsRequest {
     pub provider: Option<ProviderId>,
 }
 /// Accounts in stable ID order.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct ListAccountsResult {
     pub accounts: Vec<Account>,
 }
 /// Local presentation update; None clears the display name.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct UpdateAccountRequest {
     pub account_id: AccountId,
     pub display_name: Option<String>,
 }
 /// Updated metadata with unchanged external identity.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct UpdateAccountResult {
     pub account: Account,
 }
@@ -141,11 +143,12 @@ pub struct AddAccountResult {
     pub created: bool,
 }
 /// Remove local account data after obtaining external association exclusion.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct RemoveAccountRequest {
     pub account_id: AccountId,
 }
 /// False means the account was already absent.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct RemoveAccountResult {
     pub removed: bool,
 }

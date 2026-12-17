@@ -4,7 +4,7 @@ use tokio::sync::watch;
 
 /// One account's configured local and remote synchronization roots.
 /// Starting activates read-only observation producers and the existing coordination contracts.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StartSynchronizationRequest {
     /// Defer content retrieval for new remote files; never evict local content.
     pub on_demand: bool,
@@ -13,7 +13,7 @@ pub struct StartSynchronizationRequest {
     pub remote_root_id: RemoteId,
 }
 /// User-visible effect of a confirmed synchronization operation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RecentActivityKind {
     Materialize,
     Upload,
@@ -27,7 +27,7 @@ pub enum RecentActivityKind {
 }
 
 /// Historical facts captured by the operation, scoped to the active synchronization roots.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RecentActivity {
     pub kind: RecentActivityKind,
     pub name: String,
@@ -36,7 +36,7 @@ pub struct RecentActivity {
 }
 
 /// Account-facing lifecycle, independent of any provider or GUI toolkit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SynchronizationState {
     Idle,
     Running,
@@ -45,7 +45,7 @@ pub enum SynchronizationState {
     Failed,
 }
 /// Actual current work, including the functional initial local scan.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SynchronizationActivity {
     None,
     Observing,
@@ -71,7 +71,7 @@ pub enum SynchronizationActivity {
     TrashingRemote,
 }
 /// Display-safe identity; paths retain platform-native bytes.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct SynchronizationItem {
     pub item_id: Option<ItemId>,
     pub local_path: Option<Path>,
@@ -80,13 +80,13 @@ pub struct SynchronizationItem {
     pub remote_id: Option<RemoteId>,
 }
 /// Completed, durably confirmed steps within the current item's plan, not transfer bytes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SynchronizationProgress {
     pub completed: u64,
     pub total: u64,
 }
 /// Stable blocker categories; callers should localize these rather than backend diagnostics.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SynchronizationIssueKind {
     Deferred,
     DeferredFor(SynchronizationWait),
@@ -104,7 +104,7 @@ pub enum SynchronizationIssueKind {
     TrashRecoveryRequired,
 }
 /// Evidence the worker needs before it can continue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SynchronizationWait {
     LocalObservation,
     RemoteObservation,
@@ -118,7 +118,7 @@ pub enum SynchronizationWait {
 }
 
 /// Side whose current evidence is insufficient for verification.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SynchronizationVerificationSource {
     Local,
     Remote,
@@ -127,7 +127,7 @@ pub enum SynchronizationVerificationSource {
 }
 
 /// The last confirmed operation when it was a file transfer or folder creation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SynchronizationConfirmedAction {
     Download,
     Upload,
@@ -136,7 +136,7 @@ pub enum SynchronizationConfirmedAction {
 }
 
 /// Why a file could not be represented or verified for synchronization.
-#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SynchronizationProjectionIssue {
     SpecialLocalFile,
     InvalidLocalName,
@@ -149,14 +149,14 @@ pub enum SynchronizationProjectionIssue {
 }
 
 /// Current blocker without credentials, raw server text, or observation payloads.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SynchronizationIssue {
     pub kind: SynchronizationIssueKind,
     pub retryable: bool,
 }
 /// Public identity of the operation currently dispatched to the executor.
 /// This does not imply byte telemetry or a lossless sequence of operation events.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SynchronizationOperation {
     pub id: String,
     pub item_id: ItemId,
@@ -182,22 +182,22 @@ pub struct SynchronizationOperation {
     /// Trash destination. Applying denotes a verified, persisted trash operation.
     pub trash: Option<SynchronizationTrashDestination>,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum WorkspaceShortcutActivity {
     Create,
     Update,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SynchronizationTrashDestination {
     Local,
     Remote,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SynchronizationDirectoryDestination {
     Local,
     Remote,
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SynchronizationMove {
     pub origin: SynchronizationMoveOrigin,
     /// Source directory relative to the synchronized root.
@@ -205,30 +205,30 @@ pub struct SynchronizationMove {
     /// Destination directory relative to the synchronized root.
     pub destination_parent: std::path::PathBuf,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SynchronizationMoveOrigin {
     Local,
     Remote,
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SynchronizationRename {
     pub origin: SynchronizationRenameOrigin,
     pub previous_name: String,
     pub new_name: String,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SynchronizationRenameOrigin {
     Local,
     Remote,
 }
 /// Complete source readings collected after the effects awaiting verification.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SynchronizationVerification {
     pub local_read: bool,
     pub remote_read: bool,
 }
 /// Read-only collection stage, independent of operations awaiting confirmation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SynchronizationScanState {
     Reading,
     Complete,
@@ -236,7 +236,7 @@ pub enum SynchronizationScanState {
     Failed,
 }
 /// Latest source position; counts describe collection, never synchronized items.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SynchronizationScan {
     pub state: SynchronizationScanState,
     /// Relative folder or item path, when resolved by the source.
@@ -246,7 +246,7 @@ pub struct SynchronizationScan {
     pub retry_at: Option<DateTime>,
 }
 /// Last item actually passed to the pure Analyzer; not necessarily still executing.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SynchronizationAnalysis {
     pub item: SynchronizationItem,
     pub kind: Option<crate::models::FileKind>,
@@ -254,14 +254,14 @@ pub struct SynchronizationAnalysis {
     pub analyzed_items: u64,
 }
 /// Independent, coalescing source and analysis telemetry for this account only.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct SynchronizationWork {
     pub local: Option<SynchronizationScan>,
     pub remote: Option<SynchronizationScan>,
     pub analysis: Option<SynchronizationAnalysis>,
 }
 /// Attribute whose current evidence still prevents an item from being verified.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SynchronizationAttribute {
     Existence,
     Kind,
@@ -271,13 +271,13 @@ pub enum SynchronizationAttribute {
     Trashed,
 }
 /// One missing comparison, without exposing internal diagnostics or provider payloads.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SynchronizationMissingEvidence {
     pub source: SynchronizationVerificationSource,
     pub attribute: SynchronizationAttribute,
 }
 /// An unresolved item, tracked independently of transient source and analysis states.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SynchronizationPending {
     pub item: SynchronizationItem,
     pub issue: SynchronizationIssue,
@@ -286,7 +286,7 @@ pub struct SynchronizationPending {
     pub missing: Vec<SynchronizationMissingEvidence>,
 }
 /// Latest account-scoped synchronization state. Idle does not assert whole-tree convergence.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SynchronizationStatus {
     pub account_id: AccountId,
     pub work: SynchronizationWork,
@@ -335,7 +335,7 @@ impl SynchronizationSubscription {
     }
 }
 /// Lifecycle failures without provider or storage implementation details.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SynchronizationErrorKind {
     InvalidConfiguration,
     AccountUnavailable,
@@ -373,7 +373,7 @@ pub struct SynchronizationAudit {
 
 /// A session initialization failure or bounded recent execution failure. Execution
 /// history may already be resolved; initialization failure lasts until admission succeeds.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SynchronizationFailureDetail {
     pub item: SynchronizationItem,
     pub code: String,

@@ -12,7 +12,7 @@ pub enum ConflictChoice {
     KeepRemote,
 }
 /// A persisted conflict in the selected account's active synchronization scope.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ConflictSummary {
     pub id: Id,
     pub item_id: ItemId,
@@ -27,7 +27,7 @@ pub struct ConflictSummary {
     pub resolution_pending: bool,
 }
 /// Observed metadata for one replica at the listed conflict revision.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ConflictVersion {
     pub size: Option<u64>,
     pub checksum: Option<Checksum>,
@@ -36,7 +36,7 @@ pub struct ConflictVersion {
 }
 
 /// Durable outcome of a submitted conflict choice in the active scope.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ConflictResolutionStatus {
     Applying,
     Resolved,
@@ -52,7 +52,7 @@ pub(crate) fn observed<T>(evidence: Evidence<T>) -> Option<T> {
 }
 
 /// Optimistic authorization for the exact conflict revision displayed to the user.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ResolveConflictRequest {
     pub account_id: AccountId,
     pub conflict_id: Id,
@@ -60,7 +60,7 @@ pub struct ResolveConflictRequest {
     pub choice: ConflictChoice,
 }
 /// Sanitized conflict API failures; stale choices never become write permission.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ConflictError {
     NotStarted,
     Unavailable,

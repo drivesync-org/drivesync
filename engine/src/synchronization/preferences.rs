@@ -27,7 +27,7 @@ impl Default for SynchronizationPreferences {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DeletionTarget {
     Computer,
     Remote,
@@ -35,7 +35,7 @@ pub enum DeletionTarget {
 
 /// Opaque consent ID identifies one current item incarnation and proposed effect.
 /// IDs expire on changed evidence, scope replacement, shutdown or restart.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DeletionRequest {
     pub id: String,
     pub path: Path,

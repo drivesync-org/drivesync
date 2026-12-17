@@ -22,7 +22,7 @@ pub const MAX_TRANSFER_LIMIT: u64 = 10 * 1024 * 1024 * 1024;
 ///
 /// Changes apply to running sessions without restarting them: a lower operation
 /// limit only delays new admissions, and transfers in progress are never interrupted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PerformanceSettings {
     /// Wait between routine local scans when no filesystem event arrives.
     pub local_check_interval: Duration,

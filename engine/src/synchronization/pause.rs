@@ -1,7 +1,7 @@
 //! Engine-wide automatic pause requested by the application from system conditions.
 
 /// Why automatic synchronization is suspended. A pause is never an error.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PauseReason {
     /// The active network connection is metered or otherwise limited.
     MeteredNetwork,
