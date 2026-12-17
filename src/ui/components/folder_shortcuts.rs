@@ -7,7 +7,7 @@ use gtk::{gio, glib};
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// Two shortcuts are rebuilt whenever the selected account changes.
+/// Two stacked shortcuts are rebuilt whenever the selected account changes.
 #[derive(Clone)]
 pub(crate) struct FolderShortcuts {
     pub(crate) widget: gtk::Box,
@@ -21,10 +21,11 @@ impl FolderShortcuts {
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 6);
         widget.set_widget_name("folder-shortcuts");
         widget.set_visible(false);
+        // One card with both folders stacked, so long paths keep the full width.
         let cards = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(12)
-            .homogeneous(true)
+            .orientation(gtk::Orientation::Vertical)
+            .css_classes(["card"])
+            .overflow(gtk::Overflow::Hidden)
             .build();
         cards.set_widget_name("folder-shortcut-cards");
         let feedback = gtk::Label::builder()
@@ -112,6 +113,7 @@ fn render(
         launch(button, Target::Remote(id.clone()), remote_feedback.clone());
     });
     cards.append(&remote);
+    cards.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
 
     let local = card(
         "folder-symbolic",
@@ -164,7 +166,7 @@ fn card(icon: &str, suffix: &str, title: &str, subtitle: &str) -> gtk::Button {
         .hexpand(true)
         .halign(gtk::Align::Fill)
         .child(&layout)
-        .css_classes(["card"])
+        .css_classes(["flat"])
         .build();
     button.set_tooltip_text(Some(subtitle));
     button.update_property(&[gtk::accessible::Property::Label(&format!(
