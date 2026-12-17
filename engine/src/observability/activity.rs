@@ -184,6 +184,14 @@ impl<T> Recent<T> {
     {
         self.entries.iter().cloned().collect()
     }
+
+    /// Shared copy built in one allocation, for publications that outlive the ring.
+    pub(crate) fn shared(&self) -> std::sync::Arc<[T]>
+    where
+        T: Clone,
+    {
+        self.entries.iter().cloned().collect()
+    }
 }
 
 /// Bounds outstanding stderr work across scopes even when the output blocks.

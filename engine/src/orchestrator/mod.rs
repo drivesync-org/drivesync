@@ -838,15 +838,24 @@ impl Orchestrator {
                 Command::File(_, correlation) => correlation.clone(),
                 _ => None,
             };
-            let waiting = self.coordinator.begin(Phase::Ownership, correlation);
-            let _lease = tokio::select! {biased;
-                _=self.stop.changed()=>break,
-                lease=ownership.clone().read_owned()=>lease,
+            // Only an actual wait for the owner is coordination worth journaling.
+            let _lease = match ownership.clone().try_read_owned() {
+                Ok(lease) => lease,
+                Err(_) => {
+                    let waiting = self.coordinator.begin(Phase::Ownership, correlation);
+                    let lease = tokio::select! {biased;
+                        _=self.stop.changed()=>break,
+                        lease=ownership.clone().read_owned()=>lease,
+                    };
+                    drop(waiting);
+                    lease
+                }
             };
-            drop(waiting);
             if *self.stop.borrow() {
                 break;
             }
+            let frame = self.coordinator.frame();
+            let mut quiet = false;
             match file {
                 Command::AttachAuditor(detectors) => self.audits.detectors = Some(detectors),
                 Command::Audit(requested, reply) => {
@@ -865,6 +874,7 @@ impl Orchestrator {
                     }
                     let input = file.clone();
                     let result = self.process_correlated(file, correlation).await;
+                    quiet = result.decision == DecisionStatus::NoOp && result.results.is_empty();
                     self.initial_sync.assessed(
                         &input,
                         &result,
@@ -931,6 +941,12 @@ impl Orchestrator {
             }
             self.advance_initial_sync();
             self.coordinator.update(self, None);
+            // An item that needed nothing and left the functional frame as it was is not a
+            // boundary: the supervisor's periodic sample publishes its journal entries,
+            // instead of one full publication per unchanged item of every round.
+            if quiet && Arc::ptr_eq(&frame, &self.coordinator.frame()) {
+                continue;
+            }
             if !self.coordinator.publish_boundary().await {
                 break;
             }
@@ -1652,7 +1668,7 @@ impl Orchestrator {
                     .retain(|_, (blocked, _)| !same_item(blocked, &item));
                 self.pending
                     .retain(|_, pending| !same_item(&pending.item, &item));
-                drop(admission);
+                admission.dismiss();
                 self.settle();
                 outcome.decision = DecisionStatus::NoOp;
                 return outcome;

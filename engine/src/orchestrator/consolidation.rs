@@ -61,6 +61,11 @@ struct Journal {
     recent: Recent<Coordination>,
     overwritten: u64,
     revision: u64,
+    /// Advances only when a dispatched coordination ends, so publications reuse the
+    /// shared results while routine phases churn the recent ring.
+    results_revision: u64,
+    /// Advances only when the recent ring changes.
+    recent_revision: u64,
 }
 
 type Publication = Arc<dyn Fn(Arc<RootSnapshot>) + Send + Sync>;
@@ -97,6 +102,8 @@ impl Coordinator {
                 recent: Recent::new(DETAIL_LIMIT),
                 overwritten: 0,
                 revision: 0,
+                results_revision: 0,
+                recent_revision: 0,
             }),
             frame: Mutex::new(Arc::new(Functional::default())),
             audit: Mutex::default(),
@@ -190,6 +197,11 @@ impl Coordinator {
             coordinator: self.clone(),
             identity,
         }
+    }
+
+    /// Current functional frame; unchanged frames are the same allocation.
+    pub(super) fn frame(&self) -> Arc<Functional> {
+        self.frame.lock().unwrap().clone()
     }
 
     pub(crate) fn capture_revision(&self) -> u64 {
@@ -342,6 +354,15 @@ pub(super) struct Span {
 }
 
 impl Span {
+    /// Ends a phase that found nothing to do without keeping it in the recent ring, so
+    /// routine re-evaluation of unchanged items cannot displace meaningful history.
+    pub(super) fn dismiss(self) {
+        let mut journal = self.coordinator.journal.lock().unwrap();
+        if journal.current.remove(&self.identity.id.0).is_some() {
+            journal.revision += 1;
+        }
+    }
+
     pub(super) fn finish_dispatch(
         self,
         confirmed: bool,
@@ -374,8 +395,10 @@ impl Drop for Span {
             journal.revision += 1;
             if record.dispatch.is_some() {
                 journal.results.push(record.clone());
+                journal.results_revision += 1;
             }
             journal.overwritten += u64::from(journal.recent.push(record));
+            journal.recent_revision += 1;
         }
     }
 }
@@ -558,6 +581,8 @@ pub(super) struct Consolidator {
     sender: watch::Sender<Arc<RootSnapshot>>,
     publication_requests: mpsc::UnboundedReceiver<tokio::sync::oneshot::Sender<()>>,
     latest: Arc<RootSnapshot>,
+    results_revision: u64,
+    recent_revision: u64,
     trace: bool,
 }
 
@@ -608,6 +633,8 @@ impl Consolidator {
                 sender,
                 publication_requests,
                 latest,
+                results_revision: 0,
+                recent_revision: 0,
                 trace: std::env::var_os("DRIVESYNC_TRACE_ORCHESTRATOR")
                     .is_some_and(|value| value == "1"),
             },
@@ -739,12 +766,20 @@ impl Consolidator {
         } = self.coordinator.audit.lock().unwrap().clone();
         let horizon = self.coordinator.capture_revision();
         let epoch = self.coordinator.epoch.load(Ordering::SeqCst);
-        let (coordination, journal_revision, recent, results, overwritten) = {
+        let (
+            coordination,
+            journal_revision,
+            recent,
+            recent_revision,
+            results,
+            results_revision,
+            overwritten,
+        ) = {
             let journal = self.coordinator.journal.lock().unwrap();
-            let recent = if journal.revision == previous.journal_revision {
+            let recent = if journal.recent_revision == self.recent_revision {
                 previous.recent.clone()
             } else {
-                Arc::from(journal.recent.snapshot())
+                journal.recent.shared()
             };
             (
                 journal
@@ -755,11 +790,13 @@ impl Consolidator {
                     .cloned(),
                 journal.revision,
                 recent,
-                if journal.revision == previous.journal_revision {
+                journal.recent_revision,
+                if journal.results_revision == self.results_revision {
                     previous.results.clone()
                 } else {
-                    Arc::from(journal.results.snapshot())
+                    journal.results.shared()
                 },
+                journal.results_revision,
                 journal.overwritten,
             )
         };
@@ -880,6 +917,8 @@ impl Consolidator {
         });
         let publication = self.coordinator.publication.lock().unwrap();
         self.latest = snapshot.clone();
+        self.results_revision = results_revision;
+        self.recent_revision = recent_revision;
         self.sender.send_replace(snapshot.clone());
         if let Some(publish) = publication.as_ref() {
             publish(snapshot.clone());
