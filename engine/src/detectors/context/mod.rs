@@ -119,7 +119,12 @@ impl Context {
     #[cfg(test)]
     pub(crate) fn consolidate(&self, observation: Observation) -> Result<Vec<File>, ContextError> {
         self.consolidate_with(observation, Trace::default())
-            .map(|files| files.into_iter().map(std::sync::Arc::unwrap_or_clone).collect())
+            .map(|files| {
+                files
+                    .into_iter()
+                    .map(std::sync::Arc::unwrap_or_clone)
+                    .collect()
+            })
     }
 
     fn consolidate_with(

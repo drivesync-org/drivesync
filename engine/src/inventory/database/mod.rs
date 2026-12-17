@@ -227,7 +227,9 @@ impl Database {
         query: models::InventoryScopeQuery,
     ) -> Result<Vec<models::InventorySnapshot>, models::InventoryError> {
         let mut result = Vec::new();
-        self.visit_observed(query, None, &mut None, &mut |snapshot| result.push(snapshot))?;
+        self.visit_observed(query, None, &mut None, &mut |snapshot| {
+            result.push(snapshot)
+        })?;
         Ok(result)
     }
 
