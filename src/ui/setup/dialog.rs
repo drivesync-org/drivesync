@@ -35,6 +35,7 @@ pub(super) struct SetupDialog {
     activation: ActivationPage,
     next: gtk::Button,
     disconnect: gtk::Button,
+    version: gtk::Label,
     feedback: gtk::Label,
     spinner: adw::Spinner,
     provider: ProviderPage,
@@ -141,6 +142,18 @@ impl SetupDialog {
         actions.set_margin_end(24);
         actions.set_margin_bottom(24);
         actions.append(&disconnect);
+        let version = gtk::Label::builder()
+            .label(crate::core::build_info::VERSION)
+            .tooltip_text(format!(
+                "Source revision: {}",
+                crate::core::build_info::REVISION
+            ))
+            .css_classes(["dim-label", "caption"])
+            .selectable(true)
+            .valign(gtk::Align::Center)
+            .build();
+        version.set_widget_name("setup-version");
+        actions.append(&version);
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         actions.append(&spacer);
@@ -173,6 +186,7 @@ impl SetupDialog {
             activation,
             next,
             disconnect,
+            version,
             feedback,
             spinner,
             provider,
@@ -243,6 +257,7 @@ impl SetupDialog {
             .update_property(&[gtk::accessible::Property::Label(&state.step.title())]);
         self.back
             .set_visible(!state.folders_only && state.step != Step::Provider);
+        self.version.set_visible(state.step == Step::Provider);
         self.back.set_sensitive(!state.busy);
         self.activation.update(state.busy, &state.feedback);
         self.next.set_label(&if state.busy {
