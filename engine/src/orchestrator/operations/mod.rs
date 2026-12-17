@@ -303,6 +303,61 @@ impl PersistingOperator {
         self.convergence(effect).map(|(baseline, _)| baseline)
     }
 
+    /// Confirms a Document Portal identity refresh from local evidence alone.
+    ///
+    /// Document Portal FUSE renumbers every inode on each mount, so after a reboot every
+    /// synchronized item is confirmed again although neither replica changed. Reading the
+    /// item, its destination and every ancestor from Drive cost about 39 requests per item:
+    /// 4,566 items took hours. When the current complete remote observation still matches the
+    /// stored baseline, the remote side has nothing new to prove; the scope scan in
+    /// `validate_replacement` and the current local identity checked here are the evidence.
+    fn portal_identity_refresh(&self, r: &ExecuteOperationRequest) -> Option<AppliedEffect> {
+        if !self.config.verified_portal_root
+            || r.operation.action != OperationAction::ConfirmBaseline
+            || r.operation.conflict_id.is_some()
+        {
+            return None;
+        }
+        let stored = self
+            .inventory
+            .lookup(InventoryLookup {
+                account_id: r.identity.account_id.clone(),
+                sync_root_id: r.identity.sync_root_id.clone(),
+                item_id: r.identity.item_id.clone(),
+                remote_id: None,
+                local_identity: Evidence::NotCollected,
+                local_path: None,
+            })
+            .snapshot?;
+        let (old_local, old_remote) = stored
+            .baseline
+            .local
+            .as_ref()
+            .zip(stored.baseline.remote.as_ref())?;
+        let unchanged = stored.baseline.state == BaselineState::Synced
+            && stored.identity.remote_id == r.identity.remote_id
+            && stored.identity.local_identity != r.local.identity
+            && r.remote.state == FileState::Present
+            && crate::conflicts::remote_matches(old_remote, &r.remote)
+            && old_local.path == r.local.path
+            && old_local.name == r.local.name
+            && old_local.parent == r.local.parent
+            && old_local.kind == r.local.kind
+            && old_local.size == r.local.size
+            && old_local.checksum == r.local.checksum
+            && old_local.representation == r.local.representation;
+        if !unchanged {
+            return None;
+        }
+        let local = self.filesystem.check(&r.local).ok()?;
+        Some(AppliedEffect {
+            local: Some(local),
+            remote: Some(r.remote.clone()),
+            remote_id: r.identity.remote_id.clone(),
+            verified: true,
+        })
+    }
+
     async fn metadata(
         &self,
         r: &ExecuteOperationRequest,
@@ -315,11 +370,15 @@ impl PersistingOperator {
             result.error = Some(filesystem::stale().failure());
             return result;
         }
-        let effect = match self
-            .remote
-            .execute(&self.config, r, &self.filesystem, None)
-            .await
-        {
+        let refreshed = self.portal_identity_refresh(r);
+        let effect = match match refreshed {
+            Some(effect) => Ok(effect),
+            None => {
+                self.remote
+                    .execute(&self.config, r, &self.filesystem, None)
+                    .await
+            }
+        } {
             Ok(effect) if effect.verified => effect,
             _ => {
                 result.error = Some(filesystem::stale().failure());

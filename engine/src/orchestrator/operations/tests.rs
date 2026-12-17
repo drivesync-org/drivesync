@@ -692,6 +692,42 @@ fn portal_identity_refreshes_share_one_scope_scan_until_another_operation() {
         .is_err());
 }
 
+#[tokio::test]
+async fn portal_identity_refresh_confirms_from_local_evidence_only_when_nothing_else_changed() {
+    let s = Sandbox::new();
+    let mut executor = setup(&s);
+    executor.config.initial_association_authorized = true;
+    let path = executor.config.local_root.join("folder");
+    fs::create_dir(&path).unwrap();
+    let adopt = association_request(&executor, "folder", "item", "remote-root");
+    assert_eq!(
+        executor.execute(adopt.clone()).await.status,
+        OperationResultStatus::Succeeded
+    );
+    let stored = rows(&executor).remove(0);
+    fs::rename(&path, s.0.join("previous-folder")).unwrap();
+    fs::create_dir(&path).unwrap();
+    let mut r = adopt;
+    r.operation.action = OperationAction::ConfirmBaseline;
+    r.identity = stored.identity.clone();
+    r.remote = stored.baseline.remote.clone().unwrap();
+    r.local = executor
+        .filesystem
+        .observe(std::path::Path::new("folder"))
+        .unwrap();
+    assert_ne!(r.local.identity, stored.identity.local_identity);
+    assert!(executor.portal_identity_refresh(&r).is_none());
+    executor.config.verified_portal_root = true;
+    let effect = executor.portal_identity_refresh(&r).unwrap();
+    assert_eq!(effect.local.unwrap().identity, r.local.identity);
+    let mut renamed = r.clone();
+    renamed.remote.name = Evidence::Known("renamed".into());
+    assert!(executor.portal_identity_refresh(&renamed).is_none());
+    let mut same = r;
+    same.local.identity = stored.identity.local_identity.clone();
+    assert!(executor.portal_identity_refresh(&same).is_none());
+}
+
 fn association_request(
     executor: &PersistingOperator,
     path: &str,
