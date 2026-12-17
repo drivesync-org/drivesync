@@ -18,11 +18,25 @@ pub(crate) fn config() -> EngineConfig {
         google_oauth_file: None,
     }
 }
+/// Whether the interface uses the Engine of a running `--service` instead of opening
+/// its own. Experimental until the launcher starts the service by itself.
+fn separate_engine() -> bool {
+    std::env::var_os("DRIVESYNC_SEPARATE_ENGINE").is_some()
+}
+
+/// How long the interface waits for a service that is still starting.
+const SERVICE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// Launches the account interface. All disk/network engine operations are async.
 pub(crate) fn run() -> adw::gtk::glib::ExitCode {
     i18n::init();
     let app = adw::Application::builder().application_id(APP_ID).build();
     background::configure_application(&app);
+    if separate_engine() {
+        // The service owns the application's bus name; the interface keeps the
+        // application id for its windows and notifications.
+        app.set_flags(app.flags() | adw::gtk::gio::ApplicationFlags::NON_UNIQUE);
+    }
     app.connect_startup(|app| {
         super::diagnostics::measure_main_context();
         let navigation = adw::NavigationView::new();
@@ -79,6 +93,7 @@ pub(crate) async fn restore_engine(
     let restore_scopes = current.is_none();
     let engine = match current {
         Some(engine) => engine,
+        None if separate_engine() => connect_service().await?,
         None => {
             crate::client::EngineClient::in_process(drivesync_engine::Engine::open(config).await?)
         }
@@ -86,12 +101,14 @@ pub(crate) async fn restore_engine(
     let result = engine
         .list_accounts(drivesync_engine::ListAccountsRequest { provider: None })
         .await?;
-    crate::services::desktop_integration::attach(
-        &context.desktop,
-        engine.service_engine(),
-        &result.accounts,
-        APP_ID,
-    );
+    if let Some(service) = engine.service_engine() {
+        crate::services::desktop_integration::attach(
+            &context.desktop,
+            service,
+            &result.accounts,
+            APP_ID,
+        );
+    }
     // File activation can arrive after startup or while another activation is waiting.
     // Existing sessions and recovery tasks belong to startup, not to each file open.
     // Saved choices were validated when stored; a rejected set keeps Engine defaults.
@@ -100,10 +117,27 @@ pub(crate) async fn restore_engine(
             .performance
             .settings(),
     );
-    crate::services::system_conditions::install(engine.service_engine());
-    if restore_scopes {
+    if let Some(service) = engine.service_engine() {
+        crate::services::system_conditions::install(service);
+    }
+    // A separate service restores its own scopes.
+    if restore_scopes && engine.service_engine().is_some() {
         crate::services::configuration::restore_synchronization(&engine, &result.accounts).await;
     }
     *context.engine.borrow_mut() = Some(engine);
     Ok(result.accounts)
+}
+
+/// Connects to the service, waiting while it starts.
+async fn connect_service() -> drivesync_engine::EngineResult<crate::client::EngineClient> {
+    let deadline = std::time::Instant::now() + SERVICE_WAIT;
+    loop {
+        if let Some(client) = crate::client::EngineClient::connect(APP_ID).await {
+            return Ok(client);
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(crate::client::unavailable());
+        }
+        adw::gtk::glib::timeout_future(std::time::Duration::from_millis(250)).await;
+    }
 }

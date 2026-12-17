@@ -55,11 +55,9 @@ pub(super) fn nickname_editor(
         gtk::glib::spawn_future_local(async move {
             let result = crate::services::accounts::rename(&engine, id, name).await;
             if result.is_ok() {
-                crate::services::desktop_integration::refresh_accounts(
-                    &desktop,
-                    engine.service_engine(),
-                )
-                .await;
+                if let Some(service) = engine.service_engine() {
+                    crate::services::desktop_integration::refresh_accounts(&desktop, service).await;
+                }
             }
             if let Ok(account) = &result {
                 *selected.borrow_mut() = account.clone();

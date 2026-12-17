@@ -4,11 +4,7 @@ use super::Context;
 use crate::services::preferences::Preferences;
 use adw::{gtk::glib, prelude::*};
 use gettextrs::gettext;
-use std::{cell::Cell, rc::Rc, time::Duration};
-
-/// Upper bound for waiting on in-flight operations. An operation still uncertain
-/// afterwards stays in Inventory for recovery at the next start.
-const STOP_TIMEOUT: Duration = Duration::from_secs(30);
+use std::{cell::Cell, rc::Rc};
 
 /// Registers `app.quit` (Ctrl+Q), shared by the menu, notifications and closing
 /// the window when DriveSync is set to quit.
@@ -103,22 +99,7 @@ fn stop_and_quit(app: &adw::Application, context: &Context, quitting: &Rc<Cell<b
     }
     let app = app.downgrade();
     glib::spawn_future_local(async move {
-        let accounts: Vec<_> = engine
-            .synchronization_view()
-            .accounts
-            .keys()
-            .cloned()
-            .collect();
-        let stop = async {
-            for account in accounts {
-                if let Err(error) = engine.stop_synchronization(account).await {
-                    glib::g_warning!("DriveSync", "Cannot stop synchronization: {error:?}");
-                }
-            }
-        };
-        if glib::future_with_timeout(STOP_TIMEOUT, stop).await.is_err() {
-            glib::g_warning!("DriveSync", "Synchronization did not stop in time");
-        }
+        engine.quit_service().await;
         drop(hold);
         if let Some(app) = app.upgrade() {
             app.quit();

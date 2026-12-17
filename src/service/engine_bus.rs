@@ -1,0 +1,175 @@
+//! Serves the Engine to interfaces in other processes.
+use crate::client::contract::{self, decode, encode};
+use adw::{
+    gtk::{gio, glib},
+    prelude::*,
+};
+use drivesync_engine::{sync_view::ViewSubscription, AccountId, Engine};
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+
+/// Keeps the Engine object exported while alive.
+pub(crate) struct EngineBus {
+    bus: gio::DBusConnection,
+    registration: Option<gio::RegistrationId>,
+    _views: glib::JoinHandle<()>,
+}
+
+impl Drop for EngineBus {
+    fn drop(&mut self) {
+        if let Some(registration) = self.registration.take() {
+            let _ = self.bus.unregister_object(registration);
+        }
+        self._views.abort();
+    }
+}
+
+impl EngineBus {
+    /// Exports the Engine on `bus` and announces view changes until dropped. `quit`
+    /// runs after a client's `Quit` call has been answered.
+    pub(crate) fn export(
+        bus: &gio::DBusConnection,
+        engine: Engine,
+        quit: Rc<dyn Fn()>,
+    ) -> Result<Self, glib::Error> {
+        let node = gio::DBusNodeInfo::for_xml(&contract::xml())?;
+        let interface = node.lookup_interface(contract::INTERFACE).ok_or_else(|| {
+            glib::Error::new(gio::IOErrorEnum::InvalidData, "missing engine interface")
+        })?;
+        let served = engine.clone();
+        let registration = bus
+            .register_object(contract::PATH, &interface)
+            .method_call(
+                move |_bus, _sender, _path, _interface, method, parameters, invocation| {
+                    let Some((arguments,)) = parameters.get::<(String,)>() else {
+                        invocation.return_dbus_error(
+                            "org.freedesktop.DBus.Error.InvalidArgs",
+                            "Expected one JSON string",
+                        );
+                        return;
+                    };
+                    if method == contract::QUIT {
+                        invocation.return_value(Some(&("null",).to_variant()));
+                        quit();
+                        return;
+                    }
+                    let engine = served.clone();
+                    let method = method.to_owned();
+                    glib::spawn_future_local(async move {
+                        match dispatch(&engine, &method, &arguments).await {
+                            Some(result) => invocation.return_value(Some(&(result,).to_variant())),
+                            None => invocation.return_dbus_error(
+                                "org.freedesktop.DBus.Error.InvalidArgs",
+                                "Unknown method or invalid arguments",
+                            ),
+                        }
+                    });
+                },
+            )
+            .build()?;
+        let views = glib::spawn_future_local(announce_views(bus.clone(), engine));
+        Ok(Self {
+            bus: bus.clone(),
+            registration: Some(registration),
+            _views: views,
+        })
+    }
+}
+
+/// Emits `ViewChanged` for the Engine view and for every account view it lists.
+async fn announce_views(bus: gio::DBusConnection, engine: Engine) {
+    let emit = Rc::new(move |scope: &str| {
+        let _ = bus.emit_signal(
+            None,
+            contract::PATH,
+            contract::INTERFACE,
+            contract::VIEW_CHANGED,
+            Some(&(scope,).to_variant()),
+        );
+    });
+    let followed: Rc<RefCell<BTreeSet<AccountId>>> = Rc::default();
+    let mut global = engine.subscribe_synchronization_view();
+    loop {
+        let view = global.current();
+        for id in view.accounts.keys() {
+            if followed.borrow_mut().insert(id.clone()) {
+                if let Some(subscription) = engine.subscribe_account_synchronization_view(id) {
+                    glib::spawn_future_local(follow_account(
+                        id.clone(),
+                        subscription,
+                        emit.clone(),
+                        followed.clone(),
+                    ));
+                }
+            }
+        }
+        emit("");
+        if global.changed().await.is_none() {
+            return;
+        }
+    }
+}
+
+async fn follow_account(
+    id: AccountId,
+    mut subscription: ViewSubscription<drivesync_engine::sync_view::AccountView>,
+    emit: Rc<dyn Fn(&str)>,
+    followed: Rc<RefCell<BTreeSet<AccountId>>>,
+) {
+    while subscription.changed().await.is_some() {
+        emit(&id.0);
+    }
+    // The account was removed; a later account with the same id is followed again.
+    followed.borrow_mut().remove(&id);
+    emit(&id.0);
+}
+
+/// Runs one method with its JSON arguments; `None` for an unknown method or bad input.
+async fn dispatch(engine: &Engine, method: &str, arguments: &str) -> Option<String> {
+    macro_rules! call {
+        ($($argument:ident: $type:ty),* => $call:expr) => {{
+            let ($($argument,)*): ($($type,)*) = decode(arguments)?;
+            encode(&$call)
+        }};
+    }
+    match method {
+        "ListAccounts" => call!(request: _ => engine.list_accounts(request).await),
+        "UpdateAccount" => call!(request: _ => engine.update_account(request).await),
+        "DisconnectAccount" => call!(request: _ => engine.disconnect_account(request).await),
+        "BeginGoogleSignIn" => call!(request: _ => engine.begin_google_sign_in(request).await),
+        "BeginPersonalGoogleSignIn" => call!(request: _, file: std::path::PathBuf =>
+            engine.begin_personal_google_sign_in(request, file).await),
+        "ValidatePersonalGoogleCredentials" => call!(file: std::path::PathBuf =>
+            engine.validate_personal_google_credentials(file).await),
+        "FinishGoogleSignIn" => call!(request: _ => engine.finish_google_sign_in(request).await),
+        "CancelGoogleSignIn" => call!(request: _ => engine.cancel_google_sign_in(request)),
+        "RemoteFolder" => call!(account: AccountId, id: String =>
+            engine.remote_folder(account, id).await),
+        "RemoteFolderRoot" => call!(account: AccountId => engine.remote_folder_root(account).await),
+        "ListRemoteFolders" => call!(request: _ => engine.list_remote_folders(request).await),
+        "ConfigureSynchronization" => call!(request: _, preferences: _ =>
+            engine.configure_synchronization_with_preferences(request, preferences).await),
+        "StopSynchronization" => call!(account: AccountId =>
+            engine.stop_synchronization(account).await),
+        "SynchronizationStatus" => call!(account: AccountId =>
+            engine.synchronization_status(account).await),
+        "SetPerformance" => call!(settings: _ => engine.set_performance(settings)),
+        "SynchronizationView" => call!(=> engine.synchronization_view()),
+        "AccountSynchronizationView" => call!(account: AccountId =>
+            engine.account_synchronization_view(&account)),
+        "SynchronizationFailureDetails" => call!(account: AccountId =>
+            engine.synchronization_failure_details(&account)),
+        "RecentSynchronizationActivity" => call!(account: AccountId, limit: usize =>
+            engine.recent_synchronization_activity(account, limit).await),
+        "ListConflicts" => call!(account: AccountId => engine.list_conflicts(account).await),
+        "ConflictResolutionStatus" => call!(account: AccountId, conflict: _ =>
+            engine.conflict_resolution_status(account, conflict).await),
+        "ResolveConflict" => call!(request: _ => engine.resolve_conflict(request).await),
+        "PendingDeletions" => call!(account: AccountId => engine.pending_deletions(account).await),
+        "AnswerDeletions" => call!(account: AccountId, ids: Vec<String>, allow: bool =>
+            engine.answer_deletions(account, ids, allow).await),
+        "MaterializePath" => call!(path: std::path::PathBuf => engine.materialize_path(path).await),
+        "NativeReferenceUrl" => call!(path: std::path::PathBuf =>
+            engine.native_reference_url(path).await),
+        _ => None,
+    }
+}

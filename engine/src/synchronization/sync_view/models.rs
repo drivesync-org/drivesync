@@ -442,6 +442,28 @@ impl<T> ViewSubscription<T> {
     }
 }
 
+/// Publishes a view to [`ViewSubscription`]s, for a view that is kept outside the Engine,
+/// such as a copy received from the Engine of another process.
+pub struct ViewPublisher<T>(tokio::sync::watch::Sender<Arc<T>>);
+impl<T> ViewPublisher<T> {
+    /// Starts publishing `initial`.
+    pub fn new(initial: Arc<T>) -> Self {
+        Self(tokio::sync::watch::channel(initial).0)
+    }
+    /// Replaces the view and wakes every subscription.
+    pub fn publish(&self, view: Arc<T>) {
+        self.0.send_replace(view);
+    }
+    /// The newest published view.
+    pub fn current(&self) -> Arc<T> {
+        self.0.borrow().clone()
+    }
+    /// A new cursor at the newest view.
+    pub fn subscribe(&self) -> ViewSubscription<T> {
+        ViewSubscription(self.0.subscribe())
+    }
+}
+
 /// Monotonic times cross a process boundary as their age, since an `Instant` has no
 /// meaning in another process. The receiver places them the same age before its own now.
 mod instant_age {
