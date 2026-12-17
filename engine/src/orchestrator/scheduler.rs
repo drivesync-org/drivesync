@@ -432,11 +432,15 @@ impl Orchestrator {
                     .as_ref()
                     .is_some_and(|old| crate::conflicts::remote_matches(old, &file.remote));
             if identity_only_confirmation {
-                // Confirmation changes Inventory, not either replica. Rebuild Context
-                // from the current captures without invalidating independent plans or
-                // probing every remote item after each refreshed Portal identity.
-                self.invalidate_transient(&resources);
-                self.local_refresh.notify_one();
+                // Confirmation changes Inventory, not either replica, so it asks for no
+                // new observation. After a reboot Document Portal renumbers every inode
+                // and each item is confirmed once; a local round per confirmation rescanned
+                // the scope and delivered every item again, about 25 items per minute on
+                // 4,566 items. Items still queued come from the round in progress, and the
+                // next routine round shows the confirmed baselines. Queued plans stay
+                // too: a refreshed identity of a directory changes none of its children's
+                // replicas, and halting them waited for that round to plan them again.
+                self.resolve_transient(&resources);
             } else if expected_action != OperationAction::RegisterIdentity {
                 self.invalidate_transient(&resources);
                 // Projecting a remote item locally leaves the remote replica unchanged;
@@ -600,6 +604,11 @@ impl Orchestrator {
     /// This is semantic work invalidation, not a special rename or pathname retry.
     fn invalidate_transient(&mut self, resources: &Resources) {
         self.invalidate_queued(resources);
+        self.resolve_transient(resources);
+    }
+
+    /// Transient waits on the affected items end; queued plans stay as planned.
+    fn resolve_transient(&mut self, resources: &Resources) {
         let stale: Vec<_> = self
             .pending
             .iter()

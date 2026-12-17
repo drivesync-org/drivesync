@@ -265,7 +265,7 @@ async fn executes_in_order_and_refreshes_verified_versions_and_revisions() {
 }
 
 #[tokio::test]
-async fn baseline_confirmation_does_not_advance_replica_epoch_or_refresh_remote() {
+async fn baseline_confirmation_does_not_advance_replica_epoch_or_request_observations() {
     let (operator, calls) = mock(OperationResultStatus::Succeeded);
     let (mut worker, _stop) = direct(operator);
     let mut file = fixture();
@@ -296,7 +296,7 @@ async fn baseline_confirmation_does_not_advance_replica_epoch_or_refresh_remote(
     assert!(
         tokio::time::timeout(Duration::from_millis(50), worker.local_refresh.notified())
             .await
-            .is_ok()
+            .is_err()
     );
 }
 #[tokio::test]
