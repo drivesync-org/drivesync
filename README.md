@@ -41,9 +41,17 @@ Google Drive is the only supported cloud provider. Each account uses one local a
 
 See the [user guide](docs/USER_GUIDE.md) for requirements and synchronization behavior.
 
-## Developers and contributing
+## Build on DriveSync
 
-Third-party applications and extensions can communicate with DriveSync through its **public D-Bus API** to read synchronization status and shared file information. See the [API documentation](docs/DESKTOP_INTEGRATION.md).
+DriveSync keeps synchronizing in the background, and other programs on your computer can talk to it. Developers can use this to create their own tools around DriveSync, for example:
+
+- a desktop widget or panel indicator that shows whether your files are up to date;
+- a file-manager extension that marks synchronized folders and files;
+- a different window for managing accounts, folders, conflicts and deletions.
+
+These tools do not need to know how DriveSync works inside. The [DriveSync API guide](docs/DBUS_API.md) describes everything they can use. Nothing is shared outside your computer. Simple status tools only see folder and file names when you enable **Share Synchronization Details** in Preferences, while a full management tool can act on your accounts like DriveSync itself, so install only tools you trust.
+
+## Contributing
 
 For builds, see [Development](docs/DEVELOPMENT.md). To contribute feedback, translations, documentation or code, see [Contributing](CONTRIBUTING.md) and the [documentation index](docs/README.md).
 

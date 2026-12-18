@@ -1,11 +1,12 @@
 # Public D-Bus API and desktop integration
 
-This is the API reference for **third-party applications and extensions** communicating
-with DriveSync over D-Bus. No access to DriveSync's database, account storage or
+This document specifies the status interfaces for **third-party applications and
+extensions**. Start with the [D-Bus API](DBUS_API.md) for an overview of every interface,
+including the full `Engine1` client interface. No access to DriveSync's database, account storage or
 internal Rust crates is required. Desktop1 provides read-only synchronization
 snapshots; Indicator1 provides the Shell presentation; Files1 provides shared roots,
 file states and account navigation actions.
-This API does not expose general synchronization controls or provider credentials.
+These status interfaces expose no synchronization controls or provider credentials.
 
 Start with [Bus contract](#bus-contract), then [Snapshot model](#snapshot-model)
 for status consumers, [Indicator1](#shell-indicator-presentation) for the Shell, or [Files1](#files1-managed-synchronization-roots) for file-manager
