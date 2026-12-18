@@ -34,8 +34,9 @@ flatpak run --command=flatpak-cargo-generator org.flatpak.Builder \
 Regenerate and commit `flatpak/cargo-sources.json` whenever the lockfile changes.
 Flatpak Builder downloads and verifies these archives before entering the build
 sandbox; Cargo then builds with `--release --locked --offline` and no build-time
-network permission. The application retains network access at runtime and
-accesses synchronization folders through the Document Portal.
+network permission. The application retains network access at runtime, has direct
+access only to `~/DriveSync` and reaches other synchronization folders through the
+Document Portal.
 
 ## Production source identity
 
@@ -50,10 +51,9 @@ the same local build for the separate development identity.
 
 Strict Flathub package linting is also available on manual workflow runs through
 `flathub_checks`; these submission checks are separate from automatic GitHub
-bundle publication. The current MetaInfo still needs real screenshot URLs.
-The exported repository must also contain the screenshots mirrored by the
-Flathub build infrastructure (`--mirror-screenshots-url`). Until that media is
-prepared, package linting reports `metainfo-missing-screenshots` and
+bundle publication. The MetaInfo references published screenshots, but the exported
+repository must also contain them as mirrored by the Flathub build infrastructure
+(`--mirror-screenshots-url`). Without that mirror, repository linting reports
 `appstream-screenshots-not-mirrored-in-ostree`; do not treat a successful offline
 build as a completed Flathub submission check.
 
@@ -85,7 +85,7 @@ must not have leading zeros.
 From a clean `main` checkout, prepare the next version locally:
 
 ```sh
-python3 scripts/release/prepare-release.py 0.1.0-alpha.2
+python3 scripts/release/prepare-release.py 0.1.1
 ```
 
 The version is defined once in `[workspace.package]` in `Cargo.toml`; both
@@ -108,11 +108,11 @@ the validation, staging, commit, tag and push commands printed by the script:
 
 
 ```sh
-python3 .github/scripts/release_metadata.py v0.1.0-alpha.2
+python3 .github/scripts/release_metadata.py v0.1.1
 git add -- Cargo.toml Cargo.lock data/com.rtosta.DriveSync.metainfo.xml data/com.rtosta.DriveSync.Devel.metainfo.xml flatpak/com.rtosta.DriveSync.yml
-git commit -m "chore(release): prepare 0.1.0-alpha.2"
-git tag -a v0.1.0-alpha.2 -m "DriveSync 0.1.0-alpha.2"
-git push --atomic origin main v0.1.0-alpha.2
+git commit -m "chore(release): prepare 0.1.1"
+git tag -a v0.1.1 -m "DriveSync 0.1.1"
+git push --atomic origin main v0.1.1
 ```
 
 The workflow validates workspace inheritance, the lockfile, the matching newest

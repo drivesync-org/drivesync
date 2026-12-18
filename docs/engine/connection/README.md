@@ -10,11 +10,10 @@ Folder setup and preferences remain application services. Remote folder selectio
 
 Production sign-in imports a user-selected Desktop JSON and immediately prepares browser authorization. Each attempt retains its own OAuth client; reauthorization can reuse the account's secure client binding. Only development startup supplies a shared local bootstrap configuration. Missing credentials prompt personal provisioning or import without resetting saved accounts. Closing setup preserves registered accounts; account removal requires the explicit confirmed sign-out action.
 
-
 The validated loopback callback displays an HTML page with a user-initiated return
 link. The `drivesync://return` scheme (`drivesync-devel://return` in development)
-presents the existing authentication window through native D-Bus Open activation;
-GtkApplication applies the desktop activation context synchronously. The URI
+reaches the background service through native D-Bus Open activation; the service
+forwards it to the interface process, which presents the existing authentication window. The URI
 carries no OAuth code, state or credentials. The page does not claim that
 credential persistence has finished. Browser confirmation and window focus remain
 under desktop control. Each desktop entry registers its own scheme, enables D-Bus

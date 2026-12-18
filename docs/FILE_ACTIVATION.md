@@ -5,11 +5,12 @@ Read this for placeholder materialization, native Google references and installe
 ## File activation and availability
 
 The shared MIME package registers `application/x-drivesync-placeholder` with a magic
-header and `.dsync` suffix. Desktop invocation forwards file arguments to the primary
-application, including while its window is hidden. Activation calls the public Engine
-materialization API and uses `GtkFileLauncher` for the resulting conventional file;
-Flatpak opening therefore uses the desktop portal. Errors preserve recoverable content
-and produce a native notification. No dedicated progress window is created.
+header and `.dsync` suffix. Desktop activation delivers file arguments to the background
+service, which handles them without a window. Activation calls the public Engine
+materialization API and opens the resulting conventional file through GIO's default
+application, which uses the desktop portal inside Flatpak; when the windowed interface
+receives file arguments directly, it uses `GtkFileLauncher`. Errors preserve recoverable
+content and produce a native notification. No dedicated progress window is created.
 
 ## Native Google document references
 
@@ -40,7 +41,7 @@ materialization semantics.
 | Analyzer | Metadata reconciliation and existing conflict choices. |
 | Operations | Revalidation, anchored filesystem access, tagged staging, publication, trash receipts and durable confirmation. |
 | Orchestrator and Engine | Existing identity/path reservations and per-session scheduling; public read-only activation request. |
-| Application | Forward multiple file arguments to the primary instance, hold it during async activation, launch the default browser through GTK/GIO and report errors. |
+| Application | Receive multiple file arguments in the background service, hold it during async activation, launch the default browser through GIO and report errors. |
 
 Activation selects the account from an active authorized root, then checks the
 Inventory association and freshly read descriptor/inode through the executor's

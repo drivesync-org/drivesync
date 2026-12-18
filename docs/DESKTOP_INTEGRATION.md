@@ -56,8 +56,12 @@ that its extension is loaded. Other desktops retain the same independent operati
 | Transport | User session bus only |
 
 The bus name is the native application identity plus `.Desktop`. The object path and
-interface are shared by both profiles. The interface has no separate D-Bus activation service or
-second process; application login autostart is configured independently. Consumers see the interface only while DriveSync is running.
+interface are shared by both profiles. The interfaces are published by the background
+synchronization service (`drivesync --service`), which owns the application identity and keeps
+running after the window closes when the user allows it; see
+[GUI architecture](GUI_ARCHITECTURE.md#processes). The `.Desktop` name has no D-Bus activation
+file of its own, and login autostart is configured independently. Consumers see the interfaces
+only while the service is running.
 
 The Desktop1 interface exposes two standard read-only properties. It defines no methods and no
 private signals. `org.freedesktop.DBus.Properties` and
@@ -289,7 +293,8 @@ The adapter maps every current `Unit` variant to a distinct key: `bytes`, `bytes
 Action kinds currently include `sync.prepare`, `sync.check-local`, `sync.check-remote`,
 `sync.analyze`, `sync.download`, `sync.upload`, `sync.create-folder`, `sync.move`,
 `sync.rename`, `sync.trash`, `sync.project-shortcut`, `sync.update-information`,
-`sync.verify`, `sync.recover`, `sync.record-conflict` and `sync.read-information`.
+`sync.verify`, `sync.recover`, `sync.record-conflict`, `sync.read-information` and
+`sync.materialize`.
 
 Step kinds currently include `step.prepare`, `step.read-information`, `step.read-local`,
 `step.read-remote`, `step.read-changes`, `step.check-access`, `step.check-identity`,
@@ -356,8 +361,10 @@ Roots and item paths are validated native paths suitable for host file managers.
 ### Per-file queries
 
 `Files1.GetFileStates(as paths) -> a(sssd)` is an additive query for up to 256 absolute
-paths supplied by the caller. Each returned tuple contains path, Engine item state,
-content availability and transfer fraction in whole percent (`-1` when unknown). The
+paths supplied by the caller; larger requests are rejected with
+`org.freedesktop.DBus.Error.InvalidArgs`. Each returned tuple contains path, Engine item
+state, content availability and transfer fraction from `0` to `1`, truncated to whole-percent
+precision (`-1` when unknown). The
 adapter queries public Engine views and returns no file details when sharing is disabled;
 extensions do not access Inventory or providers.
 
@@ -376,27 +383,17 @@ See [file activation](FILE_ACTIVATION.md) for desktop opening, placeholder notif
 
 ## Publication and lifecycle
 
-The service follows the application process, not the window. Semantic changes advance the publication revision. Consumers may briefly observe an earlier sample during startup; publication is not an atomic cross-process snapshot guarantee.
+Publication follows the background service process, not the window. Semantic changes advance the publication revision. Consumers may briefly observe an earlier sample during startup; publication is not an atomic cross-process snapshot guarantee.
 
 Privacy changes apply immediately, including when the bus name is unavailable. Removed accounts cannot reappear through delayed metadata. The service never replaces another owner. Name loss removes access to the object and stops publication; availability resumes after restart. Shutdown releases resources without blocking the caller.
 
 ## Flatpak
 
-The application owns only its profile-specific subname. Both manifests therefore add:
-
-```yaml
-- --own-name=com.rtosta.DriveSync.Desktop
-```
-
-or, for Devel:
-
-```yaml
-- --own-name=com.rtosta.DriveSync.Devel.Desktop
-```
-
-This is the minimum permission needed to publish the interface. The full session bus is
-not exposed and no filesystem permission is added. A sandboxed consumer needs its own
-`--talk-name` permission for the corresponding bus name.
+Flatpak lets an application own its application ID and its subnames, so
+`com.rtosta.DriveSync.Desktop` (or `com.rtosta.DriveSync.Devel.Desktop`) needs no
+`--own-name` permission in either manifest. Publishing the interfaces adds no bus or
+filesystem permission. A sandboxed consumer needs its own `--talk-name` permission for the
+corresponding bus name.
 
 ## Optional GNOME extensions
 
@@ -405,7 +402,7 @@ Neither consumer is a service dependency or a progress capability acknowledgemen
 The production GNOME Shell extension renders the Indicator1 API 0 cards without
 interpreting status keys; Nautilus consumes
 Files1 using the native Nautilus 4 ABI. Devel has an isolated bus and is not consumed.
-KDE/Dolphin is outside the first Alpha.
+KDE/Dolphin integration is not included yet.
 
 Fedora 44, 45 and Rawhide packages are prepared in the respective extension repositories:
 [GNOME Shell](https://github.com/drivesync-org/gnome-shell) and
@@ -426,8 +423,8 @@ Preferences → Desktop Integration links to both extensions. Sharing details is
 optional for GNOME Shell basic health and required for Nautilus roots/file states.
 Turning sharing off publishes no labels, file names, roots or file states, but still
 publishes basic Desktop1 health. It does not disable synchronization or uninstall
-extensions. Closing the window leaves status available if background execution
-continues; quitting removes both D-Bus interfaces. Consumers clear live state and
+extensions. Closing the window leaves status available while the background service
+keeps running; quitting DriveSync stops the service and removes its D-Bus interfaces. Consumers clear live state and
 reconnect to the new owner after restart. Nautilus may retain inactive cached root
 markers, never cached synchronization health.
 
@@ -471,7 +468,7 @@ Replace the bus name with `com.rtosta.DriveSync.Devel.Desktop` for the Devel pro
 
 ## Limitations
 
-- The API exists only while DriveSync is running. There is no separate D-Bus service activation; application login autostart is independent.
+- The API exists only while the DriveSync service is running. The `.Desktop` name has no D-Bus activation file of its own; application login autostart is independent.
 - Version 0 publishes the selected current step, not every concurrent step or pending item.
 - Wait reasons, recent outcomes, source waits, audit horizons and unattached steps are not
   published.

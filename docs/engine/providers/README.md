@@ -1,19 +1,19 @@
 # Providers
 
-## Objetivo
+## Purpose
 
-Disponibilizar as APIs de serviços externos por meio de interfaces próprias, abstraindo seus endpoints, parâmetros, requisições e respostas.
+Expose external service APIs through provider-specific interfaces that abstract their endpoints, parameters, requests and responses.
 
-Cada submódulo representa a API de um provedor.
+Each submodule represents one provider's API.
 
-## Execução e resultados
+## Execution and results
 
-A interface técnica de cada provedor pode envolver **operações de rede demoradas**, fluxos de bytes e chamadas locais rápidas de validação ou adaptação. Cada método continua responsável apenas pela **operação externa específica** que representa: recebe parâmetros, executa a chamada e devolve resposta ou erro tipado. A implementação Rust não deve bloquear o loop principal GTK. A escolha de `async`, streaming e workers será feita conforme a natureza do I/O, sem exigir que todos os métodos sejam idênticos.
+A provider's technical interface can involve **long-running network operations**, byte streams and fast local validation or adaptation calls. Each method remains responsible only for the **specific external operation** it represents: it accepts parameters, performs the call and returns a response or a typed error. Provider calls must not block the GTK main loop. The choice of `async`, streaming and workers follows the nature of the I/O; methods are not required to be uniform.
 
-O provedor **não gerencia jobs**, não acompanha estados de `SyncItem`, não oferece `start/pause/resume/stop/status` global e não implementa progresso de sincronização da aplicação. Quando a API externa oferece respostas parciais, offset/range confirmado, páginas, operações remotas ainda pendentes ou `Retry-After`, o provedor preserva esses dados técnicos para o consumidor. A coordenação, as tentativas de transferência e o progresso de execução pertencem aos módulos que usam essas funções.
+A provider **does not manage jobs**, track synchronization item state, offer global `start`/`pause`/`resume`/`stop`/`status` controls or report application synchronization progress. When the external API returns partial responses, confirmed offsets or ranges, pages, pending remote operations or `Retry-After`, the provider preserves that technical data for its consumer. Coordination, transfer attempts and execution progress belong to the modules that use these functions.
 
-Falhas de autenticação, permissão, rede, limite de taxa, timeout, sessão expirada e resultado incerto devem ser distinguíveis por erros próprios de cada provedor, sem persistir credenciais ou decidir política de retry.
+Authentication, permission, network, rate-limit, timeout, expired-session and uncertain-result failures must be distinguishable through each provider's own errors, without persisting credentials or deciding retry policy.
 
-## Submódulos
+## Submodules
 
-- [Google](google/README.md) — API do Google Drive e serviços de autenticação Google associados.
+- [Google](google/README.md) — Google Drive API and the associated Google authentication services.

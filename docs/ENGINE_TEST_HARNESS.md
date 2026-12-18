@@ -95,11 +95,11 @@ are retired on panic/cancellation as well as timeout; the Python supervisor trac
 ## Writing a scenario
 
 ```rust
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn local_creation_reaches_the_remote_suite_regular() {
     let h = Scenario::new("example")
         .account("a", Seed::new().remote_file("base.txt", b"base"))
-        .launch(Mode::Plain)            // or InitialAssociation / TrashPropagation
+        .launch(Mode::Plain)            // or another Mode, e.g. InitialAssociation
         .await;
     h.converge("a").await;               // wait + verify invariants
     h.local("a").write("dir/new.txt", b"created locally");
