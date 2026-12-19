@@ -57,9 +57,28 @@ if [ "$action" = run ]; then
     exec flatpak run "$app_id" "$@"
 fi
 
-service_running() {
+owned() {
     gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
-        --method org.freedesktop.DBus.NameHasOwner "$app_id" 2>/dev/null | grep -q true
+        --method org.freedesktop.DBus.NameHasOwner "$1" 2>/dev/null | grep -q true
+}
+service_running() { owned "$app_id"; }
+
+# An open window would receive the preview's launch instead of a new interface, so
+# it is asked to quit, which also stops its service.
+close_window() {
+    owned "$app_id.Gui" || return 0
+    gdbus call --session --dest "$app_id.Gui" \
+        --object-path "/$(printf '%s' "$app_id.Gui" | tr . /)" \
+        --method org.freedesktop.Application.ActivateAction quit '[]' '{}' >/dev/null 2>&1 || true
+    waited=0
+    while owned "$app_id.Gui" && [ "$waited" -lt 40 ]; do
+        sleep 1
+        waited=$((waited + 1))
+    done
+    if owned "$app_id.Gui"; then
+        printf 'Erro: feche a janela do %s aberta e tente de novo.\n' "$app_id" >&2
+        exit 1
+    fi
 }
 
 stop_service() {
@@ -87,7 +106,8 @@ printf 'Compilando %s sem instalar…\n' "$app_id"
 builder --user --install-deps-from=flathub --force-clean "$build_dir" "$manifest"
 
 # An installed service would answer instead of the preview, so it is stopped first.
-printf 'Encerrando o serviço do %s em execução, se houver…\n' "$app_id"
+printf 'Encerrando o %s em execução, se houver…\n' "$app_id"
+close_window
 stop_service
 if [ "$demo" = demo ]; then
     exec builder --run "$build_dir" "$manifest" drivesync "$@"
