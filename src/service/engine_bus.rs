@@ -225,6 +225,12 @@ async fn application_duty(
             desktop_integration::refresh_accounts(desktop, engine).await;
             encode(&saved)
         }
+        contract::PREPARE_DEFAULT_FOLDER => {
+            let (label,): (String,) = decode(arguments)?;
+            encode(&crate::services::local_folder::prepare_default_folder(
+                &label,
+            ))
+        }
         contract::REMOVE_CONFIGURATION => {
             let (account,): (AccountId,) = decode(arguments)?;
             let removed = configuration::remove(&account)

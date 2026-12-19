@@ -33,6 +33,7 @@ pub(crate) const SET_PREFERENCES: &str = "SetPreferences";
 pub(crate) const SAVED_CONFIGURATION: &str = "SavedConfiguration";
 pub(crate) const SAVE_CONFIGURATION: &str = "SaveConfiguration";
 pub(crate) const REMOVE_CONFIGURATION: &str = "RemoveConfiguration";
+pub(crate) const PREPARE_DEFAULT_FOLDER: &str = "PrepareDefaultFolder";
 pub(crate) const APPLICATION_METHODS: &[&str] = &[
     CAPABILITIES,
     PREFERENCES,
@@ -40,6 +41,7 @@ pub(crate) const APPLICATION_METHODS: &[&str] = &[
     SAVED_CONFIGURATION,
     SAVE_CONFIGURATION,
     REMOVE_CONFIGURATION,
+    PREPARE_DEFAULT_FOLDER,
 ];
 
 /// Methods served by the service, with their D-Bus names.
@@ -54,6 +56,7 @@ pub(crate) const METHODS: &[&str] = &[
     SAVED_CONFIGURATION,
     SAVE_CONFIGURATION,
     REMOVE_CONFIGURATION,
+    PREPARE_DEFAULT_FOLDER,
     "ListAccounts",
     "UpdateAccount",
     "DisconnectAccount",

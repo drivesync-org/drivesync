@@ -227,6 +227,7 @@ same ones.
 | `SavedConfiguration` | `account_id` | → the account's completed `Configuration` or `null`. |
 | `SaveConfiguration` | `Configuration`, `nickname` or `null` | → `Configuration`. Checks the account, the local folder and the Drive folder, saves, and starts synchronization. The error is a translated message. |
 | `RemoveConfiguration` | `account_id` | → `null`. Call after `DisconnectAccount`. |
+| `PrepareDefaultFolder` | `label` | URI of `~/DriveSync/<label>`, created when missing, or `null`; not wrapped in `Ok`. |
 
 `Configuration` is `{"account_id", "local_uri", "local_display_path", "remote_id",
 "remote_path", "on_demand", "preferences"}`; `preferences` is the synchronization
