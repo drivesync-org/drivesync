@@ -228,7 +228,7 @@ impl DemoAccount {
             }))
             .unwrap_or_default(),
             account_id: AccountId(self.id.clone()),
-            local_display_path: local_folder::display(&local_uri),
+            local_display_path: display(&local_uri),
             local_uri,
             remote_id: self.remote.0.to_owned(),
             remote_path: self.remote.1.clone(),
@@ -431,6 +431,18 @@ impl DemoAccount {
                 json!({ "kind": kind, "name": name, "size": size, "confirmed_at": stamp(*minutes) })
             })
             .collect()
+    }
+}
+
+/// Folders of the demonstration home read as if they were in the user's home.
+fn display(uri: &str) -> String {
+    let file = gio::File::for_uri(uri);
+    match file.path() {
+        Some(path) => match path.strip_prefix(glib::home_dir()) {
+            Ok(relative) => format!("~/{}", relative.display()),
+            Err(_) => local_folder::display(uri),
+        },
+        None => local_folder::display(uri),
     }
 }
 
@@ -833,7 +845,11 @@ impl Demo {
                 }
             }
             contract::SAVE_CONFIGURATION => {
-                let (value, nickname) = args!(Configuration, Option<String>);
+                let (mut value, nickname) = args!(Configuration, Option<String>);
+                // As the checked save does, an interface may leave the display path to us.
+                if value.local_display_path.is_empty() {
+                    value.local_display_path = display(&value.local_uri);
+                }
                 if let Some(account) = self.state.borrow_mut().account_mut(&value.account_id.0) {
                     if let Some(nickname) = nickname.map(|name| name.trim().to_owned()) {
                         account.name = (!nickname.is_empty()).then_some(nickname);
