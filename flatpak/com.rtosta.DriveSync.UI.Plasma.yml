@@ -14,8 +14,7 @@ separate-locales: false
 appstream-compose: false
 build-options:
   prefix: /app/ui/Plasma
-  # Extensions get no separate debug extension; ship stripped binaries.
-  strip: true
+  # Extensions get no separate debug extension; build without debug information.
   no-debuginfo: true
   prepend-path: /app/ui/Plasma/bin
   prepend-pkg-config-path: /app/ui/Plasma/lib/pkgconfig
