@@ -2,6 +2,7 @@
 #include "application.h"
 
 #include <KAboutData>
+#include <KIconTheme>
 #include <KLocalizedQmlContext>
 #include <KLocalizedString>
 #include <QApplication>
@@ -12,7 +13,13 @@
 
 int main(int argc, char *argv[])
 {
+    // Follows the icon theme of the session and falls back to the bundled Breeze icons.
+    KIconTheme::initTheme();
     QApplication app(argc, argv);
+    // Outside a Plasma platform theme Qt would draw with Fusion; Breeze matches Plasma.
+    if (qEnvironmentVariableIsEmpty("QT_STYLE_OVERRIDE")) {
+        QApplication::setStyle(QStringLiteral("breeze"));
+    }
 
     // Translations ship inside the extension, outside the data directories.
     KLocalizedString::setApplicationDomain(TRANSLATION_DOMAIN);
@@ -36,8 +43,10 @@ int main(int argc, char *argv[])
         QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
     }
 
+    const QStringList arguments = app.arguments().mid(1);
     // A second launch hands its arguments to the open window and leaves.
-    if (!Application::registerInstance(app.arguments().mid(1))) {
+    if (Application::running()) {
+        Application::registerInstance(arguments);
         return 0;
     }
 
@@ -46,6 +55,11 @@ int main(int argc, char *argv[])
     engine.loadFromModule("com.rtosta.DriveSync.Plasma", "Main");
     if (engine.rootObjects().isEmpty()) {
         return 1;
+    }
+    // The name is taken only once the window exists: the service treats it as proof
+    // that this interface started, and falls back to GTK otherwise.
+    if (!Application::registerInstance(arguments)) {
+        return 0;
     }
     return app.exec();
 }

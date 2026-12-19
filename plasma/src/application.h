@@ -34,6 +34,8 @@ public:
     /// Exports `org.freedesktop.Application` and takes the interface bus name.
     /// Returns false when another interface already owns it; that one has then
     /// received `arguments`.
+    /// Whether another instance of this interface already owns its bus name.
+    static bool running();
     static bool registerInstance(const QStringList &arguments);
 
     /// Bus name and application id of the windowed interface.

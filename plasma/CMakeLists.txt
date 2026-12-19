@@ -16,7 +16,7 @@ include(KDECompilerSettings NO_POLICY_SCOPE)
 include(ECMQmlModule)
 
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Core Gui Widgets Qml Quick QuickControls2 DBus)
-find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Kirigami I18n CoreAddons)
+find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Kirigami I18n CoreAddons IconThemes)
 find_package(KF6KirigamiAddons 1.4 REQUIRED)
 
 # Application id of the DriveSync service this interface belongs to.
@@ -72,6 +72,7 @@ target_link_libraries(drivesync-plasma PRIVATE
     KF6::I18n
     KF6::I18nQml
     KF6::CoreAddons
+    KF6::IconThemes
 )
 
 install(TARGETS drivesync-plasma ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})

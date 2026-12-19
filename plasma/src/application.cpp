@@ -52,6 +52,11 @@ QString Application::interfaceName()
     return QStringLiteral(DRIVESYNC_APP_ID ".Gui");
 }
 
+bool Application::running()
+{
+    return QDBusConnection::sessionBus().interface()->isServiceRegistered(interfaceName());
+}
+
 bool Application::registerInstance(const QStringList &arguments)
 {
     auto bus = QDBusConnection::sessionBus();
