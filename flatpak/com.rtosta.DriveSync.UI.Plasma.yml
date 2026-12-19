@@ -394,3 +394,15 @@ modules:
           - export LD_LIBRARY_PATH=/app/ui/Plasma/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
           - export XDG_DATA_DIRS=/app/ui/Plasma/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}
           - exec /app/ui/Plasma/libexec/drivesync-plasma "$@"
+
+  # Qt and KDE Frameworks keep their debug symbols even without debug flags, and an
+  # extension gets no debug extension to move them to, so they are dropped here.
+  # objcopy writes a new file because the build tree is read-only in place.
+  - name: strip
+    buildsystem: simple
+    build-commands:
+      - >-
+        find /app/ui/Plasma -type f \( -name '*.so*' -o -path '*/libexec/*' \)
+        -exec sh -c 'for file; do
+        objcopy --strip-unneeded "$file" "$file.stripped" && mv "$file.stripped" "$file";
+        done' sh {} +
