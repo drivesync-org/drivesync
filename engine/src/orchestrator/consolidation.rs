@@ -79,7 +79,8 @@ pub(crate) struct Coordinator {
     pub(crate) horizon: std::sync::OnceLock<Arc<AtomicU64>>,
     pub(crate) audit: Mutex<AuditState>,
     active: AtomicBool,
-    item_pending: Mutex<Vec<SynchronizationPending>>,
+    /// Attention per item, written by the Orchestrator and read by item views.
+    item_pending: Mutex<super::item_map::ItemMap<SynchronizationPending>>,
     pub(crate) initial_remote: AtomicBool,
     publication: Mutex<Option<Publication>>,
     publication_requests: Mutex<Option<mpsc::UnboundedSender<tokio::sync::oneshot::Sender<()>>>>,
@@ -208,12 +209,18 @@ impl Coordinator {
         self.horizon.get().map_or(0, |r| r.load(Ordering::SeqCst))
     }
 
-    pub(crate) fn item_pending(&self) -> Vec<SynchronizationPending> {
-        self.item_pending.lock().unwrap().clone()
+    /// The attention per item, locked; hold it only for lookups, never across an await.
+    pub(crate) fn pending(
+        &self,
+    ) -> std::sync::MutexGuard<'_, super::item_map::ItemMap<SynchronizationPending>> {
+        self.item_pending.lock().unwrap()
     }
 
     pub(super) fn update(&self, worker: &Orchestrator, plan: Option<Plan>) {
-        *self.item_pending.lock().unwrap() = worker.pending.values().cloned().collect();
+        let (pending_count, pending) = {
+            let pending = self.pending();
+            (pending.len(), published_pending(&pending))
+        };
         self.initial_remote.store(
             worker.initial_sync.phase == super::initial_sync::Phase::Remote,
             Ordering::Release,
@@ -235,11 +242,11 @@ impl Coordinator {
         let mut frame = Functional {
             verification_episode: 0,
             verification_started: None,
-            pending_count: worker.pending.len(),
+            pending_count,
             initial: worker.initial_sync.progress(),
             queued_plans: worker.queued.len(),
             active_plans: worker.active_items.len(),
-            pending: published_pending(&worker.pending),
+            pending,
             blocked_count: worker.blockers.len(),
             conflicts,
             failures,
@@ -289,11 +296,35 @@ fn is_wait(kind: SynchronizationIssueKind) -> bool {
 /// Bounded pending details. Problems precede routine waits so that truncation
 /// cannot hide the entries behind reported conflicts, failures or intervention.
 fn published_pending(
-    pending: &BTreeMap<SynchronizationItem, SynchronizationPending>,
+    pending: &super::item_map::ItemMap<SynchronizationPending>,
 ) -> Vec<SynchronizationPending> {
-    let problems = pending.values().filter(|p| !is_wait(p.issue.kind));
+    use SynchronizationIssueKind::*;
+    // Problems are usually few; waits can be every item of the scope, so they are read only
+    // up to the limit, in item order.
+    let mut problems: Vec<_> = pending
+        .with_kinds(&[
+            Conflict,
+            AdoptionRequired,
+            DeletionConfirmation,
+            DeletionDeclined,
+            Unsupported(None),
+            InvalidInput,
+            OperationFailed,
+            RecoveryRequired,
+            WorkerFailed,
+            TrashRefused,
+            TrashRecoveryRequired,
+        ])
+        .collect();
+    problems.sort_unstable_by(|a, b| a.0.cmp(b.0));
     let waits = pending.values().filter(|p| is_wait(p.issue.kind));
-    problems.chain(waits).take(DETAIL_LIMIT).cloned().collect()
+    problems
+        .into_iter()
+        .map(|(_, pending)| pending)
+        .chain(waits)
+        .take(DETAIL_LIMIT)
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]
@@ -333,9 +364,11 @@ mod attention_tests {
             };
             (item, pending)
         };
-        let mut pending: BTreeMap<_, _> = (0..DETAIL_LIMIT * 2)
-            .map(|n| entry(format!("a{n:03}"), SynchronizationIssueKind::Deferred))
-            .collect();
+        let mut pending = super::super::item_map::ItemMap::default();
+        for n in 0..DETAIL_LIMIT * 2 {
+            let (key, value) = entry(format!("a{n:03}"), SynchronizationIssueKind::Deferred);
+            pending.insert(key, value);
+        }
         let (key, problem) = entry("z".into(), SynchronizationIssueKind::Unsupported(None));
         pending.insert(key, problem.clone());
 

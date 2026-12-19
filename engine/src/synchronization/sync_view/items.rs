@@ -165,7 +165,7 @@ fn rank(state: ItemState) -> u8 {
 /// Projects each File with its remote collection epoch as settled by the caller.
 pub(crate) fn project_items<'a>(
     files: impl IntoIterator<Item = (&'a File, Option<u64>)>,
-    pending: &[SynchronizationPending],
+    pending: &crate::orchestrator::ItemMap<SynchronizationPending>,
     active: bool,
     epoch: u64,
     stable: bool,
@@ -176,7 +176,7 @@ pub(crate) fn project_items<'a>(
             local_path: file.local.path.clone(),
             display_name: match (&file.local.name, &file.remote.name) { (Evidence::Known(name), _) | (_, Evidence::Known(name)) => Some(name.clone()), _ => None },
         };
-        let blocker = pending.iter().find(|p| crate::orchestrator::same_item(&p.item, &item));
+        let blocker = pending.matching(&item).next();
         let conflict = file.prior_conflict.as_ref().is_some_and(|c| !c.resolved) || blocker.is_some_and(|p| p.issue.kind == Issue::Conflict);
         let unconfirmed = file.pending_operations.iter().any(|p| p.state == OperationState::AppliedUnconfirmed);
         let (state, reason) = if conflict { (ItemState::Conflict, Some(ItemReason::Conflict)) }

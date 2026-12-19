@@ -34,6 +34,8 @@ pub(crate) mod consolidation;
 mod demand;
 mod epochs;
 mod initial_sync;
+mod item_map;
+pub(crate) use item_map::ItemMap;
 pub(crate) mod observations;
 use consolidation::{Consolidator, Coordinator, OperationCounts, Phase, Plan, Snapshots};
 
@@ -568,8 +570,7 @@ fn start_guarded(
         effects: effects.clone(),
         status: status.clone(),
         stop: stop_rx,
-        blockers: BTreeMap::new(),
-        pending: BTreeMap::new(),
+        blockers: Default::default(),
         sources: BTreeMap::new(),
         scanning_sources: BTreeSet::new(),
         complete_captures: BTreeMap::new(),
@@ -588,7 +589,7 @@ fn start_guarded(
     for pending in restored.conflicts {
         let key = key(&pending.item);
         worker.block(pending.item.clone(), pending.issue.clone());
-        worker.pending.insert(key, pending);
+        worker.pending().insert(key, pending);
     }
     worker.coordinator.update(&worker, None);
     let (consolidator, snapshots) = Consolidator::new(
@@ -671,8 +672,7 @@ struct Orchestrator {
     effects: Arc<RwLock<()>>,
     status: watch::Sender<SynchronizationStatus>,
     stop: watch::Receiver<bool>,
-    blockers: BTreeMap<SynchronizationItem, (SynchronizationItem, SynchronizationIssue)>,
-    pending: BTreeMap<SynchronizationItem, SynchronizationPending>,
+    blockers: item_map::ItemMap<(SynchronizationItem, SynchronizationIssue)>,
     sources: BTreeMap<Source, Option<SynchronizationIssue>>,
     scanning_sources: BTreeSet<Source>,
     complete_captures: BTreeMap<Source, u64>,
@@ -908,13 +908,10 @@ impl Orchestrator {
                         && issue.is_none()
                         && self.active_items.is_empty()
                         && (self.recovery_failed
-                            || self.blockers.values().any(|(_, i)| {
-                                matches!(
-                                    i.kind,
-                                    SynchronizationIssueKind::RecoveryRequired
-                                        | SynchronizationIssueKind::TrashRecoveryRequired
-                                )
-                            }))
+                            || self.blockers.any_kind(&[
+                                SynchronizationIssueKind::RecoveryRequired,
+                                SynchronizationIssueKind::TrashRecoveryRequired,
+                            ]))
                     {
                         self.recover_pending().await;
                     }
@@ -1007,10 +1004,8 @@ impl Orchestrator {
                             .as_ref()
                             .is_some_and(|r| r.status == WriteStatus::Written);
                     if confirmed {
-                        self.blockers
-                            .retain(|_, (item, _)| !same_item(item, &result.item));
-                        self.pending
-                            .retain(|_, pending| !same_item(&pending.item, &result.item));
+                        self.blockers.remove_matching(&result.item);
+                        self.pending().remove_matching(&result.item);
                         let epoch = epochs::advance(&self.capture_epoch, &self.remote_epoch, true);
                         self.wait_for_refresh(epoch);
                         self.local_refresh.notify_one();
@@ -1062,17 +1057,17 @@ impl Orchestrator {
                         local_path: None,
                         display_name: None,
                     });
-                    self.pending.remove(&scope);
+                    self.pending().remove(&scope);
                     self.blockers.remove(&scope);
                     self.initial_sync.persistence_failed = false;
                 }
                 for item in deferred {
                     if self
-                        .pending
+                        .pending()
                         .get(&item)
                         .is_some_and(|p| p.issue.kind == SynchronizationIssueKind::Deferred)
                     {
-                        self.pending.remove(&item);
+                        self.pending().remove(&item);
                         self.blockers.remove(&item);
                     }
                 }
@@ -1099,15 +1094,14 @@ impl Orchestrator {
     }
 
     fn reconcile_pending(&mut self) {
-        self.reconciliation.retain_ambiguities(&self.pending);
+        let pending = self.coordinator.pending();
+        self.reconciliation.retain_ambiguities(&pending);
+        drop(pending);
         if self.recovery_failed
-            || self.blockers.values().any(|(_, issue)| {
-                matches!(
-                    issue.kind,
-                    SynchronizationIssueKind::RecoveryRequired
-                        | SynchronizationIssueKind::TrashRecoveryRequired
-                )
-            })
+            || self.blockers.any_kind(&[
+                SynchronizationIssueKind::RecoveryRequired,
+                SynchronizationIssueKind::TrashRecoveryRequired,
+            ])
         {
             return;
         }
@@ -1125,13 +1119,13 @@ impl Orchestrator {
         self.refresh_after = None;
         self.refresh_wait = None;
         let obsolete = self
-            .pending
+            .pending()
             .iter()
             .filter(|(_, wait)| self.reconciliation.obsolete(wait, epoch, remote))
             .map(|(key, _)| key.clone())
             .collect::<Vec<_>>();
         for key in obsolete {
-            self.pending.remove(&key);
+            self.pending().remove(&key);
             self.blockers.remove(&key);
             self.retries.resolved(&key);
         }
@@ -1213,25 +1207,29 @@ impl Orchestrator {
                 updated_at: timestamp(),
             };
             next.work = previous.work.clone();
-            next.pending = self
-                .blockers
-                .keys()
-                .filter_map(|key| self.pending.get(key))
-                .find(|pending| {
-                    matches!(
-                        pending.issue.kind,
-                        SynchronizationIssueKind::Deferred
-                            | SynchronizationIssueKind::DeferredFor(_)
-                            | SynchronizationIssueKind::PreconditionFailed
-                    )
-                })
-                .cloned();
+            next.pending = self.published_wait();
             if next.state == SynchronizationState::Stopped {
                 next.work = SynchronizationWork::default();
                 next.pending = None;
             }
             *previous = next;
         });
+    }
+    /// Published attention per item; the Coordinator shares it with item views.
+    fn pending(&self) -> std::sync::MutexGuard<'_, item_map::ItemMap<SynchronizationPending>> {
+        self.coordinator.pending()
+    }
+    /// The first blocked item, in item order, whose attention is a wait.
+    fn published_wait(&self) -> Option<SynchronizationPending> {
+        self.pending()
+            .with_kinds(&[
+                SynchronizationIssueKind::Deferred,
+                SynchronizationIssueKind::DeferredFor(SynchronizationWait::LocalObservation),
+                SynchronizationIssueKind::PreconditionFailed,
+            ])
+            .filter(|(key, _)| self.blockers.contains_key(key))
+            .min_by_key(|(key, _)| *key)
+            .map(|(_, pending)| pending.clone())
     }
     fn publish_execution(
         &self,
@@ -1258,19 +1256,7 @@ impl Orchestrator {
                 updated_at: timestamp(),
             };
             next.work = previous.work.clone();
-            next.pending = self
-                .blockers
-                .keys()
-                .filter_map(|key| self.pending.get(key))
-                .find(|pending| {
-                    matches!(
-                        pending.issue.kind,
-                        SynchronizationIssueKind::Deferred
-                            | SynchronizationIssueKind::DeferredFor(_)
-                            | SynchronizationIssueKind::PreconditionFailed
-                    )
-                })
-                .cloned();
+            next.pending = self.published_wait();
             if activity == SynchronizationActivity::Applying && next.verification.is_some() {
                 let issue = issue(
                     SynchronizationIssueKind::DeferredFor(SynchronizationWait::FreshObservations),
@@ -1304,16 +1290,18 @@ impl Orchestrator {
         // because it cannot compare current replicas. Only conclusive analysis or
         // a verified receipt may retire that attention; preserve its original age.
         if pending::transient(issue.kind) {
-            if let Some((_, existing)) = self.blockers.values().find(|(old, existing)| {
-                same_item(old, &item) && existing.kind == SynchronizationIssueKind::Conflict
-            }) {
+            if let Some((_, existing)) = self
+                .blockers
+                .matching(&item)
+                .find(|(_, existing)| existing.kind == SynchronizationIssueKind::Conflict)
+            {
                 issue = existing.clone();
             }
         }
         let previous = self
-            .pending
-            .values()
-            .find(|pending| same_item(&pending.item, &item) && pending.issue.kind == issue.kind)
+            .pending()
+            .matching(&item)
+            .find(|pending| pending.issue.kind == issue.kind)
             .cloned();
         // A path-only observation must not replace an already known durable owner.
         if item.item_id.is_none() && item.remote_id.is_none() {
@@ -1323,9 +1311,8 @@ impl Orchestrator {
                 }
             }
         }
-        self.pending
-            .retain(|_, pending| !same_item(&pending.item, &item));
-        self.pending.insert(
+        self.pending().remove_matching(&item);
+        self.pending().insert(
             key(&item),
             SynchronizationPending {
                 item: item.clone(),
@@ -1336,8 +1323,7 @@ impl Orchestrator {
                 missing: previous.map_or_else(Vec::new, |pending| pending.missing),
             },
         );
-        self.blockers
-            .retain(|_, (blocked, _)| !same_item(blocked, &item));
+        self.blockers.remove_matching(&item);
         self.blockers.insert(key(&item), (item, issue));
     }
     fn wait_for_refresh(&mut self, epoch: u64) {
@@ -1396,17 +1382,20 @@ impl Orchestrator {
 
         if let Some((_, (item, issue))) = self
             .blockers
-            .iter()
-            .find(|(_, (_, issue))| is_failure(issue.kind))
+            .with_kinds(&[
+                SynchronizationIssueKind::InvalidInput,
+                SynchronizationIssueKind::OperationFailed,
+                SynchronizationIssueKind::WorkerFailed,
+            ])
+            .min_by_key(|(key, _)| *key)
             .or_else(|| {
-                self.blockers.iter().find(|(_, (_, issue))| {
-                    matches!(
-                        issue.kind,
-                        SynchronizationIssueKind::TrashRefused
-                            | SynchronizationIssueKind::TrashRecoveryRequired
-                            | SynchronizationIssueKind::RecoveryRequired
-                    )
-                })
+                self.blockers
+                    .with_kinds(&[
+                        SynchronizationIssueKind::TrashRefused,
+                        SynchronizationIssueKind::TrashRecoveryRequired,
+                        SynchronizationIssueKind::RecoveryRequired,
+                    ])
+                    .min_by_key(|(key, _)| *key)
             })
             .or_else(|| self.blockers.first_key_value())
         {
@@ -1588,13 +1577,12 @@ impl Orchestrator {
             return outcome;
         }
         if self.recovery_failed
-            || self.blockers.values().any(|(blocked, issue)| {
-                same_item(blocked, &item)
-                    && matches!(
-                        issue.kind,
-                        SynchronizationIssueKind::RecoveryRequired
-                            | SynchronizationIssueKind::TrashRecoveryRequired
-                    )
+            || self.blockers.matching(&item).any(|(_, issue)| {
+                matches!(
+                    issue.kind,
+                    SynchronizationIssueKind::RecoveryRequired
+                        | SynchronizationIssueKind::TrashRecoveryRequired
+                )
             })
         {
             outcome.decision = DecisionStatus::Defer;
@@ -1664,10 +1652,8 @@ impl Orchestrator {
                 .is_some_and(|old| *old == decision_fingerprint(&file))
             {
                 let _sample = crate::performance::Sample::begin("analysis_reuse");
-                self.blockers
-                    .retain(|_, (blocked, _)| !same_item(blocked, &item));
-                self.pending
-                    .retain(|_, pending| !same_item(&pending.item, &item));
+                self.blockers.remove_matching(&item);
+                self.pending().remove_matching(&item);
                 admission.dismiss();
                 self.settle();
                 outcome.decision = DecisionStatus::NoOp;
@@ -1727,10 +1713,8 @@ impl Orchestrator {
             && !self.config.preferences.propagate_deletions
             && preferences::preserves_deletion(&file)
         {
-            self.blockers
-                .retain(|_, (blocked, _)| !same_item(blocked, &item));
-            self.pending
-                .retain(|_, pending| !same_item(&pending.item, &item));
+            self.blockers.remove_matching(&item);
+            self.pending().remove_matching(&item);
             outcome.decision = DecisionStatus::NoOp;
             self.settle();
             return outcome;
@@ -1764,7 +1748,7 @@ impl Orchestrator {
                     item.clone(),
                     issue(SynchronizationIssueKind::Conflict, false),
                 );
-                if self.pending.contains_key(&key(&item)) {
+                if self.pending().contains_key(&key(&item)) {
                     self.reconciliation.track_unbound_ambiguity(&item);
                 }
                 self.settle();
@@ -1889,14 +1873,12 @@ impl Orchestrator {
             };
             if let Some(blocker) = blocker {
                 self.block(item.clone(), issue(blocker, false));
-                if let Some(pending) = self.pending.get_mut(&key(&item)) {
-                    pending.missing = missing_evidence(&decision.changeset);
-                }
+                let missing = missing_evidence(&decision.changeset);
+                self.pending()
+                    .update(&key(&item), |pending| pending.missing = missing);
             } else {
-                self.blockers
-                    .retain(|_, (blocked, _)| !same_item(blocked, &item));
-                self.pending
-                    .retain(|_, pending| !same_item(&pending.item, &item));
+                self.blockers.remove_matching(&item);
+                self.pending().remove_matching(&item);
             }
             self.settle();
             return outcome;
@@ -1914,10 +1896,8 @@ impl Orchestrator {
             .iter()
             .any(|op| !preferences::allowed_operation(policy, op))
         {
-            self.blockers
-                .retain(|_, (blocked, _)| !same_item(blocked, &item));
-            self.pending
-                .retain(|_, pending| !same_item(&pending.item, &item));
+            self.blockers.remove_matching(&item);
+            self.pending().remove_matching(&item);
             outcome.decision = DecisionStatus::NoOp;
             self.settle();
             return outcome;
@@ -1967,12 +1947,11 @@ impl Orchestrator {
         };
         // Admission is not proof that an unresolved conflict has been retired.
         // Keep that durable attention until refreshed confirmed facts discharge it.
-        self.blockers.retain(|_, (blocked, issue)| {
-            !same_item(blocked, &item) || issue.kind == SynchronizationIssueKind::Conflict
+        self.blockers.retain_matching(&item, |(_, issue)| {
+            issue.kind == SynchronizationIssueKind::Conflict
         });
-        self.pending.retain(|_, pending| {
-            !same_item(&pending.item, &item)
-                || pending.issue.kind == SynchronizationIssueKind::Conflict
+        self.pending().retain_matching(&item, |pending| {
+            pending.issue.kind == SynchronizationIssueKind::Conflict
         });
         let total = operations.len() as u64;
         self.operation_counts.admitted += total;

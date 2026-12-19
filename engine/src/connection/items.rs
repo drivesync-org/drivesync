@@ -38,7 +38,6 @@ impl Engine {
                     .map(|file| (file.as_ref(), worker.settled_remote_epoch(file)))
                     .collect::<Vec<_>>();
                 let root = worker.snapshot();
-                let pending = worker.coordinator.item_pending();
                 let epoch = worker.collection_epoch();
                 let active = !worker.stopping();
                 stable &= capture_revision == worker.coordinator.capture_revision();
@@ -47,7 +46,8 @@ impl Engine {
                     .filter(|(file, _)| !worker.observations.guard(file).current())
                     .map(|(file, _)| file.identity.clone())
                     .collect::<Vec<_>>();
-                let mut items = project_items(files, &pending, active, epoch, stable);
+                let mut items =
+                    project_items(files, &worker.coordinator.pending(), active, epoch, stable);
                 for item in &mut items {
                     if changed.contains(&item.identity)
                         && item.state == crate::sync_view::ItemState::Synchronized

@@ -106,7 +106,7 @@ impl InitialSync {
         file: &File,
         outcome: &ProcessingOutcome,
         epoch: u64,
-        blockers: &BTreeMap<SynchronizationItem, (SynchronizationItem, SynchronizationIssue)>,
+        blockers: &super::item_map::ItemMap<(SynchronizationItem, SynchronizationIssue)>,
     ) {
         if self.phase != Phase::Remote {
             return;
@@ -121,18 +121,17 @@ impl InitialSync {
                 | DecisionStatus::Unsupported
                 | DecisionStatus::InvalidInput
                 | DecisionStatus::Adopt
-        ) || blockers.values().any(|(item, issue)| {
-            item.remote_id.as_ref() == Some(id)
-                && ((issue.kind == SynchronizationIssueKind::OperationFailed && !issue.retryable)
-                    || matches!(
-                        issue.kind,
-                        SynchronizationIssueKind::RecoveryRequired
-                            | SynchronizationIssueKind::TrashRecoveryRequired
-                            | SynchronizationIssueKind::Unsupported(_)
-                            | SynchronizationIssueKind::DeletionConfirmation
-                            | SynchronizationIssueKind::AdoptionRequired
-                            | SynchronizationIssueKind::TrashRefused
-                    ))
+        ) || blockers.with_remote(id).any(|(_, issue)| {
+            (issue.kind == SynchronizationIssueKind::OperationFailed && !issue.retryable)
+                || matches!(
+                    issue.kind,
+                    SynchronizationIssueKind::RecoveryRequired
+                        | SynchronizationIssueKind::TrashRecoveryRequired
+                        | SynchronizationIssueKind::Unsupported(_)
+                        | SynchronizationIssueKind::DeletionConfirmation
+                        | SynchronizationIssueKind::AdoptionRequired
+                        | SynchronizationIssueKind::TrashRefused
+                )
         });
         let blocked = outcome.decision == DecisionStatus::Defer
             && file.observations.local_coverage == ObservationCoverage::Complete
@@ -145,12 +144,11 @@ impl InitialSync {
                         | crate::inventory::models::OperationState::AppliedUnconfirmed
                 )
             })
-            && blockers.values().any(|(item, issue)| {
-                item.remote_id.as_ref() == Some(id)
-                    && matches!(
-                        issue.kind,
-                        SynchronizationIssueKind::Deferred | SynchronizationIssueKind::TrashRefused
-                    )
+            && blockers.with_remote(id).any(|(_, issue)| {
+                matches!(
+                    issue.kind,
+                    SynchronizationIssueKind::Deferred | SynchronizationIssueKind::TrashRefused
+                )
             });
         let done = terminal || blocked;
         if done {
@@ -236,7 +234,7 @@ mod progress_tests {
             decision,
             results: Vec::new(),
         };
-        sync.assessed(&file, &outcome, epoch, &BTreeMap::new());
+        sync.assessed(&file, &outcome, epoch, &Default::default());
     }
 
     /// Each confirmed operation starts a new epoch, so most redeliveries during a first pass

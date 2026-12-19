@@ -56,7 +56,7 @@ impl Reconciliation {
     }
     pub(super) fn retain_ambiguities(
         &mut self,
-        pending: &BTreeMap<SynchronizationItem, SynchronizationPending>,
+        pending: &super::item_map::ItemMap<SynchronizationPending>,
     ) {
         self.unbound_ambiguities
             .retain(|item| pending.contains_key(item));

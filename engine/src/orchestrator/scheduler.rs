@@ -610,7 +610,7 @@ impl Orchestrator {
     /// Transient waits on the affected items end; queued plans stay as planned.
     fn resolve_transient(&mut self, resources: &Resources) {
         let stale: Vec<_> = self
-            .pending
+            .pending()
             .iter()
             .filter(|(_, pending)| {
                 pending::transient(pending.issue.kind) && resources.affects(&pending.item)
@@ -618,7 +618,7 @@ impl Orchestrator {
             .map(|(key, _)| key.clone())
             .collect();
         for key in stale {
-            self.pending.remove(&key);
+            self.pending().remove(&key);
             self.blockers.remove(&key);
             self.retries.resolved(&key);
         }

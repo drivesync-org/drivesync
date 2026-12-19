@@ -202,8 +202,7 @@ pub(super) fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sende
             effects: Default::default(),
             status,
             stop: rx,
-            blockers: BTreeMap::new(),
-            pending: BTreeMap::new(),
+            blockers: Default::default(),
             sources: BTreeMap::new(),
             scanning_sources: BTreeSet::new(),
             recovery_failed: false,
@@ -1078,7 +1077,9 @@ async fn repeated_item_wait_keeps_its_age_and_exposes_missing_attributes() {
         DecisionStatus::Defer
     );
     let key = key(&worker.status.borrow().pending.as_ref().unwrap().item);
-    worker.pending.get_mut(&key).unwrap().since = DateTime { unix_millis: 123 };
+    worker.pending().update(&key, |pending| {
+        pending.since = DateTime { unix_millis: 123 }
+    });
     worker.process(file.clone()).await;
     let status = worker.status.borrow().clone();
     let pending = status.pending.unwrap();
@@ -1763,7 +1764,7 @@ async fn vanished_provisional_path_wait_retires_only_after_current_complete_batc
         ),
     );
     worker.process(stale).await;
-    assert_eq!(worker.pending.len(), 1);
+    assert_eq!(worker.pending().len(), 1);
     let mut final_file = fixture();
     final_file.observations.local_epoch = Some(1);
     final_file.observations.remote_epoch = Some(1);
@@ -1771,7 +1772,7 @@ async fn vanished_provisional_path_wait_retires_only_after_current_complete_batc
         worker.process(final_file).await.decision,
         DecisionStatus::NoOp
     );
-    assert_eq!(worker.pending.len(), 1);
+    assert_eq!(worker.pending().len(), 1);
     worker
         .reconciliation
         .complete(completed_round(Source::Local, Some(0), &[]));
@@ -1780,14 +1781,14 @@ async fn vanished_provisional_path_wait_retires_only_after_current_complete_batc
         .complete(completed_round(Source::Remote, Some(1), &[]));
     worker.reconcile_pending();
     assert_eq!(
-        worker.pending.len(),
+        worker.pending().len(),
         1,
         "pre-effect absence cannot retire the wait"
     );
     worker.record_capture(Source::Local, Some(1));
     worker.reconcile_pending();
     assert_eq!(
-        worker.pending.len(),
+        worker.pending().len(),
         1,
         "capture admission is not batch completion"
     );
@@ -1796,7 +1797,7 @@ async fn vanished_provisional_path_wait_retires_only_after_current_complete_batc
         .complete(completed_round(Source::Local, Some(1), &["final/sub"]));
     worker.reconcile_pending();
     worker.settle();
-    assert!(worker.pending.is_empty());
+    assert!(worker.pending().is_empty());
     assert!(worker.blockers.is_empty());
     assert_eq!(worker.status.borrow().state, SynchronizationState::Idle);
     assert!(calls.requests.lock().unwrap().is_empty());
@@ -1839,7 +1840,7 @@ async fn reconciliation_preserves_real_conditions_and_unavailable_or_owned_paths
         .reconciliation
         .complete(completed_round(Source::Remote, None, &[]));
     worker.reconcile_pending();
-    assert_eq!(worker.pending.len(), 5);
+    assert_eq!(worker.pending().len(), 5);
     worker
         .reconciliation
         .complete(completed_round(Source::Remote, Some(0), &[]));
@@ -1849,15 +1850,15 @@ async fn reconciliation_preserves_real_conditions_and_unavailable_or_owned_paths
     );
     worker.reconcile_pending();
     assert_eq!(
-        worker.pending.len(),
+        worker.pending().len(),
         6,
         "uncertain effects prevent retirement"
     );
     worker.blockers.remove(&key(&anonymous("recovery")));
-    worker.pending.remove(&key(&anonymous("recovery")));
+    worker.pending().remove(&key(&anonymous("recovery")));
     worker.reconcile_pending();
-    assert_eq!(worker.pending.len(), 4);
-    assert!(!worker.pending.contains_key(&key(&anonymous("vanished"))));
+    assert_eq!(worker.pending().len(), 4);
+    assert!(!worker.pending().contains_key(&key(&anonymous("vanished"))));
 }
 
 #[tokio::test]
@@ -1895,7 +1896,7 @@ async fn identical_terminal_failure_does_not_execute_again_on_new_round_numbers(
     }
     assert_eq!(calls.requests.lock().unwrap().len(), 1);
     assert!(
-        !worker.pending.is_empty(),
+        !worker.pending().is_empty(),
         "rate limiting must preserve the failure"
     );
     file.local.size = Evidence::Known(123);
@@ -1976,17 +1977,17 @@ async fn stale_batches_do_not_replace_a_held_execution_failure_with_a_refresh_wa
     file.observations.local_epoch = Some(0);
     file.observations.remote_epoch = Some(0);
     worker.process(file.clone()).await;
-    let failure = worker.pending.values().next().unwrap().clone();
+    let failure = worker.pending().values().next().unwrap().clone();
     assert_eq!(
         failure.issue.kind,
         SynchronizationIssueKind::OperationFailed
     );
     worker.process(file.clone()).await;
-    assert_eq!(worker.pending.values().next(), Some(&failure));
+    assert_eq!(worker.pending().values().next(), Some(&failure));
     file.observations.local_epoch = Some(1);
     file.observations.remote_epoch = Some(1);
     worker.process(file).await;
-    assert_eq!(worker.pending.values().next(), Some(&failure));
+    assert_eq!(worker.pending().values().next(), Some(&failure));
     assert_eq!(calls.requests.lock().unwrap().len(), 1);
 }
 
@@ -2016,7 +2017,7 @@ async fn complete_empty_batches_release_refresh_without_another_file_to_process(
         .complete(completed_round(Source::Remote, Some(1), &[]));
     worker.reconcile_pending();
     assert_eq!(worker.refresh_after, Some(2));
-    assert_eq!(worker.pending.len(), 1);
+    assert_eq!(worker.pending().len(), 1);
     worker
         .reconciliation
         .complete(completed_round(Source::Local, Some(2), &[]));
@@ -2027,7 +2028,7 @@ async fn complete_empty_batches_release_refresh_without_another_file_to_process(
     worker.settle();
     assert!(worker.refresh_after.is_none());
     assert!(!worker.affected.pending());
-    assert!(worker.pending.is_empty() && worker.blockers.is_empty());
+    assert!(worker.pending().is_empty() && worker.blockers.is_empty());
     assert_eq!(worker.status.borrow().state, SynchronizationState::Idle);
     assert!(calls.requests.lock().unwrap().is_empty());
 }
@@ -2116,7 +2117,7 @@ async fn discarded_candidates_retire_transient_work_independently_of_old_reason_
         .reconciliation
         .complete(completed_round(Source::Remote, Some(0), &[]));
     worker.reconcile_pending();
-    assert!(worker.pending.is_empty());
+    assert!(worker.pending().is_empty());
     assert!(worker.blockers.is_empty());
 }
 
@@ -2248,7 +2249,7 @@ async fn superseded_queued_evidence_never_reintroduces_work_for_its_old_location
     stale.observations.remote_epoch = Some(0);
     worker.wait_for_refresh(1);
     assert_eq!(worker.process(stale).await.decision, DecisionStatus::Defer);
-    assert!(worker.pending.is_empty());
+    assert!(worker.pending().is_empty());
     assert!(worker.blockers.is_empty());
     assert!(calls.requests.lock().unwrap().is_empty());
 }
@@ -2271,7 +2272,7 @@ async fn reused_namespace_does_not_retain_work_for_a_discarded_identity() {
         .reconciliation
         .complete(completed_round(Source::Remote, Some(0), &[]));
     worker.reconcile_pending();
-    assert!(worker.pending.is_empty());
+    assert!(worker.pending().is_empty());
     assert!(worker.blockers.is_empty());
 }
 
@@ -2318,12 +2319,14 @@ async fn verified_writes_invalidate_related_transient_work_but_preserve_conflict
     file.remote.name = Evidence::Known("e".into());
     let result = worker.process(file).await;
     assert_eq!(result.results.len(), 1);
-    assert!(!worker.pending.contains_key(&key(&provisional("d/new.txt"))));
+    assert!(!worker
+        .pending()
+        .contains_key(&key(&provisional("d/new.txt"))));
     assert!(worker
-        .pending
+        .pending()
         .contains_key(&key(&provisional("unrelated.txt"))));
     assert!(worker
-        .pending
+        .pending()
         .contains_key(&key(&provisional("d/conflict.txt"))));
 }
 
@@ -2344,11 +2347,11 @@ async fn incomplete_reanalysis_cannot_replace_a_durable_conflict_with_transient_
         item.clone(),
         issue(SynchronizationIssueKind::Conflict, false),
     );
-    let since = worker.pending.get(&key(&item)).unwrap().since;
+    let since = worker.pending().get(&key(&item)).unwrap().since;
     assert_eq!(analyzer::analyze(&file).status, DecisionStatus::Defer);
     let outcome = worker.process(file).await;
     assert_eq!(outcome.decision, DecisionStatus::Defer);
-    let pending = worker.pending.get(&key(&item)).unwrap();
+    let pending = worker.pending().get(&key(&item)).unwrap().clone();
     assert_eq!(pending.issue.kind, SynchronizationIssueKind::Conflict);
     assert_eq!(pending.since, since);
     assert_eq!(
@@ -2362,7 +2365,7 @@ async fn incomplete_reanalysis_cannot_replace_a_durable_conflict_with_transient_
     ] {
         worker.block(item.clone(), issue(kind, true));
         assert_eq!(
-            worker.pending.get(&key(&item)).unwrap().issue.kind,
+            worker.pending().get(&key(&item)).unwrap().issue.kind,
             SynchronizationIssueKind::Conflict
         );
     }
@@ -2466,7 +2469,10 @@ async fn metadata_occ_invalidation_preserves_conflicts_but_real_store_failures_r
         });
         let outcome = worker.process(file.clone()).await;
         assert_eq!(outcome.decision, DecisionStatus::Conflict);
-        assert_eq!(worker.pending.values().next().unwrap().issue.kind, expected);
+        assert_eq!(
+            worker.pending().values().next().unwrap().issue.kind,
+            expected
+        );
         if error == OperatorErrorKind::ObservationInvalidated {
             assert_eq!(worker.process(file).await.decision, DecisionStatus::Defer);
         }
@@ -2501,7 +2507,7 @@ async fn uncertain_effect_retires_unstarted_conflicting_plans_and_preserves_reco
     assert_eq!(worker.queued[0].dispatched, 0);
     assert_eq!(calls.requests.lock().unwrap().len(), 1);
     assert!(worker
-        .pending
+        .pending()
         .values()
         .any(|pending| pending.issue.kind == SynchronizationIssueKind::RecoveryRequired));
     let waiting = worker.queued.pop_front().unwrap();
@@ -2525,7 +2531,7 @@ async fn anonymous_lookup_conflict_preserves_attention_without_attempting_an_unb
     assert_eq!(result.decision, DecisionStatus::Conflict);
     assert!(calls.requests.lock().unwrap().is_empty());
     assert_eq!(
-        worker.pending.values().next().unwrap().issue.kind,
+        worker.pending().values().next().unwrap().issue.kind,
         SynchronizationIssueKind::Conflict
     );
 }
@@ -2544,13 +2550,13 @@ fn anonymous_conflict_cannot_replace_the_durable_owner_or_its_age() {
         item.clone(),
         issue(SynchronizationIssueKind::Conflict, false),
     );
-    let since = worker.pending.values().next().unwrap().since;
+    let since = worker.pending().values().next().unwrap().since;
     let mut anonymous = item.clone();
     anonymous.item_id = None;
     anonymous.remote_id = None;
     worker.block(anonymous, issue(SynchronizationIssueKind::Conflict, false));
-    assert_eq!(worker.pending.len(), 1);
-    let pending = worker.pending.values().next().unwrap();
+    assert_eq!(worker.pending().len(), 1);
+    let pending = worker.pending().values().next().unwrap().clone();
     assert_eq!(pending.item, item);
     assert_eq!(pending.since, since);
 }

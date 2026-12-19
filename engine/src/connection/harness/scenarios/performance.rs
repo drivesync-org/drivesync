@@ -281,6 +281,7 @@ async fn memory_at_rest_measurement() {
         );
     }
     let mut h = Scenario::new("memory-at-rest")
+        .with_timeout(Duration::from_secs(2 * 3600))
         .concurrency(4)
         .account("a", seed)
         .prepare()
