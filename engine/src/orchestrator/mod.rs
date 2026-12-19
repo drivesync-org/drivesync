@@ -230,8 +230,9 @@ impl OrchestratorHandle {
         if self.is_finished() || !self.consent.answer(ids, allow) {
             return false;
         }
-        self.local_refresh.notify_one();
-        self.remote_refresh.notify_one();
+        // An answer changes what the analysis may decide, not what the sources hold: a
+        // new epoch makes both deliver their next read, so the items are analyzed again.
+        self.request_refresh();
         true
     }
     pub(crate) fn config(&self) -> &OrchestratorConfig {
