@@ -12,7 +12,7 @@ use super::{key, same_item, Source};
 use crate::{
     detectors::File,
     inventory::models::OperationState,
-    models::{ItemId, Path, RemoteId},
+    models::{ItemId, Path},
     synchronization::{SynchronizationIssueKind, SynchronizationItem, SynchronizationPending},
 };
 use std::{
@@ -42,7 +42,7 @@ pub(super) fn transient(kind: SynchronizationIssueKind) -> bool {
 #[derive(Default)]
 pub(super) struct Reconciliation {
     unbound_ambiguities: BTreeSet<SynchronizationItem>,
-    local: Option<(u64, BTreeSet<Path>)>,
+    local: Option<(u64, Digests)>,
     remote: Option<u64>,
     local_items: Candidates,
     remote_items: Candidates,
@@ -70,7 +70,9 @@ impl Reconciliation {
     pub(super) fn complete(&mut self, round: CompletedRound) {
         match round.source {
             Source::Local => {
-                self.local = round.epoch.map(|epoch| (epoch, round.retained_paths));
+                self.local = round
+                    .epoch
+                    .map(|epoch| (epoch, Digests::from_iter(round.retained_paths)));
                 self.local_items = Candidates::from(round.retained_items);
             }
             Source::Remote => {
@@ -113,24 +115,45 @@ impl Reconciliation {
     }
 }
 
+/// Membership of a round's identities and paths, kept as sorted 64-bit digests so a
+/// resting scope holds eight bytes per member instead of a copy of every identity and
+/// path. A digest collision can only report an absent value as a member, which keeps
+/// a transient wait for one more round; it never retires work early.
+#[derive(Default)]
+struct Digests(Vec<u64>);
+impl Digests {
+    fn digest<T: std::hash::Hash + ?Sized>(value: &T) -> u64 {
+        use std::hash::{BuildHasher, BuildHasherDefault};
+        BuildHasherDefault::<std::collections::hash_map::DefaultHasher>::default().hash_one(value)
+    }
+    fn from_iter<T: std::hash::Hash>(values: impl IntoIterator<Item = T>) -> Self {
+        let mut digests: Vec<_> = values.into_iter().map(|v| Self::digest(&v)).collect();
+        digests.sort_unstable();
+        digests.dedup();
+        digests.shrink_to_fit();
+        Self(digests)
+    }
+    fn contains<T: std::hash::Hash + ?Sized>(&self, value: &T) -> bool {
+        self.0.binary_search(&Self::digest(value)).is_ok()
+    }
+}
+
 /// Identity indexes replace repeated scans of all normalized candidates. A path
 /// reused by another identity cannot keep an old identified transient intent alive.
 /// Building costs O(n log n); each work-membership check costs O(log n).
 #[derive(Default)]
 struct Candidates {
-    items: BTreeSet<ItemId>,
-    remotes: BTreeSet<RemoteId>,
-    paths: BTreeSet<Path>,
+    items: Digests,
+    remotes: Digests,
+    paths: Digests,
 }
 impl From<BTreeSet<SynchronizationItem>> for Candidates {
     fn from(items: BTreeSet<SynchronizationItem>) -> Self {
-        let mut result = Self::default();
-        for item in items {
-            result.items.extend(item.item_id);
-            result.remotes.extend(item.remote_id);
-            result.paths.extend(item.local_path);
+        Self {
+            items: Digests::from_iter(items.iter().filter_map(|item| item.item_id.as_ref())),
+            remotes: Digests::from_iter(items.iter().filter_map(|item| item.remote_id.as_ref())),
+            paths: Digests::from_iter(items.iter().filter_map(|item| item.local_path.as_ref())),
         }
-        result
     }
 }
 impl Candidates {
@@ -238,7 +261,40 @@ fn active(file: &File) -> impl Iterator<Item = &crate::inventory::models::Pendin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::RemoteId;
     use crate::orchestrator::analyzer::tests::fixture;
+    #[test]
+    fn round_membership_survives_digesting_identities_and_paths() {
+        let item = |id: &str, remote: &str, path: &str| SynchronizationItem {
+            item_id: Some(ItemId(id.into())),
+            remote_id: Some(RemoteId(remote.into())),
+            local_path: Some(path.into()),
+            display_name: None,
+        };
+        let candidates = Candidates::from(BTreeSet::from([
+            item("a", "ra", "dir/a.txt"),
+            item("b", "rb", "dir/b.txt"),
+        ]));
+        assert!(candidates.contains(&item("a", "other", "other")));
+        let by_remote = SynchronizationItem {
+            item_id: None,
+            ..item("x", "rb", "other")
+        };
+        assert!(candidates.contains(&by_remote));
+        let by_path = SynchronizationItem {
+            item_id: None,
+            remote_id: None,
+            ..item("x", "x", "dir/b.txt")
+        };
+        assert!(candidates.contains(&by_path));
+        assert!(!candidates.contains(&item("c", "ra", "dir/a.txt")));
+        let unknown_path = SynchronizationItem {
+            item_id: None,
+            remote_id: None,
+            ..item("x", "x", "dir/c.txt")
+        };
+        assert!(!candidates.contains(&unknown_path));
+    }
     #[test]
     fn anonymous_conflict_retires_only_after_complete_unowned_absence() {
         let mut reconciliation = Reconciliation::default();
