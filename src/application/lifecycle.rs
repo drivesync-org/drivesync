@@ -22,7 +22,8 @@ pub(crate) fn config() -> EngineConfig {
 const SERVICE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Launches the account interface. All disk/network engine operations are async.
-pub(crate) fn run() -> adw::gtk::glib::ExitCode {
+/// `arguments` are the process arguments, program name first.
+pub(crate) fn run(arguments: Vec<String>) -> adw::gtk::glib::ExitCode {
     i18n::init();
     // The service owns the application's bus name; the interface runs under its own,
     // so that starting it again presents the open window.
@@ -58,7 +59,7 @@ pub(crate) fn run() -> adw::gtk::glib::ExitCode {
         main_menu::install(app, &window);
         preferences::install(app, &navigation, &toasts, &context);
     });
-    app.run()
+    app.run_with_args(&arguments)
 }
 
 /// Restores completed synchronization scopes before presenting the saved accounts.

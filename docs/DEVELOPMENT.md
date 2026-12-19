@@ -19,7 +19,25 @@ Build and install from a local checkout:
 ./scripts/packaging/install-user.sh devel
 ```
 
-The script prepares the required Flatpak build environment. Production and development variants share the same behavior, permissions, offline dependencies and personal credential setup. Application identity isolates account storage, Secret Service entries, D-Bus names and activation schemes. The Devel icon uses construction stripes to distinguish the installations visually.
+The script prepares the required Flatpak build environment. Production and development variants share the same behavior (except the interface choice below), permissions, offline dependencies and personal credential setup. Application identity isolates account storage, Secret Service entries, D-Bus names and activation schemes. The Devel icon uses construction stripes to distinguish the installations visually.
+
+### Plasma interface
+
+The KDE Plasma interface is the optional extension `<app id>.UI.Plasma`, built on top of
+the installed application (it compiles Qt and KDE Frameworks, so the first build is long):
+
+```sh
+./scripts/packaging/install-user.sh plasma        # for the normal installation
+./scripts/packaging/install-user.sh plasma-devel  # for the Devel installation
+```
+
+The service opens it in Plasma sessions and the GTK interface elsewhere. The Devel
+installation can fix the interface for testing; the choice applies to the next window
+and stays until changed, while production always follows the desktop:
+
+```sh
+flatpak run com.rtosta.DriveSync.Devel --interface=plasma   # or gtk, or auto
+```
 
 ## Production Flatpak dependencies
 

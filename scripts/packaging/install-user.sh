@@ -3,9 +3,10 @@
 set -eu
 
 usage() {
-    printf 'Uso: %s normal|devel|plasma\n' "$0"
+    printf 'Uso: %s normal|devel|plasma|plasma-devel\n' "$0"
     printf 'Verifica e instala as dependências, compila e instala o aplicativo para o usuário atual.\n'
-    printf 'plasma compila a interface do KDE Plasma como extensão do aplicativo normal já instalado.\n'
+    printf 'plasma e plasma-devel compilam a interface do KDE Plasma como extensão do aplicativo\n'
+    printf 'normal ou devel já instalado.\n'
     printf 'A instalação do Flatpak, se ausente, pode solicitar privilégios administrativos.\n'
 }
 
@@ -24,6 +25,9 @@ case "$1" in
     plasma)
         app_id=com.rtosta.DriveSync.UI.Plasma
         ;;
+    plasma-devel)
+        app_id=com.rtosta.DriveSync.Devel.UI.Plasma
+        ;;
     -h|--help)
         usage
         exit 0
@@ -36,6 +40,9 @@ esac
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 manifest="$project_dir/flatpak/$app_id.yml"
+if [ "$1" = plasma-devel ]; then
+    manifest="$project_dir/flatpak/com.rtosta.DriveSync.UI.Plasma.yml"
+fi
 build_dir="$project_dir/_build/$1"
 
 if [ ! -f "$manifest" ]; then
@@ -92,10 +99,25 @@ else
 fi
 "$@" --version
 
-if [ "$app_id" = com.rtosta.DriveSync.UI.Plasma ]; then
-    if ! flatpak info --user com.rtosta.DriveSync//master >/dev/null 2>&1; then
-        printf 'Erro: instale antes o aplicativo com: %s normal\n' "$0" >&2
+case "$app_id" in
+    com.rtosta.DriveSync.UI.Plasma) parent=com.rtosta.DriveSync profile=normal ;;
+    com.rtosta.DriveSync.Devel.UI.Plasma) parent=com.rtosta.DriveSync.Devel profile=devel ;;
+    *) parent= ;;
+esac
+if [ -n "$parent" ]; then
+    if ! flatpak info --user "$parent//master" >/dev/null 2>&1; then
+        printf 'Erro: instale antes o aplicativo com: %s %s\n' "$0" "$profile" >&2
         exit 1
+    fi
+    if [ "$profile" = devel ]; then
+        # The same extension, built for the isolated Devel identity.
+        mkdir -p "$project_dir/_build/manifests"
+        sed -e "s/com\.rtosta\.DriveSync\.UI\.Plasma/$app_id/" \
+            -e "s/^runtime: com\.rtosta\.DriveSync$/runtime: $parent/" \
+            -e "s/DRIVESYNC_APP_ID=com\.rtosta\.DriveSync$/DRIVESYNC_APP_ID=$parent/" \
+            -e "s|^        path: \.\.$|        path: $project_dir|" \
+            "$manifest" > "$project_dir/_build/manifests/plasma-devel.yml"
+        manifest="$project_dir/_build/manifests/plasma-devel.yml"
     fi
     # The application itself is the runtime; only the SDK comes from Flathub.
     flatpak install --user --noninteractive --or-update flathub org.gnome.Sdk//50

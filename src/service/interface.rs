@@ -12,6 +12,7 @@ use adw::{
     prelude::*,
 };
 use std::{
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command},
     time::{Duration, Instant},
@@ -28,9 +29,83 @@ const EXTENSIONS: &str = "/app/ui";
 /// extension states the version it implements in its `compat` file.
 pub(crate) const INTERFACE_CONTRACT: u32 = 1;
 
+/// Set on a GTK interface the service starts after another interface failed, so that
+/// it does not hand over to that interface again.
+const FALLBACK: &str = "DRIVESYNC_GTK_FALLBACK";
+
 /// Bus name and application id of the windowed interface.
 pub(crate) fn name() -> String {
     format!("{APP_ID}.Gui")
+}
+
+/// Command-line option of the Devel profile that fixes the interface for testing.
+pub(crate) const INTERFACE_OPTION: &str = "--interface=";
+
+/// Interface fixed in the Devel profile; production always follows the desktop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Choice {
+    Automatic,
+    Plasma,
+    Gtk,
+}
+
+impl Choice {
+    fn parse(value: &str) -> Option<Self> {
+        match value.trim() {
+            "auto" => Some(Self::Automatic),
+            "plasma" => Some(Self::Plasma),
+            "gtk" => Some(Self::Gtk),
+            _ => None,
+        }
+    }
+}
+
+fn devel() -> bool {
+    APP_ID.ends_with(".Devel")
+}
+
+/// Where the Devel profile keeps its fixed interface, inside its own sandbox.
+fn choice_file() -> PathBuf {
+    glib::user_config_dir().join("drivesync").join("interface")
+}
+
+fn choice() -> Choice {
+    if !devel() {
+        return Choice::Automatic;
+    }
+    std::fs::read_to_string(choice_file())
+        .ok()
+        .and_then(|text| Choice::parse(&text))
+        .unwrap_or(Choice::Automatic)
+}
+
+/// Stores `--interface=plasma|gtk|auto` in the Devel profile and removes it from
+/// `arguments`; the choice applies to every later window until changed. Production
+/// leaves the option in place, where the interface rejects it as unknown.
+pub(crate) fn take_choice(arguments: &mut Vec<String>) {
+    if !devel() {
+        return;
+    }
+    let Some(position) = arguments
+        .iter()
+        .position(|argument| argument.starts_with(INTERFACE_OPTION))
+    else {
+        return;
+    };
+    let value = arguments.remove(position);
+    let value = &value[INTERFACE_OPTION.len()..];
+    if Choice::parse(value).is_none() {
+        eprintln!("Unknown interface {value:?}; use plasma, gtk or auto");
+        return;
+    }
+    let file = choice_file();
+    let saved = file
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&file, value));
+    if let Err(error) = saved {
+        eprintln!("Cannot save the interface choice: {error}");
+    }
 }
 
 /// Whether `XDG_CURRENT_DESKTOP`, a colon-separated list, names KDE Plasma.
@@ -49,7 +124,16 @@ fn compatible(declared: Option<&str>) -> bool {
 
 /// The Plasma interface executable when this session should use it.
 fn plasma_interface(extensions: &Path, desktop: Option<&str>) -> Option<PathBuf> {
-    if !plasma_session(desktop) {
+    plasma_chosen(choice(), extensions, desktop)
+}
+
+fn plasma_chosen(choice: Choice, extensions: &Path, desktop: Option<&str>) -> Option<PathBuf> {
+    let wanted = match choice {
+        Choice::Automatic => plasma_session(desktop),
+        Choice::Plasma => true,
+        Choice::Gtk => false,
+    };
+    if !wanted {
         return None;
     }
     // Flatpak mounts the extension com.rtosta.DriveSync.UI.Plasma at /app/ui/Plasma.
@@ -59,8 +143,9 @@ fn plasma_interface(extensions: &Path, desktop: Option<&str>) -> Option<PathBuf>
     (compatible(declared.as_deref()) && executable.is_file()).then_some(executable)
 }
 
-fn spawn(executable: PathBuf, arguments: &[String]) -> Option<Child> {
-    match Command::new(&executable).args(arguments).spawn() {
+fn spawn(mut command: Command) -> Option<Child> {
+    let executable = PathBuf::from(command.get_program());
+    match command.spawn() {
         Ok(child) => Some(child),
         Err(error) => {
             glib::g_warning!(
@@ -84,8 +169,28 @@ fn launch_default(arguments: &[String]) {
         glib::g_warning!("DriveSync", "Cannot locate the interface executable");
         return;
     };
-    if let Some(child) = spawn(executable, arguments) {
+    let mut command = Command::new(executable);
+    command.args(arguments).env(FALLBACK, "1");
+    if let Some(child) = spawn(command) {
         release(child);
+    }
+}
+
+/// A start of the executable that did not come from the service, such as
+/// `flatpak run` or an `Exec` line, becomes the interface the service would choose.
+/// Returns only when that interface is GTK or cannot be started.
+pub(crate) fn hand_over(arguments: &[String]) {
+    if std::env::var_os(FALLBACK).is_some() {
+        return;
+    }
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
+    if let Some(executable) = plasma_interface(Path::new(EXTENSIONS), desktop.as_deref()) {
+        let error = Command::new(&executable).args(arguments).exec();
+        glib::g_warning!(
+            "DriveSync",
+            "Cannot start {}: {error}; using the GTK interface",
+            executable.display()
+        );
     }
 }
 
@@ -97,7 +202,9 @@ pub(crate) fn launch(arguments: &[String]) {
         launch_default(arguments);
         return;
     };
-    let Some(child) = spawn(executable, arguments) else {
+    let mut command = Command::new(executable);
+    command.args(arguments);
+    let Some(child) = spawn(command) else {
         launch_default(arguments);
         return;
     };
@@ -230,6 +337,32 @@ mod tests {
         assert!(!compatible(Some("2")));
         assert!(!compatible(Some("")));
         assert!(!compatible(None));
+    }
+
+    #[test]
+    fn a_fixed_choice_overrides_the_desktop_but_still_needs_the_extension() {
+        let extensions =
+            std::env::temp_dir().join(format!("drivesync-choice-{}", std::process::id()));
+        let root = extensions.join("Plasma");
+        assert_eq!(
+            plasma_chosen(Choice::Plasma, &extensions, Some("GNOME")),
+            None
+        );
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::write(root.join("bin/drivesync-plasma"), "").unwrap();
+        std::fs::write(root.join("compat"), "1").unwrap();
+        assert!(plasma_chosen(Choice::Plasma, &extensions, Some("GNOME")).is_some());
+        assert_eq!(plasma_chosen(Choice::Gtk, &extensions, Some("KDE")), None);
+        assert!(plasma_chosen(Choice::Automatic, &extensions, Some("KDE")).is_some());
+        std::fs::remove_dir_all(extensions).unwrap();
+    }
+
+    #[test]
+    fn interface_choices_are_parsed_strictly() {
+        assert_eq!(Choice::parse("plasma\n"), Some(Choice::Plasma));
+        assert_eq!(Choice::parse("gtk"), Some(Choice::Gtk));
+        assert_eq!(Choice::parse("auto"), Some(Choice::Automatic));
+        assert_eq!(Choice::parse("qt"), None);
     }
 
     #[test]

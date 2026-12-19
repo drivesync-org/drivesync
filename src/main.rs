@@ -10,7 +10,12 @@ fn main() -> adw::gtk::glib::ExitCode {
     // only the service. Every other launch is the windowed interface.
     match std::env::args().nth(1).as_deref() {
         Some(service::SERVICE_ARGUMENT | "--background") => service::run(),
-        _ => application::run(),
+        _ => {
+            let mut arguments: Vec<String> = std::env::args().collect();
+            service::interface::take_choice(&mut arguments);
+            service::interface::hand_over(&arguments[1..]);
+            application::run(arguments)
+        }
     }
 }
 
