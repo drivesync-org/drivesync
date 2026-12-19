@@ -21,6 +21,20 @@ finish-args:
   # FUSE mount does not deliver inotify events, so direct access is what lets
   # changes be detected as they happen. Other folders still use the portal.
   - --filesystem=~/DriveSync:create
+  # Colors, fonts and icon theme of a Plasma session for the Plasma interface.
+  - --filesystem=xdg-config/kdeglobals:ro
+# Alternative interfaces ship as optional extensions mounted under /app/ui/<name>;
+# the service starts one only in its desktop and falls back to GTK otherwise.
+add-extensions:
+  com.rtosta.DriveSync.Devel.UI:
+    # Interface contract version (service::interface::INTERFACE_CONTRACT).
+    version: '1'
+    directory: ui
+    subdirectories: true
+    add-ld-path: lib
+    no-autodownload: false
+    download-if: on-xdg-desktop-kde
+    autodelete: true
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
 modules:
@@ -35,6 +49,7 @@ modules:
       - cargo --version
       - cargo build --release --locked --offline
       - install -Dm755 target/release/drivesync /app/bin/drivesync
+      - install -d /app/ui
       - install -Dm644 data/dbus/com.rtosta.DriveSync.Devel.service /app/share/dbus-1/services/com.rtosta.DriveSync.Devel.service
       - install -d /app/share/locale/pt_BR/LC_MESSAGES
       - msgfmt --check -o /app/share/locale/pt_BR/LC_MESSAGES/drivesync.mo po/pt_BR.po

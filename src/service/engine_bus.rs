@@ -54,6 +54,22 @@ impl EngineBus {
                         quit();
                         return;
                     }
+                    if contract::APPLICATION_METHODS.contains(&method) {
+                        let (engine, desktop) = (served.clone(), desktop.clone());
+                        let method = method.to_owned();
+                        glib::spawn_future_local(async move {
+                            match application_duty(&engine, &desktop, &method, &arguments).await {
+                                Some(result) => {
+                                    invocation.return_value(Some(&(result,).to_variant()))
+                                }
+                                None => invocation.return_dbus_error(
+                                    "org.freedesktop.DBus.Error.InvalidArgs",
+                                    "Invalid arguments",
+                                ),
+                            }
+                        });
+                        return;
+                    }
                     if let Some(answered) = desktop_duty(&served, &desktop, method, &arguments) {
                         match answered {
                             Some(()) => invocation.return_value(Some(&("null",).to_variant())),
@@ -156,6 +172,94 @@ fn desktop_duty(
         }
         _ => return None,
     })
+}
+
+/// Failure of an application duty, as a stable name that interfaces translate.
+#[derive(serde::Serialize)]
+enum DutyError {
+    /// The preferences or the configuration could not be read or written.
+    Storage,
+}
+
+/// Runs an application duty; `None` for bad input. Configuration answers carry the
+/// service's translated reason, as the checks that produce it are shared with GTK.
+async fn application_duty(
+    engine: &Engine,
+    desktop: &desktop_integration::Slot,
+    method: &str,
+    arguments: &str,
+) -> Option<String> {
+    use crate::services::{configuration, configuration::Configuration, preferences::Preferences};
+    match method {
+        contract::CAPABILITIES => encode(&serde_json::json!({
+            "interface_contract": crate::service::interface::INTERFACE_CONTRACT,
+            "methods": contract::METHODS,
+        })),
+        contract::PREFERENCES => encode(&Preferences::load()),
+        contract::SET_PREFERENCES => {
+            let (value,): (Preferences,) = decode(arguments)?;
+            let previous = Preferences::load();
+            if value.save().is_err() {
+                return encode(&Err::<(), _>(DutyError::Storage));
+            }
+            apply_preferences(engine, desktop, &previous, &value);
+            encode(&Ok::<(), DutyError>(()))
+        }
+        contract::SAVED_CONFIGURATION => {
+            let (account,): (AccountId,) = decode(arguments)?;
+            encode(
+                &configuration::load(&account)
+                    .await
+                    .map_err(|_| DutyError::Storage),
+            )
+        }
+        contract::SAVE_CONFIGURATION => {
+            let (value, nickname): (Configuration, Option<String>) = decode(arguments)?;
+            let client = crate::client::EngineClient::in_process(engine.clone());
+            let saved = match nickname {
+                Some(nickname) => {
+                    configuration::save_checked_with_nickname(&client, value, &nickname).await
+                }
+                None => configuration::save_checked(&client, value).await,
+            };
+            desktop_integration::refresh_accounts(desktop, engine).await;
+            encode(&saved)
+        }
+        contract::REMOVE_CONFIGURATION => {
+            let (account,): (AccountId,) = decode(arguments)?;
+            let removed = configuration::remove(&account)
+                .await
+                .map_err(|_| DutyError::Storage);
+            desktop_integration::refresh_accounts(desktop, engine).await;
+            encode(&removed)
+        }
+        _ => None,
+    }
+}
+
+/// Applies the saved preferences that the service carries out itself.
+fn apply_preferences(
+    engine: &Engine,
+    desktop: &desktop_integration::Slot,
+    previous: &crate::services::preferences::Preferences,
+    value: &crate::services::preferences::Preferences,
+) {
+    if engine
+        .set_performance(value.performance.settings())
+        .is_err()
+    {
+        glib::g_warning!("DriveSync", "Saved performance settings were not accepted");
+    }
+    if previous.share_synchronization_details != value.share_synchronization_details {
+        desktop_integration::set_share_details(desktop, value.share_synchronization_details);
+    }
+    if (previous.autostart, previous.start_in_background)
+        != (value.autostart, value.start_in_background)
+    {
+        glib::spawn_future_local(async {
+            crate::services::background::request().await;
+        });
+    }
 }
 
 /// Runs one method with its JSON arguments; `None` for an unknown method or bad input.

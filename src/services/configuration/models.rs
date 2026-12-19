@@ -1,6 +1,6 @@
 //! Completed account configuration values.
 use drivesync_engine::AccountId;
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Configuration {
     pub on_demand: bool,
     pub preferences: drivesync_engine::SynchronizationPreferences,

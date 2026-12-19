@@ -24,12 +24,36 @@ pub(crate) const PUBLISH_ROOT: &str = "PublishRoot";
 pub(crate) const SHARE_DETAILS: &str = "ShareDetails";
 pub(crate) const ACCOUNTS_CHANGED: &str = "AccountsChanged";
 
+/// Application duties of the service that every interface shares, so that no
+/// interface keeps its own copy of the saved choices: the contract version, the
+/// stored preferences and each account's completed configuration.
+pub(crate) const CAPABILITIES: &str = "Capabilities";
+pub(crate) const PREFERENCES: &str = "Preferences";
+pub(crate) const SET_PREFERENCES: &str = "SetPreferences";
+pub(crate) const SAVED_CONFIGURATION: &str = "SavedConfiguration";
+pub(crate) const SAVE_CONFIGURATION: &str = "SaveConfiguration";
+pub(crate) const REMOVE_CONFIGURATION: &str = "RemoveConfiguration";
+pub(crate) const APPLICATION_METHODS: &[&str] = &[
+    CAPABILITIES,
+    PREFERENCES,
+    SET_PREFERENCES,
+    SAVED_CONFIGURATION,
+    SAVE_CONFIGURATION,
+    REMOVE_CONFIGURATION,
+];
+
 /// Methods served by the service, with their D-Bus names.
 pub(crate) const METHODS: &[&str] = &[
     QUIT,
     PUBLISH_ROOT,
     SHARE_DETAILS,
     ACCOUNTS_CHANGED,
+    CAPABILITIES,
+    PREFERENCES,
+    SET_PREFERENCES,
+    SAVED_CONFIGURATION,
+    SAVE_CONFIGURATION,
+    REMOVE_CONFIGURATION,
     "ListAccounts",
     "UpdateAccount",
     "DisconnectAccount",

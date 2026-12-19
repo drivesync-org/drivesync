@@ -1,36 +1,147 @@
 //! Starts and reaches the windowed interface, a separate process that connects back
 //! to the service. It runs under its own bus name, so a second start presents the
 //! window that is already open.
+//!
+//! The GTK interface is part of the application. Other interfaces are Flatpak
+//! extensions mounted under [`EXTENSIONS`]; the service starts one only when the
+//! desktop session matches it and the extension implements [`INTERFACE_CONTRACT`],
+//! and falls back to GTK when it does not take the interface name in time.
 use crate::application::APP_ID;
 use adw::{
     gtk::{gio, glib},
     prelude::*,
 };
-use std::time::{Duration, Instant};
+use std::{
+    path::{Path, PathBuf},
+    process::{Child, Command},
+    time::{Duration, Instant},
+};
 
 /// How long an action waits for a starting interface to own its name.
 const START_WAIT: Duration = Duration::from_secs(15);
+
+/// Mount point of the interface extensions (`com.rtosta.DriveSync.UI.*`).
+const EXTENSIONS: &str = "/app/ui";
+
+/// Version of the contract between the service and its interfaces: the `Engine1`
+/// methods they call and the `org.freedesktop.Application` actions they serve. An
+/// extension states the version it implements in its `compat` file.
+pub(crate) const INTERFACE_CONTRACT: u32 = 1;
 
 /// Bus name and application id of the windowed interface.
 pub(crate) fn name() -> String {
     format!("{APP_ID}.Gui")
 }
 
-/// Starts the interface with `arguments`; a running one receives them instead.
-pub(crate) fn launch(arguments: &[String]) {
+/// Whether `XDG_CURRENT_DESKTOP`, a colon-separated list, names KDE Plasma.
+fn plasma_session(desktop: Option<&str>) -> bool {
+    desktop.is_some_and(|value| {
+        value
+            .split(':')
+            .any(|name| name.eq_ignore_ascii_case("KDE"))
+    })
+}
+
+/// Whether an extension's `compat` file declares the contract this service serves.
+fn compatible(declared: Option<&str>) -> bool {
+    declared.and_then(|text| text.trim().parse::<u32>().ok()) == Some(INTERFACE_CONTRACT)
+}
+
+/// The Plasma interface executable when this session should use it.
+fn plasma_interface(extensions: &Path, desktop: Option<&str>) -> Option<PathBuf> {
+    if !plasma_session(desktop) {
+        return None;
+    }
+    let root = extensions.join("plasma");
+    let executable = root.join("bin/drivesync-plasma");
+    let declared = std::fs::read_to_string(root.join("compat")).ok();
+    (compatible(declared.as_deref()) && executable.is_file()).then_some(executable)
+}
+
+fn spawn(executable: PathBuf, arguments: &[String]) -> Option<Child> {
+    match Command::new(&executable).args(arguments).spawn() {
+        Ok(child) => Some(child),
+        Err(error) => {
+            glib::g_warning!(
+                "DriveSync",
+                "Cannot start {}: {error}",
+                executable.display()
+            );
+            None
+        }
+    }
+}
+
+/// Reaps `child` in the background so it never lingers as a zombie.
+fn release(mut child: Child) {
+    std::thread::spawn(move || child.wait());
+}
+
+/// Starts the GTK interface, part of this executable.
+fn launch_default(arguments: &[String]) {
     let Ok(executable) = std::env::current_exe() else {
         glib::g_warning!("DriveSync", "Cannot locate the interface executable");
         return;
     };
-    let started = std::process::Command::new(executable)
-        .args(arguments)
-        .spawn();
-    match started {
-        // The child is reaped in the background so it never lingers as a zombie.
-        Ok(mut child) => {
-            std::thread::spawn(move || child.wait());
+    if let Some(child) = spawn(executable, arguments) {
+        release(child);
+    }
+}
+
+/// Starts the interface for this desktop with `arguments`; a running one receives
+/// them instead.
+pub(crate) fn launch(arguments: &[String]) {
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
+    let Some(executable) = plasma_interface(Path::new(EXTENSIONS), desktop.as_deref()) else {
+        launch_default(arguments);
+        return;
+    };
+    let Some(child) = spawn(executable, arguments) else {
+        launch_default(arguments);
+        return;
+    };
+    let arguments = arguments.to_vec();
+    glib::spawn_future_local(async move {
+        if !await_interface(child).await {
+            glib::g_warning!(
+                "DriveSync",
+                "The Plasma interface did not start; using the GTK interface"
+            );
+            launch_default(&arguments);
         }
-        Err(error) => glib::g_warning!("DriveSync", "Cannot start the interface: {error}"),
+    });
+}
+
+/// Waits until an alternative interface owns the interface name. Returns `false`
+/// when it exits or misses the deadline; a late process is stopped so that two
+/// interfaces never run together.
+async fn await_interface(mut child: Child) -> bool {
+    let connection = gio::bus_get_future(gio::BusType::Session).await.ok();
+    let deadline = Instant::now() + START_WAIT;
+    loop {
+        if let Some(connection) = &connection {
+            if running(connection).await {
+                release(child);
+                return true;
+            }
+        }
+        match child.try_wait() {
+            Ok(None) if Instant::now() < deadline => {
+                glib::timeout_future(Duration::from_millis(100)).await;
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                release(child);
+                return false;
+            }
+            // A second launch hands its arguments to the running interface and exits.
+            Ok(Some(_)) | Err(_) => {
+                return match &connection {
+                    Some(connection) => running(connection).await,
+                    None => false,
+                }
+            }
+        }
     }
 }
 
@@ -39,13 +150,11 @@ pub(crate) fn start_service() {
     let Ok(executable) = std::env::current_exe() else {
         return;
     };
-    match std::process::Command::new(executable)
+    match Command::new(executable)
         .arg(super::SERVICE_ARGUMENT)
         .spawn()
     {
-        Ok(mut child) => {
-            std::thread::spawn(move || child.wait());
-        }
+        Ok(child) => release(child),
         Err(error) => glib::g_warning!("DriveSync", "Cannot start the service: {error}"),
     }
 }
@@ -91,12 +200,53 @@ pub(crate) async fn activate_action(action: &str, parameter: Option<glib::Varian
         .call_future(
             Some(&name()),
             &path,
-            "org.gtk.Actions",
-            "Activate",
+            "org.freedesktop.Application",
+            "ActivateAction",
             Some(&arguments),
             None,
             gio::DBusCallFlags::NONE,
             -1,
         )
         .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plasma_is_recognized_in_composite_desktop_names() {
+        assert!(plasma_session(Some("KDE")));
+        assert!(plasma_session(Some("ubuntu:KDE")));
+        assert!(!plasma_session(Some("GNOME")));
+        assert!(!plasma_session(Some("ubuntu:GNOME")));
+        assert!(!plasma_session(None));
+    }
+
+    #[test]
+    fn only_the_served_contract_is_compatible() {
+        assert!(compatible(Some("1\n")));
+        assert!(!compatible(Some("2")));
+        assert!(!compatible(Some("")));
+        assert!(!compatible(None));
+    }
+
+    #[test]
+    fn the_plasma_extension_is_chosen_only_when_present_compatible_and_in_plasma() {
+        let extensions = std::env::temp_dir().join(format!("drivesync-ui-{}", std::process::id()));
+        let root = extensions.join("plasma");
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        assert_eq!(plasma_interface(&extensions, Some("KDE")), None);
+        std::fs::write(root.join("bin/drivesync-plasma"), "").unwrap();
+        assert_eq!(plasma_interface(&extensions, Some("KDE")), None);
+        std::fs::write(root.join("compat"), "2").unwrap();
+        assert_eq!(plasma_interface(&extensions, Some("KDE")), None);
+        std::fs::write(root.join("compat"), "1").unwrap();
+        assert_eq!(
+            plasma_interface(&extensions, Some("KDE")),
+            Some(root.join("bin/drivesync-plasma"))
+        );
+        assert_eq!(plasma_interface(&extensions, Some("GNOME")), None);
+        std::fs::remove_dir_all(extensions).unwrap();
+    }
 }

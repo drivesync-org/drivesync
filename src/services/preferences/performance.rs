@@ -4,14 +4,14 @@ use std::num::{NonZeroU64, NonZeroUsize};
 use std::time::Duration;
 
 /// `Automatic` always uses the Engine defaults; custom values are kept meanwhile.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum PerformanceMode {
     #[default]
     Automatic,
     Custom,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum RateUnit {
     KiB,
     #[default]
@@ -45,7 +45,7 @@ impl RateUnit {
 }
 
 /// One direction's limit. The amount is kept while the limit is off.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct TransferLimit {
     pub enabled: bool,
     /// Amount in `unit`; `None` until the user chooses one.
@@ -72,7 +72,7 @@ impl TransferLimit {
 }
 
 /// System conditions that suspend automatic synchronization when enabled.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct PausePolicy {
     pub on_metered_network: bool,
     pub on_battery: bool,
@@ -102,7 +102,7 @@ pub(crate) struct SystemConditions {
 
 /// Custom values are `None` until chosen, so the Engine remains the authority
 /// over defaults.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct PerformancePreferences {
     pub mode: PerformanceMode,
     /// Seconds between routine local checks.

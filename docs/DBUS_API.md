@@ -214,6 +214,25 @@ Arguments are listed in order. "→" is the `Ok` value.
 | --- | --- | --- |
 | `Quit` | `null` | `null`. Stops synchronization safely, then ends the service. |
 
+#### Application
+
+Saved choices belong to the service, so every DriveSync interface reads and changes the
+same ones.
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `Capabilities` | `null` | `{"interface_contract", "methods"}`, not wrapped in `Ok`. An interface checks the contract version it implements. |
+| `Preferences` | `null` | Stored preferences, not wrapped in `Ok`. Unknown or missing entries use their defaults. |
+| `SetPreferences` | `Preferences` | → `null`. Saves the complete object returned by `Preferences` with your changes, then applies performance, detail sharing and session startup. |
+| `SavedConfiguration` | `account_id` | → the account's completed `Configuration` or `null`. |
+| `SaveConfiguration` | `Configuration`, `nickname` or `null` | → `Configuration`. Checks the account, the local folder and the Drive folder, saves, and starts synchronization. The error is a translated message. |
+| `RemoveConfiguration` | `account_id` | → `null`. Call after `DisconnectAccount`. |
+
+`Configuration` is `{"account_id", "local_uri", "local_display_path", "remote_id",
+"remote_path", "on_demand", "preferences"}`; `preferences` is the synchronization
+`Preferences` below. `SetPreferences` and the configuration methods fail with `Storage`
+when the files cannot be read or written.
+
 #### Accounts and sign-in
 
 | Method | Arguments | Result |
@@ -271,8 +290,8 @@ service; the [Google credentials guide](GOOGLE_CREDENTIALS.md) explains how user
 - `kind` of recent activity is `Materialize`, `Upload`, `Download`, `Update`, `Rename`,
   `Move`, `Trash`, `CreateFolder` or `ProjectShortcut`.
 
-DriveSync's own window saves folder and preference choices and restores them when the
-service starts. Changes made only through `ConfigureSynchronization` and `SetPerformance`
+The service restores choices saved with `SaveConfiguration` and `SetPreferences` when it
+starts. Changes made only through `ConfigureSynchronization` and `SetPerformance`
 last until the service stops.
 
 #### Views
@@ -378,5 +397,5 @@ clients rarely need them.
 - One local and remote folder pair per account; Google Drive is the only provider.
 - The API exists only while the service runs. `Engine1` can start it; the status
   interfaces cannot.
-- Saved configuration, preferences and notifications belong to DriveSync's own window.
+- Notifications are sent by the service according to the stored preferences.
 - `Engine1` has no per-client authorization; see [Security and privacy](#security-and-privacy).

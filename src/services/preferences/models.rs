@@ -1,6 +1,6 @@
 //! Preference values and defaults.
 /// Preferred application color scheme. `System` follows the desktop setting.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum ColorScheme {
     #[default]
     System,
@@ -21,7 +21,7 @@ impl ColorScheme {
 }
 
 /// Persisted application preferences.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Preferences {
     pub color_scheme: ColorScheme,
     pub activity_sidebar_visible: bool,
@@ -69,7 +69,7 @@ impl Default for Preferences {
 
 /// Which events reach the desktop notification server. These choices never
 /// affect the Engine, the dashboard, dialogs or the desktop interface.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct NotificationPreferences {
     /// Master switch; individual choices are kept while it is off.
     pub enabled: bool,
