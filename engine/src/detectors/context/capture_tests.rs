@@ -1826,3 +1826,53 @@ fn sibling_lists_are_shared_by_every_item_of_a_directory() {
     });
     assert_eq!((lists, holders >= 40), (1, true));
 }
+
+/// A resting scope releases its assembled view only once nothing used it for the idle
+/// period, and a later reader assembles the same view again from the retained captures.
+#[test]
+fn an_idle_view_is_released_and_assembled_again_on_demand() {
+    let (context, directory) = context();
+    let (mut locals, mut remotes) = (Vec::new(), Vec::new());
+    for index in 0..4 {
+        let name = format!("file-{index}.txt");
+        let (local, remote) = (
+            local(&name, 100 + index, false),
+            remote(&format!("r{index}"), &name, "drive-root", false),
+        );
+        seed(&context, local.clone(), remote.clone());
+        locals.push(local);
+        remotes.push(remote);
+    }
+    context
+        .build_capture(round(
+            &context,
+            1,
+            ObservationCoverage::Complete,
+            CaptureEntries::Local(std::sync::Arc::new(locals)),
+        ))
+        .unwrap();
+    context
+        .build_capture(round(
+            &context,
+            1,
+            ObservationCoverage::Complete,
+            CaptureEntries::Remote(std::sync::Arc::new(remotes)),
+        ))
+        .unwrap();
+    let (_, _, before) = context.current_files().unwrap();
+
+    assert!(!context.release_idle_view(std::time::Duration::from_secs(3600)));
+    assert!(context.captures.lock().unwrap().consolidated.is_some());
+
+    assert!(context.release_idle_view(std::time::Duration::ZERO));
+    assert!(context.captures.lock().unwrap().consolidated.is_none());
+    assert!(!context.release_idle_view(std::time::Duration::ZERO));
+
+    let (assemblies, _) = context.scope_work.counts();
+    let (_, stable, after) = context.current_files().unwrap();
+    assert!(stable);
+    assert_eq!(context.scope_work.counts().0, assemblies + 1);
+    assert_eq!(before, after);
+    assert!(context.captures.lock().unwrap().consolidated.is_some());
+    std::fs::remove_dir_all(directory).unwrap();
+}

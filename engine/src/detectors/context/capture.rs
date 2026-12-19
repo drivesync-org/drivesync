@@ -26,6 +26,8 @@ pub(super) struct Captures {
     pub(super) consolidated: Option<(InventoryVersion, Vec<Arc<File>>)>,
     /// Remote round inputs and the facts they were derived from; see `remote_round_inputs`.
     pub(super) round_inputs: Option<(RoundInputsKey, RemoteRoundInputs)>,
+    /// When a round or a reader last used `consolidated`; see [`Context::release_idle_view`].
+    pub(super) used: Option<std::time::Instant>,
 }
 
 #[derive(PartialEq)]
@@ -242,6 +244,7 @@ impl Context {
         let mut captures = trace
             .wait(Resource::Context, || self.captures.lock())
             .map_err(|_| ContextError::InvalidCapture)?;
+        captures.used = Some(std::time::Instant::now());
         let previous = match &capture.entries {
             CaptureEntries::Local(_) => &mut captures.local,
             CaptureEntries::Remote(_) => &mut captures.remote,
@@ -300,6 +303,31 @@ impl Context {
         Ok(files)
     }
 
+    /// Drops the assembled view, and the per-item cache it was built with, once no round
+    /// and no reader has used them for `idle`. Both are derived from the retained captures
+    /// and the Inventory, so the next round or reader assembles them again as after any
+    /// capture change; at rest the service then holds no File per item. Returns whether
+    /// anything was released.
+    pub(crate) fn release_idle_view(&self, idle: std::time::Duration) -> bool {
+        let Ok(_round) = self.rounds.lock() else {
+            return false;
+        };
+        let Ok(mut captures) = self.captures.lock() else {
+            return false;
+        };
+        if captures.consolidated.is_none()
+            || captures.used.is_some_and(|used| used.elapsed() < idle)
+        {
+            return false;
+        }
+        captures.consolidated = None;
+        drop(captures);
+        if let Ok(mut cache) = self.cache.lock() {
+            *cache = cache::Cache::default();
+        }
+        true
+    }
+
     /// Whether the Context holds a complete local capture of `epoch` with the same evidence
     /// as `observations`. A detector uses it to skip delivering a read that carries nothing new,
     /// without retaining a copy of its own.
@@ -352,6 +380,7 @@ impl Context {
             .captures
             .lock()
             .map_err(|_| ContextError::InvalidCapture)?;
+        captures.used = Some(std::time::Instant::now());
         let files = match &captures.consolidated {
             // Every round republishes the retained view in place: shared, not copied.
             Some((version, files)) if *version == before => files.clone(),
@@ -393,6 +422,7 @@ impl Context {
             .captures
             .lock()
             .map_err(|_| ContextError::InvalidCapture)?;
+        captures.used = Some(std::time::Instant::now());
         let selected = |file: &&File| match selector {
             ItemSelector::Item(id) => file.identity.item_id.as_ref() == Some(id),
             ItemSelector::Path(path) => file.local.path.as_ref() == Some(path),

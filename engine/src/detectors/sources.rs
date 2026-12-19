@@ -91,11 +91,30 @@ pub(crate) fn start(
     );
     let local_worker = tokio::spawn(local(worker.clone()));
     let remote_worker = tokio::spawn(remote(worker.clone(), accounts, client, ownership));
+    let rest = tokio::spawn(rest(worker.clone()));
     let local = supervise(local_worker, worker.clone(), Source::Local, local_session);
     let remote = supervise(remote_worker, worker, Source::Remote, remote_session);
     SourceTasks {
         cancel,
-        tasks: Mutex::new(vec![local, remote, local_delivery, remote_delivery]),
+        tasks: Mutex::new(vec![local, remote, local_delivery, remote_delivery, rest]),
+    }
+}
+
+/// How long the assembled view stays unused before it is released.
+const REST_AFTER: Duration = Duration::from_secs(60);
+
+/// Releases the Context's assembled view while the scope rests. A round or a reader that
+/// needs it later assembles it again, so a quiet scope holds no File per item.
+async fn rest(worker: Arc<SourceWorker>) {
+    while !worker.cancel.is_cancelled() && !worker.handle.is_finished() {
+        sleep(REST_AFTER / 2, &worker.cancel).await;
+        let detectors = worker.detectors.clone();
+        let released =
+            tokio::task::spawn_blocking(move || detectors.release_idle_view(REST_AFTER)).await;
+        if matches!(released, Ok(true)) {
+            crate::performance::event("context_view_released", ());
+            crate::observability::memory::release_free_heap();
+        }
     }
 }
 struct SourceWorker {

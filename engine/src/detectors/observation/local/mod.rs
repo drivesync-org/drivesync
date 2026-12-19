@@ -45,16 +45,15 @@ impl LocalObserver {
     }
 
     /// Full latest read, including unchanged entries; coverage is supplied by poll.
-    pub(crate) fn snapshot(&self, activity: &ActivityGuard) -> Vec<LocalObservation> {
+    ///
+    /// The read is handed over, not copied: the caller delivers it to the Context, which
+    /// retains it, so keeping it here as well would hold every entry twice at rest. Until
+    /// the next poll a further call returns nothing.
+    pub(crate) fn snapshot(&mut self, activity: &ActivityGuard) -> Vec<LocalObservation> {
         let mut batch = Batch::new(Some(activity), Step::Materialize, self.latest.len());
-        let result = self
-            .latest
-            .iter()
-            .cloned()
-            .inspect(|_| batch.advance())
-            .collect();
+        self.latest.iter().for_each(|_| batch.advance());
         batch.finish();
-        result
+        std::mem::take(&mut self.latest)
     }
     /// Invalidates prior evidence on source loss; it never declares those entries absent.
     pub(crate) fn unavailable(&self, activity: Option<&ActivityGuard>) -> Vec<Observation> {

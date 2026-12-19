@@ -60,6 +60,11 @@ impl Detectors {
         self.context.holds_remote_capture(epoch, observations)
     }
 
+    /// Releases the assembled view once unused for `idle`; see `Context::release_idle_view`.
+    pub(crate) fn release_idle_view(&self, idle: std::time::Duration) -> bool {
+        self.context.release_idle_view(idle)
+    }
+
     /// Scope-wide Context work so far: (assemblies, Inventory enumerations).
     #[cfg(test)]
     pub(crate) fn scope_work(&self) -> (u64, u64) {
