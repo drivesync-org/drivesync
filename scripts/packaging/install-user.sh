@@ -3,8 +3,9 @@
 set -eu
 
 usage() {
-    printf 'Uso: %s normal|devel\n' "$0"
+    printf 'Uso: %s normal|devel|plasma\n' "$0"
     printf 'Verifica e instala as dependências, compila e instala o aplicativo para o usuário atual.\n'
+    printf 'plasma compila a interface do KDE Plasma como extensão do aplicativo normal já instalado.\n'
     printf 'A instalação do Flatpak, se ausente, pode solicitar privilégios administrativos.\n'
 }
 
@@ -19,6 +20,9 @@ case "$1" in
         ;;
     devel)
         app_id=com.rtosta.DriveSync.Devel
+        ;;
+    plasma)
+        app_id=com.rtosta.DriveSync.UI.Plasma
         ;;
     -h|--help)
         usage
@@ -87,6 +91,20 @@ else
     set -- flatpak run org.flatpak.Builder
 fi
 "$@" --version
+
+if [ "$app_id" = com.rtosta.DriveSync.UI.Plasma ]; then
+    if ! flatpak info --user com.rtosta.DriveSync//master >/dev/null 2>&1; then
+        printf 'Erro: instale antes o aplicativo com: %s normal\n' "$0" >&2
+        exit 1
+    fi
+    # The application itself is the runtime; only the SDK comes from Flathub.
+    flatpak install --user --noninteractive --or-update flathub org.gnome.Sdk//50
+    # Qt and KDE Frameworks are compiled once and reused from the builder cache.
+    printf 'Compilando e instalando a interface do Plasma para o usuário atual…\n'
+    "$@" --user --install --force-clean "$build_dir" "$manifest"
+    printf '\nInstalação concluída. Em uma sessão do Plasma, o DriveSync abre esta interface.\n'
+    exit 0
+fi
 
 # Let Builder resolve SDK extension branches from the selected manifest.
 printf 'Verificando e instalando runtime, SDK e extensões do manifesto…\n'

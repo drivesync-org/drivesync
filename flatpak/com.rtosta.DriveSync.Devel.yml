@@ -31,7 +31,6 @@ add-extensions:
     version: '1'
     directory: ui
     subdirectories: true
-    add-ld-path: lib
     no-autodownload: false
     download-if: on-xdg-desktop-kde
     autodelete: true

@@ -52,7 +52,8 @@ fn plasma_interface(extensions: &Path, desktop: Option<&str>) -> Option<PathBuf>
     if !plasma_session(desktop) {
         return None;
     }
-    let root = extensions.join("plasma");
+    // Flatpak mounts the extension com.rtosta.DriveSync.UI.Plasma at /app/ui/Plasma.
+    let root = extensions.join("Plasma");
     let executable = root.join("bin/drivesync-plasma");
     let declared = std::fs::read_to_string(root.join("compat")).ok();
     (compatible(declared.as_deref()) && executable.is_file()).then_some(executable)
@@ -234,7 +235,7 @@ mod tests {
     #[test]
     fn the_plasma_extension_is_chosen_only_when_present_compatible_and_in_plasma() {
         let extensions = std::env::temp_dir().join(format!("drivesync-ui-{}", std::process::id()));
-        let root = extensions.join("plasma");
+        let root = extensions.join("Plasma");
         std::fs::create_dir_all(root.join("bin")).unwrap();
         assert_eq!(plasma_interface(&extensions, Some("KDE")), None);
         std::fs::write(root.join("bin/drivesync-plasma"), "").unwrap();
