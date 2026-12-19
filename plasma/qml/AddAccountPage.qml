@@ -2,163 +2,733 @@
 import QtQuick
 import QtCore
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
 import org.kde.ki18n
 import org.kde.kirigamiaddons.formcard as FormCard
 import com.rtosta.DriveSync.Plasma
 
-/// Connects a Google account with the user's own OAuth credentials, or authorizes
-/// an existing one again. The next step chooses the folders.
+/// Assistant that sets up an account in the same seven steps as the GTK interface:
+/// provider, personal credentials, sign-in, Google Drive API, folders, preferences
+/// and review. Each step says what to do instead of pointing to a guide. Nothing is
+/// saved before the last step; authorizing an existing account again stops after
+/// the sign-in.
 FormCard.FormCardPage {
     id: page
 
     /// Account id to authorize again, or "" to add an account.
     property string reauthorizeAccount: ""
+
+    enum Step { Provider = 1, Credentials, Connection, Activation, Folders, Preferences, Review }
+    property int step: reauthorizeAccount ? AddAccountPage.Step.Credentials : AddAccountPage.Step.Provider
+
+    property bool providerChosen: false
+    property string credentialFile: ""
     /// Opaque handle of a sign-in waiting for the browser.
     property string connection: ""
     property string authorizationUrl: ""
-    property string error: ""
+    property string activationUrl: ""
+    property var account: null
+    property string remoteId: ""
+    property string remotePath: ""
+    /// Empty keeps the default ~/DriveSync/<account>.
+    property string localUri: ""
+    property string feedback: ""
+    property bool failed: false
     property bool busy: false
 
-    readonly property string guideUrl: "https://github.com/drivesync-org/drivesync/blob/main/docs/GOOGLE_CREDENTIALS.md"
+    readonly property string personalCredentialsUrl: "https://console.cloud.google.com/auth/overview/personal?clientType=desktop&apis=drive.googleapis.com&projectName=DriveSync&clientName=DriveSync&isAgent=false"
+    readonly property string driveApiUrl: "https://console.cloud.google.com/apis/library/drive.googleapis.com"
+    readonly property string defaultLabel: account?.email ?? ""
 
-    title: reauthorizeAccount
-        ? KI18n.i18nc("@title:window", "Authorize Account Again")
-        : KI18n.i18nc("@title:window", "Add Account")
+    title: {
+        switch (step) {
+        case AddAccountPage.Step.Provider:
+            return KI18n.i18nc("@title:window", "1 of 7 · Choose provider");
+        case AddAccountPage.Step.Credentials:
+            return KI18n.i18nc("@title:window", "2 of 7 · Personal credentials");
+        case AddAccountPage.Step.Connection:
+            return KI18n.i18nc("@title:window", "3 of 7 · Authenticate Google account");
+        case AddAccountPage.Step.Activation:
+            return KI18n.i18nc("@title:window", "4 of 7 · Enable Google Drive API");
+        case AddAccountPage.Step.Folders:
+            return KI18n.i18nc("@title:window", "5 of 7 · Choose folders");
+        case AddAccountPage.Step.Preferences:
+            return KI18n.i18nc("@title:window", "6 of 7 · Account preferences");
+        default:
+            return KI18n.i18nc("@title:window", "7 of 7 · Review configuration");
+        }
+    }
 
     function localPath(url) {
         return decodeURIComponent(url.toString().replace(/^file:\/\//, ""));
     }
 
-    function fail(error) {
-        busy = false;
-        connection = "";
-        page.error = Presentation.errorText(error);
+    function say(text, problem) {
+        feedback = text;
+        failed = problem ?? false;
+    }
+
+    function goTo(next) {
+        step = next;
+        say("");
+    }
+
+    function back() {
+        if (connection) {
+            cancelSignIn();
+        }
+        goTo(step - 1);
+    }
+
+    function canContinue() {
+        switch (step) {
+        case AddAccountPage.Step.Provider:
+            return providerChosen;
+        case AddAccountPage.Step.Credentials:
+            return credentialFile.length > 0;
+        case AddAccountPage.Step.Connection:
+            return account !== null && !reauthorizeAccount;
+        case AddAccountPage.Step.Folders:
+            return remoteId.length > 0;
+        default:
+            return true;
+        }
+    }
+
+    function next() {
+        switch (step) {
+        case AddAccountPage.Step.Activation:
+            verifyApi();
+            break;
+        case AddAccountPage.Step.Review:
+            finish();
+            break;
+        default:
+            goTo(step + 1);
+        }
+    }
+
+    function createCredentials() {
+        Qt.openUrlExternally(personalCredentialsUrl);
+        say(KI18n.i18nc("@info", "Create credentials with the Google account you want to sync. Download the Desktop JSON before closing Google's dialog, then import it here. If the page is unavailable, open Google Auth Platform, create a Personal project and Desktop client, and enable Google Drive API."));
+    }
+
+    function importCredentials(path) {
+        busy = true;
+        say(KI18n.i18nc("@info:status", "Checking credentials…"));
+        Engine.call("ValidatePersonalGoogleCredentials", [path], (result, failure) => {
+            busy = false;
+            if (failure || result.Err !== undefined) {
+                say(KI18n.i18nc("@info", "Invalid credentials. Import the Desktop app JSON downloaded from Google Cloud. Your previous selection is preserved."), true);
+                return;
+            }
+            credentialFile = path;
+            goTo(AddAccountPage.Step.Connection);
+            say(KI18n.i18nc("@info", "Credentials selected. Sign in with Google, then return here."));
+        });
     }
 
     function signIn() {
-        const path = localPath(credentials.selectedFile);
         busy = true;
-        error = "";
-        Engine.call("ValidatePersonalGoogleCredentials", [path], (result, failure) => {
-            if (failure || result.Err) {
-                fail(result?.Err ?? { kind: "Internal" });
+        say(KI18n.i18nc("@info:status", "Preparing secure sign-in…"));
+        Engine.call("BeginPersonalGoogleSignIn", [{ account_id: reauthorizeAccount || null }, credentialFile], (begun, failure) => {
+            if (failure || begun.Err !== undefined) {
+                busy = false;
+                say(Presentation.errorText(begun?.Err ?? { kind: "Internal" }), true);
                 return;
             }
-            Engine.call("BeginPersonalGoogleSignIn", [{ account_id: reauthorizeAccount || null }, path], (begun, failure) => {
-                if (failure || begun.Err) {
-                    fail(begun?.Err ?? { kind: "Internal" });
+            connection = begun.Ok.connection_id;
+            authorizationUrl = begun.Ok.authorization_url;
+            say(KI18n.i18nc("@info", "Complete sign-in in your browser, then return here."));
+            if (!Qt.openUrlExternally(authorizationUrl)) {
+                say(KI18n.i18nc("@info", "Could not open the browser. Copy the link to continue."), true);
+            }
+            const attempt = connection;
+            Engine.call("FinishGoogleSignIn", [{ connection_id: attempt }], (finished, failure) => {
+                if (connection !== attempt) {
                     return;
                 }
-                connection = begun.Ok.connection_id;
-                authorizationUrl = begun.Ok.authorization_url;
-                Qt.openUrlExternally(authorizationUrl);
-                Engine.call("FinishGoogleSignIn", [{ connection_id: connection }], (finished, failure) => {
-                    if (failure || finished.Err) {
-                        fail(finished?.Err ?? { kind: "Internal" });
-                        return;
-                    }
-                    busy = false;
-                    connection = "";
-                    Store.refreshAccounts();
-                    Engine.call("AccountsChanged", null);
+                busy = false;
+                connection = "";
+                authorizationUrl = "";
+                if (failure || finished.Err !== undefined) {
+                    const error = finished?.Err ?? { kind: "Internal" };
+                    say(error.kind === "Cancelled"
+                        ? KI18n.i18nc("@info", "Sign-in cancelled.")
+                        : Presentation.errorText(error), error.kind !== "Cancelled");
+                    return;
+                }
+                Store.refreshAccounts();
+                Engine.call("AccountsChanged", null);
+                if (reauthorizeAccount) {
                     const window = applicationWindow();
-                    if (reauthorizeAccount) {
-                        window.pageStack.layers.pop();
-                        window.showPassiveNotification(KI18n.i18nc("@info", "Account authorized again."));
-                    } else {
-                        window.pageStack.layers.push(Qt.resolvedUrl("FolderSetupPage.qml"), { accountId: finished.Ok.account.id });
-                    }
-                });
+                    window.pageStack.layers.pop();
+                    window.showPassiveNotification(KI18n.i18nc("@info", "Account authorized again."));
+                    return;
+                }
+                account = finished.Ok.account;
+                goTo(AddAccountPage.Step.Activation);
             });
         });
     }
 
-    function cancel() {
+    function cancelSignIn() {
         if (connection) {
             Engine.call("CancelGoogleSignIn", [{ connection_id: connection }]);
         }
         connection = "";
+        authorizationUrl = "";
         busy = false;
+        say(KI18n.i18nc("@info", "Sign-in cancelled."));
     }
 
-    Component.onDestruction: cancel()
+    function copyLink() {
+        clipboard.text = authorizationUrl;
+        clipboard.selectAll();
+        clipboard.copy();
+        applicationWindow().showPassiveNotification(KI18n.i18nc("@info", "Link copied."));
+    }
+
+    /// Opens the activation page of the project in the credentials; Google names it
+    /// in the error when the API is disabled.
+    function openApiActivation() {
+        busy = true;
+        say(KI18n.i18nc("@info:status", "Opening Google Cloud…"));
+        Engine.call("RemoteFolderRoot", [account.id], (result, failure) => {
+            busy = false;
+            if (!failure && result.Err?.recovery_url) {
+                activationUrl = result.Err.recovery_url;
+            }
+            const url = activationUrl || driveApiUrl;
+            if (Qt.openUrlExternally(url)) {
+                say(KI18n.i18nc("@info", "The Google Cloud page is open. Enable the API there, then return here to verify."));
+            } else {
+                say(KI18n.i18nc("@info", "Open this link in your browser to enable Google Drive API, then return here:") + "\n" + url, true);
+            }
+        });
+    }
+
+    function verifyApi() {
+        busy = true;
+        say(KI18n.i18nc("@info:status", "Checking Google Drive API activation…"));
+        Engine.call("RemoteFolderRoot", [account.id], (result, failure) => {
+            busy = false;
+            if (!failure && result.Err === undefined) {
+                goTo(AddAccountPage.Step.Folders);
+                return;
+            }
+            const error = result?.Err ?? { kind: "Internal" };
+            if (error.recovery_url) {
+                activationUrl = error.recovery_url;
+            }
+            say(error.kind?.RemoteFolder === "ApiDisabled"
+                ? KI18n.i18nc("@info", "Google Drive API is not active yet. Click Enable in Google Cloud, wait a few minutes, then try again.")
+                : Presentation.errorText(error), true);
+        });
+    }
+
+    function chooseRemote() {
+        const picker = applicationWindow().pageStack.layers.push(Qt.resolvedUrl("RemoteFolderPage.qml"), { accountId: account.id });
+        picker.chosen.connect((id, path) => {
+            page.remoteId = id;
+            page.remotePath = path;
+        });
+    }
+
+    function localDisplay() {
+        return localUri
+            ? localPath(localUri)
+            : KI18n.i18nc("@info %1 is a folder name", "~/DriveSync/%1", defaultLabel);
+    }
+
+    function finish() {
+        busy = true;
+        say(KI18n.i18nc("@info:status", "Checking and saving configuration…"));
+        if (localUri) {
+            save(localUri);
+            return;
+        }
+        Engine.call("PrepareDefaultFolder", [defaultLabel], (uri, failure) => {
+            if (failure || !uri) {
+                busy = false;
+                say(KI18n.i18nc("@info", "The selected folder is unavailable. Choose another folder."), true);
+                return;
+            }
+            save(uri);
+        });
+    }
+
+    function save(uri) {
+        const configuration = {
+            account_id: account.id,
+            local_uri: uri,
+            local_display_path: "",
+            remote_id: remoteId,
+            remote_path: remotePath,
+            on_demand: options.onDemand,
+            preferences: options.preferences()
+        };
+        Engine.call("SaveConfiguration", [configuration, nickname.text.trim() || null], (result, failure) => {
+            busy = false;
+            if (failure || result.Err !== undefined) {
+                say(result?.Err ?? KI18n.i18nc("@info", "The account service is unavailable. Try again."), true);
+                return;
+            }
+            Store.refreshAccounts();
+            const window = applicationWindow();
+            window.showAccount(account.id);
+            window.showPassiveNotification(KI18n.i18nc("@info", "Synchronization started."));
+        });
+    }
+
+    Component.onDestruction: {
+        if (connection) {
+            Engine.call("CancelGoogleSignIn", [{ connection_id: connection }]);
+        }
+    }
+
+    /// Artwork, title and description at the top of each step, centered.
+    component StepHeader: ColumnLayout {
+        property alias source: artwork.source
+        property alias artworkSize: artwork.implicitHeight
+        property alias heading: heading.text
+        property alias description: description.text
+
+        Layout.fillWidth: true
+        Layout.topMargin: Kirigami.Units.gridUnit
+        Layout.bottomMargin: Kirigami.Units.largeSpacing
+        spacing: Kirigami.Units.largeSpacing
+
+        Kirigami.Icon {
+            id: artwork
+            Layout.alignment: Qt.AlignHCenter
+            implicitWidth: implicitHeight
+            implicitHeight: Kirigami.Units.iconSizes.enormous
+        }
+        Kirigami.Heading {
+            id: heading
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+        }
+        QQC2.Label {
+            id: description
+            Layout.fillWidth: true
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 30
+            Layout.alignment: Qt.AlignHCenter
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+        }
+    }
 
     header: Kirigami.InlineMessage {
         position: Kirigami.InlineMessage.Position.Header
-        type: Kirigami.MessageType.Error
-        visible: page.error.length > 0
-        text: page.error
+        type: page.failed ? Kirigami.MessageType.Error : Kirigami.MessageType.Information
+        visible: page.feedback.length > 0
+        text: page.feedback
     }
 
-    FormCard.FormHeader {
-        title: KI18n.i18nc("@title:group", "Google Credentials")
-    }
-    FormCard.FormSectionText {
-        text: KI18n.i18nc("@info", "DriveSync connects to Google Drive through a Google Cloud project that belongs to you. Create a “Desktop app” OAuth client in it and download its credentials file.")
-    }
-    FormCard.FormCard {
-        FormCard.FormButtonDelegate {
-            icon.name: "help-contents"
-            text: KI18n.i18nc("@action:button", "Open the Step-by-Step Guide")
-            description: KI18n.i18nc("@info", "Opens in the web browser")
-            onClicked: Qt.openUrlExternally(page.guideUrl)
-        }
-        FormCard.FormDelegateSeparator {}
-        FormCard.FormFileDelegate {
-            id: credentials
-            label: KI18n.i18nc("@label", "Credentials file")
-            nameFilters: [KI18n.i18nc("@item:inlistbox file filter", "Credentials (*.json)")]
-            currentFolder: StandardPaths.writableLocation(StandardPaths.DownloadLocation)
-            enabled: !page.busy
-        }
-    }
-
-    FormCard.FormCard {
-        Layout.topMargin: Kirigami.Units.largeSpacing
-        visible: !page.busy
-
-        FormCard.FormButtonDelegate {
-            icon.name: "im-google"
-            text: KI18n.i18nc("@action:button", "Sign In with Google…")
-            description: KI18n.i18nc("@info", "Authorize DriveSync in the web browser")
-            enabled: credentials.selectedFile.toString().length > 0
-            onClicked: page.signIn()
-        }
-    }
-
-    FormCard.FormCard {
-        Layout.topMargin: Kirigami.Units.largeSpacing
-        visible: page.busy
-
-        FormCard.AbstractFormDelegate {
-            background: null
-            contentItem: RowLayout {
-                spacing: Kirigami.Units.largeSpacing
-                QQC2.BusyIndicator {
-                    running: page.busy
+    footer: QQC2.ToolBar {
+        contentItem: RowLayout {
+            spacing: Kirigami.Units.smallSpacing
+            QQC2.BusyIndicator {
+                running: page.busy
+                visible: page.busy
+                Layout.preferredHeight: Kirigami.Units.iconSizes.medium
+            }
+            Item {
+                Layout.fillWidth: true
+            }
+            QQC2.Button {
+                icon.name: "go-previous"
+                text: KI18n.i18nc("@action:button", "Back")
+                visible: page.step > (page.reauthorizeAccount ? AddAccountPage.Step.Credentials : AddAccountPage.Step.Provider)
+                enabled: !page.busy || page.connection.length > 0
+                onClicked: page.back()
+            }
+            QQC2.Button {
+                icon.name: page.step === AddAccountPage.Step.Review ? "dialog-ok-apply" : "go-next"
+                text: {
+                    if (page.busy && page.step === AddAccountPage.Step.Review) {
+                        return KI18n.i18nc("@action:button", "Please wait…");
+                    }
+                    switch (page.step) {
+                    case AddAccountPage.Step.Activation:
+                        return KI18n.i18nc("@action:button", "I've enabled it — verify");
+                    case AddAccountPage.Step.Review:
+                        return KI18n.i18nc("@action:button", "Finish setup");
+                    default:
+                        return KI18n.i18nc("@action:button", "Continue");
+                    }
                 }
-                QQC2.Label {
+                visible: !(page.reauthorizeAccount && page.step === AddAccountPage.Step.Connection)
+                highlighted: true
+                enabled: !page.busy && page.canContinue()
+                onClicked: page.next()
+            }
+            QQC2.Button {
+                icon.name: "dialog-cancel"
+                text: KI18n.i18nc("@action:button", "Cancel")
+                onClicked: applicationWindow().pageStack.layers.pop()
+            }
+        }
+    }
+
+    // 1 · Provider
+    ColumnLayout {
+        visible: page.step === AddAccountPage.Step.Provider
+        Layout.fillWidth: true
+        spacing: 0
+
+        StepHeader {
+            source: "qrc:/artwork/data/illustrations/drivesync-illustration.svg"
+            artworkSize: Kirigami.Units.gridUnit * 10
+            heading: KI18n.i18nc("@title", "Welcome to DriveSync")
+            description: KI18n.i18nc("@info", "Connect your cloud storage accounts and choose folders to access from DriveSync.")
+        }
+        FormCard.FormHeader {
+            title: KI18n.i18nc("@title:group", "Choose a provider to get started:")
+        }
+        FormCard.FormCard {
+            FormCard.FormRadioDelegate {
+                icon.source: "qrc:/artwork/engine/src/providers/google/assets/drive.svg"
+                text: KI18n.i18nc("@option:radio provider name", "Google Drive")
+                checked: page.providerChosen
+                onToggled: page.providerChosen = checked
+            }
+        }
+    }
+
+    // 2 · Personal credentials
+    ColumnLayout {
+        visible: page.step === AddAccountPage.Step.Credentials
+        Layout.fillWidth: true
+        spacing: 0
+
+        StepHeader {
+            source: "qrc:/artwork/engine/src/providers/google/assets/drive.svg"
+            heading: KI18n.i18nc("@title", "Create or import credentials")
+            description: KI18n.i18nc("@info", "Create a Desktop app in Google Cloud and import its JSON. Already have the file? Import it to continue.")
+        }
+        FormCard.FormHeader {
+            title: KI18n.i18nc("@title:group", "Before connecting your account")
+        }
+        FormCard.FormCard {
+            FormCard.FormTextDelegate {
+                text: KI18n.i18nc("@info", "1. Create personal credentials, choose Desktop app and download the JSON. Return here and import it. If you already have the JSON, import it directly. Each account needs its own credentials.")
+                textItem.wrapMode: Text.Wrap
+            }
+            FormCard.FormDelegateSeparator {}
+            FormCard.FormCheckDelegate {
+                id: read
+                text: KI18n.i18nc("@option:check", "I have read the steps")
+                enabled: !page.busy
+            }
+        }
+        FormCard.FormCard {
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            enabled: read.checked && !page.busy
+
+            FormCard.FormButtonDelegate {
+                icon.name: "internet-web-browser"
+                text: KI18n.i18nc("@action:button", "Create personal credentials")
+                onClicked: page.createCredentials()
+            }
+            FormCard.FormDelegateSeparator {}
+            FormCard.FormButtonDelegate {
+                icon.name: "document-import"
+                text: KI18n.i18nc("@action:button", "Import credentials")
+                description: page.credentialFile
+                onClicked: credentialsDialog.open()
+            }
+        }
+    }
+
+    // 3 · Sign-in
+    ColumnLayout {
+        visible: page.step === AddAccountPage.Step.Connection
+        Layout.fillWidth: true
+        spacing: Kirigami.Units.largeSpacing
+
+        StepHeader {
+            source: "qrc:/artwork/engine/src/providers/google/assets/drive.svg"
+            heading: page.reauthorizeAccount
+                ? KI18n.i18nc("@title", "Authorize Drive access…")
+                : KI18n.i18nc("@title", "Authenticate your Google account")
+            description: KI18n.i18nc("@info", "Sign in in your browser, then return to DriveSync to continue.")
+        }
+        QQC2.Label {
+            Layout.alignment: Qt.AlignHCenter
+            visible: page.account !== null
+            text: page.account?.email ?? ""
+        }
+        QQC2.Button {
+            Layout.alignment: Qt.AlignHCenter
+            icon.source: page.connection ? "" : "qrc:/artwork/data/icons/google-sign-in.svg"
+            icon.color: "transparent"
+            icon.name: page.connection ? "dialog-cancel" : ""
+            text: page.connection
+                ? KI18n.i18nc("@action:button", "Cancel sign-in")
+                : KI18n.i18nc("@action:button", "Sign in with Google")
+            visible: page.account === null || page.reauthorizeAccount
+            enabled: page.connection.length > 0 || !page.busy
+            highlighted: !page.connection
+            onClicked: page.connection ? page.cancelSignIn() : page.signIn()
+        }
+        QQC2.Button {
+            Layout.alignment: Qt.AlignHCenter
+            flat: true
+            icon.name: "edit-copy"
+            text: KI18n.i18nc("@action:button", "Copy Link")
+            visible: page.authorizationUrl.length > 0
+            onClicked: page.copyLink()
+        }
+        RowLayout {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 26
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            spacing: Kirigami.Units.largeSpacing
+            Kirigami.Icon {
+                source: "security-high"
+                implicitWidth: Kirigami.Units.iconSizes.medium
+                implicitHeight: implicitWidth
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                font: Kirigami.Theme.smallFont
+                text: KI18n.i18nc("@info", "You will be redirected to Google to authorize access.\nDriveSync does not have access to your Google password. Credentials and tokens are stored on your device.")
+            }
+        }
+    }
+
+    // 4 · Google Drive API
+    ColumnLayout {
+        visible: page.step === AddAccountPage.Step.Activation
+        Layout.fillWidth: true
+        spacing: 0
+
+        StepHeader {
+            source: "qrc:/artwork/data/icons/source/com.rtosta.DriveSync.svg"
+            heading: KI18n.i18nc("@title", "Enable Google Drive API")
+            description: KI18n.i18nc("@info", "Your account is connected. Allow this project to access Google Drive before choosing your folders.")
+        }
+        FormCard.FormCard {
+            Repeater {
+                model: [
+                    { title: KI18n.i18nc("@info", "Open your credentials' project"), detail: KI18n.i18nc("@info", "Use the same Google Cloud project as the JSON file you imported.") },
+                    { title: KI18n.i18nc("@info", "Click Enable"), detail: KI18n.i18nc("@info", "On the Google Drive API page, click Enable. If it is already enabled, leave it as it is.") },
+                    { title: KI18n.i18nc("@info", "Return here to verify"), detail: KI18n.i18nc("@info", "Come back to DriveSync and click I've enabled it — verify. We will check access before continuing.") }
+                ]
+                delegate: ColumnLayout {
+                    required property var modelData
+                    required property int index
                     Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    text: page.connection
-                        ? KI18n.i18nc("@info:status", "Waiting for authorization in the web browser…")
-                        : KI18n.i18nc("@info:status", "Checking the credentials…")
+                    spacing: 0
+
+                    FormCard.FormDelegateSeparator {
+                        visible: index > 0
+                    }
+                    FormCard.AbstractFormDelegate {
+                        Layout.fillWidth: true
+                        background: null
+                        contentItem: RowLayout {
+                            spacing: Kirigami.Units.largeSpacing
+                            Kirigami.Heading {
+                                level: 2
+                                text: index + 1
+                                Layout.preferredWidth: Kirigami.Units.gridUnit * 2
+                                horizontalAlignment: Text.AlignHCenter
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                    text: modelData.title
+                                }
+                                QQC2.Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                    color: Kirigami.Theme.disabledTextColor
+                                    font: Kirigami.Theme.smallFont
+                                    text: modelData.detail
+                                }
+                            }
+                            QQC2.Button {
+                                visible: index === 0
+                                icon.name: "internet-web-browser"
+                                text: KI18n.i18nc("@action:button", "Open Google Cloud")
+                                display: QQC2.AbstractButton.IconOnly
+                                enabled: !page.busy
+                                onClicked: page.openApiActivation()
+                                QQC2.ToolTip.text: KI18n.i18nc("@info:tooltip", "Open the activation page in your browser")
+                                QQC2.ToolTip.visible: hovered
+                            }
+                        }
+                    }
                 }
             }
         }
-        FormCard.FormDelegateSeparator {}
-        FormCard.FormButtonDelegate {
-            icon.name: "internet-web-browser"
-            text: KI18n.i18nc("@action:button", "Open the Web Browser Again")
-            enabled: page.authorizationUrl.length > 0
-            onClicked: Qt.openUrlExternally(page.authorizationUrl)
+        FormCard.FormSectionText {
+            text: KI18n.i18nc("@info", "Activation can take a few minutes. If verification fails, wait and try again.")
         }
-        FormCard.FormButtonDelegate {
-            icon.name: "dialog-cancel"
-            text: KI18n.i18nc("@action:button", "Cancel")
-            onClicked: page.cancel()
+    }
+
+    // 5 · Folders
+    ColumnLayout {
+        visible: page.step === AddAccountPage.Step.Folders
+        Layout.fillWidth: true
+        spacing: 0
+
+        StepHeader {
+            source: "qrc:/artwork/data/icons/source/com.rtosta.DriveSync.svg"
+            heading: KI18n.i18nc("@title", "Choose folders")
+            description: KI18n.i18nc("@info", "Choose where your files will be stored on this computer.")
         }
+        FormCard.FormCard {
+            FormCard.FormTextFieldDelegate {
+                id: nickname
+                label: KI18n.i18nc("@label:textbox", "Account nickname (optional)")
+                placeholderText: page.account?.email ?? ""
+                QQC2.ToolTip.text: KI18n.i18nc("@info:tooltip", "Used only in DriveSync. Your Google profile will not change.")
+                QQC2.ToolTip.visible: hovered
+            }
+        }
+        FormCard.FormHeader {
+            title: KI18n.i18nc("@title:group", "Remote folder")
+        }
+        FormCard.FormCard {
+            FormCard.FormButtonDelegate {
+                icon.name: "folder-cloud"
+                text: KI18n.i18nc("@label", "Remote folder")
+                description: page.remotePath || KI18n.i18nc("@info", "Choose a folder")
+                onClicked: page.chooseRemote()
+            }
+        }
+        FormCard.FormSectionText {
+            text: KI18n.i18nc("@info", "Choose a folder from your connected account.")
+        }
+        FormCard.FormHeader {
+            title: KI18n.i18nc("@title:group", "Local folder")
+        }
+        FormCard.FormCard {
+            FormCard.FormButtonDelegate {
+                icon.name: "folder"
+                text: KI18n.i18nc("@label", "On this computer")
+                description: page.localDisplay()
+                onClicked: folderDialog.open()
+            }
+        }
+        FormCard.FormSectionText {
+            text: !page.localUri || page.localPath(page.localUri).startsWith(StandardPaths.writableLocation(StandardPaths.HomeLocation).toString().replace(/^file:\/\//, "") + "/DriveSync/")
+                ? KI18n.i18nc("@info", "DriveSync reads this folder directly and detects changes as soon as they happen.")
+                : KI18n.i18nc("@info", "This folder is outside ~/DriveSync, so DriveSync reaches it through the desktop file portal. Changes made by other apps are found by periodic checks, which can take up to 30 seconds, and synchronization stops if the folder permission is revoked.")
+        }
+        FormCard.FormSectionText {
+            text: KI18n.i18nc("@info", "Your choices are saved when you finish setup. You can go back to change them.")
+        }
+    }
+
+    // 6 · Preferences
+    ColumnLayout {
+        visible: page.step === AddAccountPage.Step.Preferences
+        Layout.fillWidth: true
+        spacing: 0
+
+        StepHeader {
+            source: "preferences-system"
+            heading: KI18n.i18nc("@title", "Account preferences")
+            description: KI18n.i18nc("@info", "Choose how this account synchronizes. You can change these options later in Preferences.")
+        }
+        SynchronizationOptions {
+            id: options
+        }
+    }
+
+    // 7 · Review
+    ColumnLayout {
+        visible: page.step === AddAccountPage.Step.Review
+        Layout.fillWidth: true
+        spacing: 0
+
+        StepHeader {
+            source: "qrc:/artwork/data/illustrations/drivesync-illustration.svg"
+            artworkSize: Kirigami.Units.gridUnit * 4
+            heading: KI18n.i18nc("@title", "Review configuration")
+            description: KI18n.i18nc("@info", "Check your account, folders and sync options. Go back to make changes.")
+        }
+        FormCard.FormCard {
+            FormCard.FormTextDelegate {
+                icon.name: "user-identity"
+                text: KI18n.i18nc("@label", "Connected account")
+                description: nickname.text.trim()
+                    ? KI18n.i18nc("@info %1 nickname, %2 email", "%1 (%2)", nickname.text.trim(), page.account?.email ?? "")
+                    : page.account?.email ?? ""
+            }
+            FormCard.FormDelegateSeparator {}
+            FormCard.FormTextDelegate {
+                icon.name: "folder"
+                text: KI18n.i18nc("@label", "Local folder")
+                description: page.localDisplay()
+            }
+            FormCard.FormDelegateSeparator {}
+            FormCard.FormTextDelegate {
+                icon.name: "folder-cloud"
+                text: KI18n.i18nc("@label", "Remote folder")
+                description: page.remotePath
+            }
+        }
+        FormCard.FormHeader {
+            title: KI18n.i18nc("@title:group", "Synchronization")
+        }
+        FormCard.FormCard {
+            FormCard.FormTextDelegate {
+                icon.name: "view-refresh"
+                text: KI18n.i18nc("@label", "Synchronization direction")
+                description: Presentation.directionText(options.direction)
+            }
+            FormCard.FormDelegateSeparator {}
+            FormCard.FormTextDelegate {
+                icon.name: "folder-download"
+                text: KI18n.i18nc("@label", "On-demand files")
+                description: options.onDemand
+                    ? KI18n.i18nc("@info", "New Drive files are downloaded when opened.")
+                    : KI18n.i18nc("@info", "All files are downloaded.")
+            }
+            FormCard.FormDelegateSeparator {}
+            FormCard.FormTextDelegate {
+                icon.name: "user-trash"
+                text: KI18n.i18nc("@label", "Sync deletions")
+                description: !options.propagateDeletions
+                    ? KI18n.i18nc("@info", "Not synchronized.")
+                    : options.confirmDeletions
+                        ? KI18n.i18nc("@info", "Synchronized after approval, always to the trash.")
+                        : KI18n.i18nc("@info", "Synchronized to the trash.")
+            }
+        }
+    }
+
+    FileDialog {
+        id: credentialsDialog
+        title: KI18n.i18nc("@title:window", "Import personal Google credentials")
+        nameFilters: [KI18n.i18nc("@item:inlistbox file filter", "JSON credentials (*.json)")]
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DownloadLocation)
+        onAccepted: page.importCredentials(page.localPath(selectedFile))
+    }
+
+    FolderDialog {
+        id: folderDialog
+        title: KI18n.i18nc("@title:window", "Choose local folder")
+        onAccepted: page.localUri = selectedFolder.toString()
+    }
+
+    /// Carries a link to the clipboard; never shown.
+    TextEdit {
+        id: clipboard
+        visible: false
     }
 }

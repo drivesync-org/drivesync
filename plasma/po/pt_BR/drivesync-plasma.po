@@ -250,78 +250,10 @@ msgctxt "@info:placeholder"
 msgid "Files appear here after they are synchronized."
 msgstr "Os arquivos aparecem aqui depois de sincronizados."
 
-#: qml/AddAccountPage.qml:27
-msgctxt "@title:window"
-msgid "Authorize Account Again"
-msgstr "Autorizar conta novamente"
-
-#: qml/AddAccountPage.qml:28
-msgctxt "@title:window"
-msgid "Add Account"
-msgstr "Adicionar conta"
-
 #: qml/AddAccountPage.qml:69
 msgctxt "@info"
 msgid "Account authorized again."
 msgstr "Conta autorizada novamente."
-
-#: qml/AddAccountPage.qml:96
-msgctxt "@title:group"
-msgid "Google Credentials"
-msgstr "Credenciais do Google"
-
-#: qml/AddAccountPage.qml:99
-msgctxt "@info"
-msgid ""
-"DriveSync connects to Google Drive through a Google Cloud project that "
-"belongs to you. Create a “Desktop app” OAuth client in it and download its "
-"credentials file."
-msgstr "O DriveSync se conecta ao Google Drive por um projeto do Google Cloud que pertence a você. Crie nele um cliente OAuth do tipo “App para computador” e baixe o arquivo de credenciais."
-
-#: qml/AddAccountPage.qml:104
-msgctxt "@action:button"
-msgid "Open the Step-by-Step Guide"
-msgstr "Abrir o guia passo a passo"
-
-#: qml/AddAccountPage.qml:105
-msgctxt "@info"
-msgid "Opens in the web browser"
-msgstr "Abre no navegador"
-
-#: qml/AddAccountPage.qml:111
-msgctxt "@label"
-msgid "Credentials file"
-msgstr "Arquivo de credenciais"
-
-#: qml/AddAccountPage.qml:112
-msgctxt "@item:inlistbox file filter"
-msgid "Credentials (*.json)"
-msgstr "Credenciais (*.json)"
-
-#: qml/AddAccountPage.qml:124
-msgctxt "@action:button"
-msgid "Sign In with Google…"
-msgstr "Entrar com o Google…"
-
-#: qml/AddAccountPage.qml:125
-msgctxt "@info"
-msgid "Authorize DriveSync in the web browser"
-msgstr "Autorize o DriveSync no navegador"
-
-#: qml/AddAccountPage.qml:146
-msgctxt "@info:status"
-msgid "Waiting for authorization in the web browser…"
-msgstr "Aguardando a autorização no navegador…"
-
-#: qml/AddAccountPage.qml:147
-msgctxt "@info:status"
-msgid "Checking the credentials…"
-msgstr "Verificando as credenciais…"
-
-#: qml/AddAccountPage.qml:154
-msgctxt "@action:button"
-msgid "Open the Web Browser Again"
-msgstr "Abrir o navegador novamente"
 
 #: qml/ConflictPage.qml:20
 msgctxt "@title:window"
@@ -1241,3 +1173,423 @@ msgstr "Velocidade em MiB/s"
 msgctxt "@label:listbox"
 msgid "Unit"
 msgstr "Unidade"
+
+#: qml/AddAccountPage.qml
+msgctxt "@title:window"
+msgid "1 of 7 · Choose provider"
+msgstr "1 de 7 · Escolher provedor"
+
+#: qml/AddAccountPage.qml
+msgctxt "@title:window"
+msgid "2 of 7 · Personal credentials"
+msgstr "2 de 7 · Credenciais pessoais"
+
+#: qml/AddAccountPage.qml
+msgctxt "@title:window"
+msgid "3 of 7 · Authenticate Google account"
+msgstr "3 de 7 · Autenticar conta Google"
+
+#: qml/AddAccountPage.qml
+msgctxt "@title:window"
+msgid "4 of 7 · Enable Google Drive API"
+msgstr "4 de 7 · Ativar API do Google Drive"
+
+#: qml/AddAccountPage.qml
+msgctxt "@title:window"
+msgid "5 of 7 · Choose folders"
+msgstr "5 de 7 · Escolher pastas"
+
+#: qml/AddAccountPage.qml
+msgctxt "@title:window"
+msgid "6 of 7 · Account preferences"
+msgstr "6 de 7 · Preferências da conta"
+
+#: qml/AddAccountPage.qml
+msgctxt "@title:window"
+msgid "7 of 7 · Review configuration"
+msgstr "7 de 7 · Revisar configuração"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Create credentials with the Google account you want to sync. Download the Desktop JSON before closing Google's dialog, then import it here. If the page is unavailable, open Google Auth Platform, create a Personal project and Desktop client, and enable Google Drive API."
+msgstr "Crie as credenciais com a conta Google que deseja sincronizar. Baixe o JSON para computador antes de fechar o diálogo do Google e importe-o aqui. Se a página estiver indisponível, abra a Google Auth Platform, crie um projeto pessoal e um cliente para computador e ative a API do Google Drive."
+
+#: qml/AddAccountPage.qml
+msgctxt "@info:status"
+msgid "Checking credentials…"
+msgstr "Verificando as credenciais…"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Invalid credentials. Import the Desktop app JSON downloaded from Google Cloud. Your previous selection is preserved."
+msgstr "Credenciais inválidas. Importe o JSON de aplicativo para computador baixado do Google Cloud. Sua seleção anterior foi preservada."
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Credentials selected. Sign in with Google, then return here."
+msgstr "Credenciais selecionadas. Entre com sua conta Google e volte aqui."
+
+#: qml/AddAccountPage.qml
+msgctxt "@info:status"
+msgid "Preparing secure sign-in…"
+msgstr "Preparando a autenticação segura…"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Complete sign-in in your browser, then return here."
+msgstr "Conclua a autenticação no navegador e volte aqui."
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Could not open the browser. Copy the link to continue."
+msgstr "Não foi possível abrir o navegador. Copie o link para continuar."
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Sign-in cancelled."
+msgstr "Autenticação cancelada."
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Link copied."
+msgstr "Link copiado."
+
+#: qml/AddAccountPage.qml
+msgctxt "@info:status"
+msgid "Opening Google Cloud…"
+msgstr "Abrindo o Google Cloud…"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "The Google Cloud page is open. Enable the API there, then return here to verify."
+msgstr "A página do Google Cloud está aberta. Ative a API por lá e volte aqui para verificar."
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Open this link in your browser to enable Google Drive API, then return here:"
+msgstr "Abra este link no navegador para ativar a API do Google Drive e depois volte aqui:"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info:status"
+msgid "Checking Google Drive API activation…"
+msgstr "Verificando a ativação da API do Google Drive…"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Google Drive API is not active yet. Click Enable in Google Cloud, wait a few minutes, then try again."
+msgstr "A API do Google Drive ainda não está ativa. Clique em Ativar no Google Cloud, aguarde alguns minutos e tente novamente."
+
+#: qml/AddAccountPage.qml
+msgctxt "@info:status"
+msgid "Checking and saving configuration…"
+msgstr "Verificando e salvando a configuração…"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "The selected folder is unavailable. Choose another folder."
+msgstr "A pasta selecionada está indisponível. Escolha outra pasta."
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "The account service is unavailable. Try again."
+msgstr "O serviço de contas está indisponível. Tente novamente."
+
+#: qml/AddAccountPage.qml
+msgctxt "@action:button"
+msgid "Back"
+msgstr "Voltar"
+
+#: qml/AddAccountPage.qml
+msgctxt "@action:button"
+msgid "Please wait…"
+msgstr "Aguarde…"
+
+#: qml/AddAccountPage.qml
+msgctxt "@action:button"
+msgid "I've enabled it — verify"
+msgstr "Já ativei — verificar"
+
+#: qml/AddAccountPage.qml
+msgctxt "@action:button"
+msgid "Finish setup"
+msgstr "Concluir configuração"
+
+#: qml/AddAccountPage.qml
+msgctxt "@action:button"
+msgid "Continue"
+msgstr "Continuar"
+
+#: qml/AddAccountPage.qml
+msgctxt "@title"
+msgid "Welcome to DriveSync"
+msgstr "Boas-vindas ao DriveSync"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Connect your cloud storage accounts and choose folders to access from DriveSync."
+msgstr "Conecte suas contas de armazenamento na nuvem e escolha as pastas para acessar pelo DriveSync."
+
+#: qml/AddAccountPage.qml
+msgctxt "@title:group"
+msgid "Choose a provider to get started:"
+msgstr "Escolha um provedor para começar:"
+
+#: qml/AddAccountPage.qml
+msgctxt "@option:radio provider name"
+msgid "Google Drive"
+msgstr "Google Drive"
+
+#: qml/AddAccountPage.qml
+msgctxt "@title"
+msgid "Create or import credentials"
+msgstr "Criar ou importar credenciais"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Create a Desktop app in Google Cloud and import its JSON. Already have the file? Import it to continue."
+msgstr "Crie um aplicativo para computador no Google Cloud e importe seu JSON. Já tem o arquivo? Importe-o para continuar."
+
+#: qml/AddAccountPage.qml
+msgctxt "@title:group"
+msgid "Before connecting your account"
+msgstr "Antes de conectar sua conta"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "1. Create personal credentials, choose Desktop app and download the JSON. Return here and import it. If you already have the JSON, import it directly. Each account needs its own credentials."
+msgstr "1. Crie credenciais pessoais, escolha App para computador e baixe o JSON. Volte aqui e importe o arquivo. Se já tiver o JSON, importe-o diretamente. Cada conta precisa de suas próprias credenciais."
+
+#: qml/AddAccountPage.qml
+msgctxt "@option:check"
+msgid "I have read the steps"
+msgstr "Li o passo a passo"
+
+#: qml/AddAccountPage.qml
+msgctxt "@action:button"
+msgid "Create personal credentials"
+msgstr "Criar credenciais pessoais"
+
+#: qml/AddAccountPage.qml
+msgctxt "@action:button"
+msgid "Import credentials"
+msgstr "Importar credenciais"
+
+#: qml/AddAccountPage.qml
+msgctxt "@title"
+msgid "Authorize Drive access…"
+msgstr "Autorizar acesso ao Drive…"
+
+#: qml/AddAccountPage.qml
+msgctxt "@title"
+msgid "Authenticate your Google account"
+msgstr "Autenticar sua conta Google"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Sign in in your browser, then return to DriveSync to continue."
+msgstr "Entre na sua conta pelo navegador e volte ao DriveSync para continuar."
+
+#: qml/AddAccountPage.qml
+msgctxt "@action:button"
+msgid "Cancel sign-in"
+msgstr "Cancelar autenticação"
+
+#: qml/AddAccountPage.qml
+msgctxt "@action:button"
+msgid "Sign in with Google"
+msgstr "Entrar com Google"
+
+#: qml/AddAccountPage.qml
+msgctxt "@action:button"
+msgid "Copy Link"
+msgstr "Copiar link"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "You will be redirected to Google to authorize access.\nDriveSync does not have access to your Google password. Credentials and tokens are stored on your device."
+msgstr "Você será redirecionado ao Google para autorizar o acesso.\nO DriveSync não tem acesso à sua senha Google. As credenciais e os tokens são armazenados no seu dispositivo."
+
+#: qml/AddAccountPage.qml
+msgctxt "@title"
+msgid "Enable Google Drive API"
+msgstr "Ativar API do Google Drive"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Your account is connected. Allow this project to access Google Drive before choosing your folders."
+msgstr "Sua conta está conectada. Ative o acesso ao Google Drive neste projeto antes de escolher suas pastas."
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Open your credentials' project"
+msgstr "Abra o projeto das suas credenciais"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Use the same Google Cloud project as the JSON file you imported."
+msgstr "Use o mesmo projeto do Google Cloud do arquivo JSON que você importou."
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Click Enable"
+msgstr "Clique em Ativar"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "On the Google Drive API page, click Enable. If it is already enabled, leave it as it is."
+msgstr "Na página da API do Google Drive, clique em Ativar. Se ela já estiver ativa, mantenha como está."
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Return here to verify"
+msgstr "Volte aqui para verificar"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Come back to DriveSync and click I've enabled it — verify. We will check access before continuing."
+msgstr "Retorne ao DriveSync e clique em Já ativei — verificar. Vamos conferir o acesso antes de continuar."
+
+#: qml/AddAccountPage.qml
+msgctxt "@action:button"
+msgid "Open Google Cloud"
+msgstr "Abrir Google Cloud"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info:tooltip"
+msgid "Open the activation page in your browser"
+msgstr "Abrir a página de ativação no navegador"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Activation can take a few minutes. If verification fails, wait and try again."
+msgstr "A ativação pode levar alguns minutos. Se a verificação falhar, aguarde e tente novamente."
+
+#: qml/AddAccountPage.qml
+msgctxt "@title"
+msgid "Choose folders"
+msgstr "Escolher pastas"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Choose where your files will be stored on this computer."
+msgstr "Escolha onde seus arquivos serão armazenados neste computador."
+
+#: qml/AddAccountPage.qml
+msgctxt "@label:textbox"
+msgid "Account nickname (optional)"
+msgstr "Apelido da conta (opcional)"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info:tooltip"
+msgid "Used only in DriveSync. Your Google profile will not change."
+msgstr "Usado apenas no DriveSync. Seu perfil do Google não será alterado."
+
+#: qml/AddAccountPage.qml
+msgctxt "@title:group"
+msgid "Remote folder"
+msgstr "Pasta remota"
+
+#: qml/AddAccountPage.qml
+msgctxt "@label"
+msgid "Remote folder"
+msgstr "Pasta remota"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Choose a folder"
+msgstr "Escolha uma pasta"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Choose a folder from your connected account."
+msgstr "Escolha uma pasta da sua conta conectada."
+
+#: qml/AddAccountPage.qml
+msgctxt "@title:group"
+msgid "Local folder"
+msgstr "Pasta local"
+
+#: qml/AddAccountPage.qml
+msgctxt "@label"
+msgid "On this computer"
+msgstr "Neste computador"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "DriveSync reads this folder directly and detects changes as soon as they happen."
+msgstr "O DriveSync lê esta pasta diretamente e detecta as alterações assim que acontecem."
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "This folder is outside ~/DriveSync, so DriveSync reaches it through the desktop file portal. Changes made by other apps are found by periodic checks, which can take up to 30 seconds, and synchronization stops if the folder permission is revoked."
+msgstr "Esta pasta fica fora de ~/DriveSync, então o DriveSync a acessa pelo portal de arquivos do ambiente de trabalho. Alterações feitas por outros aplicativos são encontradas por verificações periódicas, que podem levar até 30 segundos, e a sincronização para se a permissão da pasta for revogada."
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Your choices are saved when you finish setup. You can go back to change them."
+msgstr "Suas escolhas são salvas ao concluir a configuração. Você pode voltar para alterá-las."
+
+#: qml/AddAccountPage.qml
+msgctxt "@title"
+msgid "Account preferences"
+msgstr "Preferências da conta"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Choose how this account synchronizes. You can change these options later in Preferences."
+msgstr "Escolha como esta conta será sincronizada. Você poderá alterar estas opções depois em Preferências."
+
+#: qml/AddAccountPage.qml
+msgctxt "@title"
+msgid "Review configuration"
+msgstr "Revisar configuração"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info"
+msgid "Check your account, folders and sync options. Go back to make changes."
+msgstr "Confira sua conta, pastas e opções de sincronização. Volte para fazer alterações."
+
+#: qml/AddAccountPage.qml
+msgctxt "@label"
+msgid "Connected account"
+msgstr "Conta conectada"
+
+#: qml/AddAccountPage.qml
+msgctxt "@info %1 nickname, %2 email"
+msgid "%1 (%2)"
+msgstr "%1 (%2)"
+
+#: qml/AddAccountPage.qml
+msgctxt "@label"
+msgid "Local folder"
+msgstr "Pasta local"
+
+#: qml/AddAccountPage.qml
+msgctxt "@label"
+msgid "Synchronization direction"
+msgstr "Direção da sincronização"
+
+#: qml/AddAccountPage.qml
+msgctxt "@label"
+msgid "On-demand files"
+msgstr "Arquivos sob demanda"
+
+#: qml/AddAccountPage.qml
+msgctxt "@label"
+msgid "Sync deletions"
+msgstr "Sincronizar exclusões"
+
+#: qml/AddAccountPage.qml
+msgctxt "@title:window"
+msgid "Import personal Google credentials"
+msgstr "Importar credenciais pessoais do Google"
+
+#: qml/AddAccountPage.qml
+msgctxt "@item:inlistbox file filter"
+msgid "JSON credentials (*.json)"
+msgstr "Credenciais JSON (*.json)"
+
+#: qml/AddAccountPage.qml
+msgctxt "@title:window"
+msgid "Choose local folder"
+msgstr "Escolher pasta local"

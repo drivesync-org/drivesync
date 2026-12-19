@@ -41,10 +41,10 @@ FormCard.FormCardPage {
             remotePath = saved.remote_path;
             localUri = saved.local_uri;
             localDisplay = saved.local_display_path;
-            onDemand.checked = saved.on_demand;
-            direction.currentIndex = direction.model.findIndex(entry => entry.value === saved.preferences.direction);
-            propagate.checked = saved.preferences.propagate_deletions;
-            confirm.checked = saved.preferences.confirm_deletions;
+            options.onDemand = saved.on_demand;
+            options.setDirection(saved.preferences.direction);
+            options.propagateDeletions = saved.preferences.propagate_deletions;
+            options.confirmDeletions = saved.preferences.confirm_deletions;
         }
         nickname.text = account?.display_name ?? "";
     }
@@ -81,12 +81,8 @@ FormCard.FormCardPage {
             local_display_path: display,
             remote_id: remoteId,
             remote_path: remotePath,
-            on_demand: onDemand.checked,
-            preferences: {
-                direction: direction.currentValue,
-                propagate_deletions: propagate.checked,
-                confirm_deletions: propagate.checked && confirm.checked
-            }
+            on_demand: options.onDemand,
+            preferences: options.preferences()
         };
         Engine.call("SaveConfiguration", [configuration, nickname.text.trim() || null], (result, failure) => {
             saving = false;
@@ -148,38 +144,8 @@ FormCard.FormCardPage {
     FormCard.FormHeader {
         title: KI18n.i18nc("@title:group", "Synchronization")
     }
-    FormCard.FormCard {
-        FormCard.FormComboBoxDelegate {
-            id: direction
-            text: KI18n.i18nc("@label:listbox", "Direction")
-            textRole: "text"
-            valueRole: "value"
-            model: [
-                { text: Presentation.directionText("Bidirectional"), value: "Bidirectional" },
-                { text: Presentation.directionText("DownloadOnly"), value: "DownloadOnly" },
-                { text: Presentation.directionText("UploadOnly"), value: "UploadOnly" }
-            ]
-        }
-        FormCard.FormDelegateSeparator {}
-        FormCard.FormSwitchDelegate {
-            id: onDemand
-            text: KI18n.i18nc("@option:check", "Download files on demand")
-            description: KI18n.i18nc("@info", "New Drive files appear as placeholders and download when opened.")
-        }
-        FormCard.FormDelegateSeparator {}
-        FormCard.FormSwitchDelegate {
-            id: propagate
-            checked: true
-            text: KI18n.i18nc("@option:check", "Synchronize deletions")
-            description: KI18n.i18nc("@info", "Deleting on one side moves the matching copy to the trash on the other.")
-        }
-        FormCard.FormDelegateSeparator {}
-        FormCard.FormSwitchDelegate {
-            id: confirm
-            checked: true
-            enabled: propagate.checked
-            text: KI18n.i18nc("@option:check", "Ask before synchronizing deletions")
-        }
+    SynchronizationOptions {
+        id: options
     }
 
     FormCard.FormCard {

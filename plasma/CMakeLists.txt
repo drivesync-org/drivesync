@@ -52,6 +52,17 @@ ecm_target_qml_sources(drivesync-plasma SOURCES
     qml/RemoteFolderPage.qml
     qml/SettingsPage.qml
     qml/TransferLimitDelegate.qml
+    qml/SynchronizationOptions.qml
+)
+# Artwork shared with the GTK interface, read from the same checkout.
+qt_add_resources(drivesync-plasma "artwork"
+    PREFIX /artwork
+    BASE ..
+    FILES
+        ../data/illustrations/drivesync-illustration.svg
+        ../data/icons/source/com.rtosta.DriveSync.svg
+        ../data/icons/google-sign-in.svg
+        ../engine/src/providers/google/assets/drive.svg
 )
 set_source_files_properties(qml/Store.qml qml/Presentation.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 ecm_target_qml_sources(drivesync-plasma SOURCES qml/Store.qml qml/Presentation.qml)
