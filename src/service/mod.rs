@@ -5,6 +5,7 @@
 //! integration, system conditions and saved performance settings. Interfaces reach the
 //! Engine through [`engine_bus`]. GTK is linked but never initialized here, so no
 //! renderer or GPU library is loaded.
+mod demo;
 pub(crate) mod engine_bus;
 pub(crate) mod interface;
 mod open;
@@ -38,13 +39,26 @@ struct Running {
     /// Files activated before the Engine opened.
     waiting: Vec<gio::File>,
     bus: Option<EngineBus>,
+    demo: Option<demo::DemoBus>,
     desktop: desktop_integration::Slot,
     tray: Option<tray::Tray>,
     hold: Option<gio::ApplicationHoldGuard>,
 }
 
+pub(crate) use demo::{enter as enter_demo, requested as demo_requested};
+
 /// Runs the service until asked to quit or its Engine cannot open.
 pub(crate) fn run() -> glib::ExitCode {
+    run_with(false)
+}
+
+/// Runs the demonstration of the Devel profile instead of the Engine and opens a
+/// window; see [`demo`].
+pub(crate) fn run_demo() -> glib::ExitCode {
+    run_with(true)
+}
+
+fn run_with(demonstration: bool) -> glib::ExitCode {
     i18n::init();
     let app = gio::Application::builder()
         .application_id(APP_ID)
@@ -69,7 +83,11 @@ pub(crate) fn run() -> glib::ExitCode {
     app.connect_startup(move |app| {
         started.borrow_mut().hold = Some(app.hold());
         install_actions(app, &started);
-        glib::spawn_future_local(start(app.clone(), started.clone()));
+        if demonstration {
+            glib::spawn_future_local(start_demo(app.clone(), started.clone()));
+        } else {
+            glib::spawn_future_local(start(app.clone(), started.clone()));
+        }
     });
     app.connect_activate(|_| interface::launch(&[]));
     let opened = running.clone();
@@ -107,6 +125,7 @@ pub(crate) fn run() -> glib::ExitCode {
     app.connect_shutdown(move |_| {
         let mut running = stopped.borrow_mut();
         running.bus.take();
+        running.demo.take();
         running.tray.take();
         running.desktop.borrow_mut().take();
     });
@@ -236,6 +255,29 @@ async fn start(app: gio::Application, running: Rc<RefCell<Running>>) {
         }
     });
     crate::services::configuration::restore_synchronization(&client, &accounts).await;
+}
+
+async fn start_demo(app: gio::Application, running: Rc<RefCell<Running>>) {
+    let Some(connection) = app.dbus_connection() else {
+        running.borrow_mut().hold.take();
+        return;
+    };
+    let weak = app.downgrade();
+    let quit = Rc::new(move || {
+        if let Some(app) = weak.upgrade() {
+            app.quit();
+        }
+    });
+    match demo::export(&connection, quit).await {
+        Ok(bus) => {
+            running.borrow_mut().demo = Some(bus);
+            interface::launch(&[]);
+        }
+        Err(error) => {
+            glib::g_warning!("DriveSync", "Cannot export the demonstration: {error}");
+            running.borrow_mut().hold.take();
+        }
+    }
 }
 
 /// Stops admission for every account and waits for current operations, bounded.

@@ -39,6 +39,20 @@ and stays until changed, while production always follows the desktop:
 flatpak run com.rtosta.DriveSync.Devel --interface=plasma   # or gtk, or auto
 ```
 
+To explore the interfaces without an account, the Devel build has a demonstration:
+
+```sh
+flatpak run com.rtosta.DriveSync.Devel --demo
+```
+
+It stops the Devel service, then serves fictional accounts in every state
+(synchronizing, needing attention, synchronized, paused and needing sign-in) from
+memory, without the Engine, Google or the user's folders. Actions answer as if they
+succeeded; quitting discards them. Its home and configuration live in the Devel
+cache under `drivesync-demo`, so the Devel profile's own setup is untouched. The
+sign-in page is replaced by the project's website. The command stays attached to
+the terminal until DriveSync quits.
+
 ## Production Flatpak dependencies
 
 Local production builds require Python 3.11 or later and Flatpak Builder.

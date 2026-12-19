@@ -65,13 +65,16 @@ impl Choice {
     }
 }
 
-fn devel() -> bool {
+pub(crate) fn devel() -> bool {
     APP_ID.ends_with(".Devel")
 }
 
 /// Where the Devel profile keeps its fixed interface, inside its own sandbox.
 fn choice_file() -> PathBuf {
-    glib::user_config_dir().join("drivesync").join("interface")
+    std::env::var_os(super::demo::PROFILE_CONFIG)
+        .map_or_else(glib::user_config_dir, PathBuf::from)
+        .join("drivesync")
+        .join("interface")
 }
 
 fn choice() -> Choice {

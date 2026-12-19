@@ -19,6 +19,11 @@ pub(crate) async fn save_checked(
     let target = file(&value.account_id);
     save_checked_to(engine, value, &target, None).await
 }
+/// Saves `value` without the checks of [`save_checked`]; only the demonstration
+/// profile, whose accounts are fictional, may skip them.
+pub(crate) async fn store_unchecked(value: &Configuration) -> Result<(), adw::gtk::glib::Error> {
+    write(&file(&value.account_id), value).await
+}
 /// Final setup also applies an optional local nickname through the Accounts API.
 pub(crate) async fn save_checked_with_nickname(
     engine: &crate::client::EngineClient,
