@@ -33,6 +33,11 @@ pub(crate) const INTERFACE_CONTRACT: u32 = 1;
 /// it does not hand over to that interface again.
 const FALLBACK: &str = "DRIVESYNC_GTK_FALLBACK";
 
+/// Tells an interface started by [`hand_over`] where the GTK interface is, so that it
+/// can replace itself with GTK when it cannot load. Nothing else would fall back:
+/// the service is not watching that start.
+const GTK_INTERFACE: &str = "DRIVESYNC_GTK_INTERFACE";
+
 /// Bus name and application id of the windowed interface.
 pub(crate) fn name() -> String {
     format!("{APP_ID}.Gui")
@@ -185,7 +190,12 @@ pub(crate) fn hand_over(arguments: &[String]) {
     }
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
     if let Some(executable) = plasma_interface(Path::new(EXTENSIONS), desktop.as_deref()) {
-        let error = Command::new(&executable).args(arguments).exec();
+        let mut command = Command::new(&executable);
+        command.args(arguments);
+        if let Ok(gtk) = std::env::current_exe() {
+            command.env(GTK_INTERFACE, gtk);
+        }
+        let error = command.exec();
         glib::g_warning!(
             "DriveSync",
             "Cannot start {}: {error}; using the GTK interface",

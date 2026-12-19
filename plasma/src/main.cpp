@@ -11,6 +11,35 @@
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 
+#include <cerrno>
+#include <cstring>
+#include <unistd.h>
+
+#include <vector>
+
+namespace
+{
+// When started directly rather than by the service, nothing else would fall back to
+// GTK, so the GTK interface replaces this process.
+void replaceWithGtk(char *argv[])
+{
+    const QByteArray gtk = qgetenv("DRIVESYNC_GTK_INTERFACE");
+    if (gtk.isEmpty()) {
+        return;
+    }
+    qWarning("The Plasma interface could not load; using the GTK interface");
+    qputenv("DRIVESYNC_GTK_FALLBACK", "1");
+    qunsetenv("DRIVESYNC_GTK_INTERFACE");
+    std::vector<char *> arguments{const_cast<char *>(gtk.constData())};
+    for (int index = 1; argv[index]; ++index) {
+        arguments.push_back(argv[index]);
+    }
+    arguments.push_back(nullptr);
+    execv(gtk.constData(), arguments.data());
+    qWarning("Cannot start the GTK interface: %s", strerror(errno));
+}
+}
+
 int main(int argc, char *argv[])
 {
     // Follows the icon theme of the session and falls back to the bundled Breeze icons.
@@ -54,6 +83,7 @@ int main(int argc, char *argv[])
     KLocalization::setupLocalizedContext(&engine);
     engine.loadFromModule("com.rtosta.DriveSync.Plasma", "Main");
     if (engine.rootObjects().isEmpty()) {
+        replaceWithGtk(argv);
         return 1;
     }
     // The name is taken only once the window exists: the service treats it as proof
