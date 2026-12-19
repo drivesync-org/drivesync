@@ -50,6 +50,16 @@ impl Detectors {
         self.context.holds_local_capture(epoch, observations)
     }
 
+    /// Whether the Context already holds this complete remote read; see
+    /// `Context::holds_remote_capture`.
+    pub(crate) fn holds_remote_capture(
+        &self,
+        epoch: u64,
+        observations: &[observation::RemoteObservation],
+    ) -> bool {
+        self.context.holds_remote_capture(epoch, observations)
+    }
+
     /// Scope-wide Context work so far: (assemblies, Inventory enumerations).
     #[cfg(test)]
     pub(crate) fn scope_work(&self) -> (u64, u64) {

@@ -880,7 +880,15 @@ async fn remote(
                 mode = RemoteObserveMode::Incremental;
                 if complete {
                     collection_epoch = None;
-                    if !deliver(
+                    // As for local reads, a complete listing identical to the one the Context
+                    // holds for the same collection epoch carries no new evidence; at rest this
+                    // spares rebuilding and analyzing every item at each poll.
+                    if detectors.holds_remote_capture(epoch, &result.observations) {
+                        crate::performance::event(
+                            "remote_capture_unchanged",
+                            result.observations.len(),
+                        );
+                    } else if !deliver(
                         &worker,
                         vec![capture(
                             config,

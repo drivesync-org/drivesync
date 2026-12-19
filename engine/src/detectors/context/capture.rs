@@ -320,6 +320,25 @@ impl Context {
         })
     }
 
+    /// Whether the Context holds a complete remote capture of `epoch` with the same evidence
+    /// as `observations`; the remote counterpart of [`Self::holds_local_capture`].
+    pub(crate) fn holds_remote_capture(
+        &self,
+        epoch: u64,
+        observations: &[crate::detectors::observation::RemoteObservation],
+    ) -> bool {
+        let Ok(captures) = self.captures.lock() else {
+            return false;
+        };
+        captures.remote.as_ref().is_some_and(|held| {
+            held.coverage == ObservationCoverage::Complete
+                && held.collect_epoch == epoch
+                && matches!(&held.entries, CaptureEntries::Remote(entries)
+                    if entries.len() == observations.len()
+                        && entries.iter().zip(observations).all(|(a, b)| a.same_evidence(b)))
+        })
+    }
+
     /// Read-only projection input. No collection, audit, dispatch or baseline write occurs.
     /// The view retained by the last round is reused while the Inventory still matches it;
     /// only changed inputs cause a new assembly, which is then retained for later readers.

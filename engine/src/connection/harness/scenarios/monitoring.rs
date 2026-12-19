@@ -142,8 +142,17 @@ async fn converged_state_stays_quiet_across_autonomous_provider_polls_suite_exte
             if !audit.converged() {
                 return false;
             }
+            // An unchanged poll delivers nothing, so the view is published again by the
+            // periodic sample once its check has finished rather than after a delivery.
             after = audit.published_view();
-            true
+            after.as_ref().is_some_and(|view| {
+                view.root.as_ref().is_some_and(|root| {
+                    matches!(
+                        root.state.operational,
+                        Operational::Idle | Operational::Waiting
+                    )
+                })
+            })
         },
     )
     .await;
