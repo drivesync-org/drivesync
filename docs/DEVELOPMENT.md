@@ -53,6 +53,16 @@ cache under `drivesync-demo`, so the Devel profile's own setup is untouched. The
 sign-in page is replaced by the project's website. The command stays attached to
 the terminal until DriveSync quits.
 
+### VS Code
+
+`.vscode/launch.json` offers three configurations in Run and Debug, started with
+F5: install a build, preview the checkout without installing it, or run the
+installed application. Preview and run ask for the build, the interface and the
+demonstration, through `scripts/packaging/dev-run.sh`. A preview stops the
+running service of the same build and starts its own until the terminal is
+stopped; its Plasma interface is the installed extension. Production follows the
+desktop, so there the interface is chosen through `XDG_CURRENT_DESKTOP`.
+
 ## Production Flatpak dependencies
 
 Local production builds require Python 3.11 or later and Flatpak Builder.

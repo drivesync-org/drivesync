@@ -1,0 +1,73 @@
+{
+    // F5 runs the configuration selected in Run and Debug; each one asks only what
+    // it needs. They run scripts/packaging/dev-run.sh in the integrated terminal.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "DriveSync: pré-visualizar sem instalar",
+            "type": "node-terminal",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "command": "./scripts/packaging/dev-run.sh preview ${input:profile} ${input:interface} ${input:demo}"
+        },
+        {
+            "name": "DriveSync: executar o instalado",
+            "type": "node-terminal",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "command": "./scripts/packaging/dev-run.sh run ${input:profile} ${input:interface} ${input:demo}"
+        },
+        {
+            "name": "DriveSync: instalar",
+            "type": "node-terminal",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "command": "./scripts/packaging/dev-run.sh install ${input:package}"
+        }
+    ],
+    "inputs": [
+        {
+            "id": "profile",
+            "type": "pickString",
+            "description": "Qual compilação?",
+            "options": [
+                { "label": "Devel", "value": "devel" },
+                { "label": "Normal (produção)", "value": "normal" }
+            ],
+            "default": "devel"
+        },
+        {
+            "id": "interface",
+            "type": "pickString",
+            "description": "Qual interface?",
+            "options": [
+                { "label": "Automática (pela sessão)", "value": "auto" },
+                { "label": "GTK", "value": "gtk" },
+                { "label": "Plasma (Qt)", "value": "plasma" }
+            ],
+            "default": "auto"
+        },
+        {
+            "id": "demo",
+            "type": "pickString",
+            "description": "Modo de demonstração (só na Devel)?",
+            "options": [
+                { "label": "Sem demonstração", "value": "no-demo" },
+                { "label": "Com contas fictícias", "value": "demo" }
+            ],
+            "default": "no-demo"
+        },
+        {
+            "id": "package",
+            "type": "pickString",
+            "description": "O que instalar?",
+            "options": [
+                { "label": "Normal (produção)", "value": "normal" },
+                { "label": "Devel", "value": "devel" },
+                { "label": "Interface Plasma da normal", "value": "plasma" },
+                { "label": "Interface Plasma da Devel", "value": "plasma-devel" }
+            ],
+            "default": "devel"
+        }
+    ]
+}
