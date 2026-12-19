@@ -1,0 +1,1243 @@
+# Brazilian Portuguese translation of the DriveSync Plasma interface.
+# This file is distributed under the same license as the drivesync-plasma package.
+msgid ""
+msgstr ""
+"Project-Id-Version: drivesync-plasma\n"
+"Report-Msgid-Bugs-To: https://github.com/drivesync-org/drivesync/issues\n"
+"POT-Creation-Date: 2026-12-19 10:28+0000\n"
+"PO-Revision-Date: 2026-12-19 10:30+0000\n"
+"Language-Team: Brazilian Portuguese\n"
+"Language: pt_BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#: src/main.cpp:22 qml/Sidebar.qml:48
+#, kde-format
+msgctxt "@title application name"
+msgid "DriveSync"
+msgstr "DriveSync"
+
+#: src/main.cpp:24
+#, kde-format
+msgctxt "@info application description"
+msgid "Synchronize local files with Google Drive"
+msgstr "Sincronize arquivos locais com o Google Drive"
+
+#: src/main.cpp:26
+#, kde-format
+msgctxt "@info copyright"
+msgid "© 2026 Rafael Tosta Santos"
+msgstr "© 2026 Rafael Tosta Santos"
+
+#: src/main.cpp:27
+#, kde-format
+msgctxt "@info:credit"
+msgid "Developer"
+msgstr "Desenvolvedor"
+
+#: src/main.cpp:31
+#, kde-format
+msgctxt "NAME OF TRANSLATORS"
+msgid "Your names"
+msgstr ""
+
+#: src/main.cpp:31
+#, kde-format
+msgctxt "EMAIL OF TRANSLATORS"
+msgid "Your emails"
+msgstr ""
+
+#: qml/AccountPage.qml:36
+msgctxt "@action:button"
+msgid "Open Folder"
+msgstr "Abrir pasta"
+
+#: qml/AccountPage.qml:42
+msgctxt "@action:button"
+msgid "Open in Drive"
+msgstr "Abrir no Drive"
+
+#: qml/AccountPage.qml:48
+msgctxt "@action:button"
+msgid "Recent Activity"
+msgstr "Atividade recente"
+
+#: qml/AccountPage.qml:53
+msgctxt "@action:button"
+msgid "Rename…"
+msgstr "Renomear…"
+
+#: qml/AccountPage.qml:59 qml/AccountPage.qml:186
+msgctxt "@action:button"
+msgid "Change Folders and Options…"
+msgstr "Alterar pastas e opções…"
+
+#: qml/AccountPage.qml:65
+msgctxt "@action:button"
+msgid "Disconnect Account…"
+msgstr "Desconectar conta…"
+
+#: qml/AccountPage.qml:80
+msgctxt "@info"
+msgid ""
+"Google no longer authorizes DriveSync for this account. Synchronization is "
+"paused until it is authorized again."
+msgstr "O Google não autoriza mais o DriveSync nesta conta. A sincronização fica pausada até uma nova autorização."
+
+#: qml/AccountPage.qml:82
+msgctxt "@action:button"
+msgid "Authorize Again…"
+msgstr "Autorizar novamente…"
+
+#: qml/AccountPage.qml:92
+msgctxt "@info"
+msgid "Choose the folders to synchronize for this account."
+msgstr "Escolha as pastas a sincronizar nesta conta."
+
+#: qml/AccountPage.qml:94
+msgctxt "@action:button"
+msgid "Choose Folders…"
+msgstr "Escolher pastas…"
+
+#: qml/AccountPage.qml:106
+msgctxt "@action:button"
+msgid "Show Problems"
+msgstr "Mostrar problemas"
+
+#: qml/AccountPage.qml:116
+msgctxt "@info"
+msgid "%1 deletion is waiting for approval."
+msgid_plural "%1 deletions are waiting for approval."
+msgstr[0] "%1 exclusão aguarda aprovação."
+msgstr[1] "%1 exclusões aguardam aprovação."
+
+#: qml/AccountPage.qml:118
+msgctxt "@action:button"
+msgid "Review Deletions"
+msgstr "Revisar exclusões"
+
+#: qml/AccountPage.qml:133 qml/FolderSetupPage.qml:125
+msgctxt "@title:group"
+msgid "Folders"
+msgstr "Pastas"
+
+#: qml/AccountPage.qml:142 qml/FolderSetupPage.qml:130
+msgctxt "@label"
+msgid "Folder in Drive"
+msgstr "Pasta no Drive"
+
+#: qml/AccountPage.qml:149 qml/FolderSetupPage.qml:137
+msgctxt "@label"
+msgid "Folder on This Computer"
+msgstr "Pasta neste computador"
+
+#: qml/AccountPage.qml:156 qml/FolderSetupPage.qml:149
+msgctxt "@title:group"
+msgid "Synchronization"
+msgstr "Sincronização"
+
+#: qml/AccountPage.qml:164
+msgctxt "@label"
+msgid "Direction"
+msgstr "Direção"
+
+#: qml/AccountPage.qml:169
+msgctxt "@label"
+msgid "Files on demand"
+msgstr "Arquivos sob demanda"
+
+#: qml/AccountPage.qml:171
+msgctxt "@info"
+msgid "New Drive files are downloaded when opened."
+msgstr "Arquivos novos do Drive são baixados ao abrir."
+
+#: qml/AccountPage.qml:172
+msgctxt "@info"
+msgid "All files are downloaded."
+msgstr "Todos os arquivos são baixados."
+
+#: qml/AccountPage.qml:176
+msgctxt "@label"
+msgid "Deletions"
+msgstr "Exclusões"
+
+#: qml/AccountPage.qml:178
+msgctxt "@info"
+msgid "Not synchronized."
+msgstr "Não são sincronizadas."
+
+#: qml/AccountPage.qml:180
+msgctxt "@info"
+msgid "Synchronized after approval, always to the trash."
+msgstr "Sincronizadas após aprovação, sempre para a lixeira."
+
+#: qml/AccountPage.qml:181
+msgctxt "@info"
+msgid "Synchronized to the trash."
+msgstr "Sincronizadas para a lixeira."
+
+#: qml/AccountPage.qml:193
+msgctxt "@title:dialog"
+msgid "Rename Account"
+msgstr "Renomear conta"
+
+#: qml/AccountPage.qml:213
+msgctxt "@title:dialog"
+msgid "Disconnect Account?"
+msgstr "Desconectar conta?"
+
+#: qml/AccountPage.qml:214
+msgctxt "@info"
+msgid ""
+"Synchronization of %1 stops and DriveSync forgets its authorization. No file "
+"is deleted, on this computer or in Drive."
+msgstr "A sincronização de %1 para e o DriveSync esquece a autorização. Nenhum arquivo é excluído, neste computador ou no Drive."
+
+#: qml/AccountPage.qml:218
+msgctxt "@action:button"
+msgid "Disconnect"
+msgstr "Desconectar"
+
+#: qml/AccountPage.qml:233 qml/AddAccountPage.qml:160 qml/Main.qml:116
+#: qml/SettingsPage.qml:186
+msgctxt "@action:button"
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: qml/AccountStatus.qml:71
+msgctxt "@info:status"
+msgid "First synchronization"
+msgstr "Primeira sincronização"
+
+#: qml/AccountStatus.qml:85
+msgctxt "@info:status"
+msgid "%2 of %1 item checked"
+msgid_plural "%2 of %1 items checked"
+msgstr[0] "%2 de %1 item verificado"
+msgstr[1] "%2 de %1 itens verificados"
+
+#: qml/AccountStatus.qml:94
+msgctxt "@title:group"
+msgid "Now"
+msgstr "Agora"
+
+#: qml/AccountStatus.qml:133
+msgctxt "@info:status action, progress"
+msgid "%1 · %2"
+msgstr "%1 · %2"
+
+#: qml/AccountStatus.qml:151
+msgctxt "@info"
+msgid "And %1 more"
+msgid_plural "And %1 more"
+msgstr[0] "E mais %1"
+msgstr[1] "E mais %1"
+
+#: qml/ActivityPage.qml:19
+msgctxt "@title:window"
+msgid "Recent Activity"
+msgstr "Atividade recente"
+
+#: qml/ActivityPage.qml:49
+msgctxt "@info:placeholder"
+msgid "No Recent Activity"
+msgstr "Nenhuma atividade recente"
+
+#: qml/ActivityPage.qml:50
+msgctxt "@info:placeholder"
+msgid "Files appear here after they are synchronized."
+msgstr "Os arquivos aparecem aqui depois de sincronizados."
+
+#: qml/AddAccountPage.qml:27
+msgctxt "@title:window"
+msgid "Authorize Account Again"
+msgstr "Autorizar conta novamente"
+
+#: qml/AddAccountPage.qml:28
+msgctxt "@title:window"
+msgid "Add Account"
+msgstr "Adicionar conta"
+
+#: qml/AddAccountPage.qml:69
+msgctxt "@info"
+msgid "Account authorized again."
+msgstr "Conta autorizada novamente."
+
+#: qml/AddAccountPage.qml:96
+msgctxt "@title:group"
+msgid "Google Credentials"
+msgstr "Credenciais do Google"
+
+#: qml/AddAccountPage.qml:99
+msgctxt "@info"
+msgid ""
+"DriveSync connects to Google Drive through a Google Cloud project that "
+"belongs to you. Create a “Desktop app” OAuth client in it and download its "
+"credentials file."
+msgstr "O DriveSync se conecta ao Google Drive por um projeto do Google Cloud que pertence a você. Crie nele um cliente OAuth do tipo “App para computador” e baixe o arquivo de credenciais."
+
+#: qml/AddAccountPage.qml:104
+msgctxt "@action:button"
+msgid "Open the Step-by-Step Guide"
+msgstr "Abrir o guia passo a passo"
+
+#: qml/AddAccountPage.qml:105
+msgctxt "@info"
+msgid "Opens in the web browser"
+msgstr "Abre no navegador"
+
+#: qml/AddAccountPage.qml:111
+msgctxt "@label"
+msgid "Credentials file"
+msgstr "Arquivo de credenciais"
+
+#: qml/AddAccountPage.qml:112
+msgctxt "@item:inlistbox file filter"
+msgid "Credentials (*.json)"
+msgstr "Credenciais (*.json)"
+
+#: qml/AddAccountPage.qml:124
+msgctxt "@action:button"
+msgid "Sign In with Google…"
+msgstr "Entrar com o Google…"
+
+#: qml/AddAccountPage.qml:125
+msgctxt "@info"
+msgid "Authorize DriveSync in the web browser"
+msgstr "Autorize o DriveSync no navegador"
+
+#: qml/AddAccountPage.qml:146
+msgctxt "@info:status"
+msgid "Waiting for authorization in the web browser…"
+msgstr "Aguardando a autorização no navegador…"
+
+#: qml/AddAccountPage.qml:147
+msgctxt "@info:status"
+msgid "Checking the credentials…"
+msgstr "Verificando as credenciais…"
+
+#: qml/AddAccountPage.qml:154
+msgctxt "@action:button"
+msgid "Open the Web Browser Again"
+msgstr "Abrir o navegador novamente"
+
+#: qml/ConflictPage.qml:20
+msgctxt "@title:window"
+msgid "Conflict"
+msgstr "Conflito"
+
+#: qml/ConflictPage.qml:25
+msgctxt "@info"
+msgid "Modified %1"
+msgstr "Modificado %1"
+
+#: qml/ConflictPage.qml:30
+msgctxt "@info"
+msgid "No details available"
+msgstr "Sem detalhes disponíveis"
+
+#: qml/ConflictPage.qml:44
+msgctxt "@info"
+msgid "Choice applied."
+msgstr "Escolha aplicada."
+
+#: qml/ConflictPage.qml:47
+msgctxt "@info"
+msgid "The file changed again. Review the conflict once more."
+msgstr "O arquivo mudou de novo. Revise o conflito mais uma vez."
+
+#: qml/ConflictPage.qml:49
+msgctxt "@info"
+msgid "The choice could not be applied. Try again."
+msgstr "Não foi possível aplicar a escolha. Tente novamente."
+
+#: qml/ConflictPage.qml:63
+msgctxt "@info"
+msgid "The version that is not kept is saved in the recovery folder."
+msgstr "A versão descartada fica guardada na pasta de recuperação."
+
+#: qml/ConflictPage.qml:69
+msgctxt "@label"
+msgid "On This Computer"
+msgstr "Neste computador"
+
+#: qml/ConflictPage.qml:74
+msgctxt "@action:button"
+msgid "Keep This Computer’s Version"
+msgstr "Manter a versão deste computador"
+
+#: qml/ConflictPage.qml:84
+msgctxt "@label"
+msgid "In Drive"
+msgstr "No Drive"
+
+#: qml/ConflictPage.qml:89
+msgctxt "@action:button"
+msgid "Keep the Drive Version"
+msgstr "Manter a versão do Drive"
+
+#: qml/ConflictPage.qml:99
+msgctxt "@action:button"
+msgid "Open Recovery Folder"
+msgstr "Abrir pasta de recuperação"
+
+#: qml/DeletionsPage.qml:20
+msgctxt "@title:window"
+msgid "Review Deletions"
+msgstr "Revisar exclusões"
+
+#: qml/DeletionsPage.qml:35
+msgctxt "@info"
+msgid "Moved to the trash."
+msgstr "Movido para a lixeira."
+
+#: qml/DeletionsPage.qml:36
+msgctxt "@info"
+msgid "Items restored."
+msgstr "Itens restaurados."
+
+#: qml/DeletionsPage.qml:38
+msgctxt "@info"
+msgid "The list changed. Review it again."
+msgstr "A lista mudou. Revise-a novamente."
+
+#: qml/DeletionsPage.qml:48
+msgctxt "@action:button"
+msgid "Move to Trash"
+msgstr "Mover para a lixeira"
+
+#: qml/DeletionsPage.qml:54
+msgctxt "@action:button"
+msgid "Restore All"
+msgstr "Restaurar tudo"
+
+#: qml/DeletionsPage.qml:66
+msgctxt "@info:placeholder"
+msgid "Nothing to Review"
+msgstr "Nada para revisar"
+
+#: qml/DeletionsPage.qml:72
+msgctxt "@info"
+msgid ""
+"These items were deleted on one side. Moving them to the trash removes the "
+"matching copy on the other side; restoring brings them back."
+msgstr "Estes itens foram excluídos em um dos lados. Mover para a lixeira remove a cópia correspondente do outro lado; restaurar traz os itens de volta."
+
+#: qml/DeletionsPage.qml:84
+msgctxt "@info"
+msgid "Deleted on this computer; the copy in Drive goes to the trash"
+msgstr "Excluído neste computador; a cópia no Drive vai para a lixeira"
+
+#: qml/DeletionsPage.qml:85
+msgctxt "@info"
+msgid "Deleted in Drive; the copy on this computer goes to the trash"
+msgstr "Excluído no Drive; a cópia neste computador vai para a lixeira"
+
+#: qml/FolderSetupPage.qml:35
+msgctxt "@title:window"
+msgid "Folders and Options"
+msgstr "Pastas e opções"
+
+#: qml/FolderSetupPage.qml:36
+msgctxt "@title:window"
+msgid "Choose Folders"
+msgstr "Escolher pastas"
+
+#: qml/FolderSetupPage.qml:70
+msgctxt "@info"
+msgid "The folder in ~/DriveSync could not be created. Choose another folder."
+msgstr "Não foi possível criar a pasta em ~/DriveSync. Escolha outra pasta."
+
+#: qml/FolderSetupPage.qml:94
+msgctxt "@info"
+msgid "The choices could not be saved. Try again."
+msgstr "Não foi possível salvar as escolhas. Tente novamente."
+
+#: qml/FolderSetupPage.qml:101
+msgctxt "@info"
+msgid "Changes saved."
+msgstr "Alterações salvas."
+
+#: qml/FolderSetupPage.qml:102
+msgctxt "@info"
+msgid "Synchronization started."
+msgstr "Sincronização iniciada."
+
+#: qml/FolderSetupPage.qml:114
+msgctxt "@title:group"
+msgid "Account"
+msgstr "Conta"
+
+#: qml/FolderSetupPage.qml:119
+msgctxt "@label:textbox"
+msgid "Name"
+msgstr "Nome"
+
+#: qml/FolderSetupPage.qml:131
+msgctxt "@info"
+msgid "Not chosen"
+msgstr "Não escolhida"
+
+#: qml/FolderSetupPage.qml:140
+msgctxt "@info %1 is a folder name"
+msgid "~/DriveSync/%1"
+msgstr "~/DriveSync/%1"
+
+#: qml/FolderSetupPage.qml:145
+msgctxt "@info"
+msgid ""
+"Folders inside ~/DriveSync notice changes immediately. Other folders are "
+"reached through the desktop portal and are checked periodically."
+msgstr "Pastas dentro de ~/DriveSync percebem alterações na hora. Outras pastas são acessadas pelo portal da área de trabalho e verificadas periodicamente."
+
+#: qml/FolderSetupPage.qml:154
+msgctxt "@label:listbox"
+msgid "Direction"
+msgstr "Direção"
+
+#: qml/FolderSetupPage.qml:166
+msgctxt "@option:check"
+msgid "Download files on demand"
+msgstr "Baixar arquivos sob demanda"
+
+#: qml/FolderSetupPage.qml:167
+msgctxt "@info"
+msgid "New Drive files appear as placeholders and download when opened."
+msgstr "Arquivos novos do Drive aparecem como marcadores e são baixados ao abrir."
+
+#: qml/FolderSetupPage.qml:173
+msgctxt "@option:check"
+msgid "Synchronize deletions"
+msgstr "Sincronizar exclusões"
+
+#: qml/FolderSetupPage.qml:174
+msgctxt "@info"
+msgid "Deleting on one side moves the matching copy to the trash on the other."
+msgstr "Excluir em um lado move a cópia correspondente para a lixeira do outro."
+
+#: qml/FolderSetupPage.qml:181
+msgctxt "@option:check"
+msgid "Ask before synchronizing deletions"
+msgstr "Perguntar antes de sincronizar exclusões"
+
+#: qml/FolderSetupPage.qml:190
+msgctxt "@action:button"
+msgid "Save Changes"
+msgstr "Salvar alterações"
+
+#: qml/FolderSetupPage.qml:191
+msgctxt "@action:button"
+msgid "Start Synchronizing"
+msgstr "Começar a sincronizar"
+
+#: qml/FolderSetupPage.qml:199
+msgctxt "@title:window"
+msgid "Choose Folder on This Computer"
+msgstr "Escolher pasta neste computador"
+
+#: qml/HomePage.qml:15
+msgctxt "@title:window"
+msgid "Home"
+msgstr "Início"
+
+#: qml/HomePage.qml:22
+msgctxt "@info:placeholder"
+msgid "No Accounts"
+msgstr "Nenhuma conta"
+
+#: qml/HomePage.qml:23
+msgctxt "@info:placeholder"
+msgid ""
+"Add a Google account to synchronize a Drive folder with a folder on this "
+"computer."
+msgstr "Adicione uma conta Google para sincronizar uma pasta do Drive com uma pasta deste computador."
+
+#: qml/HomePage.qml:25 qml/Sidebar.qml:52
+msgctxt "@action:button"
+msgid "Add Account…"
+msgstr "Adicionar conta…"
+
+#: qml/HomePage.qml:40 qml/Sidebar.qml:87
+msgctxt "@title:group"
+msgid "Accounts"
+msgstr "Contas"
+
+#: qml/Main.qml:14
+msgctxt "@title:window"
+msgid "DriveSync"
+msgstr "DriveSync"
+
+#: qml/Main.qml:93
+msgctxt "@action"
+msgid "Quit"
+msgstr "Sair"
+
+#: qml/Main.qml:106
+msgctxt "@title:dialog"
+msgid "Quit DriveSync?"
+msgstr "Sair do DriveSync?"
+
+#: qml/Main.qml:107
+msgctxt "@info"
+msgid ""
+"Synchronization is in progress. It stops safely and continues the next time "
+"DriveSync starts."
+msgstr "A sincronização está em andamento. Ela para com segurança e continua na próxima vez que o DriveSync iniciar."
+
+#: qml/Main.qml:111 qml/Sidebar.qml:163
+msgctxt "@action:button"
+msgid "Quit"
+msgstr "Sair"
+
+#: qml/Main.qml:183
+msgctxt "@info"
+msgid ""
+"This version of the DriveSync interface does not match the installed "
+"DriveSync. Update DriveSync."
+msgstr "Esta versão da interface não corresponde ao DriveSync instalado. Atualize o DriveSync."
+
+#: qml/Presentation.qml:20
+msgctxt "@info"
+msgid "Paused while the network connection is metered."
+msgstr "Pausado enquanto a conexão de rede for limitada."
+
+#: qml/Presentation.qml:22
+msgctxt "@info"
+msgid "Paused while the computer runs on battery."
+msgstr "Pausado enquanto o computador estiver na bateria."
+
+#: qml/Presentation.qml:24
+msgctxt "@info"
+msgid "Paused while power saving is on."
+msgstr "Pausado enquanto a economia de energia estiver ativa."
+
+#: qml/Presentation.qml:26
+msgctxt "@info"
+msgid "Paused."
+msgstr "Pausado."
+
+#: qml/Presentation.qml:32
+msgctxt "@info"
+msgid "%1 conflict needs a decision."
+msgid_plural "%1 conflicts need a decision."
+msgstr[0] "%1 conflito precisa de uma decisão."
+msgstr[1] "%1 conflitos precisam de uma decisão."
+
+#: qml/Presentation.qml:35
+msgctxt "@info"
+msgid "%1 item could not be synchronized."
+msgid_plural "%1 items could not be synchronized."
+msgstr[0] "%1 item não pôde ser sincronizado."
+msgstr[1] "%1 itens não puderam ser sincronizados."
+
+#: qml/Presentation.qml:38
+msgctxt "@info"
+msgid "An action is required to continue."
+msgstr "É preciso uma ação para continuar."
+
+#: qml/Presentation.qml:41
+msgctxt "@info"
+msgid "%1 change is waiting to be confirmed."
+msgid_plural "%1 changes are waiting to be confirmed."
+msgstr[0] "%1 alteração aguarda confirmação."
+msgstr[1] "%1 alterações aguardam confirmação."
+
+#: qml/Presentation.qml:49
+msgctxt "@info:status"
+msgid "Connecting to DriveSync"
+msgstr "Conectando ao DriveSync"
+
+#: qml/Presentation.qml:53
+msgctxt "@info:status"
+msgid "Synchronized"
+msgstr "Sincronizado"
+
+#: qml/Presentation.qml:53
+msgctxt "@info"
+msgid "Files on this computer and in Drive match."
+msgstr "Os arquivos deste computador e do Drive estão iguais."
+
+#: qml/Presentation.qml:55
+msgctxt "@info:status"
+msgid "Synchronizing"
+msgstr "Sincronizando"
+
+#: qml/Presentation.qml:55
+msgctxt "@info"
+msgid "Changes are being copied."
+msgstr "As alterações estão sendo copiadas."
+
+#: qml/Presentation.qml:57
+msgctxt "@info:status"
+msgid "Checking for Changes"
+msgstr "Procurando alterações"
+
+#: qml/Presentation.qml:57
+msgctxt "@info"
+msgid "Comparing this computer with Drive."
+msgstr "Comparando este computador com o Drive."
+
+#: qml/Presentation.qml:59
+msgctxt "@info:status"
+msgid "Starting"
+msgstr "Iniciando"
+
+#: qml/Presentation.qml:61
+msgctxt "@info:status"
+msgid "Waiting"
+msgstr "Aguardando"
+
+#: qml/Presentation.qml:61
+msgctxt "@info"
+msgid "Synchronization continues when the next check runs."
+msgstr "A sincronização continua na próxima verificação."
+
+#: qml/Presentation.qml:63
+msgctxt "@info:status"
+msgid "Paused"
+msgstr "Pausado"
+
+#: qml/Presentation.qml:65
+msgctxt "@info:status"
+msgid "Attention Required"
+msgstr "Requer atenção"
+
+#: qml/Presentation.qml:67
+msgctxt "@info:status"
+msgid "Not Yet Verified"
+msgstr "Ainda não verificado"
+
+#: qml/Presentation.qml:67
+msgctxt "@info"
+msgid "Synchronization could not be confirmed yet."
+msgstr "Ainda não foi possível confirmar a sincronização."
+
+#: qml/Presentation.qml:69
+msgctxt "@info:status"
+msgid "Stopping"
+msgstr "Parando"
+
+#: qml/Presentation.qml:72
+msgctxt "@info:status"
+msgid "Not Synchronizing"
+msgstr "Sem sincronizar"
+
+#: qml/Presentation.qml:72
+msgctxt "@info"
+msgid "Synchronization is stopped."
+msgstr "A sincronização está parada."
+
+#: qml/Presentation.qml:74
+msgctxt "@info:status"
+msgid "Unavailable"
+msgstr "Indisponível"
+
+#: qml/Presentation.qml:74
+msgctxt "@info"
+msgid "The account cannot synchronize right now."
+msgstr "A conta não pode sincronizar agora."
+
+#: qml/Presentation.qml:82
+msgctxt "@info:status"
+msgid "Downloading"
+msgstr "Baixando"
+
+#: qml/Presentation.qml:84
+msgctxt "@info:status"
+msgid "Uploading"
+msgstr "Enviando"
+
+#: qml/Presentation.qml:86
+msgctxt "@info:status"
+msgid "Downloading on Demand"
+msgstr "Baixando sob demanda"
+
+#: qml/Presentation.qml:88
+msgctxt "@info:status"
+msgid "Creating Folder"
+msgstr "Criando pasta"
+
+#: qml/Presentation.qml:90
+msgctxt "@info:status"
+msgid "Moving"
+msgstr "Movendo"
+
+#: qml/Presentation.qml:92
+msgctxt "@info:status"
+msgid "Renaming"
+msgstr "Renomeando"
+
+#: qml/Presentation.qml:94
+msgctxt "@info:status"
+msgid "Moving to Trash"
+msgstr "Movendo para a lixeira"
+
+#: qml/Presentation.qml:96
+msgctxt "@info:status"
+msgid "Checking This Computer"
+msgstr "Verificando este computador"
+
+#: qml/Presentation.qml:98
+msgctxt "@info:status"
+msgid "Checking Drive"
+msgstr "Verificando o Drive"
+
+#: qml/Presentation.qml:100
+msgctxt "@info:status"
+msgid "Verifying"
+msgstr "Conferindo"
+
+#: qml/Presentation.qml:102
+msgctxt "@info:status"
+msgid "Recovering"
+msgstr "Recuperando"
+
+#: qml/Presentation.qml:104
+msgctxt "@info:status"
+msgid "Preparing"
+msgstr "Preparando"
+
+#: qml/Presentation.qml:148
+msgctxt "@info progress, %1 done of %2 total"
+msgid "%1 of %2"
+msgstr "%1 de %2"
+
+#: qml/Presentation.qml:162
+msgctxt "@item:inlistbox synchronization direction"
+msgid "Download Only"
+msgstr "Apenas download"
+
+#: qml/Presentation.qml:164
+msgctxt "@item:inlistbox synchronization direction"
+msgid "Upload Only"
+msgstr "Apenas envio"
+
+#: qml/Presentation.qml:166
+msgctxt "@item:inlistbox synchronization direction"
+msgid "Both Directions"
+msgstr "Nos dois sentidos"
+
+#: qml/Presentation.qml:173
+msgctxt "@info"
+msgid "Downloaded"
+msgstr "Baixado"
+
+#: qml/Presentation.qml:175
+msgctxt "@info"
+msgid "Uploaded"
+msgstr "Enviado"
+
+#: qml/Presentation.qml:177
+msgctxt "@info"
+msgid "Updated"
+msgstr "Atualizado"
+
+#: qml/Presentation.qml:179
+msgctxt "@info"
+msgid "Renamed"
+msgstr "Renomeado"
+
+#: qml/Presentation.qml:181
+msgctxt "@info"
+msgid "Moved"
+msgstr "Movido"
+
+#: qml/Presentation.qml:183
+msgctxt "@info"
+msgid "Moved to trash"
+msgstr "Movido para a lixeira"
+
+#: qml/Presentation.qml:185
+msgctxt "@info"
+msgid "Folder created"
+msgstr "Pasta criada"
+
+#: qml/Presentation.qml:187
+msgctxt "@info"
+msgid "Synchronized"
+msgstr "Sincronizado"
+
+#: qml/Presentation.qml:204
+msgctxt "@info"
+msgid "The selected file is not a Google “Desktop app” credentials file."
+msgstr "O arquivo escolhido não é um arquivo de credenciais do Google do tipo “App para computador”."
+
+#: qml/Presentation.qml:206
+msgctxt "@info"
+msgid "Google did not authorize DriveSync. Try signing in again."
+msgstr "O Google não autorizou o DriveSync. Tente entrar novamente."
+
+#: qml/Presentation.qml:208
+msgctxt "@info"
+msgid "The sign-in took too long. Try again."
+msgstr "A entrada demorou demais. Tente novamente."
+
+#: qml/Presentation.qml:212
+msgctxt "@info"
+msgid "Sign in with the same Google account to reauthorize it."
+msgstr "Entre com a mesma conta Google para autorizá-la novamente."
+
+#: qml/Presentation.qml:214
+msgctxt "@info"
+msgid "Google Drive cannot be reached. Check the network connection."
+msgstr "Não foi possível acessar o Google Drive. Verifique a conexão de rede."
+
+#: qml/Presentation.qml:216
+msgctxt "@info"
+msgid ""
+"The Drive folder cannot be read. Check that the Drive API is enabled for the "
+"credentials."
+msgstr "Não foi possível ler a pasta do Drive. Verifique se a API do Drive está ativada para as credenciais."
+
+#: qml/Presentation.qml:219
+msgctxt "@info"
+msgid "This account is already connected."
+msgstr "Esta conta já está conectada."
+
+#: qml/Presentation.qml:222
+msgctxt "@info"
+msgid "The password storage of this session is unavailable."
+msgstr "O armazenamento de senhas desta sessão está indisponível."
+
+#: qml/Presentation.qml:226
+msgctxt "@info"
+msgid "Something went wrong. Try again."
+msgstr "Algo deu errado. Tente novamente."
+
+#: qml/ProblemsPage.qml:20
+msgctxt "@title:window"
+msgid "Problems"
+msgstr "Problemas"
+
+#: qml/ProblemsPage.qml:53
+msgctxt "@info:placeholder"
+msgid "No Problems"
+msgstr "Nenhum problema"
+
+#: qml/ProblemsPage.qml:58
+msgctxt "@title:group"
+msgid "Conflicts"
+msgstr "Conflitos"
+
+#: qml/ProblemsPage.qml:62
+msgctxt "@info"
+msgid ""
+"The file changed on this computer and in Drive. Choose which version to "
+"keep; the other one is saved for recovery."
+msgstr "O arquivo mudou neste computador e no Drive. Escolha qual versão manter; a outra fica guardada para recuperação."
+
+#: qml/ProblemsPage.qml:71
+msgctxt "@info"
+msgid "Unknown file"
+msgstr "Arquivo desconhecido"
+
+#: qml/ProblemsPage.qml:72
+msgctxt "@info:status"
+msgid "Applying the choice…"
+msgstr "Aplicando a escolha…"
+
+#: qml/ProblemsPage.qml:81
+msgctxt "@title:group"
+msgid "Not Synchronized"
+msgstr "Não sincronizados"
+
+#: qml/ProblemsPage.qml:85
+msgctxt "@info"
+msgid "DriveSync retries these items automatically."
+msgstr "O DriveSync tenta estes itens de novo automaticamente."
+
+#: qml/ProblemsPage.qml:94
+msgctxt "@info"
+msgid "Unknown item"
+msgstr "Item desconhecido"
+
+#: qml/RemoteFolderPage.qml:27
+msgctxt "@title:window"
+msgid "Folder in Drive"
+msgstr "Pasta no Drive"
+
+#: qml/RemoteFolderPage.qml:69
+msgctxt "@action:button"
+msgid "Up"
+msgstr "Subir"
+
+#: qml/RemoteFolderPage.qml:75
+msgctxt "@action:button"
+msgid "Choose This Folder"
+msgstr "Escolher esta pasta"
+
+#: qml/RemoteFolderPage.qml:106
+msgctxt "@action:button"
+msgid "Show More"
+msgstr "Mostrar mais"
+
+#: qml/RemoteFolderPage.qml:115
+msgctxt "@info:placeholder"
+msgid "No Subfolders"
+msgstr "Nenhuma subpasta"
+
+#: qml/RemoteFolderPage.qml:116
+msgctxt "@info:placeholder"
+msgid "Choose this folder or go up."
+msgstr "Escolha esta pasta ou volte um nível."
+
+#: qml/SettingsPage.qml:25
+msgctxt "@title:window"
+msgid "Configure DriveSync"
+msgstr "Configurar o DriveSync"
+
+#: qml/SettingsPage.qml:30
+msgctxt "@info"
+msgid "The setting could not be saved."
+msgstr "Não foi possível salvar a configuração."
+
+#: qml/SettingsPage.qml:37
+msgctxt "@item:inlistbox interval"
+msgid "Every second"
+msgid_plural "Every %1 seconds"
+msgstr[0] "A cada segundo"
+msgstr[1] "A cada %1 segundos"
+
+#: qml/SettingsPage.qml:38
+msgctxt "@item:inlistbox interval"
+msgid "Every minute"
+msgid_plural "Every %1 minutes"
+msgstr[0] "A cada minuto"
+msgstr[1] "A cada %1 minutos"
+
+#: qml/SettingsPage.qml:52
+msgctxt "@title:group"
+msgid "General"
+msgstr "Geral"
+
+#: qml/SettingsPage.qml:59
+msgctxt "@option:check"
+msgid "Keep running when the window is closed"
+msgstr "Continuar em execução ao fechar a janela"
+
+#: qml/SettingsPage.qml:60
+msgctxt "@info"
+msgid "Synchronization continues in the background. Use Quit to stop it."
+msgstr "A sincronização continua em segundo plano. Use Sair para pará-la."
+
+#: qml/SettingsPage.qml:69
+msgctxt "@option:check"
+msgid "Start DriveSync when I log in"
+msgstr "Iniciar o DriveSync ao entrar na sessão"
+
+#: qml/SettingsPage.qml:75
+msgctxt "@option:check"
+msgid "Start without opening the window"
+msgstr "Iniciar sem abrir a janela"
+
+#: qml/SettingsPage.qml:84
+msgctxt "@option:check"
+msgid "Ask before quitting during synchronization"
+msgstr "Perguntar antes de sair durante a sincronização"
+
+#: qml/SettingsPage.qml:91
+msgctxt "@title:group"
+msgid "Notifications"
+msgstr "Notificações"
+
+#: qml/SettingsPage.qml:99
+msgctxt "@option:check"
+msgid "Show notifications"
+msgstr "Mostrar notificações"
+
+#: qml/SettingsPage.qml:108
+msgctxt "@option:check"
+msgid "Synchronization errors"
+msgstr "Erros de sincronização"
+
+#: qml/SettingsPage.qml:109
+msgctxt "@option:check"
+msgid "Conflicts that need a decision"
+msgstr "Conflitos que precisam de decisão"
+
+#: qml/SettingsPage.qml:110
+msgctxt "@option:check"
+msgid "Deletions waiting for confirmation"
+msgstr "Exclusões aguardando confirmação"
+
+#: qml/SettingsPage.qml:111
+msgctxt "@option:check"
+msgid "File download started"
+msgstr "Download de arquivo iniciado"
+
+#: qml/SettingsPage.qml:112
+msgctxt "@option:check"
+msgid "File download completed"
+msgstr "Download de arquivo concluído"
+
+#: qml/SettingsPage.qml:113
+msgctxt "@option:check"
+msgid "File download failed"
+msgstr "Falha no download de arquivo"
+
+#: qml/SettingsPage.qml:114
+msgctxt "@option:check"
+msgid "File could not be opened"
+msgstr "Arquivo não pôde ser aberto"
+
+#: qml/SettingsPage.qml:115
+msgctxt "@option:check"
+msgid "DriveSync keeps running after the window closes"
+msgstr "O DriveSync continua em execução após fechar a janela"
+
+#: qml/SettingsPage.qml:130
+msgctxt "@option:check"
+msgid "Show file names"
+msgstr "Mostrar nomes de arquivos"
+
+#: qml/SettingsPage.qml:137
+msgctxt "@option:check"
+msgid "Show the account name"
+msgstr "Mostrar o nome da conta"
+
+#: qml/SettingsPage.qml:145
+msgctxt "@info"
+msgid "Notifications can show file and account names on the lock screen."
+msgstr "As notificações podem mostrar nomes de arquivos e de contas na tela de bloqueio."
+
+#: qml/SettingsPage.qml:149
+msgctxt "@title:group"
+msgid "Privacy"
+msgstr "Privacidade"
+
+#: qml/SettingsPage.qml:157
+msgctxt "@option:check"
+msgid "Share synchronization details with other apps"
+msgstr "Compartilhar detalhes da sincronização com outros aplicativos"
+
+#: qml/SettingsPage.qml:158
+msgctxt "@info"
+msgid ""
+"File names and accounts become visible to apps that read the desktop status "
+"of DriveSync, such as file manager extensions."
+msgstr "Nomes de arquivos e contas ficam visíveis para aplicativos que leem o estado do DriveSync na área de trabalho, como extensões do gerenciador de arquivos."
+
+#: qml/SettingsPage.qml:173
+msgctxt "@title:dialog"
+msgid "Share Synchronization Details?"
+msgstr "Compartilhar detalhes da sincronização?"
+
+#: qml/SettingsPage.qml:174
+msgctxt "@info"
+msgid ""
+"Any app that can read the session bus will see the names of files being "
+"synchronized and the accounts they belong to."
+msgstr "Qualquer aplicativo com acesso ao barramento da sessão verá os nomes dos arquivos em sincronização e as contas a que pertencem."
+
+#: qml/SettingsPage.qml:178
+msgctxt "@action:button"
+msgid "Share"
+msgstr "Compartilhar"
+
+#: qml/SettingsPage.qml:194
+msgctxt "@title:group"
+msgid "Performance"
+msgstr "Desempenho"
+
+#: qml/SettingsPage.qml:201
+msgctxt "@option:radio"
+msgid "Automatic"
+msgstr "Automático"
+
+#: qml/SettingsPage.qml:202
+msgctxt "@info"
+msgid "DriveSync chooses the intervals and limits."
+msgstr "O DriveSync escolhe os intervalos e limites."
+
+#: qml/SettingsPage.qml:208
+msgctxt "@option:radio"
+msgid "Custom"
+msgstr "Personalizado"
+
+#: qml/SettingsPage.qml:209
+msgctxt "@info"
+msgid ""
+"Choose how often DriveSync checks for changes and how fast it transfers."
+msgstr "Escolha a frequência das verificações e a velocidade das transferências."
+
+#: qml/SettingsPage.qml:220
+msgctxt "@label:listbox"
+msgid "Check this computer"
+msgstr "Verificar este computador"
+
+#: qml/SettingsPage.qml:231
+msgctxt "@label:listbox"
+msgid "Check Google Drive"
+msgstr "Verificar o Google Drive"
+
+#: qml/SettingsPage.qml:242
+msgctxt "@label:listbox"
+msgid "Simultaneous transfers"
+msgstr "Transferências simultâneas"
+
+#: qml/SettingsPage.qml:253
+msgctxt "@option:check"
+msgid "Limit download speed"
+msgstr "Limitar a velocidade de download"
+
+#: qml/SettingsPage.qml:259
+msgctxt "@option:check"
+msgid "Limit upload speed"
+msgstr "Limitar a velocidade de envio"
+
+#: qml/SettingsPage.qml:267
+msgctxt "@title:group"
+msgid "Pause Synchronization"
+msgstr "Pausar a sincronização"
+
+#: qml/SettingsPage.qml:274
+msgctxt "@option:check"
+msgid "On metered networks"
+msgstr "Em redes limitadas"
+
+#: qml/SettingsPage.qml:280
+msgctxt "@option:check"
+msgid "On battery power"
+msgstr "Na bateria"
+
+#: qml/SettingsPage.qml:286
+msgctxt "@option:check"
+msgid "In power save mode"
+msgstr "No modo de economia de energia"
+
+#: qml/SettingsPage.qml:294
+msgctxt "@option:check"
+msgid "Still download files I open"
+msgstr "Ainda baixar os arquivos que eu abrir"
+
+#: qml/Sidebar.qml:80
+msgctxt "@action:button"
+msgid "Home"
+msgstr "Início"
+
+#: qml/Sidebar.qml:150
+msgctxt "@action:button"
+msgid "Configure DriveSync…"
+msgstr "Configurar o DriveSync…"
+
+#: qml/Sidebar.qml:156
+msgctxt "@action:button"
+msgid "About DriveSync"
+msgstr "Sobre o DriveSync"
+
+#: qml/TransferLimitDelegate.qml:46
+msgctxt "@label:spinbox"
+msgid "Speed in KiB/s"
+msgstr "Velocidade em KiB/s"
+
+#: qml/TransferLimitDelegate.qml:47
+msgctxt "@label:spinbox"
+msgid "Speed in MiB/s"
+msgstr "Velocidade em MiB/s"
+
+#: qml/TransferLimitDelegate.qml:57
+msgctxt "@label:listbox"
+msgid "Unit"
+msgstr "Unidade"
