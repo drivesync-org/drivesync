@@ -241,6 +241,8 @@ mod tests {
                     coverage: ObservationCoverage::Complete,
                     continuation: None,
                     has_more: false,
+                    quiet_revision: None,
+                    unchanged: false,
                 })
             })
         }
@@ -342,6 +344,7 @@ mod tests {
             mode: super::super::models::RemoteObserveMode::Initial,
             page_budget: None,
             known_remote_ids: Vec::new(),
+            held_revision: None,
         };
         assert!(observer.accepts(&request, &session));
 
@@ -365,6 +368,7 @@ mod tests {
                 mode: super::super::models::RemoteObserveMode::Initial,
                 page_budget: None,
                 known_remote_ids: Vec::new(),
+                held_revision: None,
             },
             &mismatched_session
         ));
@@ -380,6 +384,7 @@ mod tests {
             mode: super::super::models::RemoteObserveMode::Initial,
             page_budget: None,
             known_remote_ids: Vec::new(),
+            held_revision: None,
         };
         mismatched_provider_request.scope.provider_id = ProviderId("another-provider".into());
         assert!(!observer.accepts(&mismatched_provider_request, &session));

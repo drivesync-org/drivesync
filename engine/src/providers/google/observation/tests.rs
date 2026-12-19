@@ -37,6 +37,7 @@ fn request(mode: RemoteObserveMode, budget: u64) -> RemoteObserveRequest {
         mode,
         page_budget: Some(budget),
         known_remote_ids: Vec::new(),
+        held_revision: None,
     }
 }
 fn session() -> GoogleObserverSession {
@@ -1360,4 +1361,61 @@ async fn an_unchanged_feed_keeps_the_checkpoint_revision() {
     incremental().await.unwrap();
     assert_ne!(resumed.checkpoint_revision().await, restored);
     assert_ne!(resumed.checkpoint().await.unwrap(), payload);
+}
+
+#[tokio::test]
+async fn a_held_quiet_view_is_not_materialized_again_until_something_changes() {
+    let server = Server::start(vec![
+        Reply::json(200, r#"{"startPageToken":"start"}"#),
+        root(),
+        Reply::json(
+            200,
+            r#"{"files":[{"id":"one","name":"a","mimeType":"text/plain","parents":["root"],"trashed":false}],"incompleteSearch":false}"#,
+        ),
+        root(),
+        root(),
+        Reply::json(200, r#"{"changes":[],"newStartPageToken":"start"}"#),
+        root(),
+        Reply::json(200, r#"{"changes":[],"newStartPageToken":"start"}"#),
+        root(),
+        Reply::json(
+            200,
+            r#"{"changes":[{"fileId":"one","removed":false,"changeType":"file","file":{"id":"one","name":"b","mimeType":"text/plain","parents":["root"],"trashed":false}}],"newStartPageToken":"latest"}"#,
+        ),
+    ]);
+    let observer = observer(&server);
+    let token = CancellationToken::new();
+    let auth = session();
+    let round = |held_revision| {
+        let mut request = request(RemoteObserveMode::Incremental, 1);
+        request.held_revision = held_revision;
+        observer.observe(request, &auth, &token, RemoteActivity::default())
+    };
+    let mut initial = request(RemoteObserveMode::Initial, 1);
+    initial.held_revision = None;
+    let listing = observer
+        .observe(initial, &auth, &token, RemoteActivity::default())
+        .await
+        .unwrap();
+    assert_eq!(listing.observations.len(), 1);
+    assert_eq!(listing.quiet_revision, None);
+
+    // The first quiet round materializes the view and names its revision.
+    let quiet = round(None).await.unwrap();
+    assert_eq!(quiet.observations.len(), 1);
+    assert!(!quiet.unchanged);
+    let revision = quiet.quiet_revision.expect("a quiet view");
+
+    // Holding that view, the next quiet round reports it unchanged without a copy.
+    let held = round(Some(revision)).await.unwrap();
+    assert!(held.unchanged);
+    assert!(held.observations.is_empty());
+    assert_eq!(held.coverage, ObservationCoverage::Complete);
+    assert_eq!(held.quiet_revision, Some(revision));
+
+    // A change is always materialized, whatever the caller holds.
+    let changed = round(Some(revision)).await.unwrap();
+    assert!(!changed.unchanged);
+    assert_eq!(changed.observations.len(), 1);
+    assert_eq!(changed.quiet_revision, None);
 }

@@ -44,6 +44,9 @@ pub(crate) struct RemoteObserveRequest {
     pub page_budget: Option<u64>,
     /// Persisted identities to recheck when missing, including after restart.
     pub known_remote_ids: Vec<RemoteId>,
+    /// The observer revision of an unchanged view the caller already holds for this round's
+    /// collection epoch; see [`RemoteObserveResult::quiet_revision`].
+    pub held_revision: Option<u64>,
 }
 
 /// Remote observation round strategy.
@@ -77,6 +80,13 @@ pub(crate) struct RemoteObserveResult {
     pub continuation: Option<ProviderCursor>,
     /// Whether the provider reports additional pages beyond this round.
     pub has_more: bool,
+    /// Set when the observations are the observer's complete view at this revision with no
+    /// change reported in the round. An observer that finds nothing new at the revision named
+    /// by [`RemoteObserveRequest::held_revision`] returns no observations and sets `unchanged`,
+    /// sparing a copy of the whole view that would only be compared and discarded.
+    pub quiet_revision: Option<u64>,
+    /// The held view is still current; `observations` is empty and must not be delivered.
+    pub unchanged: bool,
 }
 
 /// Sanitized failure categories for remote observation.

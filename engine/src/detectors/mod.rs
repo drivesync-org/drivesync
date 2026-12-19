@@ -60,6 +60,12 @@ impl Detectors {
         self.context.holds_remote_capture(epoch, observations)
     }
 
+    /// Generation and size of the complete remote capture held for `epoch`; see
+    /// `Context::remote_capture_generation`.
+    pub(crate) fn remote_capture_generation(&self, epoch: u64) -> Option<(u64, usize)> {
+        self.context.remote_capture_generation(epoch)
+    }
+
     /// Releases the assembled view once unused for `idle`; see `Context::release_idle_view`.
     pub(crate) fn release_idle_view(&self, idle: std::time::Duration) -> bool {
         self.context.release_idle_view(idle)

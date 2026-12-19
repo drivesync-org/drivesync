@@ -348,6 +348,18 @@ impl Context {
         })
     }
 
+    /// Generation and size of the complete remote capture the Context holds for `epoch`.
+    pub(crate) fn remote_capture_generation(&self, epoch: u64) -> Option<(u64, usize)> {
+        let captures = self.captures.lock().ok()?;
+        let held = captures.remote.as_ref().filter(|held| {
+            held.coverage == ObservationCoverage::Complete && held.collect_epoch == epoch
+        })?;
+        match &held.entries {
+            CaptureEntries::Remote(entries) => Some((held.generation, entries.len())),
+            CaptureEntries::Local(_) => None,
+        }
+    }
+
     /// Whether the Context holds a complete remote capture of `epoch` with the same evidence
     /// as `observations`; the remote counterpart of [`Self::holds_local_capture`].
     pub(crate) fn holds_remote_capture(

@@ -616,6 +616,9 @@ async fn local(worker: Arc<SourceWorker>) {
                 if unchanged {
                     crate::performance::event("local_capture_unchanged", observations.len());
                     idle_polls = idle_polls.saturating_add(1);
+                    // The discarded read was as large as the scope; return its pages.
+                    drop(observations);
+                    crate::observability::memory::release_free_heap();
                 } else {
                     idle_polls = 0;
                     if !deliver(
@@ -782,6 +785,9 @@ async fn remote(
         RemoteObserveMode::Initial
     };
     let mut invalidated = false;
+    // The observer's quiet view the Context holds: (collection epoch, capture generation,
+    // observer revision). It lets an unchanged round skip materializing the whole view.
+    let mut held: Option<(u64, u64, u64)> = None;
     let mut generation = 0;
     let mut collection_epoch = None;
     let mut collection: Option<ActivityGuard> = None;
@@ -805,6 +811,14 @@ async fn remote(
             State::Waiting(Wait::Worker),
             Details::default(),
         );
+        let held_revision = held
+            .filter(|(held_epoch, held_generation, _)| {
+                *held_epoch == epoch
+                    && detectors
+                        .remote_capture_generation(epoch)
+                        .is_some_and(|(generation, _)| generation == *held_generation)
+            })
+            .map(|(_, _, revision)| revision);
         let round = async {
             let scoped = detectors.clone();
             let listing = observing.child_from(
@@ -845,6 +859,7 @@ async fn remote(
                         mode,
                         known_remote_ids: inputs.known_remote_ids,
                         page_budget: Some(16),
+                        held_revision,
                     },
                     &session,
                     cancel,
@@ -880,17 +895,21 @@ async fn remote(
         let mut pause = handle.pause.clone();
         let paused = pause.borrow_and_update().is_some();
         let delay = match result {
-            Ok(result) => {
+            Ok(mut result) => {
                 let complete = result.coverage == ObservationCoverage::Complete && !result.has_more;
                 if complete {
                     if let Some(collection) = collection.take() {
                         collection.finish(State::Complete);
                     }
-                    worker.scan_state(
-                        Source::Remote,
-                        ScanState::Complete,
-                        Some(result.observations.len() as u64),
-                    );
+                    // A held view was not read again: report the size of the one held.
+                    let items = if result.unchanged {
+                        detectors
+                            .remote_capture_generation(epoch)
+                            .map_or(0, |(_, items)| items)
+                    } else {
+                        result.observations.len()
+                    };
+                    worker.scan_state(Source::Remote, ScanState::Complete, Some(items as u64));
                 }
                 // A paginated round owns its partial data until it can publish a complete scope.
                 worker
@@ -902,25 +921,41 @@ async fn remote(
                     // As for local reads, a complete listing identical to the one the Context
                     // holds for the same collection epoch carries no new evidence; at rest this
                     // spares rebuilding and analyzing every item at each poll.
-                    if detectors.holds_remote_capture(epoch, &result.observations) {
+                    if result.unchanged {
+                        crate::performance::event("remote_view_held", ());
+                    } else if detectors.holds_remote_capture(epoch, &result.observations) {
                         crate::performance::event(
                             "remote_capture_unchanged",
                             result.observations.len(),
                         );
-                    } else if !deliver(
-                        &worker,
-                        vec![capture(
-                            config,
-                            generation,
-                            epoch,
-                            result.coverage,
-                            CaptureEntries::Remote(std::sync::Arc::new(result.observations)),
-                        )],
-                        &activity,
-                    )
-                    .await
-                    {
-                        break;
+                        held = result.quiet_revision.and_then(|revision| {
+                            detectors
+                                .remote_capture_generation(epoch)
+                                .map(|(held, _)| (epoch, held, revision))
+                        });
+                        // The discarded read was as large as the scope; return its pages.
+                        drop(std::mem::take(&mut result.observations));
+                        crate::observability::memory::release_free_heap();
+                    } else {
+                        // Only a quiet view is remembered; any other delivery forgets the last.
+                        held = result
+                            .quiet_revision
+                            .map(|revision| (epoch, generation, revision));
+                        if !deliver(
+                            &worker,
+                            vec![capture(
+                                config,
+                                generation,
+                                epoch,
+                                result.coverage,
+                                CaptureEntries::Remote(std::sync::Arc::new(result.observations)),
+                            )],
+                            &activity,
+                        )
+                        .await
+                        {
+                            break;
+                        }
                     }
                     invalidated = false;
                     // Sampled before the payload: a change in between only makes the next

@@ -615,6 +615,30 @@ impl GoogleObserver {
                 }
             }
             if state.capture.is_none() {
+                // Nothing changed since the view the caller holds: the feed is drained, no
+                // item was updated, the revision is the held one and no persisted identity
+                // needs a probe. Materializing the view again would only be discarded.
+                let quiet = state.feed_token.is_none()
+                    && updated.is_empty()
+                    && request.known_remote_ids.iter().all(|id| {
+                        state.known.contains_key(id) || id == &self.config.remote_root_id
+                    });
+                if quiet && request.held_revision == Some(state.revision) {
+                    crate::performance::event("google_view_held", state.revision);
+                    activity.position(true, || {
+                        state.feed_progress.position(state.known.len(), pages)
+                    });
+                    let mut result = self.result(
+                        Vec::new(),
+                        ObservationCoverage::Complete,
+                        state.cursor.clone(),
+                        false,
+                        activity,
+                    );
+                    result.quiet_revision = Some(state.revision);
+                    result.unchanged = true;
+                    return Ok(result);
+                }
                 let mut observations: Vec<RemoteObservation> = if state.feed_token.is_none() {
                     let total = state.known.len();
                     let materializing = activity.verifying(Step::Normalize, Some(total));
@@ -661,7 +685,7 @@ impl GoogleObserver {
                 activity.position(true, || {
                     state.feed_progress.position(state.known.len(), pages)
                 });
-                return Ok(self.result(
+                let mut result = self.result(
                     observations,
                     if state.feed_token.is_some() {
                         ObservationCoverage::Partial
@@ -671,7 +695,9 @@ impl GoogleObserver {
                     state.feed_token.clone().or(state.cursor.clone()),
                     state.feed_token.is_some(),
                     activity,
-                ));
+                );
+                result.quiet_revision = quiet.then_some(state.revision);
+                return Ok(result);
             }
         }
         let mut first_full_page = true;
@@ -1215,6 +1241,8 @@ impl GoogleObserver {
                 value,
             }),
             has_more,
+            quiet_revision: None,
+            unchanged: false,
         }
     }
 }
