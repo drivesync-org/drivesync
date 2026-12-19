@@ -2508,3 +2508,9 @@ msgstr "Esta pasta fica fora de ~/DriveSync, então o DriveSync a acessa pelo po
 
 msgid "Step-by-step guide"
 msgstr "Guia passo a passo"
+
+msgid "Open DriveSync"
+msgstr "Abrir o DriveSync"
+
+msgid "Show Problems"
+msgstr "Mostrar problemas"

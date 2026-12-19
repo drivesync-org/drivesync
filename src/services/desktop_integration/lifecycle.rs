@@ -33,6 +33,7 @@ impl DesktopIntegration {
             metadata_in_flight: false,
             metadata_examined: None,
             stopped: false,
+            indicator_observer: None,
         }));
         super::files::attach(&shared);
         let metadata_task = Rc::new(RefCell::new(None));

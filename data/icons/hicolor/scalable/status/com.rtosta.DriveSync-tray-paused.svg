@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <style id="current-color-scheme" type="text/css">.ColorScheme-Text{color:#232629}.ColorScheme-NegativeText{color:#da4453}</style>
+  <defs>
+    <clipPath id="badge"><path clip-rule="evenodd" d="M0 0h16v16H0zM12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 1 0 0-9z"/></clipPath>
+  </defs>
+  <path class="ColorScheme-Text" fill="currentColor" clip-path="url(#badge)" fill-rule="evenodd" d="M4.25 13.5a3.25 3.25 0 0 1-.6-6.45 4.75 4.75 0 0 1 9.05-1.3A3.9 3.9 0 0 1 12 13.5zm0-1.5h7.75a2.4 2.4 0 0 0 .2-4.8l-.6-.05-.2-.55a3.25 3.25 0 0 0-6.25.9l-.05.65-.65.1a1.75 1.75 0 0 0 .2 3.75z"/>
+  <path class="ColorScheme-Text" fill="currentColor" d="M10 9.25h1.5v5.5H10zm2.5 0H14v5.5h-1.5z"/>
+</svg>

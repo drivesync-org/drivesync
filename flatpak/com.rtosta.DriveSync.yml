@@ -23,6 +23,8 @@ finish-args:
   - --filesystem=~/DriveSync:create
   # Colors, fonts and icon theme of a Plasma session for the Plasma interface.
   - --filesystem=xdg-config/kdeglobals:ro
+  # Status icon in panels that host StatusNotifierItems, such as Plasma.
+  - --talk-name=org.kde.StatusNotifierWatcher
 # Alternative interfaces ship as optional extensions mounted under /app/ui/<name>;
 # the service starts one only in its desktop and falls back to GTK otherwise.
 add-extensions:
@@ -58,6 +60,7 @@ modules:
       - install -Dm644 data/com.rtosta.DriveSync.metainfo.xml /app/share/metainfo/com.rtosta.DriveSync.metainfo.xml
       - install -Dm644 data/mime/com.rtosta.DriveSync.xml /app/share/mime/packages/com.rtosta.DriveSync.xml
       - for icon in data/icons/hicolor/scalable/mimetypes/*.svg; do name=$(basename "$icon"); install -Dm644 "$icon" "/app/share/icons/hicolor/scalable/mimetypes/${DRIVESYNC_APP_ID}-${name#com.rtosta.DriveSync-}"; done
+      - for icon in data/icons/hicolor/scalable/status/*.svg; do name=$(basename "$icon"); install -Dm644 "$icon" "/app/share/icons/hicolor/scalable/status/${DRIVESYNC_APP_ID}-${name#com.rtosta.DriveSync-}"; done
       - sed -i "s/com.rtosta.DriveSync-/${DRIVESYNC_APP_ID}-/g" /app/share/mime/packages/com.rtosta.DriveSync.xml
       - update-mime-database /app/share/mime
     sources:

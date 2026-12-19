@@ -13,6 +13,7 @@ mod metadata;
 mod projection;
 mod publisher;
 mod subscription;
+pub(crate) use contract::PanelStatus;
 pub(crate) use metadata::refresh_accounts;
 #[cfg(test)]
 mod tests;
@@ -28,6 +29,17 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
+
+/// What panel indicators show: the overall status and the translated Home card text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Indicator {
+    pub status: PanelStatus,
+    pub title: String,
+    pub description: String,
+}
+
+/// Receives the current indicator and then every change of it.
+pub(crate) type IndicatorObserver = Rc<dyn Fn(&Indicator)>;
 
 /// Shared application slot that keeps the service alive for the process lifetime.
 pub(crate) type Slot = Rc<RefCell<Option<DesktopIntegration>>>;
@@ -58,6 +70,7 @@ struct Shared {
     metadata_examined: Option<BTreeSet<AccountId>>,
     /// Set before teardown so late completions never publish again.
     stopped: bool,
+    indicator_observer: Option<IndicatorObserver>,
 }
 
 /// Starts the service once per process and refreshes local account metadata afterwards.
@@ -70,10 +83,31 @@ pub(crate) fn attach(slot: &Slot, engine: &Engine, accounts: &[Account], applica
     *slot.borrow_mut() = Some(service);
 }
 
+/// Lets a panel indicator in this process follow the Home status.
+pub(crate) fn observe_indicator(slot: &Slot, observer: IndicatorObserver) {
+    let Some(service) = slot.borrow().as_ref().map(|service| service.shared.clone()) else {
+        return;
+    };
+    let indicator = service.borrow().indicator();
+    observer(&indicator);
+    service.borrow_mut().indicator_observer = Some(observer);
+}
+
 /// Applies the persisted privacy choice immediately to the published snapshot.
 pub(crate) fn set_share_details(slot: &Slot, value: bool) {
     if let Some(service) = slot.borrow().as_ref() {
         service.set_share_details(value);
+    }
+}
+
+impl Shared {
+    fn indicator(&self) -> Indicator {
+        let home = self.store.current().content.home_card;
+        Indicator {
+            status: PanelStatus::of(&home),
+            title: home.title,
+            description: home.description,
+        }
     }
 }
 

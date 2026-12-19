@@ -204,6 +204,7 @@ fn shared_with(
         metadata_in_flight: false,
         metadata_examined: None,
         stopped: false,
+        indicator_observer: None,
     }
 }
 

@@ -24,6 +24,26 @@ pub(crate) fn bus_name(application_id: &str) -> String {
     format!("{application_id}{BUS_NAME_SUFFIX}")
 }
 
+/// Overall status shown by panel indicators, read from the Home card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PanelStatus {
+    Synced,
+    Syncing,
+    Paused,
+    Attention,
+}
+
+impl PanelStatus {
+    pub(crate) fn of(card: &CardSnapshot) -> Self {
+        match card.icon.as_str() {
+            "object-select-symbolic" => Self::Synced,
+            "view-refresh-symbolic" => Self::Syncing,
+            "media-playback-pause-symbolic" => Self::Paused,
+            _ => Self::Attention,
+        }
+    }
+}
+
 /// Public metadata needed by the projection. Never contains credentials or provider identities.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AccountMeta {
@@ -159,11 +179,11 @@ impl Snapshot {
         let mut dict = HashMap::new();
         put(&mut dict, "revision", self.revision);
         put(&mut dict, "home_card", self.content.home_card.as_dict());
-        let panel_icon = match self.content.home_card.icon.as_str() {
-            "object-select-symbolic" => "drivesync-synced-symbolic",
-            "view-refresh-symbolic" => "drivesync-syncing-symbolic",
-            "media-playback-pause-symbolic" => "drivesync-paused-symbolic",
-            _ => "drivesync-error-symbolic",
+        let panel_icon = match PanelStatus::of(&self.content.home_card) {
+            PanelStatus::Synced => "drivesync-synced-symbolic",
+            PanelStatus::Syncing => "drivesync-syncing-symbolic",
+            PanelStatus::Paused => "drivesync-paused-symbolic",
+            PanelStatus::Attention => "drivesync-error-symbolic",
         };
         put(&mut dict, "panel_icon", panel_icon);
         put(

@@ -8,6 +8,7 @@
 pub(crate) mod engine_bus;
 pub(crate) mod interface;
 mod open;
+mod tray;
 
 use crate::{
     application::{config, APP_ID},
@@ -38,6 +39,7 @@ struct Running {
     waiting: Vec<gio::File>,
     bus: Option<EngineBus>,
     desktop: desktop_integration::Slot,
+    tray: Option<tray::Tray>,
     hold: Option<gio::ApplicationHoldGuard>,
 }
 
@@ -105,6 +107,7 @@ pub(crate) fn run() -> glib::ExitCode {
     app.connect_shutdown(move |_| {
         let mut running = stopped.borrow_mut();
         running.bus.take();
+        running.tray.take();
         running.desktop.borrow_mut().take();
     });
     app.run_with_args::<&str>(&[])
@@ -191,6 +194,7 @@ async fn start(app: gio::Application, running: Rc<RefCell<Running>>) {
     }
     let desktop = running.borrow().desktop.clone();
     desktop_integration::attach(&desktop, &engine, &accounts, APP_ID);
+    running.borrow_mut().tray = tray::install(&app, &desktop);
     // Saved choices were validated when stored; a rejected set keeps Engine defaults.
     let _ = engine.set_performance(
         crate::services::preferences::Preferences::load()

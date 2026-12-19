@@ -405,6 +405,12 @@ interpreting status keys; Nautilus consumes
 Files1 using the native Nautilus 4 ABI. Devel has an isolated bus and is not consumed.
 KDE/Dolphin integration is not included yet.
 
+Outside GNOME, the service publishes the Home status as a StatusNotifierItem when the
+panel hosts one (`org.kde.StatusNotifierWatcher`, as in Plasma). The icon follows the
+`Indicator1` status, its tooltip shows the Home card, a click opens the interface and
+its menu offers Open, Show Problems while attention is needed, and Quit. Its icons are
+exported with the application as `<app id>-tray-<status>`.
+
 Fedora 44, 45 and Rawhide packages are prepared in the respective extension repositories:
 [GNOME Shell](https://github.com/drivesync-org/gnome-shell) and
 [Nautilus](https://github.com/drivesync-org/nautilus). After the first tagged COPR

@@ -35,6 +35,11 @@ impl Shared {
         let Some(snapshot) = self.store.replace(content) else {
             return;
         };
+        if indicator_changed {
+            if let Some(observer) = self.indicator_observer.clone() {
+                observer(&self.indicator());
+            }
+        }
         if let Some(dbus) = &self.dbus {
             if indicator_changed && dbus.emit_indicator(&snapshot).is_err() {
                 glib::g_debug!(
