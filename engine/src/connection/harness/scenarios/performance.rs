@@ -301,8 +301,9 @@ async fn memory_at_rest_measurement() {
     tokio::time::sleep(rest).await;
     let idle = crate::performance::profile::end();
     let rss = rss_mb();
-    let converged = h.converged("a");
+    // Read before the convergence check: it audits the whole scope, which is not rest.
     let at_rest = crate::performance::profile::live_bytes();
+    let converged = h.converged("a");
     h.stop("a").await;
     tokio::time::sleep(Duration::from_secs(2)).await;
     let engine = at_rest.saturating_sub(crate::performance::profile::live_bytes());
