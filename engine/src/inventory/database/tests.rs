@@ -455,7 +455,7 @@ fn remote_state() -> RemoteState {
             can_download: Evidence::Known(true),
             can_modify_content: Evidence::Known(true),
             can_rename: Evidence::Known(true),
-            can_move_item_within_drive: Evidence::Known(true),
+            can_move: Evidence::Known(true),
             can_trash: Evidence::Known(true),
         }),
     }

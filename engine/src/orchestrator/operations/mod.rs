@@ -745,7 +745,7 @@ impl PersistingOperator {
         }
         if let Evidence::Known(mime) = &r.remote.mime_type {
             match crate::providers::kind(mime) {
-                crate::providers::RemoteKind::Workspace => {
+                crate::providers::RemoteKind::NativeDocument => {
                     if !matches!(
                         op.action,
                         OperationAction::RegisterIdentity

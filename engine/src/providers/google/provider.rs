@@ -8,13 +8,18 @@ use crate::{
     accounts::ProviderSessionHandle,
     detectors::observation::remote::interfaces::{AuthorizedSession, RemoteObserverProvider},
     models::{AccountId, ProviderId},
-    providers::{contract::ProviderFuture, ConnectionMethod, Provider, RegisteredProvider},
+    providers::{
+        contract::ProviderFuture, ConnectionMethod, ContentStrategy, Provider, RegisteredProvider,
+    },
     EngineResult, RemoteFolder, RemoteFolderPage,
 };
 use std::{any::Any, num::NonZeroU64, sync::Arc};
 
 /// Identity of Google Drive in accounts and synchronization roots.
-const ID: &str = "google";
+pub(crate) const ID: &str = "google";
+
+/// Drive reports SHA-256 content digests, so local replicas are hashed the same way.
+pub(crate) const CONTENT_STRATEGY: ContentStrategy = ContentStrategy::Sha256;
 
 /// Catalog entry, available without an Engine.
 pub(crate) fn catalog() -> RegisteredProvider {

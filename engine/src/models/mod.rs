@@ -220,8 +220,10 @@ pub struct RemoteCapabilities {
     pub can_modify_content: Evidence<bool>,
     /// Whether the item can be renamed remotely.
     pub can_rename: Evidence<bool>,
-    /// Whether the item can be moved within its drive.
-    pub can_move_item_within_drive: Evidence<bool>,
+    /// Whether the item can be moved to another folder of the same remote storage.
+    // Stored inventories name this field after the first provider's capability.
+    #[serde(rename = "can_move_item_within_drive")]
+    pub can_move: Evidence<bool>,
     /// Whether the item can be sent to the provider's trash.
     pub can_trash: Evidence<bool>,
 }

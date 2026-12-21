@@ -29,7 +29,7 @@ pub(super) fn analyze(
     let repaired = crate::projections::repaired_name(name)?;
     if !matches!(
         crate::providers::kind(mime),
-        RemoteKind::Binary | RemoteKind::Workspace | RemoteKind::Directory
+        RemoteKind::Binary | RemoteKind::NativeDocument | RemoteKind::Directory
     ) {
         return None;
     }

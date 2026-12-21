@@ -10,36 +10,32 @@ pub mod google;
 mod registry;
 pub use registry::{list_providers, ConnectionMethod, RegisteredProvider};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RemoteKind {
-    Binary,
-    Directory,
-    Workspace,
-    RemoteShortcut,
-    Unsupported,
-}
-
-pub(crate) use google::semantics::{
-    kind, revision_order, supported_checksum, valid_checksum, valid_revision,
+mod semantics;
+pub(crate) use semantics::{
+    kind, revision_order, supported_checksum, valid_checksum, valid_digest, valid_revision,
+    ContentDigest, RemoteKind,
 };
 
-/// Selected once when opening a scanner for an admitted synchronization root.
+/// Local content digest of a provider, selected once when opening a scanner for an
+/// admitted synchronization root.
 #[derive(Clone, Copy)]
 pub(crate) enum ContentStrategy {
-    Google,
+    Sha256,
 }
 
 impl ContentStrategy {
+    /// The digest comparable with the content digests of the provider `id`; None for an
+    /// unregistered provider.
     pub(crate) fn for_provider(id: &crate::ProviderId) -> Option<Self> {
         match id.0.as_str() {
-            "google" => Some(Self::Google),
+            google::ID => Some(google::CONTENT_STRATEGY),
             _ => None,
         }
     }
 
-    pub(crate) fn start(self) -> google::semantics::ContentDigest {
+    pub(crate) fn start(self) -> ContentDigest {
         match self {
-            Self::Google => google::semantics::ContentDigest::start(),
+            Self::Sha256 => ContentDigest::start(),
         }
     }
 }

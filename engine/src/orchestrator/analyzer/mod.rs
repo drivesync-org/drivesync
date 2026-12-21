@@ -972,7 +972,7 @@ fn initial_remote_plan(
     }
     let action = match crate::providers::kind(&known(&file.remote.mime_type)?) {
         crate::providers::RemoteKind::Directory => OperationAction::CreateLocalDirectory,
-        crate::providers::RemoteKind::Workspace => OperationAction::CreateLocalShortcut,
+        crate::providers::RemoteKind::NativeDocument => OperationAction::CreateLocalShortcut,
         crate::providers::RemoteKind::Binary => {
             if file.environment.on_demand {
                 OperationAction::CreatePlaceholder
@@ -1515,7 +1515,7 @@ fn remote_capability(file: &File, action: OperationAction) -> Evidence<bool> {
         Evidence::Known(capabilities) => match action {
             OperationAction::UpdateRemoteContent => capabilities.can_modify_content.clone(),
             OperationAction::RenameRemote => capabilities.can_rename.clone(),
-            OperationAction::MoveRemote => capabilities.can_move_item_within_drive.clone(),
+            OperationAction::MoveRemote => capabilities.can_move.clone(),
             OperationAction::TrashRemote => capabilities.can_trash.clone(),
             _ => Evidence::Unsupported,
         },

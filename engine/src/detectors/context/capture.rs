@@ -1160,7 +1160,7 @@ impl Context {
                         }))
                 {
                     Some(ProjectionIssue::NameCollision)
-                } else if kind(mime) == RemoteKind::Workspace
+                } else if kind(mime) == RemoteKind::NativeDocument
                     && file.baseline.state != crate::inventory::models::BaselineState::Synced
                     && (file.local.state == FileState::Present
                         || file.environment.destination_local_occupied == Evidence::Known(true))
@@ -1193,8 +1193,8 @@ impl Context {
                 &file.environment.destination_remote_parent_id,
                 &file.local.name,
             ) {
-                if view.projected_matches.get(&(parent.clone(),name.clone())).is_some_and(|ids|ids.iter().any(|id|view.remote.get(id).is_some_and(|r|matches!(&r.mime_type,Evidence::Known(m) if kind(m)==RemoteKind::Workspace))))
-                    || view.matches.get(&(parent.clone(),name.clone())).is_some_and(|ids|ids.iter().any(|id|view.remote.get(id).is_some_and(|r|matches!(&r.mime_type,Evidence::Known(m) if kind(m)==RemoteKind::Workspace)))) {
+                if view.projected_matches.get(&(parent.clone(),name.clone())).is_some_and(|ids|ids.iter().any(|id|view.remote.get(id).is_some_and(|r|matches!(&r.mime_type,Evidence::Known(m) if kind(m)==RemoteKind::NativeDocument))))
+                    || view.matches.get(&(parent.clone(),name.clone())).is_some_and(|ids|ids.iter().any(|id|view.remote.get(id).is_some_and(|r|matches!(&r.mime_type,Evidence::Known(m) if kind(m)==RemoteKind::NativeDocument)))) {
                     // One Workspace document and an unassociated local slot do not
                     // establish duplicate remote names. Preserve the local file for review.
                     file.environment.projection_issue=Some(ProjectionIssue::OccupiedWorkspacePath);

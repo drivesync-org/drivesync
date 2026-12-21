@@ -227,7 +227,7 @@ fn portal_remount_tree_refresh_requires_verified_admission_and_preserves_invento
             )
             .unwrap();
             let bytes = descriptor.encode().unwrap();
-            let mut digest = crate::providers::google::semantics::ContentDigest::start();
+            let mut digest = crate::providers::ContentDigest::start();
             digest.update(&bytes);
             reference.size = Evidence::Known(bytes.len() as u64);
             reference.checksum = Evidence::Known(digest.finish());
@@ -250,7 +250,7 @@ fn portal_remount_tree_refresh_requires_verified_admission_and_preserves_invento
             )
             .unwrap();
             let bytes = descriptor.encode().unwrap();
-            let mut digest = crate::providers::google::semantics::ContentDigest::start();
+            let mut digest = crate::providers::ContentDigest::start();
             digest.update(&bytes);
             placeholder.size = Evidence::Known(bytes.len() as u64);
             placeholder.checksum = Evidence::Known(digest.finish());

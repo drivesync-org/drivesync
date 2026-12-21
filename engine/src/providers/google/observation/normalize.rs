@@ -14,12 +14,10 @@ fn number(value: Option<String>) -> Evidence<u64> {
 }
 fn checksum(value: Option<String>) -> Evidence<Checksum> {
     match value {
-        Some(value) if crate::providers::google::semantics::valid_digest(&value) => {
-            Evidence::Known(Checksum {
-                algorithm: "sha256".into(),
-                value: value.to_ascii_lowercase(),
-            })
-        }
+        Some(value) if crate::providers::valid_digest(&value) => Evidence::Known(Checksum {
+            algorithm: "sha256".into(),
+            value: value.to_ascii_lowercase(),
+        }),
         Some(_) => Evidence::Unavailable,
         None => Evidence::NotCollected,
     }

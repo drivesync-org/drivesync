@@ -134,7 +134,7 @@ fn remote_state(digest: &str, size: u64) -> RemoteState {
             can_download: Evidence::Known(true),
             can_modify_content: Evidence::Known(true),
             can_rename: Evidence::Known(true),
-            can_move_item_within_drive: Evidence::Known(true),
+            can_move: Evidence::Known(true),
             can_trash: Evidence::Known(true),
         }),
     }
@@ -1328,7 +1328,7 @@ fn portal_placeholder_refresh_confirms_identity_without_materializing_or_uploadi
     )
     .unwrap();
     let bytes = descriptor.encode().unwrap();
-    let mut digest = crate::providers::google::semantics::ContentDigest::start();
+    let mut digest = crate::providers::ContentDigest::start();
     digest.update(&bytes);
     f.local.path = Some("folder/file.txt.dsync".into());
     f.local.name = Evidence::Known("file.txt.dsync".into());

@@ -25,7 +25,7 @@ pub(super) fn analyze(
     if ids.len() < 2 || !ids.contains(id) || kind == RemoteKind::Directory {
         return None;
     }
-    if !matches!(kind, RemoteKind::Binary | RemoteKind::Workspace) {
+    if !matches!(kind, RemoteKind::Binary | RemoteKind::NativeDocument) {
         return None;
     }
     let (Evidence::Known(remote_names), Evidence::Known(local_names), Evidence::Known(associated)) = (
@@ -215,7 +215,7 @@ pub(super) fn recognized_group(file: &File) -> bool {
         && ids.contains(id)
         && matches!(
             crate::providers::kind(mime),
-            RemoteKind::Binary | RemoteKind::Workspace
+            RemoteKind::Binary | RemoteKind::NativeDocument
         )
 }
 

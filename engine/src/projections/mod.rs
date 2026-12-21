@@ -128,7 +128,7 @@ pub(crate) fn local_name(name: &str, mime: &str) -> Option<String> {
     if !valid_name(name) {
         return None;
     }
-    let name = if kind(mime) == RemoteKind::Workspace {
+    let name = if kind(mime) == RemoteKind::NativeDocument {
         workspace::link_name(name, mime)?
     } else {
         name.to_owned()
@@ -136,7 +136,7 @@ pub(crate) fn local_name(name: &str, mime: &str) -> Option<String> {
     valid_name(&name).then_some(name)
 }
 pub(crate) fn workspace(remote: &RemoteState) -> bool {
-    matches!(&remote.mime_type,Evidence::Known(mime) if kind(mime)==RemoteKind::Workspace)
+    matches!(&remote.mime_type,Evidence::Known(mime) if kind(mime)==RemoteKind::NativeDocument)
 }
 /// Checks derived bytes and projected name; remote document hashes are not local link hashes.
 pub(crate) fn equivalent(local: &LocalState, remote: &RemoteState) -> bool {
@@ -176,8 +176,7 @@ pub(crate) fn content_matches(local: &LocalState, id: &RemoteId) -> bool {
                         crate::placeholder::ContentSource::OpenRemote { .. }
                     )
                     && descriptor.encode().ok().is_some_and(|bytes| {
-                        let mut digest =
-                            crate::providers::google::semantics::ContentDigest::start();
+                        let mut digest = crate::providers::ContentDigest::start();
                         digest.update(&bytes);
                         local.size == Evidence::Known(bytes.len() as u64)
                             && local.checksum == Evidence::Known(digest.finish())
