@@ -1,7 +1,7 @@
 //! Technical mappings of external service APIs.
 //!
 //! Each submodule exposes the operations of a single provider. The Engine reaches them
-//! only through the [`Provider`] contract and the [`Providers`] registry.
+//! only through the `Provider` contract and the `Providers` registry.
 
 mod contract;
 pub(crate) use contract::{OAuthSignIn, Provider, ProviderCapabilities, Providers};
