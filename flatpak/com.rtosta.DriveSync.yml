@@ -25,20 +25,45 @@ finish-args:
   - --filesystem=xdg-config/kdeglobals:ro
   # Status icon in panels that host StatusNotifierItems, such as Plasma.
   - --talk-name=org.kde.StatusNotifierWatcher
-# Alternative interfaces ship as optional extensions mounted under /app/ui/<name>;
-# the service starts one only in its desktop and falls back to GTK otherwise.
+# Alternative interfaces are optional extensions mounted under /app/ui/<name>; the
+# service starts one only in its desktop and falls back to GTK otherwise. "bundle"
+# packages the directory as a separate extension instead of part of the application.
 add-extensions:
-  com.rtosta.DriveSync.UI:
+  com.rtosta.DriveSync.UI.Plasma:
     # Interface contract version (service::interface::INTERFACE_CONTRACT).
     version: '1'
-    directory: ui
-    subdirectories: true
-    no-autodownload: false
+    directory: ui/Plasma
+    bundle: true
     download-if: on-xdg-desktop-kde
     autodelete: true
+cleanup:
+  - /ui/Plasma/include
+  - /ui/Plasma/lib/cmake
+  - /ui/Plasma/lib/pkgconfig
+  - /ui/Plasma/lib/*.a
+  - /ui/Plasma/lib/*.prl
+  - /ui/Plasma/mkspecs
+  - /ui/Plasma/modules
+  - /ui/Plasma/metatypes
+  - /ui/Plasma/sbom
+  - /ui/Plasma/share/doc
+  - /ui/Plasma/share/man
+  - /ui/Plasma/share/qlogging-categories6
+  - /ui/Plasma/share/ECM
+  - /ui/Plasma/share/kf6/jsonschema
+  - /ui/Plasma/doc
+  - /ui/Plasma/phrasebooks
+  - /ui/Plasma/bin/kiconfinder6
+  - /ui/Plasma/bin/kreadconfig6
+  - /ui/Plasma/bin/kwriteconfig6
+  # Qt Shader Tools only compile shaders while building Qt Quick.
+  - /ui/Plasma/lib/libQt6ShaderTools.so*
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
 modules:
+  # First, so that application changes reuse their build.
+  - plasma-dependencies.yml
+
   - name: drivesync
     buildsystem: simple
     build-options:
@@ -50,7 +75,7 @@ modules:
       - cargo --version
       - cargo build --release --locked --offline
       - install -Dm755 target/release/drivesync /app/bin/drivesync
-      - install -d /app/ui
+      - install -d /app/ui/Plasma
       - install -Dm644 data/dbus/com.rtosta.DriveSync.service /app/share/dbus-1/services/com.rtosta.DriveSync.service
       - install -d /app/share/locale/pt_BR/LC_MESSAGES
       - msgfmt --check -o /app/share/locale/pt_BR/LC_MESSAGES/drivesync.mo po/pt_BR.po
@@ -70,3 +95,35 @@ modules:
         tag: v0.1.0
       # Generated from Cargo.lock with flatpak-cargo-generator.
       - cargo-sources.json
+
+  - name: drivesync-plasma
+    buildsystem: cmake-ninja
+    builddir: true
+    subdir: plasma
+    build-options:
+      prefix: /app/ui/Plasma
+      prepend-path: /app/ui/Plasma/bin
+      prepend-pkg-config-path: /app/ui/Plasma/lib/pkgconfig
+      prepend-ld-library-path: /app/ui/Plasma/lib
+      strip: true
+    config-opts:
+      - -DCMAKE_PREFIX_PATH=/app/ui/Plasma
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DDRIVESYNC_APP_ID=com.rtosta.DriveSync
+    post-install:
+      # The launcher gives the interface its libraries without exposing them to the
+      # rest of the application.
+      - install -Dm755 /app/ui/Plasma/bin/drivesync-plasma /app/ui/Plasma/libexec/drivesync-plasma
+      - install -Dm755 /run/build/drivesync-plasma/plasma/drivesync-plasma.sh /app/ui/Plasma/bin/drivesync-plasma
+    sources:
+      # The same tag as the application.
+      - type: git
+        url: https://github.com/drivesync-org/drivesync.git
+        tag: v0.1.0
+      - type: script
+        dest: plasma
+        dest-filename: drivesync-plasma.sh
+        commands:
+          - export LD_LIBRARY_PATH=/app/ui/Plasma/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+          - export XDG_DATA_DIRS=/app/ui/Plasma/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}
+          - exec /app/ui/Plasma/libexec/drivesync-plasma "$@"

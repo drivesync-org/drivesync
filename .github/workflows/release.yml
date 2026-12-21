@@ -46,10 +46,6 @@ jobs:
         with:
           name: DriveSync-${{ needs.validate.outputs.version }}-x86_64
           path: artifacts
-      - uses: actions/download-artifact@v4
-        with:
-          name: DriveSync-Plasma-${{ needs.validate.outputs.version }}-x86_64
-          path: artifacts
       - name: Verify checksum and publish release
         env:
           GH_TOKEN: ${{ github.token }}

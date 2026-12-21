@@ -11,7 +11,7 @@ Flatpak builds are intended for **x86_64 Linux** (64-bit Intel and AMD).
 
 Check [GitHub Releases](https://github.com/drivesync-org/drivesync/releases) for published versions. Development builds can also be downloaded from successful [Production Flatpak workflow runs](https://github.com/drivesync-org/drivesync/actions/workflows/production-flatpak.yml) when available.
 
-To download a workflow build, sign in to GitHub, select a successful run on `main` and download its `DriveSync-<commit>-x86_64` artifact. Extract the ZIP containing the Flatpak bundle and checksum. Workflow artifacts expire after 30 days.
+To download a workflow build, sign in to GitHub, select a successful run on `main` and download its `DriveSync-<commit>-x86_64` artifact. Extract the ZIP containing the Flatpak bundles and their checksums. Workflow artifacts expire after 30 days.
 
 Install Flatpak using your distribution's package manager or the [Flatpak setup guide](https://flatpak.org/setup/), then add Flathub for the required runtime:
 
@@ -19,7 +19,7 @@ Install Flatpak using your distribution's package manager or the [Flatpak setup 
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 ```
 
-Open a terminal in the directory containing a single downloaded bundle and its checksum:
+Open a terminal in the directory containing the downloaded bundle and its checksum:
 
 ```sh
 sha256sum -c DriveSync-*.flatpak.sha256
@@ -28,7 +28,7 @@ sha256sum -c DriveSync-*.flatpak.sha256
 Continue only if the checksum reports `OK`:
 
 ```sh
-flatpak install --user ./DriveSync-*.flatpak
+flatpak install --user ./DriveSync-<version>-x86_64.flatpak
 flatpak run com.rtosta.DriveSync
 ```
 
@@ -43,7 +43,7 @@ download the extension of the same version with its checksum:
 
 ```sh
 sha256sum -c DriveSync-Plasma-*.flatpak.sha256
-flatpak install --user ./DriveSync-Plasma-*.flatpak
+flatpak install --user ./DriveSync-Plasma-<version>-x86_64.flatpak
 ```
 
 Close DriveSync completely with **Quit** and open it again. Plasma sessions use the

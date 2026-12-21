@@ -35,32 +35,35 @@ class FlatpakManifestTests(unittest.TestCase):
         self.assertEqual(module["sources"][1:], original_sources[1:])
         self.assertRegex(module["build-options"]["env"]["DRIVESYNC_BUILD_REVISION"], r"^[0-9a-f]{40}(-modified)?$")
 
-    def extension(self):
-        return {"id": "com.rtosta.DriveSync.UI.Plasma", "runtime": "com.rtosta.DriveSync",
-                "runtime-version": "stable", "modules": [{
-                    "name": "drivesync-plasma",
-                    "config-opts": ["-DCMAKE_BUILD_TYPE=Release", "-DDRIVESYNC_APP_ID=com.rtosta.DriveSync"],
-                    "sources": [{"type": "git", "url": "https://github.com/drivesync-org/drivesync.git", "tag": "v1.2.3"},
-                                {"type": "script", "commands": ["true"]}],
-                }]}
+    def with_plasma(self):
+        manifest = copy.deepcopy(self.manifest)
+        manifest["add-extensions"] = {"com.rtosta.DriveSync.UI.Plasma": {"directory": "ui/Plasma", "bundle": True}}
+        manifest["modules"] = [{"name": "plasma-dependencies", "modules": []}, *manifest["modules"], {
+            "name": "drivesync-plasma",
+            "sources": [{"type": "git", "url": "https://github.com/drivesync-org/drivesync.git", "tag": "v1.2.3"},
+                        {"type": "script", "commands": ["true"]}],
+        }]
+        return manifest
 
-    def test_release_pins_the_plasma_extension_like_the_application(self):
-        result = TOOL.prepare_extension(self.extension(), ROOT, local=False, tag="v1.2.3", commit="a" * 40)
-        source = result["modules"][0]["sources"][0]
-        self.assertEqual((source["tag"], source["commit"]), ("v1.2.3", "a" * 40))
-        self.assertEqual(result["runtime-version"], "master")
-        self.assertEqual(result["id"], "com.rtosta.DriveSync.UI.Plasma")
-        with self.assertRaises(ValueError):
-            TOOL.prepare_extension(self.extension(), ROOT, local=False, tag="v1.2.3", commit=None)
+    def test_plasma_is_built_from_the_same_revision_as_the_application(self):
+        result = TOOL.prepare(self.with_plasma(), ROOT, local=False, tag="v1.2.3", commit="a" * 40)
+        self.assertEqual([m["name"] for m in result["modules"]],
+                         ["plasma-dependencies", "drivesync", "drivesync-plasma"])
+        for module in result["modules"][1:]:
+            self.assertEqual((module["sources"][0]["tag"], module["sources"][0]["commit"]), ("v1.2.3", "a" * 40))
+        self.assertTrue(result["add-extensions"]["com.rtosta.DriveSync.UI.Plasma"]["bundle"])
 
-    def test_devel_plasma_extension_belongs_to_the_devel_application(self):
-        result = TOOL.prepare_extension(self.extension(), ROOT, local=True, devel=True)
-        module = result["modules"][0]
-        self.assertEqual(result["id"], "com.rtosta.DriveSync.Devel.UI.Plasma")
-        self.assertEqual(result["runtime"], "com.rtosta.DriveSync.Devel")
-        self.assertIn("-DDRIVESYNC_APP_ID=com.rtosta.DriveSync.Devel", module["config-opts"])
-        self.assertEqual(module["sources"][0]["path"], str(ROOT))
-        self.assertEqual(module["sources"][1]["type"], "script")
+        local = TOOL.prepare(self.with_plasma(), ROOT, local=True)["modules"]
+        self.assertIn("plasma", local[1]["sources"][0]["skip"])
+        self.assertNotIn("plasma", local[2]["sources"][0]["skip"])
+
+    def test_plasma_can_be_left_out_and_still_be_mounted(self):
+        for options in ({"plasma": False}, {"checks_only": True}):
+            with self.subTest(options=options):
+                result = TOOL.prepare(self.with_plasma(), ROOT, local=True, **options)
+                self.assertEqual([m["name"] for m in result["modules"]], ["drivesync"])
+                self.assertEqual(result["add-extensions"],
+                                 {"com.rtosta.DriveSync.UI.Plasma": {"directory": "ui/Plasma"}})
 
     def test_unnumbered_alpha_tag_can_be_packaged(self):
         result = TOOL.prepare(self.manifest, ROOT, local=False, tag="v0.1.1-alpha", commit="a" * 40)

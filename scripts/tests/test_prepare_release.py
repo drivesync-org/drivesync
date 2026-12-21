@@ -40,10 +40,10 @@ class PrepareReleaseTests(unittest.TestCase):
             path.write_text(re.sub(r"<releases>.*?</releases>",
                                    '<releases>\n    <release version="0.1.0-alpha.1"/>\n  </releases>',
                                    path.read_text(), flags=re.S))
-        for name in TOOL.FILES[4:7]:
+        for name in TOOL.FILES[4:6]:
             path = self.root / name
-            path.write_text(TOOL.replace_once(path.read_text(), r"^        tag: \S+\s*$",
-                                             lambda _: "        tag: v0.1.0-alpha.1"))
+            path.write_text(re.sub(r"^        tag: \S+$", "        tag: v0.1.0-alpha.1",
+                                   path.read_text(), flags=re.M))
         path = self.root / "plasma/CMakeLists.txt"
         path.write_text(TOOL.replace_once(path.read_text(), r"^(project\(drivesync-plasma VERSION )\S+",
                                          lambda m: m[1] + "0.1.0"))
@@ -111,8 +111,8 @@ class PrepareReleaseTests(unittest.TestCase):
         TOOL.update_files(self.root, "0.2.0-beta.1")
         self.assertIn("project(drivesync-plasma VERSION 0.2.0 ",
                       (self.root / "plasma/CMakeLists.txt").read_text())
-        self.assertIn("tag: v0.2.0-beta.1",
-                      (self.root / "flatpak/com.rtosta.DriveSync.UI.Plasma.yml").read_text())
+        self.assertEqual((self.root / "flatpak/com.rtosta.DriveSync.yml").read_text()
+                         .count("tag: v0.2.0-beta.1"), 2)
 
     def test_refuses_dirty_worktree_including_untracked_files(self):
         (self.root / "untracked.txt").write_text("keep")

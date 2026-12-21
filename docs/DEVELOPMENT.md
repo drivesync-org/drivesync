@@ -23,13 +23,17 @@ The script prepares the required Flatpak build environment. Production and devel
 
 ### Plasma interface
 
-The KDE Plasma interface is the optional extension `<app id>.UI.Plasma`, built on top of
-the installed application (it compiles Qt and KDE Frameworks, so the first build is long):
+The KDE Plasma interface is the optional extension `<app id>.UI.Plasma`. The application
+manifest builds it under `/app/ui/Plasma` and packages that directory separately, so it
+is not downloaded outside Plasma. The commands above leave it out, because it compiles
+Qt and KDE Frameworks and the first build is long. To install the application with it:
 
 ```sh
-./scripts/packaging/install-user.sh plasma        # for the normal installation
-./scripts/packaging/install-user.sh plasma-devel  # for the Devel installation
+./scripts/packaging/install-user.sh plasma        # normal installation and extension
+./scripts/packaging/install-user.sh plasma-devel  # Devel installation and extension
 ```
+
+Later `normal` or `devel` builds keep using the installed extension.
 
 The service opens it in Plasma sessions and the GTK interface elsewhere. The Devel
 installation can fix the interface for testing; the choice applies to the next window
@@ -87,12 +91,12 @@ that tag before building the manifest directly for Flathub. The release workflow
 pins its source to the event's tag and commit. Local production installation uses
 `scripts/packaging/prepare-flatpak-manifest.py --local` internally to build the current
 checkout with the same offline dependencies. Pass `--profile devel` to prepare
-the same local build for the separate development identity, and `--profile plasma`
-or `--profile plasma-devel` to prepare the extension.
+the same local build for the separate development identity, and `--without-plasma`
+to leave the Plasma extension out.
 
-The Plasma manifest follows the same tag. The application is its runtime, so it can
-only be published on Flathub after the application itself: it targets the `stable`
-branch used there, while builds outside Flathub replace it with `master`.
+A Flathub submission needs `com.rtosta.DriveSync.yml` and the files it includes:
+`cargo-sources.json` and `plasma-dependencies.yml`. That single manifest publishes the
+application and the extension, both from the same tag.
 
 ## Flathub checks
 
@@ -114,8 +118,6 @@ flatpak run org.flatpak.Builder --user --force-clean \
   _build/manifests/production-validation.json
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder \
   manifest flatpak/com.rtosta.DriveSync.yml
-flatpak run --command=flatpak-builder-lint org.flatpak.Builder \
-  manifest flatpak/com.rtosta.DriveSync.UI.Plasma.yml
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder \
   builddir _build/production-validation
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder \
@@ -140,8 +142,8 @@ python3 scripts/release/prepare-release.py 0.1.1
 The version is defined once in `[workspace.package]` in `Cargo.toml`; both
 packages inherit it. The script updates that value, synchronizes `Cargo.lock`
 offline inside the installed Devel SDK, adds dated AppStream release entries
-without requiring notes, and updates the source tag of the application and Plasma
-manifests and the version of the Plasma interface. Existing release
+without requiring notes, and updates the source tags of the application and its Plasma
+interface and the version of that interface. Existing release
 history is preserved. It validates consistency and leaves the changes unstaged
 for review and editing. It does not create commits or tags. Existing local tags
 and versions that are not newer are refused. No remote is contacted or modified.
@@ -159,7 +161,7 @@ the validation, staging, commit, tag and push commands printed by the script:
 
 ```sh
 python3 .github/scripts/release_metadata.py v0.1.1
-git add -- Cargo.toml Cargo.lock data/com.rtosta.DriveSync.metainfo.xml data/com.rtosta.DriveSync.Devel.metainfo.xml flatpak/com.rtosta.DriveSync.yml flatpak/com.rtosta.DriveSync.Devel.yml flatpak/com.rtosta.DriveSync.UI.Plasma.yml plasma/CMakeLists.txt
+git add -- Cargo.toml Cargo.lock data/com.rtosta.DriveSync.metainfo.xml data/com.rtosta.DriveSync.Devel.metainfo.xml flatpak/com.rtosta.DriveSync.yml flatpak/com.rtosta.DriveSync.Devel.yml plasma/CMakeLists.txt
 git commit -m "chore(release): prepare 0.1.1"
 git tag -a v0.1.1 -m "DriveSync 0.1.1"
 git push --atomic origin main v0.1.1
@@ -170,9 +172,8 @@ AppStream entries, the source tags and the Plasma interface version. No notes fi
 
 After validation, the release workflow runs the production Flatpak build,
 formatting checks, Clippy, workspace tests and documentation checks in the SDK.
-It then builds the Plasma extension on that application; Qt and KDE Frameworks are
-compiled when no cached build exists, which can take hours. It publishes
-`DriveSync-{version}-x86_64.flatpak`, `DriveSync-Plasma-{version}-x86_64.flatpak`
+Qt and KDE Frameworks are compiled when no cached build exists, which can take hours.
+It publishes `DriveSync-{version}-x86_64.flatpak`, `DriveSync-Plasma-{version}-x86_64.flatpak`
 and their `.sha256` files, with release notes generated by GitHub. Alpha, Beta and RC versions
 are GitHub pre-releases; stable versions are regular releases. Validation on
 `main`, pull requests to `main` and manual validation runs never publish a release.

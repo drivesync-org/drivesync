@@ -5,8 +5,8 @@ set -eu
 usage() {
     printf 'Uso: %s normal|devel|plasma|plasma-devel\n' "$0"
     printf 'Verifica e instala as dependências, compila e instala o aplicativo para o usuário atual.\n'
-    printf 'plasma e plasma-devel compilam a interface do KDE Plasma como extensão do aplicativo\n'
-    printf 'normal ou devel já instalado.\n'
+    printf 'plasma e plasma-devel incluem a extensão com a interface do KDE Plasma; a primeira\n'
+    printf 'compilação do Qt demora. Com normal e devel, uma extensão já instalada continua em uso.\n'
     printf 'A instalação do Flatpak, se ausente, pode solicitar privilégios administrativos.\n'
 }
 
@@ -16,17 +16,13 @@ if [ "$#" -ne 1 ]; then
 fi
 
 case "$1" in
-    normal)
+    normal|plasma)
         app_id=com.rtosta.DriveSync
+        profile=normal
         ;;
-    devel)
+    devel|plasma-devel)
         app_id=com.rtosta.DriveSync.Devel
-        ;;
-    plasma)
-        app_id=com.rtosta.DriveSync.UI.Plasma
-        ;;
-    plasma-devel)
-        app_id=com.rtosta.DriveSync.Devel.UI.Plasma
+        profile=devel
         ;;
     -h|--help)
         usage
@@ -41,9 +37,6 @@ esac
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 variant=$1
 manifest="$project_dir/flatpak/$app_id.yml"
-if [ "$variant" = plasma-devel ]; then
-    manifest="$project_dir/flatpak/com.rtosta.DriveSync.UI.Plasma.yml"
-fi
 build_dir="$project_dir/_build/$variant"
 
 if [ ! -f "$manifest" ]; then
@@ -100,40 +93,23 @@ else
 fi
 "$@" --version
 
-case "$app_id" in
-    com.rtosta.DriveSync.UI.Plasma) parent=com.rtosta.DriveSync profile=normal ;;
-    com.rtosta.DriveSync.Devel.UI.Plasma) parent=com.rtosta.DriveSync.Devel profile=devel ;;
-    *) parent= ;;
-esac
-if [ -n "$parent" ]; then
-    if ! flatpak info --user "$parent//master" >/dev/null 2>&1; then
-        printf 'Erro: instale antes o aplicativo com: %s %s\n' "$0" "$profile" >&2
-        exit 1
-    fi
-    manifest="$project_dir/_build/manifests/$variant-local.json"
-    python3 "$project_dir/scripts/packaging/prepare-flatpak-manifest.py" \
-        --local --profile "$variant" --output "$manifest"
-    # The application itself is the runtime; only the SDK comes from Flathub.
-    flatpak install --user --noninteractive --or-update flathub org.gnome.Sdk//50
-    # Qt and KDE Frameworks are compiled once and reused from the builder cache.
-    printf 'Compilando e instalando a interface do Plasma para o usuário atual…\n'
-    "$@" --user --install --force-clean "$build_dir" "$manifest"
-    printf '\nInstalação concluída. Em uma sessão do Plasma, o DriveSync abre esta interface.\n'
-    exit 0
-fi
-
 # Let Builder resolve SDK extension branches from the selected manifest.
 printf 'Verificando e instalando runtime, SDK e extensões do manifesto…\n'
 "$@" --user --install-deps-from=flathub --install-deps-only "$build_dir" "$manifest"
 
 cd "$project_dir"
 # Both identities package the same checkout with the same offline dependencies.
-profile=normal
-if [ "$app_id" = com.rtosta.DriveSync.Devel ]; then
-    profile=devel
-fi
-manifest="$project_dir/_build/manifests/$profile-local.json"
-python3 scripts/packaging/prepare-flatpak-manifest.py --local --profile "$profile" --output "$manifest"
+plasma=
+case "$variant" in normal|devel) plasma=--without-plasma ;; esac
+manifest="$project_dir/_build/manifests/$variant-local.json"
+python3 scripts/packaging/prepare-flatpak-manifest.py --local $plasma --profile "$profile" --output "$manifest"
 printf 'Compilando e instalando %s para o usuário atual…\n' "$app_id"
-"$@" --user --install --force-clean "$build_dir" "$manifest"
+if [ -n "$plasma" ]; then
+    "$@" --user --install --force-clean "$build_dir" "$manifest"
+else
+    # Builder installs only the application; the extension comes from the same build.
+    repository="$project_dir/_build/$variant-repo"
+    "$@" --user --install --force-clean --repo="$repository" "$build_dir" "$manifest"
+    flatpak install --user --noninteractive --reinstall "$repository" "$app_id.UI.Plasma"
+fi
 printf '\nInstalação concluída. Para abrir:\nflatpak run %s\n' "$app_id"

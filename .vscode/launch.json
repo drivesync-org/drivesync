@@ -64,8 +64,8 @@
             "options": [
                 { "label": "Normal (produção)", "value": "normal" },
                 { "label": "Devel", "value": "devel" },
-                { "label": "Interface Plasma da normal", "value": "plasma" },
-                { "label": "Interface Plasma da Devel", "value": "plasma-devel" }
+                { "label": "Normal com a interface Plasma", "value": "plasma" },
+                { "label": "Devel com a interface Plasma", "value": "plasma-devel" }
             ],
             "default": "devel"
         }

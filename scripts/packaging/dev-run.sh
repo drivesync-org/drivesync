@@ -101,7 +101,8 @@ fi
 build_dir="$project_dir/_build/preview-$profile"
 manifest="$project_dir/_build/manifests/$profile-local.json"
 cd "$project_dir"
-python3 scripts/packaging/prepare-flatpak-manifest.py --local --profile "$profile" --output "$manifest"
+python3 scripts/packaging/prepare-flatpak-manifest.py --local --without-plasma \
+    --profile "$profile" --output "$manifest"
 printf 'Compilando %s sem instalar…\n' "$app_id"
 builder --user --install-deps-from=flathub --force-clean "$build_dir" "$manifest"
 
