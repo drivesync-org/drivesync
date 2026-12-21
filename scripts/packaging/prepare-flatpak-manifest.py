@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive local/CI manifests for either application identity without editing the Flathub manifest."""
+"""Derive local/CI manifests for the application or its Plasma extension without editing the Flathub manifests."""
 
 import argparse
 import json
@@ -11,6 +11,12 @@ import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[2]
+MANIFESTS = {
+    "normal": "com.rtosta.DriveSync.yml",
+    "devel": "com.rtosta.DriveSync.Devel.yml",
+    "plasma": "com.rtosta.DriveSync.UI.Plasma.yml",
+    "plasma-devel": "com.rtosta.DriveSync.UI.Plasma.yml",
+}
 CHECKS = [
     "cargo fmt --all --check",
     "cargo clippy --locked --offline --workspace --all-targets -- -D warnings",
@@ -41,10 +47,8 @@ def check_cargo_sources(root):
         raise ValueError("cargo-sources.json differs from Cargo.lock; regenerate with flatpak-cargo-generator")
 
 
-def prepare(manifest, root, *, local, tag=None, commit=None, validate=False, checks_only=False):
-    # Standalone bundles do not distribute the separate Locale extension.
-    manifest["separate-locales"] = False
-    module = next(m for m in manifest["modules"] if m["name"] == "drivesync")
+def pin_source(module, root, *, local, tag, commit):
+    """Point the module at the checkout or the release commit and return its revision."""
     source = module["sources"][0]
     if source["type"] != "git" or source["url"] != "https://github.com/drivesync-org/drivesync.git":
         raise ValueError("Expected the official production Git source")
@@ -57,18 +61,44 @@ def prepare(manifest, root, *, local, tag=None, commit=None, validate=False, che
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
         if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=root):
             revision += "-modified"
-        module["build-options"]["env"]["DRIVESYNC_BUILD_REVISION"] = revision
+        return revision
     else:
         if not re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)(?:\.(0|[1-9][0-9]*))?)?", tag or ""):
             raise ValueError("Invalid release tag")
         if not re.fullmatch(r"[0-9a-f]{40}", commit or ""):
             raise ValueError("A release requires its full Git commit")
         source.update(tag=tag, commit=commit)
-        module["build-options"]["env"]["DRIVESYNC_BUILD_REVISION"] = commit
+        return commit
+
+
+def prepare(manifest, root, *, local, tag=None, commit=None, validate=False, checks_only=False):
+    # Standalone bundles do not distribute the separate Locale extension.
+    manifest["separate-locales"] = False
+    module = next(m for m in manifest["modules"] if m["name"] == "drivesync")
+    revision = pin_source(module, root, local=local, tag=tag, commit=commit)
+    module["build-options"]["env"]["DRIVESYNC_BUILD_REVISION"] = revision
     if checks_only:
         module["build-commands"] = CHECKS.copy()
     elif validate:
         module["build-commands"] = CHECKS + module["build-commands"]
+    return manifest
+
+
+def prepare_extension(manifest, root, *, local, tag=None, commit=None, devel=False):
+    """The Plasma interface, built on the application installed outside Flathub."""
+    module = next(m for m in manifest["modules"] if m["name"] == "drivesync-plasma")
+    pin_source(module, root, local=local, tag=tag, commit=commit)
+    # Builds outside Flathub install the application on the master branch.
+    manifest["runtime-version"] = "master"
+    if devel:
+        application = manifest["runtime"]
+        manifest["runtime"] = application + ".Devel"
+        manifest["id"] = manifest["id"].replace(application, manifest["runtime"], 1)
+        option = "-DDRIVESYNC_APP_ID="
+        module["config-opts"] = [
+            option + manifest["runtime"] if value.startswith(option) else value
+            for value in module["config-opts"]
+        ]
     return manifest
 
 
@@ -77,7 +107,7 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--local", action="store_true", help="Build the current checkout")
     mode.add_argument("--tag", help="Build a published release tag")
-    parser.add_argument("--profile", choices=("normal", "devel"), default="normal")
+    parser.add_argument("--profile", choices=tuple(MANIFESTS), default="normal")
     parser.add_argument("--commit", help="Commit resolved from the release tag")
     checks = parser.add_mutually_exclusive_group()
     checks.add_argument("--validate", action="store_true", help="Include SDK tests and lint checks")
@@ -86,13 +116,19 @@ def main():
     args = parser.parse_args()
     if args.local and args.commit:
         parser.error("--commit is only valid with --tag")
+    extension = args.profile.startswith("plasma")
+    if extension and (args.validate or args.checks_only):
+        parser.error("SDK checks only apply to the application")
     try:
         check_cargo_sources(ROOT)
         builder = ["flatpak-builder"] if shutil.which("flatpak-builder") else ["flatpak", "run", "org.flatpak.Builder"]
         manifest = json.loads(subprocess.check_output(
-            builder + ["--show-manifest", str(ROOT / "flatpak" / ("com.rtosta.DriveSync.Devel.yml" if args.profile == "devel" else "com.rtosta.DriveSync.yml"))], text=True
+            builder + ["--show-manifest", str(ROOT / "flatpak" / MANIFESTS[args.profile])], text=True
         ))
-        manifest = prepare(manifest, ROOT, local=args.local, tag=args.tag, commit=args.commit, validate=args.validate, checks_only=args.checks_only)
+        if extension:
+            manifest = prepare_extension(manifest, ROOT, local=args.local, tag=args.tag, commit=args.commit, devel=args.profile == "plasma-devel")
+        else:
+            manifest = prepare(manifest, ROOT, local=args.local, tag=args.tag, commit=args.commit, validate=args.validate, checks_only=args.checks_only)
     except (ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Manifest preparation failed: {error}\n")
     args.output.parent.mkdir(parents=True, exist_ok=True)

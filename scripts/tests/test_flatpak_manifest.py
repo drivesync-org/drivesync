@@ -35,6 +35,33 @@ class FlatpakManifestTests(unittest.TestCase):
         self.assertEqual(module["sources"][1:], original_sources[1:])
         self.assertRegex(module["build-options"]["env"]["DRIVESYNC_BUILD_REVISION"], r"^[0-9a-f]{40}(-modified)?$")
 
+    def extension(self):
+        return {"id": "com.rtosta.DriveSync.UI.Plasma", "runtime": "com.rtosta.DriveSync",
+                "runtime-version": "stable", "modules": [{
+                    "name": "drivesync-plasma",
+                    "config-opts": ["-DCMAKE_BUILD_TYPE=Release", "-DDRIVESYNC_APP_ID=com.rtosta.DriveSync"],
+                    "sources": [{"type": "git", "url": "https://github.com/drivesync-org/drivesync.git", "tag": "v1.2.3"},
+                                {"type": "script", "commands": ["true"]}],
+                }]}
+
+    def test_release_pins_the_plasma_extension_like_the_application(self):
+        result = TOOL.prepare_extension(self.extension(), ROOT, local=False, tag="v1.2.3", commit="a" * 40)
+        source = result["modules"][0]["sources"][0]
+        self.assertEqual((source["tag"], source["commit"]), ("v1.2.3", "a" * 40))
+        self.assertEqual(result["runtime-version"], "master")
+        self.assertEqual(result["id"], "com.rtosta.DriveSync.UI.Plasma")
+        with self.assertRaises(ValueError):
+            TOOL.prepare_extension(self.extension(), ROOT, local=False, tag="v1.2.3", commit=None)
+
+    def test_devel_plasma_extension_belongs_to_the_devel_application(self):
+        result = TOOL.prepare_extension(self.extension(), ROOT, local=True, devel=True)
+        module = result["modules"][0]
+        self.assertEqual(result["id"], "com.rtosta.DriveSync.Devel.UI.Plasma")
+        self.assertEqual(result["runtime"], "com.rtosta.DriveSync.Devel")
+        self.assertIn("-DDRIVESYNC_APP_ID=com.rtosta.DriveSync.Devel", module["config-opts"])
+        self.assertEqual(module["sources"][0]["path"], str(ROOT))
+        self.assertEqual(module["sources"][1]["type"], "script")
+
     def test_unnumbered_alpha_tag_can_be_packaged(self):
         result = TOOL.prepare(self.manifest, ROOT, local=False, tag="v0.1.1-alpha", commit="a" * 40)
         self.assertEqual(result["modules"][0]["sources"][0]["tag"], "v0.1.1-alpha")

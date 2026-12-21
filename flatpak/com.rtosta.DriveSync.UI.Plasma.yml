@@ -6,8 +6,8 @@ id: com.rtosta.DriveSync.UI.Plasma
 # Interface contract version; matches the app's add-extensions version and plasma/compat.
 branch: '1'
 runtime: com.rtosta.DriveSync
-# Local builds install the application on the master branch.
-runtime-version: master
+# The application's branch on Flathub; local and GitHub builds use master.
+runtime-version: stable
 sdk: org.gnome.Sdk//50
 build-extension: true
 separate-locales: false
@@ -381,12 +381,10 @@ modules:
       - install -Dm755 /app/ui/Plasma/bin/drivesync-plasma /app/ui/Plasma/libexec/drivesync-plasma
       - install -Dm755 /run/build/drivesync-plasma/plasma/drivesync-plasma.sh /app/ui/Plasma/bin/drivesync-plasma
     sources:
-      - type: dir
-        path: ..
-        skip:
-          - .git
-          - target
-          - _build
+      # Release preparation updates this tag; publish it before a Flathub build.
+      - type: git
+        url: https://github.com/drivesync-org/drivesync.git
+        tag: v0.1.0
       - type: script
         dest: plasma
         dest-filename: drivesync-plasma.sh

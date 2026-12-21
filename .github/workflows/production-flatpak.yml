@@ -59,6 +59,7 @@ jobs:
           flatpak run --command=flatpak-cargo-generator org.flatpak.Builder source/Cargo.lock -o "$RUNNER_TEMP/cargo-sources.json"
           diff -u source/flatpak/cargo-sources.json "$RUNNER_TEMP/cargo-sources.json"
           flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest source/flatpak/com.rtosta.DriveSync.yml
+          flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest source/flatpak/com.rtosta.DriveSync.UI.Plasma.yml
 
       - name: Prepare task manifest
         env:
@@ -131,6 +132,89 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: DriveSync-${{ inputs.version || github.sha }}-x86_64
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+  plasma:
+    # The extension is built on the application packaged above.
+    needs: flatpak
+    runs-on: ubuntu-24.04
+    # Qt and KDE Frameworks are compiled when the cache has no build of them.
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash
+    env:
+      EXTENSION: com.rtosta.DriveSync.UI.Plasma
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: DriveSync-${{ inputs.version || github.sha }}-x86_64
+          path: application
+
+      - name: Install Flatpak tools, SDK and the packaged application
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive flathub org.gnome.Platform//50 org.gnome.Sdk//50
+          flatpak install --user --noninteractive ./application/DriveSync-*.flatpak
+
+      - name: Reuse compiled Qt and KDE Frameworks
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/plasma-state
+          key: plasma-${{ hashFiles('source/flatpak/com.rtosta.DriveSync.UI.Plasma.yml') }}
+          restore-keys: plasma-
+
+      - name: Build the Plasma interface
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          args=(--local)
+          if [[ -n "$RELEASE_VERSION" ]]; then
+            args=(--tag "v$RELEASE_VERSION" --commit "$GITHUB_SHA")
+          fi
+          python3 source/scripts/packaging/prepare-flatpak-manifest.py "${args[@]}" \
+            --profile plasma --output "$RUNNER_TEMP/plasma.json"
+          flatpak-builder --user --force-clean --disable-rofiles-fuse \
+            --state-dir="$RUNNER_TEMP/plasma-state" --repo="$RUNNER_TEMP/plasma-repo" \
+            "$RUNNER_TEMP/plasma-build" "$RUNNER_TEMP/plasma.json"
+
+      - name: Generate the extension bundle and checksum
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          mkdir -p artifacts
+          version="${RELEASE_VERSION:-experimental-${GITHUB_SHA:0:12}}"
+          bundle="DriveSync-Plasma-${version}-x86_64.flatpak"
+          # The branch is the interface contract the application asks for.
+          flatpak build-bundle --runtime --arch=x86_64 \
+            "$RUNNER_TEMP/plasma-repo" "artifacts/$bundle" "$EXTENSION" "$(cat source/plasma/compat)"
+          (cd artifacts && sha256sum "$bundle" > "$bundle.sha256")
+
+      - name: Check that the application mounts the installed extension
+        run: |
+          flatpak install --user --noninteractive ./artifacts/DriveSync-Plasma-*.flatpak
+          flatpak run --command=sh com.rtosta.DriveSync -ec '
+            test -x /app/ui/Plasma/bin/drivesync-plasma
+            test -s /app/ui/Plasma/compat
+            export LD_LIBRARY_PATH=/app/ui/Plasma/lib
+            libraries=$(ldd /app/ui/Plasma/libexec/drivesync-plasma)
+            ! printf "%s\n" "$libraries" | grep "not found"
+          '
+
+      - name: Upload the extension installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: DriveSync-Plasma-${{ inputs.version || github.sha }}-x86_64
           path: artifacts/
           if-no-files-found: error
           retention-days: 30

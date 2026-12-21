@@ -39,11 +39,12 @@ case "$1" in
 esac
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+variant=$1
 manifest="$project_dir/flatpak/$app_id.yml"
-if [ "$1" = plasma-devel ]; then
+if [ "$variant" = plasma-devel ]; then
     manifest="$project_dir/flatpak/com.rtosta.DriveSync.UI.Plasma.yml"
 fi
-build_dir="$project_dir/_build/$1"
+build_dir="$project_dir/_build/$variant"
 
 if [ ! -f "$manifest" ]; then
     printf 'Erro: manifesto não encontrado: %s\n' "$manifest" >&2
@@ -109,16 +110,9 @@ if [ -n "$parent" ]; then
         printf 'Erro: instale antes o aplicativo com: %s %s\n' "$0" "$profile" >&2
         exit 1
     fi
-    if [ "$profile" = devel ]; then
-        # The same extension, built for the isolated Devel identity.
-        mkdir -p "$project_dir/_build/manifests"
-        sed -e "s/com\.rtosta\.DriveSync\.UI\.Plasma/$app_id/" \
-            -e "s/^runtime: com\.rtosta\.DriveSync$/runtime: $parent/" \
-            -e "s/DRIVESYNC_APP_ID=com\.rtosta\.DriveSync$/DRIVESYNC_APP_ID=$parent/" \
-            -e "s|^        path: \.\.$|        path: $project_dir|" \
-            "$manifest" > "$project_dir/_build/manifests/plasma-devel.yml"
-        manifest="$project_dir/_build/manifests/plasma-devel.yml"
-    fi
+    manifest="$project_dir/_build/manifests/$variant-local.json"
+    python3 "$project_dir/scripts/packaging/prepare-flatpak-manifest.py" \
+        --local --profile "$variant" --output "$manifest"
     # The application itself is the runtime; only the SDK comes from Flathub.
     flatpak install --user --noninteractive --or-update flathub org.gnome.Sdk//50
     # Qt and KDE Frameworks are compiled once and reused from the builder cache.
