@@ -5,7 +5,7 @@ Run `scripts/screenshots/screenshots.sh` from any directory to regenerate both `
 `--output /absolute/path` for an alternate destination. The KDE Plasma gallery has
 its own runner, described [below](#kde-plasma).
 
-The runner uses the GNOME 50 Flatpak SDK and Rust extension from the development
+The runner uses the GNOME 51 Flatpak SDK and Rust extension from the development
 manifest, an installed DriveSync Flatpak, an existing offline Cargo cache, and
 Mutter's isolated headless compositor. It opens real GTK widgets with fictional
 accounts and files in temporary XDG directories. Network and Secret Service

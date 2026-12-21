@@ -137,7 +137,7 @@ Follow the installation instructions in each integration repository. GNOME Shell
 ## System requirements
 
 - A Linux desktop with Flatpak support on x86_64.
-- GNOME 50 Flatpak runtime, installed automatically as needed.
+- GNOME 51 Flatpak runtime, installed automatically as needed.
 - A working desktop Secret Service and XDG Desktop Portal for credential storage, folder access and desktop integration.
 - A Google account, internet access and a web browser for authorization and online documents.
 

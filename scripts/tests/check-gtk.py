@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run synthetic GTK fixtures in GNOME SDK 50 with an actual desktop frame clock."""
+"""Run synthetic GTK fixtures in GNOME SDK 51 with an actual desktop frame clock."""
 
 import argparse
 import json
@@ -119,13 +119,13 @@ def main():
             capture_output=True, text=True,
         )
         if metadata.returncode == 0 and any(
-                line.startswith("sdk=org.gnome.Sdk/") and line.endswith("/50")
+                line.startswith("sdk=org.gnome.Sdk/") and line.endswith("/51")
                 for line in metadata.stdout.splitlines()
         ):
             app = candidate
             break
     else:
-        raise RuntimeError("An installed DriveSync app configured with GNOME SDK 50 is required")
+        raise RuntimeError("An installed DriveSync app configured with GNOME SDK 51 is required")
     output = args.output.expanduser().resolve() if args.output else Path(tempfile.mkdtemp(
         prefix="drivesync-gtk-checks-", dir=Path.home() / ".cache",
     ))

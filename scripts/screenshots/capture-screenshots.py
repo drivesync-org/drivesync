@@ -17,7 +17,7 @@ sys.dont_write_bytecode = True
 
 def inside_sdk(output, language, cache):
     if not Path('/usr/lib/sdk/rust-stable/bin/cargo').is_file():
-        raise RuntimeError('A extensão Rust do manifesto não está disponível no SDK GNOME 50.')
+        raise RuntimeError('A extensão Rust do manifesto não está disponível no SDK GNOME 51.')
     env = os.environ.copy()
     env.update(PATH='/usr/lib/sdk/rust-stable/bin:' + env['PATH'], CARGO_HOME=str(cache))
     build = subprocess.run(
@@ -88,11 +88,11 @@ def main():
     app = None
     for candidate in ('com.rtosta.DriveSync.Devel', 'com.rtosta.DriveSync'):
         result = subprocess.run(['flatpak', 'info', '--show-metadata', candidate], capture_output=True, text=True)
-        if result.returncode == 0 and any(line.startswith('sdk=org.gnome.Sdk/') and line.endswith('/50') for line in result.stdout.splitlines()):
+        if result.returncode == 0 and any(line.startswith('sdk=org.gnome.Sdk/') and line.endswith('/51') for line in result.stdout.splitlines()):
             app = candidate
             break
     if app is None:
-        raise RuntimeError('Instale o Flatpak do DriveSync com o SDK GNOME 50 e a extensão Rust do manifesto antes de gerar a galeria.')
+        raise RuntimeError('Instale o Flatpak do DriveSync com o SDK GNOME 51 e a extensão Rust do manifesto antes de gerar a galeria.')
     caches = [Path(os.environ['CARGO_HOME'])] if 'CARGO_HOME' in os.environ else [ROOT / '_build/cargo-home', Path.home() / '.cargo']
     cache = next((path.resolve() for path in caches if (path / 'registry').is_dir()), None)
     if cache is None:

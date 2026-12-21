@@ -21,7 +21,7 @@ Run in the manifest GNOME SDK and Rust extension, never on the host. From the re
 ```sh
 flatpak run --command=sh \
   --filesystem="$PWD" --filesystem="$HOME/.cargo" \
-  --env=CARGO_HOME="$HOME/.cargo" org.gnome.Sdk//50
+  --env=CARGO_HOME="$HOME/.cargo" org.gnome.Sdk//51
 export PATH=/usr/lib/sdk/rust-stable/bin:$PATH
 cd /path/to/drivesync
 ```
