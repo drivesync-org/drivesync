@@ -3,10 +3,8 @@
 set -eu
 
 usage() {
-    printf 'Uso: %s normal|devel|plasma|plasma-devel\n' "$0"
+    printf 'Uso: %s normal|devel\n' "$0"
     printf 'Verifica e instala as dependências, compila e instala o aplicativo para o usuário atual.\n'
-    printf 'plasma e plasma-devel incluem a extensão com a interface do KDE Plasma; a primeira\n'
-    printf 'compilação do Qt demora. Com normal e devel, uma extensão já instalada continua em uso.\n'
     printf 'A instalação do Flatpak, se ausente, pode solicitar privilégios administrativos.\n'
 }
 
@@ -16,11 +14,11 @@ if [ "$#" -ne 1 ]; then
 fi
 
 case "$1" in
-    normal|plasma)
+    normal)
         app_id=com.rtosta.DriveSync
         profile=normal
         ;;
-    devel|plasma-devel)
+    devel)
         app_id=com.rtosta.DriveSync.Devel
         profile=devel
         ;;
@@ -99,17 +97,8 @@ printf 'Verificando e instalando runtime, SDK e extensões do manifesto…\n'
 
 cd "$project_dir"
 # Both identities package the same checkout with the same offline dependencies.
-plasma=
-case "$variant" in normal|devel) plasma=--without-plasma ;; esac
 manifest="$project_dir/_build/manifests/$variant-local.json"
-python3 scripts/packaging/prepare-flatpak-manifest.py --local $plasma --profile "$profile" --output "$manifest"
+python3 scripts/packaging/prepare-flatpak-manifest.py --local --profile "$profile" --output "$manifest"
 printf 'Compilando e instalando %s para o usuário atual…\n' "$app_id"
-if [ -n "$plasma" ]; then
-    "$@" --user --install --force-clean "$build_dir" "$manifest"
-else
-    # Builder installs only the application; the extension comes from the same build.
-    repository="$project_dir/_build/$variant-repo"
-    "$@" --user --install --force-clean --repo="$repository" "$build_dir" "$manifest"
-    flatpak install --user --noninteractive --reinstall "$repository" "$app_id.UI.Plasma"
-fi
+"$@" --user --install --force-clean "$build_dir" "$manifest"
 printf '\nInstalação concluída. Para abrir:\nflatpak run %s\n' "$app_id"

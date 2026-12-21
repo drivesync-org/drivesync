@@ -14,7 +14,7 @@
 
 DriveSync is a free and open-source desktop application for keeping your local files and Google Drive in sync. Connect multiple accounts, choose which folders to synchronize and monitor their status from a single application.
 
-DriveSync follows GNOME design guidelines. An optional extension adds a native KDE Plasma interface, and DriveSync can also be used on other Linux desktops with compatible system services.
+DriveSync follows GNOME design guidelines and can also be used on other Linux desktops with compatible system services.
 
 > **Early release:** DriveSync is young software. Keep backups of important files, as with any synchronization tool.
 
@@ -27,7 +27,6 @@ DriveSync follows GNOME design guidelines. An optional extension adds a native K
 - Monitor synchronization status, transfers and recent activity.
 - Keep synchronization running in the background, subject to desktop permissions.
 - Add optional [GNOME Shell](https://github.com/drivesync-org/gnome-shell) and [Nautilus](https://github.com/drivesync-org/nautilus) extensions. DriveSync works without them.
-- Use a native KDE Plasma interface by adding the optional [Plasma extension](docs/USER_GUIDE.md#kde-plasma-interface).
 
 ## Install and get started
 
@@ -38,7 +37,7 @@ You need a Google account and your own Google OAuth credentials; the application
 
 ## Current limitations
 
-Google Drive is the only supported cloud provider. Each account uses one local and remote folder pair. On-demand downloads and Google Workspace documents require internet access. GNOME is the primary desktop target. KDE Plasma has its own interface, but Dolphin integration is not included yet.
+Google Drive is the only supported cloud provider. Each account uses one local and remote folder pair. On-demand downloads and Google Workspace documents require internet access. GNOME is the primary desktop target; KDE/Dolphin integration is not included yet.
 
 See the [user guide](docs/USER_GUIDE.md) for requirements and synchronization behavior.
 

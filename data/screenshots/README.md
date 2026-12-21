@@ -37,14 +37,15 @@ installed DriveSync Devel Flatpak, the Noto Sans font and Mutter. The interface 
 compiled from this checkout with `DRIVESYNC_GALLERY`, which adds a guided tour of its real pages, and
 reads the fictional accounts of the Devel demonstration (`--demo`) on a private
 session bus without network access. Images show the window contents at double
-scale, without the title bar that the desktop draws.
+scale, without the title bar that the desktop draws. The application does not package
+this interface yet, so the MetaInfo leaves its images out.
 
 | Capture | State | Flathub | Website |
 | --- | --- | --- | --- |
-| 01-overview.png | Overview of all accounts | Yes | Yes |
-| 02-account-syncing.png | Account being synchronized | Yes | Yes |
+| 01-overview.png | Overview of all accounts | No | Yes |
+| 02-account-syncing.png | Account being synchronized | No | Yes |
 | 03-recent-activity.png | Recent file activity | No | Yes |
 | 04-problems.png | Problems that need attention | No | Yes |
-| 05-conflict-resolution.png | Conflict resolution | Yes | Yes |
-| 06-folders-and-options.png | Folders and synchronization options | Yes | Yes |
+| 05-conflict-resolution.png | Conflict resolution | No | Yes |
+| 06-folders-and-options.png | Folders and synchronization options | No | Yes |
 | 07-settings.png | Settings | No | Yes |

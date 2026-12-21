@@ -40,10 +40,9 @@ def metadata(root, tag):
     matches = [r for r in releases if r.get("version") == version]
     if len(matches) != 1 or not releases or releases[0] is not matches[0]:
         raise ValueError("MetaInfo must have exactly one matching release, listed first")
-    # The application and its Plasma interface are built from the same tag.
     source_tags = re.findall(r"^        tag: (\S+)\s*$", (root / "flatpak/com.rtosta.DriveSync.yml").read_text(), re.M)
-    if source_tags != [tag, tag]:
-        raise ValueError("Flathub source tags differ from the release tag")
+    if source_tags != [tag]:
+        raise ValueError("Flathub source tag differs from the release tag")
     interface = re.findall(r"^project\(drivesync-plasma VERSION (\S+)", (root / "plasma/CMakeLists.txt").read_text(), re.M)
     if interface != [version.split("-")[0]]:
         raise ValueError("The Plasma interface version differs from the release version")

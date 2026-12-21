@@ -8,14 +8,14 @@
             "type": "node-terminal",
             "request": "launch",
             "cwd": "${workspaceFolder}",
-            "command": "./scripts/packaging/dev-run.sh preview ${input:profile} ${input:interface} ${input:demo}"
+            "command": "./scripts/packaging/dev-run.sh preview ${input:profile} ${input:demo}"
         },
         {
             "name": "DriveSync: executar o instalado",
             "type": "node-terminal",
             "request": "launch",
             "cwd": "${workspaceFolder}",
-            "command": "./scripts/packaging/dev-run.sh run ${input:profile} ${input:interface} ${input:demo}"
+            "command": "./scripts/packaging/dev-run.sh run ${input:profile} ${input:demo}"
         },
         {
             "name": "DriveSync: instalar",
@@ -37,17 +37,6 @@
             "default": "devel"
         },
         {
-            "id": "interface",
-            "type": "pickString",
-            "description": "Qual interface?",
-            "options": [
-                { "label": "Automática (pela sessão)", "value": "auto" },
-                { "label": "GTK", "value": "gtk" },
-                { "label": "Plasma (Qt)", "value": "plasma" }
-            ],
-            "default": "auto"
-        },
-        {
             "id": "demo",
             "type": "pickString",
             "description": "Modo de demonstração (só na Devel)?",
@@ -63,9 +52,7 @@
             "description": "O que instalar?",
             "options": [
                 { "label": "Normal (produção)", "value": "normal" },
-                { "label": "Devel", "value": "devel" },
-                { "label": "Normal com a interface Plasma", "value": "plasma" },
-                { "label": "Devel com a interface Plasma", "value": "plasma-devel" }
+                { "label": "Devel", "value": "devel" }
             ],
             "default": "devel"
         }

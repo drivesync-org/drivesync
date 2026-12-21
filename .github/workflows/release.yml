@@ -56,14 +56,12 @@ jobs:
         shell: bash
         run: |
           bundle="DriveSync-${RELEASE_VERSION}-x86_64.flatpak"
-          plasma="DriveSync-Plasma-${RELEASE_VERSION}-x86_64.flatpak"
-          (cd artifacts && sha256sum --check "$bundle.sha256" "$plasma.sha256")
+          (cd artifacts && sha256sum --check "$bundle.sha256")
           flags=()
           if [[ "$PRERELEASE" == true ]]; then
             flags+=(--prerelease --latest=false)
           fi
           gh release create "$RELEASE_TAG" \
             "artifacts/$bundle" "artifacts/$bundle.sha256" \
-            "artifacts/$plasma" "artifacts/$plasma.sha256" \
             --verify-tag --title "DriveSync $RELEASE_VERSION" \
             --generate-notes "${flags[@]}"

@@ -112,7 +112,7 @@ class PrepareReleaseTests(unittest.TestCase):
         self.assertIn("project(drivesync-plasma VERSION 0.2.0 ",
                       (self.root / "plasma/CMakeLists.txt").read_text())
         self.assertEqual((self.root / "flatpak/com.rtosta.DriveSync.yml").read_text()
-                         .count("tag: v0.2.0-beta.1"), 2)
+                         .count("tag: v0.2.0-beta.1"), 1)
 
     def test_refuses_dirty_worktree_including_untracked_files(self):
         (self.root / "untracked.txt").write_text("keep")

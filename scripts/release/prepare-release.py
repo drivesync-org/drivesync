@@ -70,8 +70,8 @@ def update_files(root, version):
         # release commit cannot be embedded in its own contents without a hash cycle.
         text = re.sub(r"^        commit: [0-9a-f]{40}\n", "", text, flags=re.M)
         text, count = re.subn(r"^        tag: \S+$", "        tag: v" + version, text, flags=re.M)
-        if count != 2:
-            raise ValueError(f"{name}: expected the source tags of the application and its Plasma interface")
+        if count != 1:
+            raise ValueError(f"{name}: expected exactly one source tag")
         path.write_text(text)
 
 
