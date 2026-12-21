@@ -151,7 +151,7 @@ the validation, staging, commit, tag and push commands printed by the script:
 
 ```sh
 python3 .github/scripts/release_metadata.py v0.1.1
-git add -- Cargo.toml Cargo.lock data/com.rtosta.DriveSync.metainfo.xml data/com.rtosta.DriveSync.Devel.metainfo.xml flatpak/com.rtosta.DriveSync.yml
+git add -- Cargo.toml Cargo.lock data/com.rtosta.DriveSync.metainfo.xml data/com.rtosta.DriveSync.Devel.metainfo.xml flatpak/com.rtosta.DriveSync.yml flatpak/com.rtosta.DriveSync.Devel.yml
 git commit -m "chore(release): prepare 0.1.1"
 git tag -a v0.1.1 -m "DriveSync 0.1.1"
 git push --atomic origin main v0.1.1
