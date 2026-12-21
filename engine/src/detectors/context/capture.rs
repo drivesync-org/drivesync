@@ -937,8 +937,7 @@ impl Context {
                     } else if crate::projections::workspace(&file.remote) {
                         match &file.remote.mime_type {
                             Evidence::Known(mime) => {
-                                crate::providers::google::workspace::logical_name(name, mime)
-                                    .unwrap_or(name)
+                                crate::providers::native::logical_name(name, mime).unwrap_or(name)
                             }
                             _ => name,
                         }

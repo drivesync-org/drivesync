@@ -248,7 +248,7 @@ impl PersistingOperator {
                     ) {
                         ProjectionKind::RemoteOnlyShortcut
                     } else if crate::projections::workspace(remote) {
-                        ProjectionKind::GoogleWorkspaceShortcut
+                        ProjectionKind::NativeDocumentShortcut
                     } else {
                         ProjectionKind::Native
                     },
@@ -781,7 +781,7 @@ impl PersistingOperator {
             let Evidence::Known(mime) = &r.remote.mime_type else {
                 return Err(filesystem::stale());
             };
-            let expected = crate::providers::google::workspace::reference(&r.identity, mime)
+            let expected = crate::providers::native::reference(&r.identity, mime)
                 .ok_or_else(filesystem::stale)?;
             if r.local.representation
                 != Evidence::Known(crate::placeholder::LocalRepresentation::NativeReference(
@@ -814,11 +814,11 @@ impl PersistingOperator {
                 }
                 if crate::projections::workspace(&r.remote)
                     && r.local.state == FileState::Present
-                    && snapshot.baseline.projection != Some(ProjectionKind::GoogleWorkspaceShortcut)
+                    && snapshot.baseline.projection != Some(ProjectionKind::NativeDocumentShortcut)
                 {
                     return Err(filesystem::stale());
                 }
-                if snapshot.baseline.projection == Some(ProjectionKind::GoogleWorkspaceShortcut)
+                if snapshot.baseline.projection == Some(ProjectionKind::NativeDocumentShortcut)
                     && !crate::projections::workspace(&r.remote)
                 {
                     return Err(filesystem::stale());
@@ -1235,7 +1235,7 @@ pub(crate) fn native_reference_url(
         || file.inventory_lookup != InventoryLookupStatus::Found
         || file.environment.projection_issue.is_some()
         || file.identity.local_identity != file.local.identity
-        || file.baseline.projection != Some(ProjectionKind::GoogleWorkspaceShortcut)
+        || file.baseline.projection != Some(ProjectionKind::NativeDocumentShortcut)
         || !file
             .baseline
             .local
@@ -1264,13 +1264,13 @@ pub(crate) fn native_reference_url(
     let ContentSource::OpenRemote { mime_type } = descriptor.source() else {
         return Err(filesystem::invalid());
     };
-    let expected = crate::providers::google::workspace::reference(&file.identity, mime_type)
+    let expected = crate::providers::native::reference(&file.identity, mime_type)
         .ok_or_else(filesystem::stale)?;
     if descriptor.as_ref() != &expected
         || config.provider_id != descriptor.identity().provider_id
         || !crate::projections::content_matches(&local, &descriptor.identity().remote_id)
         || !matches!(&file.baseline.remote, Some(remote) if remote.id.as_ref() == Some(&descriptor.identity().remote_id) && remote.mime_type == Evidence::Known(mime_type.clone()))
-        || crate::providers::google::workspace::logical_name(
+        || crate::providers::native::logical_name(
             match &local.name {
                 Evidence::Known(name) => name,
                 _ => return Err(filesystem::stale()),
@@ -1284,6 +1284,7 @@ pub(crate) fn native_reference_url(
     {
         return Err(filesystem::stale());
     }
-    crate::providers::google::workspace::open_url(&descriptor.identity().remote_id, mime_type)
+    let identity = descriptor.identity();
+    crate::providers::native::open_url(&identity.provider_id, &identity.remote_id, mime_type)
         .ok_or_else(filesystem::invalid)
 }

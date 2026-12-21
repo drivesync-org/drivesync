@@ -1062,7 +1062,7 @@ async fn workspace_link_receipt_loss_recovers_after_document_revision_without_re
     assert_eq!(confirmed[0].baseline.state, BaselineState::Synced);
     assert_eq!(
         confirmed[0].baseline.projection,
-        Some(ProjectionKind::GoogleWorkspaceShortcut)
+        Some(ProjectionKind::NativeDocumentShortcut)
     );
     assert_eq!(
         confirmed[0].baseline.remote.as_ref().unwrap().version,
@@ -1070,7 +1070,7 @@ async fn workspace_link_receipt_loss_recovers_after_document_revision_without_re
     );
     assert_eq!(
         std::fs::read(executor.config.local_root.join("Document.dsgdoc")).unwrap(),
-        crate::providers::google::workspace::reference(
+        crate::providers::native::reference(
             &confirmed[0].identity,
             "application/vnd.google-apps.document"
         )

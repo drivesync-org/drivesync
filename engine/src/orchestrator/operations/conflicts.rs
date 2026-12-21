@@ -188,12 +188,9 @@ impl PersistingOperator {
                             .to_owned(),
                     ),
                     Evidence::Known(name) if native_mime.is_some() => Evidence::Known(
-                        crate::providers::google::workspace::logical_name(
-                            name,
-                            native_mime.unwrap(),
-                        )
-                        .ok_or_else(filesystem::stale)?
-                        .to_owned(),
+                        crate::providers::native::logical_name(name, native_mime.unwrap())
+                            .ok_or_else(filesystem::stale)?
+                            .to_owned(),
                     ),
                     other => other.clone(),
                 }

@@ -47,7 +47,7 @@ pub(crate) fn portal_reference_slot(
         && crate::projections::equivalent(local, remote)
         && matches!((&local.representation, &remote.mime_type),
             (Evidence::Known(crate::placeholder::LocalRepresentation::NativeReference(actual)), Evidence::Known(mime))
-            if crate::providers::google::workspace::reference(identity, mime).as_ref() == Some(actual.as_ref()))
+            if crate::providers::native::reference(identity, mime).as_ref() == Some(actual.as_ref()))
 }
 
 /// Rebind an unchanged managed placeholder only within its persisted synchronized slot.

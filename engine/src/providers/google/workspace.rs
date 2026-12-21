@@ -1,15 +1,8 @@
-//! Provider-owned native-document types, inert references and safe browser destinations.
-use crate::models::RemoteId;
+//! Google Workspace native-document types and their safe browser destinations.
+use crate::{models::RemoteId, providers::NativeReferenceType};
 
 /// DriveSync extensions deliberately do not claim compatibility with Google's pointer files.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NativeReferenceType {
-    pub extension: &'static str,
-    pub local_mime: &'static str,
-    pub icon: &'static str,
-}
-
-pub fn reference_type(mime: &str) -> Option<NativeReferenceType> {
+pub(crate) fn reference_type(mime: &str) -> Option<NativeReferenceType> {
     let (extension, local_mime, icon) = match mime {
         "application/vnd.google-apps.document" => (
             "dsgdoc",
@@ -43,36 +36,6 @@ pub fn reference_type(mime: &str) -> Option<NativeReferenceType> {
         local_mime,
         icon,
     })
-}
-
-pub(crate) fn link_name(name: &str, mime: &str) -> Option<String> {
-    Some(format!("{name}.{}", reference_type(mime)?.extension))
-}
-
-/// Remove exactly the managed suffix; logical extensions remain the user's choice.
-pub(crate) fn logical_name<'a>(name: &'a str, mime: &str) -> Option<&'a str> {
-    let name = name.strip_suffix(&format!(".{}", reference_type(mime)?.extension))?;
-    crate::projections::valid_name(name).then_some(name)
-}
-
-pub(crate) fn reference(
-    identity: &crate::models::FileIdentity,
-    mime: &str,
-) -> Option<crate::placeholder::Placeholder> {
-    reference_type(mime)?;
-    crate::placeholder::Placeholder::new(
-        crate::placeholder::PlaceholderIdentity {
-            account_id: identity.account_id.clone(),
-            provider_id: crate::ProviderId("google".into()),
-            sync_root_id: identity.sync_root_id.clone(),
-            item_id: identity.item_id.clone()?,
-            remote_id: identity.remote_id.clone()?,
-        },
-        crate::placeholder::ContentSource::OpenRemote {
-            mime_type: mime.into(),
-        },
-    )
-    .ok()
 }
 
 /// Construct a fixed official HTTPS origin; no URL or command is accepted from a descriptor.

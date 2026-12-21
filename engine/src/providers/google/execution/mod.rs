@@ -1177,7 +1177,7 @@ impl GoogleOperator {
                     Evidence::Known(mime) => mime,
                     _ => return Err(filesystem::stale()),
                 };
-                let descriptor = crate::providers::google::workspace::reference(&r.identity, mime)
+                let descriptor = crate::providers::native::reference(&r.identity, mime)
                     .ok_or_else(filesystem::stale)?;
                 temp.write_all(&descriptor.encode().map_err(|_| filesystem::invalid())?)
                     .map_err(filesystem::error)?;

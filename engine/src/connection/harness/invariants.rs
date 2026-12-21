@@ -358,7 +358,7 @@ pub(super) fn check_observation(
                             s.identity.remote_id.as_ref().is_some_and(|r| r.0 == *id)
                             && ((s.baseline.projection == Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut)
                                 && paths[0] == format!("{path}.dsync"))
-                                || (s.baseline.projection == Some(crate::inventory::models::ProjectionKind::GoogleWorkspaceShortcut)
+                                || (s.baseline.projection == Some(crate::inventory::models::ProjectionKind::NativeDocumentShortcut)
                                     && super::native_suffix(observed.remote.mime(id)).is_some_and(|suffix| paths[0] == format!("{path}.{suffix}"))))
                         })) =>
             {

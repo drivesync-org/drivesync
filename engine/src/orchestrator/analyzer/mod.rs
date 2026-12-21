@@ -602,7 +602,7 @@ fn compare(file: &File) -> Changeset {
             "local content",
         ),
         if file.baseline.projection
-            == Some(crate::inventory::models::ProjectionKind::GoogleWorkspaceShortcut)
+            == Some(crate::inventory::models::ProjectionKind::NativeDocumentShortcut)
             && crate::projections::workspace(&file.remote)
         {
             not_applicable(

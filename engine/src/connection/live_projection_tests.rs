@@ -180,7 +180,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
     };
     let before = inventory.enumerate(query.clone()).unwrap();
     let doc = before.iter().find(|r| {
-        r.baseline.projection == Some(ProjectionKind::GoogleWorkspaceShortcut)
+        r.baseline.projection == Some(ProjectionKind::NativeDocumentShortcut)
             && r.local_path.as_ref().is_some_and(|p| {
                 matches!(
                     p.file_name().and_then(|n| n.to_str()),
@@ -286,7 +286,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
         .all(|r| r.baseline.state == BaselineState::Synced));
     assert_eq!(
         rows.iter()
-            .filter(|r| r.baseline.projection == Some(ProjectionKind::GoogleWorkspaceShortcut))
+            .filter(|r| r.baseline.projection == Some(ProjectionKind::NativeDocumentShortcut))
             .count(),
         2
     );
@@ -295,7 +295,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
     assert!(local.join("ignored-link").is_symlink());
     for row in rows
         .iter()
-        .filter(|r| r.baseline.projection == Some(ProjectionKind::GoogleWorkspaceShortcut))
+        .filter(|r| r.baseline.projection == Some(ProjectionKind::NativeDocumentShortcut))
     {
         let path = local.join(row.local_path.as_ref().unwrap());
         let tampered = matches!(phase.as_str(), "edit" | "replace")
@@ -305,7 +305,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
         } else {
             assert_eq!(
                 std::fs::read(&path).unwrap(),
-                crate::providers::google::workspace::reference(
+                crate::providers::native::reference(
                     &row.identity,
                     match &row.baseline.remote.as_ref().unwrap().mime_type {
                         Evidence::Known(mime) => mime,

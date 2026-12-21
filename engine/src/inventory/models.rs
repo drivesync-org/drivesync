@@ -230,8 +230,10 @@ pub(crate) struct RemoteState {
 pub(crate) enum ProjectionKind {
     /// A normal local file or directory.
     Native,
-    /// A local shortcut representing a Google Workspace item.
-    GoogleWorkspaceShortcut,
+    /// A local reference that opens a provider's native document.
+    // Stored inventories name this variant after the first provider's documents.
+    #[serde(rename = "GoogleWorkspaceShortcut")]
+    NativeDocumentShortcut,
     /// A local shortcut representing an item that exists only remotely.
     RemoteOnlyShortcut,
 }

@@ -14,7 +14,7 @@ pub(super) fn analyze(
     if matches!(
         representation,
         Evidence::Known(LocalRepresentation::NativeReference(_))
-    ) && file.baseline.projection == Some(ProjectionKind::GoogleWorkspaceShortcut)
+    ) && file.baseline.projection == Some(ProjectionKind::NativeDocumentShortcut)
     {
         return None;
     }

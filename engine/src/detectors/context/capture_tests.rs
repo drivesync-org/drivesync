@@ -125,7 +125,7 @@ fn seed(context: &Context, local: LocalObservation, remote: RemoteObservation) {
     ) {
         ProjectionKind::RemoteOnlyShortcut
     } else if crate::projections::workspace(&remote_state(remote.clone())) {
-        ProjectionKind::GoogleWorkspaceShortcut
+        ProjectionKind::NativeDocumentShortcut
     } else {
         ProjectionKind::Native
     };
@@ -221,7 +221,7 @@ fn portal_remount_tree_refresh_requires_verified_admission_and_preserves_invento
                 remote_id: document.remote_id.clone(),
                 local_identity: reference.identity.clone(),
             };
-            let descriptor = crate::providers::google::workspace::reference(
+            let descriptor = crate::providers::native::reference(
                 &identity,
                 "application/vnd.google-apps.document",
             )

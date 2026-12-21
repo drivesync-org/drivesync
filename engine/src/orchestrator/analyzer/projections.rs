@@ -6,7 +6,7 @@ pub(super) fn analyze(
     validation: Validation,
     changeset: Changeset,
 ) -> Option<Decision> {
-    let projected = file.baseline.projection == Some(ProjectionKind::GoogleWorkspaceShortcut);
+    let projected = file.baseline.projection == Some(ProjectionKind::NativeDocumentShortcut);
     if !projected && file.baseline.state == BaselineState::Synced {
         return None;
     }
@@ -84,7 +84,7 @@ pub(super) fn analyze(
             DecisionStatus::Unsupported,
         ));
     }
-    let expected_descriptor = crate::providers::google::workspace::reference(&file.identity, mime);
+    let expected_descriptor = crate::providers::native::reference(&file.identity, mime);
     if !matches!((&file.local.representation, expected_descriptor),
         (Evidence::Known(crate::placeholder::LocalRepresentation::NativeReference(actual)), Some(expected)) if actual.as_ref() == &expected)
     {
@@ -101,8 +101,7 @@ pub(super) fn analyze(
             DecisionStatus::Defer,
         ));
     };
-    let Some(logical_name) = crate::providers::google::workspace::logical_name(local_name, mime)
-    else {
+    let Some(logical_name) = crate::providers::native::logical_name(local_name, mime) else {
         return Some(blocked(
             "Native reference suffix must be preserved.",
             Reason::Other,

@@ -14,7 +14,7 @@ impl PersistingOperator {
                 Some(
                     ProjectionKind::Native
                         | ProjectionKind::RemoteOnlyShortcut
-                        | ProjectionKind::GoogleWorkspaceShortcut
+                        | ProjectionKind::NativeDocumentShortcut
                 )
             )
         {

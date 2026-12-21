@@ -1,5 +1,6 @@
-//! Pure Linux projection policy. Workspace links are derived artifacts, never binary replicas.
-use crate::providers::google::workspace;
+//! Pure Linux projection policy. Native document references are derived artifacts, never
+//! binary replicas.
+use crate::providers::native;
 use crate::providers::{kind, RemoteKind};
 use crate::{
     inventory::models::{LocalState, RemoteState},
@@ -129,7 +130,7 @@ pub(crate) fn local_name(name: &str, mime: &str) -> Option<String> {
         return None;
     }
     let name = if kind(mime) == RemoteKind::NativeDocument {
-        workspace::link_name(name, mime)?
+        native::link_name(name, mime)?
     } else {
         name.to_owned()
     };
@@ -214,13 +215,10 @@ mod tests {
             let mime = format!("application/vnd.google-apps.{kind}");
             let expected = format!("Report.txt.{extension}");
             assert_eq!(local_name("Report.txt", &mime), Some(expected.clone()));
-            assert_eq!(
-                workspace::logical_name(&expected, &mime),
-                Some("Report.txt")
-            );
+            assert_eq!(native::logical_name(&expected, &mime), Some("Report.txt"));
             let renamed = format!("Report.{extension}");
-            assert_eq!(workspace::logical_name(&renamed, &mime), Some("Report"));
-            assert!(workspace::logical_name("Report", &mime).is_none());
+            assert_eq!(native::logical_name(&renamed, &mime), Some("Report"));
+            assert!(native::logical_name("Report", &mime).is_none());
             assert!(local_name(&"a".repeat(255), &mime).is_none());
         }
         for mime in ["text/html", "application/octet-stream"] {

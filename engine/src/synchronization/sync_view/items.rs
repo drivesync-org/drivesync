@@ -110,7 +110,7 @@ fn availability(
             local.representation,
             Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(_))
         ) || match projection {
-            Some(ProjectionKind::GoogleWorkspaceShortcut | ProjectionKind::RemoteOnlyShortcut) => {
+            Some(ProjectionKind::NativeDocumentShortcut | ProjectionKind::RemoteOnlyShortcut) => {
                 true
             }
             Some(ProjectionKind::Native) => false,
@@ -291,7 +291,7 @@ mod availability_tests {
         let mut remote = remote();
         remote.mime_type = Evidence::Known("application/vnd.google-apps.document".into());
         for projection in [
-            ProjectionKind::GoogleWorkspaceShortcut,
+            ProjectionKind::NativeDocumentShortcut,
             ProjectionKind::RemoteOnlyShortcut,
         ] {
             assert_eq!(
@@ -313,7 +313,7 @@ mod availability_tests {
             availability(
                 &local(),
                 &remote,
-                Some(ProjectionKind::GoogleWorkspaceShortcut)
+                Some(ProjectionKind::NativeDocumentShortcut)
             ),
             ContentAvailability::Unknown
         );

@@ -848,11 +848,9 @@ fn workspace_creation_baseline_refresh_and_remote_rename_never_plan_uploads() {
         ]
     );
     f.identity.item_id = fixture().identity.item_id;
-    let descriptor = crate::providers::google::workspace::reference(
-        &f.identity,
-        "application/vnd.google-apps.document",
-    )
-    .unwrap();
+    let descriptor =
+        crate::providers::native::reference(&f.identity, "application/vnd.google-apps.document")
+            .unwrap();
     let bytes = descriptor.encode().unwrap();
     f.local.representation = Evidence::Known(
         crate::placeholder::LocalRepresentation::NativeReference(Box::new(descriptor)),
@@ -871,7 +869,7 @@ fn workspace_creation_baseline_refresh_and_remote_rename_never_plan_uploads() {
         local: Some(f.local.clone()),
         remote: Some(f.remote.clone()),
         confirmed_at: Some(timestamp(9)),
-        projection: Some(crate::inventory::models::ProjectionKind::GoogleWorkspaceShortcut),
+        projection: Some(crate::inventory::models::ProjectionKind::NativeDocumentShortcut),
     };
     assert_eq!(analyze(&f).status, DecisionStatus::NoOp);
     let mut remounted = f.clone();

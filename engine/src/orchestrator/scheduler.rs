@@ -209,7 +209,7 @@ impl Orchestrator {
             | OperationAction::MoveLocal
             | OperationAction::ConfirmBaseline
                 if file.baseline.projection
-                    == Some(crate::inventory::models::ProjectionKind::GoogleWorkspaceShortcut) =>
+                    == Some(crate::inventory::models::ProjectionKind::NativeDocumentShortcut) =>
             {
                 Some(WorkspaceShortcutActivity::Update)
             }

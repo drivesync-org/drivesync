@@ -109,12 +109,12 @@ impl Placeholder {
             return Err(PlaceholderError::InvalidIdentity);
         }
         if let ContentSource::OpenRemote { mime_type } = &self.source {
-            if self.identity.provider_id.0 != "google"
-                || crate::providers::google::workspace::open_url(
-                    &self.identity.remote_id,
-                    mime_type,
-                )
-                .is_none()
+            if crate::providers::native::open_url(
+                &self.identity.provider_id,
+                &self.identity.remote_id,
+                mime_type,
+            )
+            .is_none()
             {
                 return Err(PlaceholderError::InvalidSource);
             }

@@ -10,6 +10,8 @@ pub mod google;
 mod registry;
 pub use registry::{list_providers, ConnectionMethod, RegisteredProvider};
 
+pub(crate) mod native;
+pub use native::{reference_type as native_reference_type, NativeReferenceType};
 mod semantics;
 pub(crate) use semantics::{
     kind, revision_order, supported_checksum, valid_checksum, valid_digest, valid_revision,
