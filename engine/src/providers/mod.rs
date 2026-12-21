@@ -4,8 +4,10 @@
 //! only through the [`Provider`] contract and the [`Providers`] registry.
 
 mod contract;
-pub(crate) use contract::{OAuthSignIn, Provider, Providers};
+pub(crate) use contract::{OAuthSignIn, Provider, ProviderCapabilities, Providers};
 pub mod google;
+#[cfg(test)]
+pub(crate) mod stub;
 
 mod registry;
 pub use registry::{list_providers, ConnectionMethod, RegisteredProvider};

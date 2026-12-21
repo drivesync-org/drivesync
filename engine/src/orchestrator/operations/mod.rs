@@ -80,9 +80,12 @@ impl DefaultOperatorFactory {
 }
 impl OperatorFactory for DefaultOperatorFactory {
     fn create(&self, config: OperatorConfig) -> Result<Box<dyn Operator>, OperatorError> {
+        // A provider whose storage the Engine cannot yet synchronize safely is refused
+        // before any operation, rather than discovered through a failed recovery.
         let remote = self
             .providers
             .get(&config.provider_id)
+            .filter(|provider| provider.capabilities().synchronizable())
             .and_then(|provider| self.executor(provider.as_ref()))
             .ok_or_else(|| OperatorError::new(OperatorErrorKind::UnsupportedProvider))?;
         let account = self

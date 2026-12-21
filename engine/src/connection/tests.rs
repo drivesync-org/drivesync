@@ -34,6 +34,17 @@ async fn open_without_oauth_preserves_local_use() {
             .kind,
         EngineErrorKind::AuthorizationUnavailable
     );
+    assert_eq!(
+        engine
+            .begin_sign_in(BeginSignInRequest {
+                provider: crate::ProviderId("unregistered".into()),
+                account_id: None
+            })
+            .await
+            .unwrap_err()
+            .kind,
+        EngineErrorKind::Accounts(AccountsError::UnsupportedProvider)
+    );
     drop(engine);
     std::fs::remove_dir_all(directory).unwrap();
 }

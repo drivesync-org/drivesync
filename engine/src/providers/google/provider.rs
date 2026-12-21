@@ -10,7 +10,7 @@ use crate::{
     models::{AccountId, ProviderId},
     providers::{
         contract::ProviderFuture, ConnectionMethod, ContentStrategy, OAuthSignIn, Provider,
-        RegisteredProvider,
+        ProviderCapabilities, RegisteredProvider,
     },
     EngineError, EngineErrorKind, EngineResult, RemoteFolder, RemoteFolderPage,
 };
@@ -102,6 +102,15 @@ impl Provider for GoogleProvider {
 
     fn sign_in(&self) -> Option<&dyn OAuthSignIn> {
         Some(self)
+    }
+
+    /// Drive reserves identities with `files.generateIds` and keeps names that differ
+    /// only in case apart.
+    fn capabilities(&self) -> ProviderCapabilities {
+        ProviderCapabilities {
+            reserved_ids: true,
+            case_sensitive_names: true,
+        }
     }
 
     fn observer(&self) -> Arc<dyn RemoteObserverProvider> {

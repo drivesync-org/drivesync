@@ -26,6 +26,9 @@ pub(crate) trait Provider: Send + Sync {
     /// Browser sign-in, when the provider offers one.
     fn sign_in(&self) -> Option<&dyn OAuthSignIn>;
 
+    /// How the provider's storage behaves where providers differ.
+    fn capabilities(&self) -> ProviderCapabilities;
+
     /// Constructor of read-only observers for scopes of this provider.
     fn observer(&self) -> Arc<dyn RemoteObserverProvider>;
 
@@ -62,6 +65,25 @@ pub(crate) trait Provider: Send + Sync {
 
     /// Concrete provider, for specialists compiled inside other Engine modules.
     fn as_any(&self) -> &dyn Any;
+}
+
+/// Storage behaviors that differ between providers and that Engine safety depends on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ProviderCapabilities {
+    /// The identity of a new remote item can be reserved before its content is sent, so an
+    /// interrupted creation is resumed or confirmed under that identity, never repeated.
+    pub reserved_ids: bool,
+    /// Names differing only in letter case are distinct items in one folder, as they are
+    /// on Linux.
+    pub case_sensitive_names: bool,
+}
+
+impl ProviderCapabilities {
+    /// Whether the Engine can synchronize safely with this storage: it recovers creations
+    /// only through reserved identities and maps local names one to one.
+    pub(crate) fn synchronizable(self) -> bool {
+        self.reserved_ids && self.case_sensitive_names
+    }
 }
 
 /// OAuth 2.0 authorization code flow with PKCE and a loopback redirect.
@@ -162,5 +184,33 @@ mod tests {
         let google = providers.get(&ProviderId("google".into())).unwrap();
         assert_eq!(google.id(), &ProviderId("google".into()));
         assert!(providers.get(&ProviderId("other".into())).is_none());
+    }
+
+    #[test]
+    fn a_repeated_identity_keeps_the_first_registration() {
+        let first = super::super::stub::StubProvider::synchronizable("example");
+        let mut second = super::super::stub::StubProvider::synchronizable("example");
+        second.capabilities.reserved_ids = false;
+        let providers = Providers::new([
+            Arc::new(first) as Arc<dyn Provider>,
+            Arc::new(second) as Arc<dyn Provider>,
+        ]);
+        let registered = providers.get(&ProviderId("example".into())).unwrap();
+        assert!(registered.capabilities().reserved_ids);
+        assert_eq!(providers.iter().count(), 1);
+    }
+
+    #[test]
+    fn synchronization_requires_reserved_identities_and_case_sensitive_names() {
+        for (reserved_ids, case_sensitive_names) in [(true, true), (true, false), (false, true)] {
+            assert_eq!(
+                ProviderCapabilities {
+                    reserved_ids,
+                    case_sensitive_names,
+                }
+                .synchronizable(),
+                reserved_ids && case_sensitive_names
+            );
+        }
     }
 }

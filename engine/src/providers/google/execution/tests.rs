@@ -351,6 +351,44 @@ async fn remote_destination_collision_and_outside_scope_are_rejected() {
     }
 }
 #[test]
+fn providers_without_an_executor_or_with_unsafe_storage_are_refused() {
+    use super::super::interfaces::OperatorFactory;
+    use crate::providers::stub::StubProvider;
+    let s = Sandbox::new();
+    let executor = setup(&s);
+    let accounts = Accounts::new(crate::accounts::AccountsConfig::new(
+        s.0.join("accounts"),
+        "test.operations",
+        Arc::new(Associations),
+    ))
+    .unwrap();
+    let mut insensitive = StubProvider::synchronizable("insensitive");
+    insensitive.capabilities.case_sensitive_names = false;
+    let factory = super::super::DefaultOperatorFactory::new(
+        accounts,
+        executor.inventory.clone(),
+        crate::providers::Providers::new([
+            Arc::new(StubProvider::synchronizable("example"))
+                as Arc<dyn crate::providers::Provider>,
+            Arc::new(insensitive) as Arc<dyn crate::providers::Provider>,
+        ]),
+    );
+    for provider in ["example", "insensitive", "google"] {
+        let mut config = executor.config.clone();
+        config.provider_id = ProviderId(provider.into());
+        assert!(
+            matches!(
+                factory.create(config),
+                Err(OperatorError {
+                    code: OperatorErrorKind::UnsupportedProvider,
+                    ..
+                })
+            ),
+            "{provider}"
+        );
+    }
+}
+#[test]
 fn unknown_provider_and_wrong_account_are_rejected_before_execution() {
     let s = Sandbox::new();
     let executor = setup(&s);
