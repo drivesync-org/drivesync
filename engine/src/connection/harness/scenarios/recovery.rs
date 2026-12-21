@@ -842,3 +842,21 @@ async fn a_changed_source_during_metadata_recovery_never_advances_baseline_suite
         && op.state != crate::inventory::models::OperationState::Confirmed));
     h.finish().await;
 }
+
+/// Nothing requests a refresh here: only the Engine's own retries can finish the download,
+/// because sources do not deliver an unchanged read again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_failed_download_is_retried_without_new_evidence_suite_regular() {
+    let mut h = Scenario::new("download-alone")
+        .account("a", Seed::new().remote_file("down.bin", &bytes(4, 90_000)))
+        .prepare()
+        .await;
+    h.inject("a", Endpoint::Download, Fault::Status(500), Some(2));
+    h.start("a", Mode::Plain).await;
+    h.wait_until("the download to be retried without a request", |h| {
+        h.converged("a")
+    })
+    .await;
+    assert_eq!(h.faults_hit("a"), 2);
+    h.finish().await;
+}

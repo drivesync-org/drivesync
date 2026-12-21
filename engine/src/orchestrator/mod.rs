@@ -782,6 +782,11 @@ impl Orchestrator {
             }
             let automatic = self.active_items.is_empty()
                 && (self.audit_eligible() || !self.audits.requests.is_empty());
+            // A paused session resumes its retries with the rest of its routine work.
+            let retry = self
+                .retries
+                .deadline()
+                .filter(|_| self.pause.borrow().is_none());
             let file = tokio::select! {biased;
                 _=self.stop.changed()=>break,
                 result=tasks.join_next(), if !tasks.is_empty() => {
@@ -789,6 +794,15 @@ impl Orchestrator {
                     let plan = self.complete_step(flight, result);
                     self.queued.push_front(plan);
                     self.coordinator.update(self, None);
+                    continue;
+                },
+                _=async { tokio::time::sleep_until(retry.unwrap().into()).await }, if retry.is_some() => {
+                    // Unchanged reads are not delivered again: a new epoch makes both sources
+                    // deliver their next one, so the items that failed are analyzed again.
+                    self.retries.announce(std::time::Instant::now());
+                    epochs::advance(&self.capture_epoch, &self.remote_epoch, true);
+                    self.local_refresh.notify_one();
+                    self.remote_refresh.notify_one();
                     continue;
                 },
                 file=files.recv(), if self.queued.len() < QUEUE_CAPACITY && (tasks.len() < self.concurrency() || self.demands.pending()) => match file {Some(file)=>file,None=>break},

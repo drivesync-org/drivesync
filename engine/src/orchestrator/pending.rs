@@ -174,18 +174,49 @@ struct Failure {
     input: File,
     attempts: u32,
     retry_at: Option<Instant>,
+    /// Whether fresh evidence was already requested for this deadline.
+    announced: bool,
 }
+/// Shortest wait between two requests for fresh evidence, so that many failures with
+/// close deadlines share one delivery of the scope.
+const RETRY_SPACING: Duration = Duration::from_secs(5);
 /// A failed execution cannot trigger unlimited new executions on unchanged evidence.
+///
+/// A retry needs its item delivered again, and sources do not deliver unchanged reads.
+/// The worker therefore waits for [`Retries::deadline`] and requests fresh evidence then.
 #[derive(Default)]
-pub(super) struct Retries(BTreeMap<SynchronizationItem, Failure>);
+pub(super) struct Retries {
+    failures: BTreeMap<SynchronizationItem, Failure>,
+    announced: Option<Instant>,
+}
 impl Retries {
+    /// When fresh evidence must next be requested for a failed item.
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        let next = self
+            .failures
+            .values()
+            .filter(|failure| !failure.announced)
+            .filter_map(|failure| failure.retry_at)
+            .min()?;
+        Some(
+            self.announced
+                .map_or(next, |last| next.max(last + RETRY_SPACING)),
+        )
+    }
+    /// Records that fresh evidence was requested for every retry due at `now`.
+    pub(super) fn announce(&mut self, now: Instant) {
+        self.announced = Some(now);
+        for failure in self.failures.values_mut() {
+            failure.announced |= failure.retry_at.is_some_and(|deadline| now >= deadline);
+        }
+    }
     pub(super) fn ready(&mut self, item: &SynchronizationItem, input: &File, now: Instant) -> bool {
         let k = key(item);
-        let Some(previous) = self.0.get(&k) else {
+        let Some(previous) = self.failures.get(&k) else {
             return true;
         };
         if !same_evidence(&previous.input, input) {
-            self.0.remove(&k);
+            self.failures.remove(&k);
             return true;
         }
         previous.retry_at.is_some_and(|deadline| now >= deadline)
@@ -199,13 +230,13 @@ impl Retries {
     ) {
         let k = key(item);
         let attempts = self
-            .0
+            .failures
             .get(&k)
             .filter(|old| same_evidence(&old.input, input))
             .map_or(1, |old| old.attempts.saturating_add(1));
         let seconds = (5u64.saturating_mul(1u64 << attempts.saturating_sub(1).min(4))).min(60);
-        if self.0.len() >= 4096 && !self.0.contains_key(&k) {
-            self.0.pop_first();
+        if self.failures.len() >= 4096 && !self.failures.contains_key(&k) {
+            self.failures.pop_first();
         }
         let mut input = input.clone();
         input.pending_operations.retain(|operation| {
@@ -217,17 +248,18 @@ impl Retries {
             )
         });
         input.observations.events.clear();
-        self.0.insert(
+        self.failures.insert(
             k,
             Failure {
                 input,
                 attempts,
                 retry_at: retryable.then(|| now + Duration::from_secs(seconds)),
+                announced: false,
             },
         );
     }
     pub(super) fn resolved(&mut self, item: &SynchronizationItem) {
-        self.0.retain(|old, _| !same_item(old, item));
+        self.failures.retain(|old, _| !same_item(old, item));
     }
 }
 fn same_evidence(a: &File, b: &File) -> bool {
@@ -364,6 +396,37 @@ mod tests {
         );
     }
 
+    #[test]
+    fn each_retry_deadline_requests_fresh_evidence_once() {
+        let mut retries = Retries::default();
+        assert_eq!(retries.deadline(), None);
+        let item = |path: &str| SynchronizationItem {
+            item_id: None,
+            remote_id: None,
+            local_path: Some(path.into()),
+            display_name: None,
+        };
+        let file = fixture();
+        let now = Instant::now();
+        let after = |seconds| now + Duration::from_secs(seconds);
+        retries.failed(&item("permanent"), &file, false, now);
+        assert_eq!(retries.deadline(), None);
+        retries.failed(&item("a"), &file, true, now);
+        retries.failed(&item("b"), &file, true, after(1));
+        assert_eq!(retries.deadline(), Some(after(5)));
+
+        // The later deadline waits for the spacing instead of one delivery per item.
+        retries.announce(after(5));
+        assert_eq!(retries.deadline(), Some(after(10)));
+        retries.announce(after(10));
+        assert_eq!(retries.deadline(), None);
+
+        // A new failure backs off further and asks again; success asks nothing.
+        retries.failed(&item("a"), &file, true, after(11));
+        assert_eq!(retries.deadline(), Some(after(21)));
+        retries.resolved(&item("a"));
+        assert_eq!(retries.deadline(), None);
+    }
     #[test]
     fn transient_retries_back_off_and_changes_bypass_the_delay() {
         let mut retries = Retries::default();
