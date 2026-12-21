@@ -71,6 +71,10 @@ def pin_source(module, root, *, local, tag, commit):
 def prepare(manifest, root, *, local, tag=None, commit=None, validate=False, checks_only=False, plasma=True):
     # Standalone bundles do not distribute the separate Locale extension.
     manifest["separate-locales"] = False
+    for extension in manifest.get("add-extensions", {}).values():
+        # flatpak-builder --show-manifest reports "autodelete" as "subdirectories" too,
+        # which would make Flatpak look for extensions below this one.
+        extension.pop("subdirectories", None)
     if checks_only or not plasma:
         # The extension point stays, so an installed interface still opens.
         manifest["modules"] = [m for m in manifest["modules"] if m["name"] not in PLASMA_MODULES]

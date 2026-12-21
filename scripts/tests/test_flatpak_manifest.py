@@ -37,7 +37,8 @@ class FlatpakManifestTests(unittest.TestCase):
 
     def with_plasma(self):
         manifest = copy.deepcopy(self.manifest)
-        manifest["add-extensions"] = {"com.rtosta.DriveSync.UI.Plasma": {"directory": "ui/Plasma", "bundle": True}}
+        manifest["add-extensions"] = {"com.rtosta.DriveSync.UI.Plasma": {
+            "directory": "ui/Plasma", "bundle": True, "subdirectories": True}}
         manifest["modules"] = [{"name": "plasma-dependencies", "modules": []}, *manifest["modules"], {
             "name": "drivesync-plasma",
             "sources": [{"type": "git", "url": "https://github.com/drivesync-org/drivesync.git", "tag": "v1.2.3"},
@@ -51,7 +52,8 @@ class FlatpakManifestTests(unittest.TestCase):
                          ["plasma-dependencies", "drivesync", "drivesync-plasma"])
         for module in result["modules"][1:]:
             self.assertEqual((module["sources"][0]["tag"], module["sources"][0]["commit"]), ("v1.2.3", "a" * 40))
-        self.assertTrue(result["add-extensions"]["com.rtosta.DriveSync.UI.Plasma"]["bundle"])
+        self.assertEqual(result["add-extensions"], {"com.rtosta.DriveSync.UI.Plasma": {
+            "directory": "ui/Plasma", "bundle": True}})
 
         local = TOOL.prepare(self.with_plasma(), ROOT, local=True)["modules"]
         self.assertIn("plasma", local[1]["sources"][0]["skip"])
