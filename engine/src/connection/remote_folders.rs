@@ -1,6 +1,6 @@
-//! Account-scoped read-only browsing through existing Google Provider operations.
+//! Account-scoped read-only browsing through the account's provider.
 use super::*;
-use crate::providers::google::folders;
+use crate::providers::Provider;
 use std::future::Future;
 
 impl Engine {
@@ -14,8 +14,8 @@ impl Engine {
         if id.is_empty() {
             return Err(remote_error(RemoteFolderErrorKind::InvalidRequest));
         }
-        self.remote_query(account_id, move |client, session| {
-            folders::get(client, session, id)
+        self.remote_query(account_id, move |provider, session| {
+            provider.remote_folder(session, id)
         })
         .await
     }
@@ -23,7 +23,10 @@ impl Engine {
     /// Resolves the canonical root ID using the selected account's credentials.
     /// Awaitable from GLib; never returns tokens or mutates remote files.
     pub async fn remote_folder_root(&self, account_id: AccountId) -> EngineResult<RemoteFolder> {
-        self.remote_query(account_id, folders::root).await
+        self.remote_query(account_id, |provider, session| {
+            provider.remote_folder_root(session)
+        })
+        .await
     }
     /// Lists one page of non-trashed immediate folders. Missing metadata,
     /// unexpected parentage and incomplete searches fail rather than invent data.
@@ -39,17 +42,17 @@ impl Engine {
         {
             return Err(remote_error(RemoteFolderErrorKind::InvalidRequest));
         }
-        self.remote_query(request.account_id, move |client, session| {
-            folders::list(client, session, request.parent_id, request.page_token)
+        self.remote_query(request.account_id, move |provider, session| {
+            provider.list_remote_folders(session, request.parent_id, request.page_token)
         })
         .await
     }
-    /// Cancels the Drive read when its caller drops it or the account disconnects.
+    /// Cancels the remote read when its caller drops it or the account disconnects.
     /// Any credential refresh already underway keeps its lease until completion.
     async fn remote_query<T, F, Q>(&self, account_id: AccountId, query: F) -> EngineResult<T>
     where
         T: Send + 'static,
-        F: FnOnce(GoogleDriveClient, GoogleSession) -> Q + Send + 'static,
+        F: FnOnce(&dyn Provider, &ProviderSessionHandle) -> Q + Send + 'static,
         Q: Future<Output = EngineResult<T>> + Send + 'static,
     {
         let (caller, mut caller_dropped) = tokio::sync::oneshot::channel::<()>();
@@ -71,15 +74,28 @@ impl Engine {
             {
                 return Err(cancelled());
             }
+            let provider = inner
+                .accounts
+                .get(GetAccountRequest {
+                    account_id: account_id.clone(),
+                })?
+                .account
+                .provider;
+            let provider = inner.providers.get(&provider).ok_or_else(|| {
+                EngineError::new(EngineErrorKind::Accounts(
+                    AccountsError::UnsupportedProvider,
+                ))
+            })?;
             let session = inner
                 .accounts
                 .acquire_session(AcquireSessionRequest { account_id })
                 .await?;
+            let query = query(provider.as_ref(), &session.session);
             tokio::select! {
                 biased;
                 _ = &mut caller_dropped => Err(cancelled()),
                 _ = disconnecting.changed() => Err(cancelled()),
-                result = query(inner.client.clone(), session.session.google().clone()) => result,
+                result = query => result,
             }
         });
         let result = task

@@ -176,7 +176,7 @@ impl Engine {
             return Err(error(SynchronizationErrorKind::InvalidConfiguration));
         }
         self.inner
-            .client
+            .providers
             .set_transfer_limits(settings.download_limit, settings.upload_limit);
         self.inner.performance.send_if_modified(|current| {
             let changed = *current != settings;
@@ -375,11 +375,11 @@ impl Engine {
                     let ownership = changes.gate.clone();
                     let _lease = ownership.clone().read_owned().await;
                     let accounts = inner.accounts.clone();
-                    let client = inner.client.clone();
+                    let providers = inner.providers.clone();
                     let directory = inner.synchronization_directory.clone();
                     let id = request.account_id.clone();
                     let source_accounts = accounts.clone();
-                    let source_client = client.clone();
+                    let source_providers = providers.clone();
                     let source_ownership = ownership.clone();
                     let inventory_activities =
                         crate::inventory::ActivityInbox::new(crate::inventory::ActivityScope {
@@ -497,7 +497,7 @@ impl Engine {
                             config,
                             directory,
                             accounts,
-                            client,
+                            providers,
                             ownership,
                             writer.clone(),
                             orchestrator::SessionChannels {
@@ -539,7 +539,7 @@ impl Engine {
                             session.detectors.clone(),
                             session.orchestrator.clone(),
                             source_accounts,
-                            source_client,
+                            source_providers,
                             source_ownership,
                         ));
                     }

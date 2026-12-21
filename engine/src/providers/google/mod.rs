@@ -13,6 +13,8 @@ pub use documents::{GoogleDocumentExport, GoogleDocumentRepresentations};
 
 pub(crate) mod folders;
 pub(crate) mod observation;
+mod provider;
+pub(crate) use provider::{catalog as provider_catalog, GoogleProvider};
 pub(crate) mod semantics;
 pub(crate) mod workspace;
 pub use workspace::{reference_type as native_reference_type, NativeReferenceType};

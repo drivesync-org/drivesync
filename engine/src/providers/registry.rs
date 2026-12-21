@@ -24,12 +24,7 @@ pub struct RegisteredProvider {
 /// Returns the registered implementations, without network or credential I/O.
 /// The returned vector is owned by the caller and cannot mutate the registry.
 pub fn list_providers() -> Vec<RegisteredProvider> {
-    vec![RegisteredProvider {
-        id: ProviderId("google".into()),
-        name: "Google Drive".into(),
-        icon_svg: include_str!("google/assets/drive.svg"),
-        connection_method: ConnectionMethod::Google,
-    }]
+    vec![super::google::provider_catalog()]
 }
 
 #[cfg(test)]

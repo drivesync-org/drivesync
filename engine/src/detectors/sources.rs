@@ -18,10 +18,6 @@ use crate::{
     activity::CorrelationReference,
     models::*,
     orchestrator::{OrchestratorConfig, OrchestratorHandle},
-    providers::google::{
-        observation::{GoogleObserverProvider, GoogleObserverSession},
-        GoogleDriveClient,
-    },
     synchronization::{SynchronizationIssue, SynchronizationIssueKind, SynchronizationWait},
 };
 use std::{
@@ -55,7 +51,7 @@ pub(crate) fn start(
     detectors: Arc<Detectors>,
     orchestrator: Arc<OrchestratorHandle>,
     accounts: Accounts,
-    client: GoogleDriveClient,
+    providers: crate::providers::Providers,
     ownership: Arc<RwLock<()>>,
 ) -> SourceTasks {
     let cancel = CancellationToken::new();
@@ -90,7 +86,7 @@ pub(crate) fn start(
         Source::Remote,
     );
     let local_worker = tokio::spawn(local(worker.clone()));
-    let remote_worker = tokio::spawn(remote(worker.clone(), accounts, client, ownership));
+    let remote_worker = tokio::spawn(remote(worker.clone(), accounts, providers, ownership));
     let rest = tokio::spawn(rest(worker.clone()));
     let local = supervise(local_worker, worker.clone(), Source::Local, local_session);
     let remote = supervise(remote_worker, worker, Source::Remote, remote_session);
@@ -728,7 +724,7 @@ async fn local(worker: Arc<SourceWorker>) {
 async fn remote(
     worker: Arc<SourceWorker>,
     accounts: Accounts,
-    client: GoogleDriveClient,
+    providers: crate::providers::Providers,
     ownership: Arc<RwLock<()>>,
 ) {
     let SourceWorker {
@@ -739,11 +735,13 @@ async fn remote(
         ..
     } = worker.as_ref();
     let initialization = worker.begin(Source::Remote, Phase::Initialize, State::Running);
+    let Some(provider) = providers.get(&config.provider_id) else {
+        initialization.finish(State::Failed);
+        worker.health(Source::Remote, false, true).await;
+        return;
+    };
     let mut factory = ProviderRemoteObserverFactory::new();
-    factory.register(
-        ProviderId("google".into()),
-        Arc::new(GoogleObserverProvider { client }),
-    );
+    factory.register(config.provider_id.clone(), provider.observer());
     let observer = match factory.create(RemoteObserverConfig {
         account_id: config.roots.account_id.clone(),
         provider_id: config.provider_id.clone(),
@@ -840,11 +838,7 @@ async fn remote(
                 })
                 .await
                 .map_err(|_| RemoteObserverError::AuthorizationRequired)?;
-            let session = GoogleObserverSession {
-                account_id: config.roots.account_id.clone(),
-                provider_id: config.provider_id.clone(),
-                session: session.session.google().clone(),
-            };
+            let session = provider.observer_session(&config.roots.account_id, &session.session);
             observing.transition(State::Running, Details::default);
             observer
                 .observe(
@@ -861,7 +855,7 @@ async fn remote(
                         page_budget: Some(16),
                         held_revision,
                     },
-                    &session,
+                    session.as_ref(),
                     cancel,
                     RemoteActivity::new(collecting),
                 )

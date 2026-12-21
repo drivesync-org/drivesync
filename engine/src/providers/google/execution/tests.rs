@@ -363,7 +363,7 @@ fn unknown_provider_and_wrong_account_are_rejected_before_execution() {
     let factory = super::super::DefaultOperatorFactory::new(
         accounts,
         executor.inventory.clone(),
-        GoogleDriveClient::new(),
+        crate::providers::Providers::built_in(GoogleDriveClient::new()),
     );
     use super::super::interfaces::OperatorFactory;
     let mut config = executor.config.clone();

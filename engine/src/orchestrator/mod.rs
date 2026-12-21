@@ -59,7 +59,6 @@ use crate::{
         InventoryConfig,
     },
     models::{DateTime, Evidence, Id},
-    providers::google::GoogleDriveClient,
     synchronization::*,
 };
 use analyzer::{
@@ -357,7 +356,7 @@ pub(crate) fn open(
     config: OrchestratorConfig,
     directory: PathBuf,
     accounts: Accounts,
-    client: GoogleDriveClient,
+    providers: crate::providers::Providers,
     ownership: Arc<RwLock<()>>,
     writer: Arc<dyn Send + Sync>,
     channels: SessionChannels,
@@ -420,7 +419,7 @@ pub(crate) fn open(
             })
             .collect(),
     };
-    let operator = operations::DefaultOperatorFactory::new(accounts, inventory, client)
+    let operator = operations::DefaultOperatorFactory::new(accounts, inventory, providers)
         .create(OperatorConfig {
             verified_portal_root: config.verified_portal_root,
             preferences: config.preferences,

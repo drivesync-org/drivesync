@@ -44,30 +44,47 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-/// The built-in factory supports Google only; unknown providers never fall back to Google.
+/// Dispatches to the executor of the account's registered provider; an unknown provider
+/// is unsupported and never falls back to another one.
 pub(super) struct DefaultOperatorFactory {
     accounts: Accounts,
     inventory: Arc<Inventory>,
-    google: Arc<dyn RemoteExecutor>,
+    providers: crate::providers::Providers,
 }
 impl DefaultOperatorFactory {
     pub(super) fn new(
         accounts: Accounts,
         inventory: Arc<Inventory>,
-        client: crate::providers::google::GoogleDriveClient,
+        providers: crate::providers::Providers,
     ) -> Self {
         Self {
-            google: Arc::new(google::GoogleOperator::new(accounts.clone(), client)),
             accounts,
             inventory,
+            providers,
         }
+    }
+    /// The remote executor compiled in Operations for `provider`, if there is one.
+    fn executor(
+        &self,
+        provider: &dyn crate::providers::Provider,
+    ) -> Option<Arc<dyn RemoteExecutor>> {
+        let any = provider.as_any();
+        if let Some(google) = any.downcast_ref::<crate::providers::google::GoogleProvider>() {
+            return Some(Arc::new(google::GoogleOperator::new(
+                self.accounts.clone(),
+                google.client().clone(),
+            )));
+        }
+        None
     }
 }
 impl OperatorFactory for DefaultOperatorFactory {
     fn create(&self, config: OperatorConfig) -> Result<Box<dyn Operator>, OperatorError> {
-        if config.provider_id.0 != "google" {
-            return Err(OperatorError::new(OperatorErrorKind::UnsupportedProvider));
-        }
+        let remote = self
+            .providers
+            .get(&config.provider_id)
+            .and_then(|provider| self.executor(provider.as_ref()))
+            .ok_or_else(|| OperatorError::new(OperatorErrorKind::UnsupportedProvider))?;
         let account = self
             .accounts
             .get(GetAccountRequest {
@@ -93,7 +110,7 @@ impl OperatorFactory for DefaultOperatorFactory {
             config,
             inventory: self.inventory.clone(),
             filesystem,
-            remote: self.google.clone(),
+            remote,
             gate: tokio::sync::RwLock::new(()),
             portal_scope: std::sync::Mutex::default(),
         }))
