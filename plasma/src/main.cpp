@@ -17,6 +17,13 @@
 
 #include <vector>
 
+#ifdef DRIVESYNC_GALLERY
+#include "gallery.h"
+#include <QFont>
+#include <QFontInfo>
+#include <QQmlContext>
+#endif
+
 namespace
 {
 // When started directly rather than by the service, nothing else would fall back to
@@ -81,6 +88,19 @@ int main(int argc, char *argv[])
 
     QQmlApplicationEngine engine;
     KLocalization::setupLocalizedContext(&engine);
+#ifdef DRIVESYNC_GALLERY
+    // Plasma's default font, also expected from the session settings.
+    const QFont font(QStringLiteral("Noto Sans"), 10);
+    if (QFontInfo(font).family() != font.family()) {
+        qCritical("The gallery needs the Noto Sans font");
+        return 1;
+    }
+    QApplication::setFont(font);
+    GalleryOutput output;
+    engine.rootContext()->setContextProperty(QStringLiteral("GalleryOutput"), &output);
+    engine.loadFromModule("com.rtosta.DriveSync.Plasma", "Gallery");
+    return engine.rootObjects().isEmpty() ? 1 : app.exec();
+#endif
     engine.loadFromModule("com.rtosta.DriveSync.Plasma", "Main");
     if (engine.rootObjects().isEmpty()) {
         replaceWithGtk(argv);
