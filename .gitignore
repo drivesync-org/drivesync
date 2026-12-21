@@ -37,3 +37,6 @@ Thumbs.db
 # Official public Desktop metadata staged by the distributor at build time.
 /data/oauth/*.json
 !/data/oauth/*.example.json
+
+# Python bytecode.
+__pycache__/
