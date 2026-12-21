@@ -57,9 +57,9 @@ async fn real_local_tree_converges_and_reopens_without_duplicate_uploads() {
         .unwrap();
     let root = engine
         .inner
-        .client
+        .google_client()
         .files_get(
-            session.session.google(),
+            &session.session.google(),
             &FileId(remote.0.clone()),
             FileGetOptions::default(),
         )
@@ -72,9 +72,9 @@ async fn real_local_tree_converges_and_reopens_without_duplicate_uploads() {
     if phase == "sync" {
         let existing = engine
             .inner
-            .client
+            .google_client()
             .files_list(
-                session.session.google(),
+                &session.session.google(),
                 FileListOptions {
                     q: Some(format!("'{}' in parents and trashed = false", remote.0)),
                     fields: Some(FieldMask("files(id),incompleteSearch,nextPageToken".into())),

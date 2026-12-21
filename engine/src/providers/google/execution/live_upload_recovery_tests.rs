@@ -101,7 +101,10 @@ async fn real_partial_upload_recovers_the_same_session_in_a_new_engine() {
             "com.rtosta.DriveSync.Devel",
             Arc::new(NoRemoval),
         )
-        .with_google(client.clone(), oauth_config),
+        .with_providers(&crate::providers::Providers::new([Arc::new(
+            crate::providers::google::GoogleProvider::new(client.clone(), Some(oauth_config)),
+        )
+            as Arc<dyn crate::providers::Provider>])),
     )
     .unwrap();
     let listed = accounts
@@ -123,7 +126,7 @@ async fn real_partial_upload_recovers_the_same_session_in_a_new_engine() {
         .unwrap();
     let remote = client
         .files_get(
-            acquired.session.google(),
+            &acquired.session.google(),
             &FileId(root.0.clone()),
             FileGetOptions::default(),
         )
@@ -150,7 +153,7 @@ async fn real_partial_upload_recovers_the_same_session_in_a_new_engine() {
     if phase == "prepare" {
         let children = client
             .files_list(
-                acquired.session.google(),
+                &acquired.session.google(),
                 FileListOptions {
                     q: Some(format!("'{}' in parents and trashed = false", root.0)),
                     fields: Some(FieldMask("files(id),incompleteSearch,nextPageToken".into())),
@@ -246,7 +249,7 @@ async fn real_partial_upload_recovers_the_same_session_in_a_new_engine() {
         assert_eq!(record.transfer.as_ref().unwrap().confirmed_offset, 262144);
         let children = client
             .files_list(
-                acquired.session.google(),
+                &acquired.session.google(),
                 FileListOptions {
                     q: Some(format!("'{}' in parents", root.0)),
                     fields: Some(FieldMask(
@@ -266,7 +269,7 @@ async fn real_partial_upload_recovers_the_same_session_in_a_new_engine() {
     if phase == "inspect" {
         let observed = client
             .files_get(
-                acquired.session.google(),
+                &acquired.session.google(),
                 &FileId(reserved.0.clone()),
                 FileGetOptions {
                     fields: Some(FieldMask(FIELDS.into())),
@@ -354,7 +357,7 @@ async fn real_partial_upload_recovers_the_same_session_in_a_new_engine() {
     assert_eq!(new.confirmed_offset, 786432);
     let bytes = client
         .files_get(
-            acquired.session.google(),
+            &acquired.session.google(),
             &FileId(reserved.0.clone()),
             FileGetOptions {
                 fields: Some(FieldMask("id,size,sha256Checksum".into())),

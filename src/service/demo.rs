@@ -907,9 +907,9 @@ impl Demo {
                 self.changed();
                 ok(json!({ "removed": removed }))
             }
-            "BeginGoogleSignIn" | "BeginPersonalGoogleSignIn" => {
+            "BeginSignIn" | "BeginSignInWithCredentials" => {
                 let request: Value = match method {
-                    "BeginGoogleSignIn" => args!(Value).0,
+                    "BeginSignIn" => args!(Value).0,
                     _ => args!(Value, PathBuf).0,
                 };
                 let mut state = self.state.borrow_mut();
@@ -922,8 +922,8 @@ impl Demo {
                     "authorization_url": "https://drivesync-org.github.io/",
                 }))
             }
-            "ValidatePersonalGoogleCredentials" => ok(()),
-            "FinishGoogleSignIn" => {
+            "ValidateCredentials" => ok(()),
+            "FinishSignIn" => {
                 let (request,) = args!(Value);
                 let connection = request["connection_id"].as_str()?.to_owned();
                 glib::timeout_future(SIGN_IN_DELAY).await;
@@ -931,7 +931,7 @@ impl Demo {
                 self.changed();
                 finished
             }
-            "CancelGoogleSignIn" => {
+            "CancelSignIn" => {
                 let (request,) = args!(Value);
                 let connection = request["connection_id"].as_str()?;
                 let mut state = self.state.borrow_mut();

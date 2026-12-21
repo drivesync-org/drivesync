@@ -79,11 +79,11 @@ async fn installed_scope_public_audit_matches_provider_tree_hashes_and_reopens_w
         })
         .await
         .unwrap();
-    let session = acquired.session.google();
+    let session = &acquired.session.google();
     if phase == "mixed" {
         engine
             .inner
-            .client
+            .google_client()
             .files_create(
                 session,
                 GoogleFileWrite {
@@ -150,7 +150,7 @@ async fn installed_scope_public_audit_matches_provider_tree_hashes_and_reopens_w
         complete(&engine, &account).await;
         engine
             .inner
-            .client
+            .google_client()
             .files_update(
                 session,
                 &FileId(note.identity.remote_id.as_ref().unwrap().0.clone()),
@@ -206,7 +206,7 @@ async fn installed_scope_public_audit_matches_provider_tree_hashes_and_reopens_w
     while let Some((parent, path)) = queue.pop() {
         let mut token = None;
         loop {
-            let page=engine.inner.client.files_list(session,FileListOptions{q:Some(format!("'{}' in parents and trashed = false",parent.0)),fields:Some(FieldMask("files(id,name,parents,mimeType,size,sha256Checksum),nextPageToken,incompleteSearch".into())),page_token:token,page_size:Some(100),..Default::default()}).await.unwrap();
+            let page=engine.inner.google_client().files_list(session,FileListOptions{q:Some(format!("'{}' in parents and trashed = false",parent.0)),fields:Some(FieldMask("files(id,name,parents,mimeType,size,sha256Checksum),nextPageToken,incompleteSearch".into())),page_token:token,page_size:Some(100),..Default::default()}).await.unwrap();
             pages += 1;
             assert_eq!(page.incomplete_search, Some(false));
             for file in page.files {
@@ -380,10 +380,10 @@ async fn installed_default_trash_confirms_recoverable_effect_or_refuses_without_
         })
         .await
         .unwrap();
-    let session = acquired.session.google();
+    let session = &acquired.session.google();
     engine
         .inner
-        .client
+        .google_client()
         .files_update(
             session,
             &FileId(before[0].identity.remote_id.as_ref().unwrap().0.clone()),

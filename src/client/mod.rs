@@ -12,10 +12,10 @@ use drivesync_engine::{
     conflicts::{ConflictError, ConflictResolutionStatus, ConflictSummary, ResolveConflictRequest},
     models::{Id, Path},
     sync_view::{AccountView, EngineView, ViewSubscription},
-    AccountId, BeginGoogleSignInRequest, BeginGoogleSignInResult, CancelGoogleSignInRequest,
-    CancelGoogleSignInResult, DeletionRequest, Engine, EngineResult, FinishGoogleSignInRequest,
-    FinishGoogleSignInResult, ListAccountsRequest, ListAccountsResult, ListRemoteFoldersRequest,
-    PerformanceSettings, RecentActivity, RemoteFolder, RemoteFolderPage, RemoveAccountRequest,
+    AccountId, BeginSignInRequest, BeginSignInResult, CancelSignInRequest, CancelSignInResult,
+    DeletionRequest, Engine, EngineResult, FinishSignInRequest, FinishSignInResult,
+    ListAccountsRequest, ListAccountsResult, ListRemoteFoldersRequest, PerformanceSettings,
+    ProviderId, RecentActivity, RemoteFolder, RemoteFolderPage, RemoveAccountRequest,
     RemoveAccountResult, StartSynchronizationRequest, SynchronizationFailureDetail,
     SynchronizationPreferences, SynchronizationStatus, UpdateAccountRequest, UpdateAccountResult,
 };
@@ -189,50 +189,48 @@ impl EngineClient {
             engine.disconnect_account(request).await)
     }
 
-    pub(crate) async fn begin_google_sign_in(
+    pub(crate) async fn begin_sign_in(
         &self,
-        request: BeginGoogleSignInRequest,
-    ) -> EngineResult<BeginGoogleSignInResult> {
-        route!(self, engine_call, "BeginGoogleSignIn", (request), engine =>
-            engine.begin_google_sign_in(request).await)
+        request: BeginSignInRequest,
+    ) -> EngineResult<BeginSignInResult> {
+        route!(self, engine_call, "BeginSignIn", (request), engine =>
+            engine.begin_sign_in(request).await)
     }
 
-    pub(crate) async fn begin_personal_google_sign_in(
+    pub(crate) async fn begin_sign_in_with_credentials(
         &self,
-        request: BeginGoogleSignInRequest,
+        request: BeginSignInRequest,
         file: std::path::PathBuf,
-    ) -> EngineResult<BeginGoogleSignInResult> {
-        route!(self, engine_call, "BeginPersonalGoogleSignIn", (request, file), engine =>
-            engine.begin_personal_google_sign_in(request, file).await)
+    ) -> EngineResult<BeginSignInResult> {
+        route!(self, engine_call, "BeginSignInWithCredentials", (request, file), engine =>
+            engine.begin_sign_in_with_credentials(request, file).await)
     }
 
-    pub(crate) async fn validate_personal_google_credentials(
+    pub(crate) async fn validate_credentials(
         &self,
+        provider: ProviderId,
         file: std::path::PathBuf,
     ) -> EngineResult<()> {
-        route!(self, engine_call, "ValidatePersonalGoogleCredentials", (file), engine =>
-            engine.validate_personal_google_credentials(file).await)
+        route!(self, engine_call, "ValidateCredentials", (provider, file), engine =>
+            engine.validate_credentials(provider, file).await)
     }
 
-    pub(crate) async fn finish_google_sign_in(
+    pub(crate) async fn finish_sign_in(
         &self,
-        request: FinishGoogleSignInRequest,
-    ) -> EngineResult<FinishGoogleSignInResult> {
-        route!(self, engine_call, "FinishGoogleSignIn", (request), engine =>
-            engine.finish_google_sign_in(request).await)
+        request: FinishSignInRequest,
+    ) -> EngineResult<FinishSignInResult> {
+        route!(self, engine_call, "FinishSignIn", (request), engine =>
+            engine.finish_sign_in(request).await)
     }
 
     /// Over D-Bus the cancellation is sent without waiting, so the result only says
     /// whether it took effect in process.
-    pub(crate) fn cancel_google_sign_in(
-        &self,
-        request: CancelGoogleSignInRequest,
-    ) -> CancelGoogleSignInResult {
+    pub(crate) fn cancel_sign_in(&self, request: CancelSignInRequest) -> CancelSignInResult {
         match &self.backend {
-            Backend::InProcess(engine) => engine.cancel_google_sign_in(request),
+            Backend::InProcess(engine) => engine.cancel_sign_in(request),
             Backend::Bus(bus) => {
-                bus.notify("CancelGoogleSignIn", (request,));
-                CancelGoogleSignInResult { cancelled: false }
+                bus.notify("CancelSignIn", (request,));
+                CancelSignInResult { cancelled: false }
             }
         }
     }

@@ -12,8 +12,9 @@ pub(super) struct Credentials {
     pub access: String,
     pub refresh: Option<String>,
     pub expires_at: i64,
-    #[serde(default)]
-    pub google_oauth: Option<crate::providers::google::GoogleOAuthConfig>,
+    /// Stored under the name of the first provider that saved one.
+    #[serde(default, rename = "google_oauth")]
+    pub client: Option<super::provider::OAuthClient>,
 }
 impl Credentials {
     pub fn matches(&self, record: &storage::Record) -> bool {

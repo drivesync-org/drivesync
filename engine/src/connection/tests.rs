@@ -25,7 +25,10 @@ async fn open_without_oauth_preserves_local_use() {
         .is_empty());
     assert_eq!(
         engine
-            .begin_google_sign_in(BeginGoogleSignInRequest { account_id: None })
+            .begin_sign_in(BeginSignInRequest {
+                provider: crate::ProviderId("google".into()),
+                account_id: None
+            })
             .await
             .unwrap_err()
             .kind,
@@ -86,13 +89,16 @@ impl Fixture {
             server,
         }
     }
-    async fn begin(&self, account_id: Option<AccountId>) -> BeginGoogleSignInResult {
+    async fn begin(&self, account_id: Option<AccountId>) -> BeginSignInResult {
         self.engine
-            .begin_google_sign_in(BeginGoogleSignInRequest { account_id })
+            .begin_sign_in(BeginSignInRequest {
+                provider: crate::ProviderId("google".into()),
+                account_id,
+            })
             .await
             .unwrap()
     }
-    async fn callback(begin: &BeginGoogleSignInResult, query: Option<&str>) -> String {
+    async fn callback(begin: &BeginSignInResult, query: Option<&str>) -> String {
         let url = reqwest::Url::parse(&begin.authorization_url).unwrap();
         let values: HashMap<_, _> = url.query_pairs().into_owned().collect();
         let redirect = reqwest::Url::parse(&values["redirect_uri"]).unwrap();
@@ -111,7 +117,7 @@ impl Fixture {
         stream.read_to_end(&mut bytes).await.unwrap();
         String::from_utf8(bytes).unwrap()
     }
-    async fn waiting(&self, id: &GoogleSignInId) {
+    async fn waiting(&self, id: &SignInId) {
         loop {
             if self.engine.inner.attempts.lock().unwrap()[id].finishing() {
                 break;
@@ -156,7 +162,7 @@ async fn valid_callback_persists_via_accounts_and_pkce_stays_internal() {
     let id = begin.connection_id.clone();
     let finish = tokio::spawn(async move {
         engine
-            .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+            .finish_sign_in(FinishSignInRequest { connection_id: id })
             .await
     });
     let response = Fixture::callback(&begin, None).await;
@@ -193,7 +199,7 @@ async fn valid_callback_persists_via_accounts_and_pkce_stays_internal() {
     assert_eq!(result.account.display_name.as_deref(), Some("Local name"));
     assert_eq!(
         f.engine
-            .finish_google_sign_in(FinishGoogleSignInRequest {
+            .finish_sign_in(FinishSignInRequest {
                 connection_id: begin.connection_id
             })
             .await
@@ -224,13 +230,13 @@ async fn invalid_callback_does_not_exchange_and_concurrent_finish_is_rejected() 
     let id = begin.connection_id.clone();
     let finish = tokio::spawn(async move {
         engine
-            .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+            .finish_sign_in(FinishSignInRequest { connection_id: id })
             .await
     });
     f.waiting(&begin.connection_id).await;
     assert_eq!(
         f.engine
-            .finish_google_sign_in(FinishGoogleSignInRequest {
+            .finish_sign_in(FinishSignInRequest {
                 connection_id: begin.connection_id.clone()
             })
             .await
@@ -268,20 +274,20 @@ async fn cancellation_expiration_and_provider_denial_preserve_empty_accounts() {
     let id = begin.connection_id.clone();
     let finish = tokio::spawn(async move {
         engine
-            .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+            .finish_sign_in(FinishSignInRequest { connection_id: id })
             .await
     });
     f.waiting(&begin.connection_id).await;
     assert!(
         f.engine
-            .cancel_google_sign_in(CancelGoogleSignInRequest {
+            .cancel_sign_in(CancelSignInRequest {
                 connection_id: begin.connection_id.clone()
             })
             .cancelled
     );
     assert!(
         !f.engine
-            .cancel_google_sign_in(CancelGoogleSignInRequest {
+            .cancel_sign_in(CancelSignInRequest {
                 connection_id: begin.connection_id
             })
             .cancelled
@@ -295,7 +301,7 @@ async fn cancellation_expiration_and_provider_denial_preserve_empty_accounts() {
     let id = begin.connection_id.clone();
     let finish = tokio::spawn(async move {
         engine
-            .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+            .finish_sign_in(FinishSignInRequest { connection_id: id })
             .await
     });
     f.waiting(&begin.connection_id).await;
@@ -309,7 +315,7 @@ async fn cancellation_expiration_and_provider_denial_preserve_empty_accounts() {
     let id = begin.connection_id.clone();
     let finish = tokio::spawn(async move {
         engine
-            .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+            .finish_sign_in(FinishSignInRequest { connection_id: id })
             .await
     });
     let params: HashMap<_, _> = reqwest::Url::parse(&begin.authorization_url)
@@ -390,7 +396,7 @@ async fn reauthorization_checks_identity_and_failed_exchange_is_not_retried() {
     let id = begin.connection_id.clone();
     let finish = tokio::spawn(async move {
         engine
-            .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+            .finish_sign_in(FinishSignInRequest { connection_id: id })
             .await
     });
     Fixture::callback(&begin, None).await;
@@ -400,7 +406,7 @@ async fn reauthorization_checks_identity_and_failed_exchange_is_not_retried() {
     let id = begin.connection_id.clone();
     let finish = tokio::spawn(async move {
         engine
-            .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+            .finish_sign_in(FinishSignInRequest { connection_id: id })
             .await
     });
     Fixture::callback(&begin, None).await;
@@ -413,7 +419,7 @@ async fn reauthorization_checks_identity_and_failed_exchange_is_not_retried() {
     let id = begin.connection_id.clone();
     let finish = tokio::spawn(async move {
         engine
-            .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+            .finish_sign_in(FinishSignInRequest { connection_id: id })
             .await
     });
     Fixture::callback(&begin, None).await;
@@ -433,7 +439,7 @@ async fn reauthorization_checks_identity_and_failed_exchange_is_not_retried() {
     let id = begin.connection_id.clone();
     let finish = tokio::spawn(async move {
         engine
-            .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+            .finish_sign_in(FinishSignInRequest { connection_id: id })
             .await
     });
     Fixture::callback(&begin, None).await;
@@ -462,7 +468,7 @@ async fn disconnect_is_local_isolated_idempotent_and_excludes_authorization() {
         let id = begin.connection_id.clone();
         let finishing = tokio::spawn(async move {
             engine
-                .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+                .finish_sign_in(FinishSignInRequest { connection_id: id })
                 .await
         });
         Fixture::callback(&begin, None).await;
@@ -486,7 +492,7 @@ async fn disconnect_is_local_isolated_idempotent_and_excludes_authorization() {
     );
     assert!(
         f.engine
-            .cancel_google_sign_in(CancelGoogleSignInRequest {
+            .cancel_sign_in(CancelSignInRequest {
                 connection_id: pending.connection_id
             })
             .cancelled
@@ -524,7 +530,8 @@ async fn disconnect_is_local_isolated_idempotent_and_excludes_authorization() {
     assert_eq!(f.server.requests.lock().unwrap().len(), 4);
     assert_eq!(
         f.engine
-            .begin_google_sign_in(BeginGoogleSignInRequest {
+            .begin_sign_in(BeginSignInRequest {
+                provider: crate::ProviderId("google".into()),
                 account_id: Some(accounts[0].id.clone())
             })
             .await
@@ -541,7 +548,7 @@ impl Fixture {
         let id = begin.connection_id.clone();
         let finish = tokio::spawn(async move {
             engine
-                .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+                .finish_sign_in(FinishSignInRequest { connection_id: id })
                 .await
         });
         Self::callback(&begin, None).await;
@@ -716,14 +723,14 @@ async fn disconnect_cancels_its_folder_query_and_reauthorization() {
     assert!(query.await.unwrap().is_err());
     assert!(
         !f.engine
-            .cancel_google_sign_in(CancelGoogleSignInRequest {
+            .cancel_sign_in(CancelSignInRequest {
                 connection_id: reauthorization.connection_id,
             })
             .cancelled
     );
     assert!(
         f.engine
-            .cancel_google_sign_in(CancelGoogleSignInRequest {
+            .cancel_sign_in(CancelSignInRequest {
                 connection_id: other_reauthorization.connection_id,
             })
             .cancelled
@@ -826,7 +833,7 @@ impl Fixture {
         let id = begin.connection_id.clone();
         let finish = tokio::spawn(async move {
             engine
-                .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+                .finish_sign_in(FinishSignInRequest { connection_id: id })
                 .await
         });
         Fixture::callback(&begin, None).await;
@@ -2058,12 +2065,21 @@ async fn admitted_scope_restores_after_device_renumbering_without_replacing_inve
 async fn personal_import_without_bootstrap_can_authorize_and_reauthorize_from_vault() {
     let mut f = Fixture::new(replies("personal-user")).await;
     let inner = Arc::get_mut(&mut f.engine.inner).unwrap();
-    inner.oauth = None;
+    inner.providers = Providers::new([Arc::new(crate::providers::google::GoogleProvider::new(
+        inner.google_client(),
+        None,
+    )) as Arc<dyn crate::providers::Provider>]);
     let file = f.directory.join("personal.json");
     std::fs::write(&file, r#"{"installed":{"client_id":"personal-client","client_secret":"personal-secret","token_uri":"https://untrusted.invalid/"}}"#).unwrap();
     let begin = f
         .engine
-        .begin_personal_google_sign_in(BeginGoogleSignInRequest::default(), file)
+        .begin_sign_in_with_credentials(
+            BeginSignInRequest {
+                provider: crate::ProviderId("google".into()),
+                account_id: None,
+            },
+            file,
+        )
         .await
         .unwrap();
     assert!(begin
@@ -2073,7 +2089,7 @@ async fn personal_import_without_bootstrap_can_authorize_and_reauthorize_from_va
     let id = begin.connection_id.clone();
     let finish = tokio::spawn(async move {
         engine
-            .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+            .finish_sign_in(FinishSignInRequest { connection_id: id })
             .await
     });
     Fixture::callback(&begin, None).await;
@@ -2090,7 +2106,7 @@ async fn personal_import_without_bootstrap_can_authorize_and_reauthorize_from_va
         .contains("client_id=personal-client"));
     assert!(
         f.engine
-            .cancel_google_sign_in(CancelGoogleSignInRequest {
+            .cancel_sign_in(CancelSignInRequest {
                 connection_id: begin.connection_id
             })
             .cancelled
@@ -2104,14 +2120,20 @@ async fn invalid_personal_import_and_browser_account_mismatch_create_no_account(
     std::fs::write(&file, r#"{"web":{"client_id":"private-value"}}"#).unwrap();
     let validation = f
         .engine
-        .validate_personal_google_credentials(file.clone())
+        .validate_credentials(crate::ProviderId("google".into()), file.clone())
         .await
         .unwrap_err();
     assert_eq!(validation.kind, EngineErrorKind::InvalidOAuthCredentials);
     assert!(!format!("{validation:?}").contains("private-value"));
     let error = f
         .engine
-        .begin_personal_google_sign_in(BeginGoogleSignInRequest::default(), file)
+        .begin_sign_in_with_credentials(
+            BeginSignInRequest {
+                provider: crate::ProviderId("google".into()),
+                account_id: None,
+            },
+            file,
+        )
         .await
         .unwrap_err();
     assert_eq!(error.kind, EngineErrorKind::InvalidOAuthCredentials);
@@ -2128,7 +2150,7 @@ async fn invalid_personal_import_and_browser_account_mismatch_create_no_account(
     let id = begin.connection_id.clone();
     let finish = tokio::spawn(async move {
         engine
-            .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+            .finish_sign_in(FinishSignInRequest { connection_id: id })
             .await
     });
     Fixture::callback(
@@ -2158,7 +2180,7 @@ async fn insufficient_drive_scope_does_not_persist_a_personal_account() {
     let id = begin.connection_id.clone();
     let finish = tokio::spawn(async move {
         engine
-            .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+            .finish_sign_in(FinishSignInRequest { connection_id: id })
             .await
     });
     Fixture::callback(&begin, None).await;
@@ -2287,7 +2309,7 @@ async fn credential_preflight_has_no_authorization_or_persistence_effects() {
     )
     .unwrap();
     f.engine
-        .validate_personal_google_credentials(file.clone())
+        .validate_credentials(crate::ProviderId("google".into()), file.clone())
         .await
         .unwrap();
     assert!(f
@@ -2301,7 +2323,13 @@ async fn credential_preflight_has_no_authorization_or_persistence_effects() {
     std::fs::write(&file, "{}").unwrap();
     assert_eq!(
         f.engine
-            .begin_personal_google_sign_in(BeginGoogleSignInRequest::default(), file)
+            .begin_sign_in_with_credentials(
+                BeginSignInRequest {
+                    provider: crate::ProviderId("google".into()),
+                    account_id: None
+                },
+                file
+            )
             .await
             .unwrap_err()
             .kind,

@@ -62,7 +62,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
         })
         .await
         .unwrap();
-    let session = acquired.session.google();
+    let session = &acquired.session.google();
     let remote = if let Some(id) = remote_root {
         RemoteId(id)
     } else {
@@ -70,7 +70,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
         assert!(!local.exists());
         let root = engine
             .inner
-            .client
+            .google_client()
             .files_create(
                 session,
                 GoogleFileWrite {
@@ -89,7 +89,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
     println!("remote fixture root {}", remote.0);
     let root = engine
         .inner
-        .client
+        .google_client()
         .files_get(
             session,
             &FileId(remote.0.clone()),
@@ -126,7 +126,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
         ] {
             let file = engine
                 .inner
-                .client
+                .google_client()
                 .files_create(
                     session,
                     GoogleFileWrite {
@@ -142,7 +142,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
             if name == "Folder" {
                 engine
                     .inner
-                    .client
+                    .google_client()
                     .files_create(
                         session,
                         GoogleFileWrite {
@@ -197,7 +197,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
         let d = doc.unwrap();
         engine
             .inner
-            .client
+            .google_client()
             .files_update(
                 session,
                 &FileId(d.identity.remote_id.as_ref().unwrap().0.clone()),
@@ -219,7 +219,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
             .unwrap();
         engine
             .inner
-            .client
+            .google_client()
             .files_update(
                 session,
                 &FileId(d.identity.remote_id.as_ref().unwrap().0.clone()),
@@ -320,7 +320,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
         }
         let source = engine
             .inner
-            .client
+            .google_client()
             .files_get(
                 session,
                 &FileId(row.identity.remote_id.as_ref().unwrap().0.clone()),

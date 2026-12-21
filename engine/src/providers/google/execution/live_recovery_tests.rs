@@ -264,7 +264,10 @@ async fn real_receipt_loss_and_new_engine_recovery() {
                 "com.rtosta.DriveSync.Devel",
                 Arc::new(NoRemoval),
             )
-            .with_google(client.clone(), oauth),
+            .with_providers(&crate::providers::Providers::new([Arc::new(
+                crate::providers::google::GoogleProvider::new(client.clone(), Some(oauth)),
+            )
+                as Arc<dyn crate::providers::Provider>])),
         )
         .unwrap();
         let available = accounts
@@ -283,7 +286,7 @@ async fn real_receipt_loss_and_new_engine_recovery() {
             })
             .await
             .unwrap();
-        let session = acquired.session.google();
+        let session = &acquired.session.google();
         let root = client
             .files_get(
                 session,

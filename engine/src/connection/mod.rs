@@ -10,7 +10,10 @@ mod scope;
 mod sign_in;
 mod synchronization;
 mod views;
-use crate::{accounts::*, providers::google::*};
+use crate::{accounts::*, providers::Providers};
+// Connection tests drive the Google provider directly.
+#[cfg(test)]
+use crate::providers::google::*;
 pub use models::*;
 use std::{
     collections::HashMap,
@@ -31,13 +34,10 @@ impl Drop for Executor {
 struct Inner {
     executor: Executor,
     accounts: Accounts,
-    client: GoogleDriveClient,
-    providers: crate::providers::Providers,
-    oauth: Option<GoogleOAuthConfig>,
-    invalid_local_oauth: bool,
+    providers: Providers,
     ownership: Arc<ConnectionOwnership>,
     views: Arc<views::Views>,
-    attempts: Mutex<HashMap<GoogleSignInId, Arc<sign_in::Attempt>>>,
+    attempts: Mutex<HashMap<SignInId, Arc<sign_in::Attempt>>>,
     synchronization_directory: std::path::PathBuf,
     synchronizations: tokio::sync::Mutex<HashMap<crate::AccountId, synchronization::Session>>,
     /// Engine-wide parameters; every session subscribes when it starts.
@@ -46,6 +46,21 @@ struct Inner {
     pause: tokio::sync::watch::Sender<Option<crate::AutomaticPause>>,
     #[cfg(test)]
     sources_enabled: bool,
+}
+#[cfg(test)]
+impl Inner {
+    /// The Google Drive client shared by the registered Google provider.
+    fn google_client(&self) -> GoogleDriveClient {
+        self.providers
+            .get(&crate::ProviderId("google".into()))
+            .and_then(|provider| {
+                provider
+                    .as_any()
+                    .downcast_ref::<crate::providers::google::GoogleProvider>()
+                    .map(|google| google.client().clone())
+            })
+            .expect("Google provider is registered")
+    }
 }
 /// Unidentified sign-ins may resolve to any saved account. Other work is account-scoped.
 #[derive(Default)]
@@ -107,7 +122,7 @@ impl Engine {
     }
     async fn open_with_client(
         config: EngineConfig,
-        client: Option<GoogleDriveClient>,
+        client: Option<crate::providers::google::GoogleDriveClient>,
     ) -> EngineResult<Self> {
         if !config.data_directory.is_absolute()
             || config.application_id.trim().is_empty()
@@ -131,67 +146,35 @@ impl Engine {
             .as_ref()
             .unwrap()
             .spawn(async move {
-                let client = client.unwrap_or_default();
-                let local_selected = config.google_oauth_file.is_some();
-                let oauth = if let Some(path) = config.google_oauth_file {
-                    match client
-                        .load_google_config(GoogleConfigSources {
-                            oauth_file_env: Some(path.to_string_lossy().into_owned()),
-                            ..Default::default()
-                        })
-                        .await
-                    {
-                        Ok(mut config) => {
-                            config.scopes = vec![
-                                "openid".into(),
-                                "email".into(),
-                                "profile".into(),
-                                "https://www.googleapis.com/auth/drive".into(),
-                            ];
-                            Some(config)
-                        }
-                        Err(_) => None,
-                    }
-                } else {
-                    None
-                };
+                let providers =
+                    Providers::built_in(client.unwrap_or_default(), config.google_oauth_file).await;
                 let ownership = Arc::new(ConnectionOwnership::default());
                 let setup = AccountsConfig::new(
                     config.data_directory,
                     config.application_id,
                     ownership.clone(),
                 )
-                .with_google(client.clone(), oauth.clone().unwrap_or_default());
+                .with_providers(&providers);
                 let accounts = tokio::task::spawn_blocking(move || Accounts::new(setup))
                     .await
                     .map_err(|_| EngineError::new(EngineErrorKind::Internal))??;
                 let roster = accounts
                     .list(ListAccountsRequest { provider: None })?
                     .accounts;
-                let invalid_local_oauth = local_selected && oauth.is_none();
-                Ok::<_, EngineError>((
-                    accounts,
-                    client,
-                    oauth,
-                    ownership,
-                    roster,
-                    invalid_local_oauth,
-                ))
+                Ok::<_, EngineError>((accounts, providers, ownership, roster))
             })
             .await
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))??;
+        let (accounts, providers, ownership, roster) = initialized;
         Ok(Self {
             inner: Arc::new(Inner {
                 performance: tokio::sync::watch::channel(Default::default()).0,
                 pause: tokio::sync::watch::channel(None).0,
-                views: Arc::new(views::Views::new(initialized.4)),
+                views: Arc::new(views::Views::new(roster)),
                 executor,
-                accounts: initialized.0,
-                providers: crate::providers::Providers::built_in(initialized.1.clone()),
-                client: initialized.1,
-                oauth: initialized.2,
-                invalid_local_oauth: initialized.5,
-                ownership: initialized.3,
+                accounts,
+                providers,
+                ownership,
                 attempts: Mutex::new(HashMap::new()),
                 synchronization_directory,
                 synchronizations: tokio::sync::Mutex::new(HashMap::new()),

@@ -72,7 +72,7 @@ void Engine::call(const QString &method, const QJSValue &arguments, const QJSVal
     }
     auto message = QDBusMessage::createMethodCall(serviceName(), PATH, INTERFACE, method);
     message << json;
-    const int timeout = method == QLatin1String("FinishGoogleSignIn") ? UNBOUNDED_TIMEOUT : CALL_TIMEOUT;
+    const int timeout = method == QLatin1String("FinishSignIn") ? UNBOUNDED_TIMEOUT : CALL_TIMEOUT;
     auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message, timeout), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, callback](QDBusPendingCallWatcher *call) {
         call->deleteLater();

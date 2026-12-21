@@ -198,8 +198,8 @@ Most methods fail with an `EngineError`:
   `InvalidObservation`, `MaterializationFailed`.
 - `retryable` says whether the same request can succeed later unchanged.
 - `message` is English diagnostic text. Present your own translated text from `kind`.
-- `recovery_url`, when present, is an official Google page that fixes the problem, such
-  as enabling the Drive API. Open it only after the user asks.
+- `recovery_url`, when present, is an official page of the provider that fixes the problem, such
+  as enabling the Google Drive API. Open it only after the user asks.
 
 Conflict methods fail with a plain string instead: `NotStarted`, `Unavailable`,
 `NotFound`, `Stale` or `Unsupported`.
@@ -241,18 +241,18 @@ when the files cannot be read or written.
 | `ListAccounts` | `{"provider": null}` or `{"provider": "google"}` | → `{"accounts": [Account]}` in stable ID order. |
 | `UpdateAccount` | `{"account_id", "display_name": string or null}` | → `{"account": Account}`. Changes only the local display name. |
 | `DisconnectAccount` | `{"account_id"}` | → `{"removed": bool}`. Stops synchronization and removes the account's credentials. Files are never deleted. |
-| `ValidatePersonalGoogleCredentials` | `path` | → `null` when the file is a valid Google "Desktop app" credentials JSON. |
-| `BeginPersonalGoogleSignIn` | `{"account_id": null or id}`, `path` | → `{"connection_id", "authorization_url"}`. `null` adds an account; an ID reauthorizes it. |
-| `BeginGoogleSignIn` | `{"account_id": null or id}` | Same, with DriveSync's development credentials. Production builds fail with `AuthorizationUnavailable`. |
-| `FinishGoogleSignIn` | `{"connection_id"}` | → `{"account": Account, "created": bool}` after the user authorizes in the browser. |
-| `CancelGoogleSignIn` | `{"connection_id"}` | `{"cancelled": bool}`, not wrapped in `Ok`. |
+| `ValidateCredentials` | `provider`, `path` | → `null` when the file is a valid credentials file of that provider (for `"google"`, a "Desktop app" credentials JSON). |
+| `BeginSignInWithCredentials` | `{"provider", "account_id": null or id}`, `path` | → `{"connection_id", "authorization_url"}`. `null` adds an account; an ID reauthorizes it and must belong to `provider`. |
+| `BeginSignIn` | `{"provider", "account_id": null or id}` | Same, with the application's own credentials for that provider. Production builds fail with `AuthorizationUnavailable`. |
+| `FinishSignIn` | `{"connection_id"}` | → `{"account": Account, "created": bool}` after the user authorizes in the browser. |
+| `CancelSignIn` | `{"connection_id"}` | `{"cancelled": bool}`, not wrapped in `Ok`. |
 
 `Account` is `{"id", "provider", "provider_user_id", "email", "display_name", "state",
 "created_at", "updated_at"}`; `state` is `Connected`, `ReauthorizationRequired` or
 `Unavailable`.
 
-Sign-in flow: call `BeginPersonalGoogleSignIn`, open `authorization_url` in the browser,
-then call `FinishGoogleSignIn` and wait. An attempt expires after five minutes. Cancel
+Sign-in flow: call `BeginSignInWithCredentials`, open `authorization_url` in the browser,
+then call `FinishSignIn` and wait. An attempt expires after five minutes. Cancel
 it if the user closes your sign-in view. The credentials file must be readable by the
 service; the [Google credentials guide](GOOGLE_CREDENTIALS.md) explains how users create it.
 

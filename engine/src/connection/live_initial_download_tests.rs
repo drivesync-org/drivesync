@@ -57,9 +57,9 @@ async fn real_remote_tree_converges_and_reopens_without_duplicate_downloads() {
         .unwrap();
     let root = engine
         .inner
-        .client
+        .google_client()
         .files_get(
-            session.session.google(),
+            &session.session.google(),
             &FileId(remote.0.clone()),
             FileGetOptions::default(),
         )
@@ -77,9 +77,9 @@ async fn real_remote_tree_converges_and_reopens_without_duplicate_downloads() {
         // through the same authenticated provider, independently of the synchronization pipeline.
         let upload = engine
             .inner
-            .client
+            .google_client()
             .start_resumable_create(
-                session.session.google(),
+                &session.session.google(),
                 GoogleFileWrite {
                     name: GooglePatch::Set("empty.bin".into()),
                     parents: GooglePatch::Set(vec![FileId(env("DRIVESYNC_STAGE4_PARENT_A"))]),
@@ -96,9 +96,9 @@ async fn real_remote_tree_converges_and_reopens_without_duplicate_downloads() {
             .unwrap();
         let result = engine
             .inner
-            .client
+            .google_client()
             .upload_chunk(
-                session.session.google(),
+                &session.session.google(),
                 &upload,
                 GoogleUploadChunk {
                     start: 0,

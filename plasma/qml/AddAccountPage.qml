@@ -24,6 +24,8 @@ FormCard.FormCardPage {
     property int step: reauthorizeAccount ? AddAccountPage.Step.Credentials : AddAccountPage.Step.Provider
 
     property bool providerChosen: false
+    /// Provider of the account this page signs in; Google Drive is the only one offered.
+    readonly property string provider: "google"
     property string credentialFile: ""
     /// Opaque handle of a sign-in waiting for the browser.
     property string connection: ""
@@ -118,7 +120,7 @@ FormCard.FormCardPage {
     function importCredentials(path) {
         busy = true;
         say(KI18n.i18nc("@info:status", "Checking credentials…"));
-        Engine.call("ValidatePersonalGoogleCredentials", [path], (result, failure) => {
+        Engine.call("ValidateCredentials", [provider, path], (result, failure) => {
             busy = false;
             if (failure || result.Err !== undefined) {
                 say(KI18n.i18nc("@info", "Invalid credentials. Import the Desktop app JSON downloaded from Google Cloud. Your previous selection is preserved."), true);
@@ -133,7 +135,7 @@ FormCard.FormCardPage {
     function signIn() {
         busy = true;
         say(KI18n.i18nc("@info:status", "Preparing secure sign-in…"));
-        Engine.call("BeginPersonalGoogleSignIn", [{ account_id: reauthorizeAccount || null }, credentialFile], (begun, failure) => {
+        Engine.call("BeginSignInWithCredentials", [{ provider: provider, account_id: reauthorizeAccount || null }, credentialFile], (begun, failure) => {
             if (failure || begun.Err !== undefined) {
                 busy = false;
                 say(Presentation.errorText(begun?.Err ?? { kind: "Internal" }), true);
@@ -146,7 +148,7 @@ FormCard.FormCardPage {
                 say(KI18n.i18nc("@info", "Could not open the browser. Copy the link to continue."), true);
             }
             const attempt = connection;
-            Engine.call("FinishGoogleSignIn", [{ connection_id: attempt }], (finished, failure) => {
+            Engine.call("FinishSignIn", [{ connection_id: attempt }], (finished, failure) => {
                 if (connection !== attempt) {
                     return;
                 }
@@ -176,7 +178,7 @@ FormCard.FormCardPage {
 
     function cancelSignIn() {
         if (connection) {
-            Engine.call("CancelGoogleSignIn", [{ connection_id: connection }]);
+            Engine.call("CancelSignIn", [{ connection_id: connection }]);
         }
         connection = "";
         authorizationUrl = "";
@@ -285,7 +287,7 @@ FormCard.FormCardPage {
 
     Component.onDestruction: {
         if (connection) {
-            Engine.call("CancelGoogleSignIn", [{ connection_id: connection }]);
+            Engine.call("CancelSignIn", [{ connection_id: connection }]);
         }
     }
 

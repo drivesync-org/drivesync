@@ -167,11 +167,11 @@ impl Access for FakeAccess {
         &self,
         _: &tokio::runtime::Handle,
         value: &Credentials,
-    ) -> AccountsResult<GoogleTokenResponse> {
+    ) -> AccountsResult<ProviderTokens> {
         if self.refresh_fail.load(Ordering::SeqCst) {
             return Err(AccountsFailure::new(AccountsError::AuthorizationFailed));
         }
-        Ok(GoogleTokenResponse {
+        Ok(ProviderTokens {
             access_token: format!("secret:{}", value.subject),
             token_type: "Bearer".into(),
             expires_in: 3600,
@@ -225,7 +225,7 @@ impl Fixture {
         ))
         .unwrap();
         accounts.vault = vault.clone();
-        accounts.google = Some(access.clone());
+        accounts.set_google_access(access.clone());
         Self {
             path,
             accounts,
@@ -556,7 +556,7 @@ impl Fixture {
         ))
         .unwrap();
         accounts.vault = self.vault.clone();
-        accounts.google = Some(self.access.clone());
+        accounts.set_google_access(self.access.clone());
         self.accounts = accounts;
     }
 }
@@ -859,13 +859,14 @@ async fn google_adapter_uses_only_existing_provider_operations() {
     let client = GoogleDriveClient::new()
         .with_oauth_base(&server.base)
         .unwrap();
-    f.accounts.google = Some(Arc::new(google_access::GoogleAccess {
-        client,
-        config: GoogleOAuthConfig {
-            client_id: "synthetic-client".into(),
-            ..Default::default()
-        },
-    }));
+    f.accounts
+        .set_google_access(Arc::new(google_access::GoogleAccess {
+            client,
+            config: GoogleOAuthConfig {
+                client_id: "synthetic-client".into(),
+                ..Default::default()
+            },
+        }));
     let a = f.add("a").await;
     assert_eq!(a.provider_user_id, "a");
     assert_eq!(a.email.as_deref(), Some("verified@example.invalid"));
@@ -906,12 +907,13 @@ async fn google_adapter_maps_provider_failures_without_secret_diagnostics() {
     ] {
         let server = Server::start(vec![Reply::json(status, body)]);
         let mut f = Fixture::new();
-        f.accounts.google = Some(Arc::new(google_access::GoogleAccess {
-            client: GoogleDriveClient::new()
-                .with_oauth_base(&server.base)
-                .unwrap(),
-            config: GoogleOAuthConfig::default(),
-        }));
+        f.accounts
+            .set_google_access(Arc::new(google_access::GoogleAccess {
+                client: GoogleDriveClient::new()
+                    .with_oauth_base(&server.base)
+                    .unwrap(),
+                config: GoogleOAuthConfig::default(),
+            }));
         let failure = f.accounts.add(f.authorization("a")).await.unwrap_err();
         assert_eq!(failure.kind, expected);
         assert!(!failure.message.contains("private-secret"));
@@ -1275,18 +1277,20 @@ async fn personal_clients_remain_bound_to_accounts_through_refresh_and_restart()
     let client = GoogleDriveClient::new()
         .with_oauth_base(&server.base)
         .unwrap();
-    f.accounts.google = Some(Arc::new(google_access::GoogleAccess {
-        client: client.clone(),
-        config: GoogleOAuthConfig::default(),
-    }));
+    f.accounts
+        .set_google_access(Arc::new(google_access::GoogleAccess {
+            client: client.clone(),
+            config: GoogleOAuthConfig::default(),
+        }));
     let mut accounts = Vec::new();
     for subject in ["a", "b"] {
         let mut request = f.authorization(subject);
-        request.authorization.google_oauth = Some(GoogleOAuthConfig {
-            client_id: format!("client-{subject}"),
-            client_secret: Some(format!("secret-{subject}")),
-            ..Default::default()
-        });
+        request.authorization.client =
+            Some(crate::providers::google::oauth_client(&GoogleOAuthConfig {
+                client_id: format!("client-{subject}"),
+                client_secret: Some(format!("secret-{subject}")),
+                ..Default::default()
+            }));
         let account = f.accounts.add(request).await.unwrap().account;
         f.vault
             .entries
@@ -1299,10 +1303,11 @@ async fn personal_clients_remain_bound_to_accounts_through_refresh_and_restart()
     }
     // Reopen metadata with the same isolated vault and no bootstrap client.
     f.reopen();
-    f.accounts.google = Some(Arc::new(google_access::GoogleAccess {
-        client,
-        config: GoogleOAuthConfig::default(),
-    }));
+    f.accounts
+        .set_google_access(Arc::new(google_access::GoogleAccess {
+            client,
+            config: GoogleOAuthConfig::default(),
+        }));
     let restarted = &f.accounts;
     for account in &accounts {
         restarted
@@ -1314,7 +1319,9 @@ async fn personal_clients_remain_bound_to_accounts_through_refresh_and_restart()
         let record = restarted.store.lock().unwrap().data.records[&account.id].clone();
         let saved = f.vault.get(&record.key).unwrap().unwrap();
         assert_eq!(
-            saved.google_oauth.unwrap().client_id,
+            crate::providers::google::oauth_config(&saved.client.unwrap())
+                .unwrap()
+                .client_id,
             format!("client-{}", account.provider_user_id)
         );
     }
@@ -1331,17 +1338,18 @@ async fn changing_personal_client_requires_new_refresh_and_preserves_old_generat
     use crate::providers::google::GoogleOAuthConfig;
     let f = Fixture::new();
     let mut request = f.authorization("a");
-    request.authorization.google_oauth = Some(GoogleOAuthConfig {
-        client_id: "old-client".into(),
-        ..Default::default()
-    });
+    request.authorization.client =
+        Some(crate::providers::google::oauth_client(&GoogleOAuthConfig {
+            client_id: "old-client".into(),
+            ..Default::default()
+        }));
     let account = f.accounts.add(request).await.unwrap().account;
     let key = f.key(&account.id);
     let mut next = f.authorization("a").authorization;
-    next.google_oauth = Some(GoogleOAuthConfig {
+    next.client = Some(crate::providers::google::oauth_client(&GoogleOAuthConfig {
         client_id: "new-client".into(),
         ..Default::default()
-    });
+    }));
     next.tokens.refresh_token = None;
     let failure = f
         .accounts
@@ -1358,16 +1366,18 @@ async fn changing_personal_client_requires_new_refresh_and_preserves_old_generat
             .get(&key)
             .unwrap()
             .unwrap()
-            .google_oauth
+            .client
+            .as_ref()
+            .and_then(crate::providers::google::oauth_config)
             .unwrap()
             .client_id,
         "old-client"
     );
     let mut next = f.authorization("a").authorization;
-    next.google_oauth = Some(GoogleOAuthConfig {
+    next.client = Some(crate::providers::google::oauth_client(&GoogleOAuthConfig {
         client_id: "new-client".into(),
         ..Default::default()
-    });
+    }));
     let updated = f
         .accounts
         .update_authorization(UpdateAuthorizationRequest {
@@ -1388,10 +1398,11 @@ async fn shared_credentials_without_development_client_require_reauthorization_b
     let mut f = Fixture::new();
     let account = f.add("a").await;
     let key = f.key(&account.id);
-    f.accounts.google = Some(Arc::new(google_access::GoogleAccess {
-        client: GoogleDriveClient::new(),
-        config: GoogleOAuthConfig::default(),
-    }));
+    f.accounts
+        .set_google_access(Arc::new(google_access::GoogleAccess {
+            client: GoogleDriveClient::new(),
+            config: GoogleOAuthConfig::default(),
+        }));
     let failure = f
         .accounts
         .acquire_session(AcquireSessionRequest {

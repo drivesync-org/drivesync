@@ -1,7 +1,7 @@
 //! Setup navigation and operation state, independent of widget structure.
 use crate::services::setup::{RegisteredProvider, SetupDraft};
 use crate::ui::components::remote_folder_picker::{RemoteFolderLocation, RemoteFolderPickerResult};
-use drivesync_engine::{Account, AccountState, GoogleSignInId};
+use drivesync_engine::{Account, AccountState, SignInId};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Step {
@@ -73,13 +73,20 @@ pub(super) struct SetupState {
     pub(crate) cancelling_sign_in: bool,
     pub(crate) closed: bool,
     pub(crate) closing: bool,
-    pub(crate) attempt: Option<GoogleSignInId>,
+    pub(crate) attempt: Option<SignInId>,
     pub(crate) authorization_url: Option<String>,
     pub(crate) feedback: String,
     /// Invalidates asynchronous results after cancellation or a newer operation.
     pub(crate) generation: u64,
 }
 impl SetupState {
+    /// The provider of the account being set up: the saved account's, or the one chosen.
+    pub(crate) fn provider_id(&self) -> Option<drivesync_engine::ProviderId> {
+        self.account
+            .as_ref()
+            .map(|account| account.provider.clone())
+            .or_else(|| self.provider.as_ref().map(|provider| provider.id.clone()))
+    }
     pub(crate) fn select_provider(&mut self, provider: RegisteredProvider) {
         if self
             .provider

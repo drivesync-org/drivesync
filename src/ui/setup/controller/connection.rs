@@ -195,8 +195,23 @@ impl Controller {
                         owner.state.borrow_mut().busy = true;
                         owner.state.borrow_mut().feedback = gettext("Checking credentials…");
                         owner.render();
-                        let result =
-                            accounts::check_personal_credentials(&engine, path.clone()).await;
+                        let provider = owner.state.borrow().provider_id();
+                        let result = match provider {
+                            Some(provider) => {
+                                accounts::check_personal_credentials(
+                                    &engine,
+                                    provider,
+                                    path.clone(),
+                                )
+                                .await
+                            }
+                            None => Err(drivesync_engine::EngineError {
+                                kind: drivesync_engine::EngineErrorKind::InvalidConfiguration,
+                                retryable: false,
+                                message: "Engine request failed: no provider selected".into(),
+                                recovery_url: None,
+                            }),
+                        };
                         if owner.state.borrow().closed
                             || owner.state.borrow().closing
                             || owner.state.borrow().generation != generation
@@ -251,7 +266,7 @@ impl Controller {
             .provider
             .as_ref()
             .map(|v| v.connection_method);
-        if method != Some(ConnectionMethod::Google) {
+        if method != Some(ConnectionMethod::Browser) {
             return;
         }
         let generation = {
@@ -271,9 +286,18 @@ impl Controller {
             .as_ref()
             .map(|account| account.id.clone());
         gtk::glib::spawn_future_local(async move {
-            let begin = match file {
-                Some(path) => accounts::begin_personal(&engine, account_id, path).await,
-                None => accounts::begin(&engine, account_id).await,
+            let provider = owner.state.borrow().provider_id();
+            let begin = match (provider, file) {
+                (None, _) => Err(drivesync_engine::EngineError {
+                    kind: drivesync_engine::EngineErrorKind::InvalidConfiguration,
+                    retryable: false,
+                    message: "Engine request failed: no provider selected".into(),
+                    recovery_url: None,
+                }),
+                (Some(provider), Some(path)) => {
+                    accounts::begin_personal(&engine, provider, account_id, path).await
+                }
+                (Some(provider), None) => accounts::begin(&engine, provider, account_id).await,
             };
             let result = match begin {
                 Ok(begin) => {
@@ -330,7 +354,7 @@ impl Controller {
     /// Records a late durable account before close releases the setup state.
     pub(super) fn finish_connection(
         &self,
-        result: drivesync_engine::EngineResult<drivesync_engine::FinishGoogleSignInResult>,
+        result: drivesync_engine::EngineResult<drivesync_engine::FinishSignInResult>,
         generation: u64,
     ) {
         let mut state = self.state.borrow_mut();

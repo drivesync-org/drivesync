@@ -280,13 +280,13 @@ async fn dispatch(engine: &Engine, method: &str, arguments: &str) -> Option<Stri
         "ListAccounts" => call!(request: _ => engine.list_accounts(request).await),
         "UpdateAccount" => call!(request: _ => engine.update_account(request).await),
         "DisconnectAccount" => call!(request: _ => engine.disconnect_account(request).await),
-        "BeginGoogleSignIn" => call!(request: _ => engine.begin_google_sign_in(request).await),
-        "BeginPersonalGoogleSignIn" => call!(request: _, file: std::path::PathBuf =>
-            engine.begin_personal_google_sign_in(request, file).await),
-        "ValidatePersonalGoogleCredentials" => call!(file: std::path::PathBuf =>
-            engine.validate_personal_google_credentials(file).await),
-        "FinishGoogleSignIn" => call!(request: _ => engine.finish_google_sign_in(request).await),
-        "CancelGoogleSignIn" => call!(request: _ => engine.cancel_google_sign_in(request)),
+        "BeginSignIn" => call!(request: _ => engine.begin_sign_in(request).await),
+        "BeginSignInWithCredentials" => call!(request: _, file: std::path::PathBuf =>
+            engine.begin_sign_in_with_credentials(request, file).await),
+        "ValidateCredentials" => call!(provider: _, file: std::path::PathBuf =>
+            engine.validate_credentials(provider, file).await),
+        "FinishSignIn" => call!(request: _ => engine.finish_sign_in(request).await),
+        "CancelSignIn" => call!(request: _ => engine.cancel_sign_in(request)),
         "RemoteFolder" => call!(account: AccountId, id: String =>
             engine.remote_folder(account, id).await),
         "RemoteFolderRoot" => call!(account: AccountId => engine.remote_folder_root(account).await),

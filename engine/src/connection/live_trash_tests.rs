@@ -74,10 +74,10 @@ async fn real_bidirectional_trash_scope_exit_and_restart() {
         })
         .await
         .unwrap();
-    let session = acquired.session.google();
+    let session = &acquired.session.google();
     let root = engine
         .inner
-        .client
+        .google_client()
         .files_get(
             session,
             &FileId(remote.0.clone()),
@@ -184,7 +184,7 @@ async fn real_bidirectional_trash_scope_exit_and_restart() {
         let id = row(name).identity.remote_id.as_ref().unwrap();
         engine
             .inner
-            .client
+            .google_client()
             .files_update(
                 session,
                 &FileId(id.0.clone()),
@@ -200,7 +200,7 @@ async fn real_bidirectional_trash_scope_exit_and_restart() {
     if phase == "outside" {
         let parent = engine
             .inner
-            .client
+            .google_client()
             .files_create(
                 session,
                 GoogleFileWrite {
@@ -219,7 +219,7 @@ async fn real_bidirectional_trash_scope_exit_and_restart() {
         let id = row("outside.bin").identity.remote_id.as_ref().unwrap();
         engine
             .inner
-            .client
+            .google_client()
             .files_update(
                 session,
                 &FileId(id.0.clone()),
@@ -237,7 +237,7 @@ async fn real_bidirectional_trash_scope_exit_and_restart() {
         let id = row("tree").identity.remote_id.as_ref().unwrap();
         engine
             .inner
-            .client
+            .google_client()
             .files_update(
                 session,
                 &FileId(id.0.clone()),
@@ -355,7 +355,7 @@ async fn real_bidirectional_trash_scope_exit_and_restart() {
         assert!(retained.contains(&format!("stage10 recoverable {name}\n").into_bytes()));
         let source = engine
             .inner
-            .client
+            .google_client()
             .files_get(
                 session,
                 &FileId(after.identity.remote_id.as_ref().unwrap().0.clone()),
@@ -381,7 +381,7 @@ async fn real_bidirectional_trash_scope_exit_and_restart() {
         assert_eq!(after, row("outside.bin"));
         let source = engine
             .inner
-            .client
+            .google_client()
             .files_get(
                 session,
                 &FileId(after.identity.remote_id.as_ref().unwrap().0.clone()),
@@ -453,7 +453,7 @@ async fn real_bidirectional_trash_scope_exit_and_restart() {
         assert_eq!(rows, before);
         let source = engine
             .inner
-            .client
+            .google_client()
             .files_get(
                 session,
                 &FileId(

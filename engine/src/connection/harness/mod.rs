@@ -669,8 +669,10 @@ impl Harness {
         let remote = self.sim.account(&subject);
         let begin = tokio::time::timeout_at(
             self.deadline,
-            self.engine
-                .begin_google_sign_in(BeginGoogleSignInRequest { account_id: None }),
+            self.engine.begin_sign_in(BeginSignInRequest {
+                provider: crate::ProviderId("google".into()),
+                account_id: None,
+            }),
         )
         .await
         .unwrap_or_else(|_| self.fail("global deadline expired during OAuth initialization"))
@@ -679,7 +681,7 @@ impl Harness {
         let id = begin.connection_id.clone();
         let finish = tokio::spawn(async move {
             engine
-                .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+                .finish_sign_in(FinishSignInRequest { connection_id: id })
                 .await
         });
         tokio::time::timeout_at(self.deadline, callback(&begin, &subject))
@@ -1529,7 +1531,7 @@ fn ensure_remote_dir(remote: &Remote, root: &str, path: &str) -> String {
     parent
 }
 
-async fn callback(begin: &BeginGoogleSignInResult, subject: &str) {
+async fn callback(begin: &BeginSignInResult, subject: &str) {
     let url = reqwest::Url::parse(&begin.authorization_url).unwrap();
     let values: HashMap<_, _> = url.query_pairs().into_owned().collect();
     let redirect = reqwest::Url::parse(&values["redirect_uri"]).unwrap();

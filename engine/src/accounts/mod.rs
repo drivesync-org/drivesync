@@ -6,7 +6,8 @@ mod google_access;
 mod models;
 mod operations;
 mod provider;
-pub use provider::{ProviderAuthorizationHandle, ProviderSessionHandle};
+pub(crate) use provider::OAuthClient;
+pub use provider::{ProviderAuthorizationHandle, ProviderSessionHandle, ProviderTokens};
 mod storage;
 pub use models::*;
 use std::{
@@ -26,8 +27,10 @@ pub struct AccountsConfig {
     directory: PathBuf,
     application: String,
     associations: Arc<dyn AccountAssociations>,
-    google: Option<Arc<dyn provider::Access>>,
+    access: Accesses,
 }
+/// Access adapters keyed by provider; a provider without one cannot hold accounts.
+type Accesses = Arc<std::collections::BTreeMap<ProviderId, Arc<dyn provider::Access>>>;
 impl AccountsConfig {
     /// Selects a private absolute directory and application-scoped secure storage.
     pub fn new(
@@ -39,17 +42,35 @@ impl AccountsConfig {
             directory,
             application: application_id.into(),
             associations,
-            google: None,
+            access: Accesses::default(),
         }
     }
-    /// Enables Google through the existing provider client and OAuth configuration.
-    pub fn with_google(
-        mut self,
-        client: crate::providers::google::GoogleDriveClient,
-        config: crate::providers::google::GoogleOAuthConfig,
-    ) -> Self {
-        self.google = Some(Arc::new(google_access::GoogleAccess { client, config }));
+    /// Enables the registered providers whose access adapter is compiled in Accounts.
+    pub(crate) fn with_providers(mut self, providers: &crate::providers::Providers) -> Self {
+        let mut access = std::collections::BTreeMap::new();
+        for provider in providers.iter() {
+            let any = provider.as_any();
+            if let Some(google) = any.downcast_ref::<crate::providers::google::GoogleProvider>() {
+                access.insert(
+                    provider.id().clone(),
+                    Arc::new(google_access::GoogleAccess {
+                        client: google.client().clone(),
+                        config: google.oauth().cloned().unwrap_or_default(),
+                    }) as Arc<dyn provider::Access>,
+                );
+            }
+        }
+        self.access = Arc::new(access);
         self
+    }
+}
+#[cfg(test)]
+impl Accounts {
+    /// Replaces the Google access adapter.
+    fn set_google_access(&mut self, access: Arc<dyn provider::Access>) {
+        let mut adapters = (*self.access).clone();
+        adapters.insert(ProviderId("google".into()), access);
+        self.access = Arc::new(adapters);
     }
 }
 /// Local account service. Clones share the same store and operational state.
@@ -58,7 +79,7 @@ pub struct Accounts {
     store: Arc<Mutex<Storage>>,
     associations: Arc<dyn AccountAssociations>,
     vault: Arc<dyn credentials::Vault>,
-    google: Option<Arc<dyn provider::Access>>,
+    access: Accesses,
     gate: Arc<Mutex<()>>,
     activities: Arc<operations::Activities>,
 }
@@ -75,7 +96,7 @@ impl Accounts {
             vault: Arc::new(credentials::Keyring {
                 application: config.application,
             }),
-            google: config.google,
+            access: config.access,
             gate: Arc::new(Mutex::new(())),
             activities: Arc::new(operations::Activities::default()),
         })

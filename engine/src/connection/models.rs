@@ -1,57 +1,74 @@
 //! Minimal application-facing types; provider credentials never cross this boundary.
 use crate::accounts::{Account, AccountId, AccountsError};
+use crate::models::ProviderId;
 use std::path::PathBuf;
 /// Bootstrap settings. Missing OAuth setup does not prevent local account use.
 #[derive(Clone)]
 pub struct EngineConfig {
     pub data_directory: PathBuf,
     pub application_id: String,
+    /// The application's Google OAuth client file, used by Google Drive accounts that
+    /// saved no client of their own.
     pub google_oauth_file: Option<PathBuf>,
 }
 /// A sign-in capability belonging to one engine instance, without a public constructor.
 #[derive(Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub struct GoogleSignInId(pub(super) String);
-impl std::fmt::Debug for GoogleSignInId {
+pub struct SignInId(pub(super) String);
+impl std::fmt::Debug for SignInId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("GoogleSignInId(..)")
+        f.write_str("SignInId(..)")
     }
 }
-/// None adds an account; Some reauthorizes that exact account identity.
-#[derive(Default, serde::Serialize, serde::Deserialize)]
-pub struct BeginGoogleSignInRequest {
+/// None adds an account of `provider`; Some reauthorizes that exact account identity,
+/// which must belong to `provider`.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct BeginSignInRequest {
+    pub provider: ProviderId,
     pub account_id: Option<AccountId>,
 }
 /// The only browser-facing data. Never contains tokens or the PKCE verifier.
 #[derive(serde::Serialize, serde::Deserialize)]
-pub struct BeginGoogleSignInResult {
-    pub connection_id: GoogleSignInId,
+pub struct BeginSignInResult {
+    pub connection_id: SignInId,
     pub authorization_url: String,
 }
-impl std::fmt::Debug for BeginGoogleSignInResult {
+impl std::fmt::Debug for BeginSignInResult {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("BeginGoogleSignInResult { .. }")
+        f.write_str("BeginSignInResult { .. }")
     }
 }
 /// Consume one pending sign-in attempt.
 #[derive(serde::Serialize, serde::Deserialize)]
-pub struct FinishGoogleSignInRequest {
-    pub connection_id: GoogleSignInId,
+pub struct FinishSignInRequest {
+    pub connection_id: SignInId,
 }
 /// Success is returned only after Accounts securely persists authorization.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub struct FinishGoogleSignInResult {
+pub struct FinishSignInResult {
     pub account: Account,
     pub created: bool,
 }
 /// Cancel without promising rollback of a commit already started.
 #[derive(serde::Serialize, serde::Deserialize)]
-pub struct CancelGoogleSignInRequest {
-    pub connection_id: GoogleSignInId,
+pub struct CancelSignInRequest {
+    pub connection_id: SignInId,
 }
 /// False means absent, completed, or already committing.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub struct CancelGoogleSignInResult {
+pub struct CancelSignInResult {
     pub cancelled: bool,
+}
+/// Official page where the user can fix a provider setup problem. Only validated provider
+/// error metadata can construct it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RecoveryUrl(String);
+impl RecoveryUrl {
+    pub(crate) fn new(url: &str) -> Self {
+        Self(url.into())
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 /// Application-facing error category, independent of provider implementation types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -79,7 +96,7 @@ pub struct EngineError {
     pub retryable: bool,
     pub message: String,
     /// Optional official recovery page. Never contains OAuth credentials or callback data.
-    pub recovery_url: Option<Box<crate::providers::google::GoogleApiActivationUrl>>,
+    pub recovery_url: Option<Box<RecoveryUrl>>,
 }
 /// Result of an application request.
 pub type EngineResult<T> = Result<T, EngineError>;

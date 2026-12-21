@@ -2,7 +2,7 @@
 use super::dialog::ConnectionView;
 use crate::{application::Context, services::accounts};
 use adw::{gtk, prelude::*};
-use drivesync_engine::{AccountId, GoogleSignInId};
+use drivesync_engine::{AccountId, SignInId};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -12,7 +12,7 @@ struct State {
     closed: Cell<bool>,
     busy: Cell<bool>,
     cancelled: Cell<bool>,
-    id: RefCell<Option<GoogleSignInId>>,
+    id: RefCell<Option<SignInId>>,
     url: RefCell<Option<String>>,
 }
 /// Keeps late authorization results from retaining or reopening a dismissed view.
@@ -90,9 +90,22 @@ pub(super) fn bind(
         let context = context.clone();
         let account_id = account_id.clone();
         gtk::glib::spawn_future_local(async move {
-            let begin = match file {
-                Some(path) => accounts::begin_personal(&engine, account_id, path).await,
-                None => accounts::begin(&engine, account_id).await,
+            let begin = match &account_id {
+                Some(id) => accounts::provider_of(&engine, id).await,
+                // Adding an account goes through the setup assistant instead.
+                None => Err(drivesync_engine::EngineError {
+                    kind: drivesync_engine::EngineErrorKind::InvalidConfiguration,
+                    retryable: false,
+                    message: "Engine request failed: no account to reauthorize".into(),
+                    recovery_url: None,
+                }),
+            };
+            let begin = match (begin, file) {
+                (Err(error), _) => Err(error),
+                (Ok(provider), Some(path)) => {
+                    accounts::begin_personal(&engine, provider, account_id, path).await
+                }
+                (Ok(provider), None) => accounts::begin(&engine, provider, account_id).await,
             };
             let result = match begin {
                 Ok(begin) => {

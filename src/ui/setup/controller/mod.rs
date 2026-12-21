@@ -358,7 +358,7 @@ impl Controller {
         let (window, owner) = Self::build(context, navigation, toasts, None);
         window.present();
         gtk::glib::spawn_future_local(async move {
-            let result = Ok(drivesync_engine::FinishGoogleSignInResult {
+            let result = Ok(drivesync_engine::FinishSignInResult {
                 account,
                 created: false,
             });
@@ -382,7 +382,7 @@ impl Controller {
             "close must wait for the authentication result"
         );
         owner.finish_connection(
-            Ok(drivesync_engine::FinishGoogleSignInResult {
+            Ok(drivesync_engine::FinishSignInResult {
                 account,
                 created: true,
             }),

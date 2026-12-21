@@ -129,11 +129,9 @@ impl Accounts {
             .ok_or_else(|| error(AccountsError::NotFound))
     }
     fn access(&self, provider: &ProviderId) -> AccountsResult<Arc<dyn Access>> {
-        if provider.0 != "google" {
-            return Err(error(AccountsError::UnsupportedProvider));
-        }
-        self.google
-            .clone()
+        self.access
+            .get(provider)
+            .cloned()
             .ok_or_else(|| error(AccountsError::UnsupportedProvider))
     }
     /// Writes the nonsecret intent before touching credentials. All local readers
@@ -252,11 +250,7 @@ impl Accounts {
         provider: &ProviderId,
         authorization: ProviderAuthorizationHandle,
         runtime: &tokio::runtime::Handle,
-    ) -> AccountsResult<(
-        Identity,
-        crate::providers::google::GoogleTokenResponse,
-        Option<crate::providers::google::GoogleOAuthConfig>,
-    )> {
+    ) -> AccountsResult<(Identity, ProviderTokens, Option<OAuthClient>)> {
         if &authorization.provider != provider {
             return Err(error(AccountsError::IdentityMismatch));
         }
@@ -273,19 +267,19 @@ impl Accounts {
         if identity.subject.trim().is_empty() {
             return Err(error(AccountsError::AuthorizationFailed));
         }
-        Ok((identity, tokens, authorization.google_oauth))
+        Ok((identity, tokens, authorization.client))
     }
     fn material(
         record: &Record,
-        tokens: crate::providers::google::GoogleTokenResponse,
-        google_oauth: Option<crate::providers::google::GoogleOAuthConfig>,
+        tokens: ProviderTokens,
+        client: Option<OAuthClient>,
     ) -> AccountsResult<Credentials> {
         let duration = i64::try_from(tokens.expires_in)
             .ok()
             .and_then(|v| v.checked_mul(1000))
             .ok_or_else(|| error(AccountsError::AuthorizationFailed))?;
         Ok(Credentials {
-            google_oauth,
+            client,
             account_id: record.account.id.clone(),
             provider: record.account.provider.clone(),
             subject: record.account.provider_user_id.clone(),
@@ -305,7 +299,7 @@ impl Accounts {
             None,
             request.request_id,
             move |owner, op, runtime| {
-                let (identity, tokens, google_oauth) =
+                let (identity, tokens, client) =
                     owner.validate(&request.provider, request.authorization, &runtime)?;
                 let existing = owner
                     .store
@@ -353,7 +347,7 @@ impl Accounts {
                     key: format!("{}:{}:{}", account.provider.0, account.id.0, unique()?),
                     account,
                 };
-                let credentials = Self::material(&record, tokens, google_oauth)?;
+                let credentials = Self::material(&record, tokens, client)?;
                 Ok(AddAccountResult {
                     account: owner.persist(None, record, credentials, op)?,
                     created: true,
@@ -374,7 +368,8 @@ impl Accounts {
             None,
             move |owner, op, runtime| {
                 let before = owner.record(&request.account_id)?;
-                let (identity, mut tokens, google_oauth) =
+                let access = owner.access(&before.account.provider)?;
+                let (identity, mut tokens, client) =
                     owner.validate(&before.account.provider, request.authorization, &runtime)?;
                 if identity.subject != before.account.provider_user_id {
                     return Err(error(AccountsError::IdentityMismatch));
@@ -389,8 +384,8 @@ impl Accounts {
                         if !previous.matches(&before) {
                             return Err(error(AccountsError::IdentityMismatch));
                         }
-                        let same_client = match (&google_oauth, &previous.google_oauth) {
-                            (Some(new), Some(old)) => new.client_id == old.client_id,
+                        let same_client = match (&client, &previous.client) {
+                            (Some(new), Some(old)) => access.same_client(new, old),
                             (None, None) => true,
                             _ => false,
                         };
@@ -400,7 +395,7 @@ impl Accounts {
                         tokens.refresh_token = previous.refresh;
                     }
                 }
-                if google_oauth.is_some() && tokens.refresh_token.is_none() {
+                if client.is_some() && tokens.refresh_token.is_none() {
                     return Err(error(AccountsError::AuthorizationFailed));
                 }
                 let mut after = before.clone();
@@ -413,7 +408,7 @@ impl Accounts {
                 after.account.email = identity.email;
                 after.account.state = AccountState::Connected;
                 after.account.updated_at = now()?;
-                let credentials = Self::material(&after, tokens, google_oauth)?;
+                let credentials = Self::material(&after, tokens, client)?;
                 Ok(UpdateAuthorizationResult {
                     account: owner.persist(Some(before), after, credentials, op)?,
                 })
@@ -485,25 +480,21 @@ impl Accounts {
                     );
                     after.account.updated_at = now()?;
                     after.account.state = AccountState::Connected;
-                    value = Self::material(&after, tokens, value.google_oauth.clone())?;
+                    value = Self::material(&after, tokens, value.client.clone())?;
                     owner.persist(Some(before), after, value.clone(), op)?;
                 }
                 Ok(AcquireSessionResult {
                     session: ProviderSessionHandle {
-                        google: crate::providers::google::GoogleSession::new(
-                            request.account_id.0,
-                            value.access,
-                        ),
+                        account_id: request.account_id,
+                        access_token: value.access,
                     },
                 })
             },
         )
         .await
     }
-    pub(crate) async fn google_oauth(
-        &self,
-        id: AccountId,
-    ) -> AccountsResult<Option<crate::providers::google::GoogleOAuthConfig>> {
+    /// The OAuth client saved with the account's credentials, if any.
+    pub(crate) async fn oauth_client(&self, id: AccountId) -> AccountsResult<Option<OAuthClient>> {
         self.run(
             AccountOperationKind::AcquiringSession,
             Some(id.clone()),
@@ -517,7 +508,7 @@ impl Accounts {
                 if !value.matches(&record) {
                     return Err(error(AccountsError::IdentityMismatch));
                 }
-                Ok(value.google_oauth)
+                Ok(value.client)
             },
         )
         .await

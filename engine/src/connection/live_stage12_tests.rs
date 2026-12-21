@@ -46,9 +46,9 @@ async fn real_event1_independent_provider_hash_version_and_baseline() {
         .unwrap();
     let remote = engine
         .inner
-        .client
+        .google_client()
         .files_get(
-            session.session.google(),
+            &session.session.google(),
             &FileId(env("DRIVESYNC_STAGE12_FILE_ID")),
             FileGetOptions {
                 fields: Some(FieldMask(
@@ -205,10 +205,10 @@ async fn verify_binary_fixture(event: &str) {
         })
         .await
         .unwrap();
-    let session = session.session.google();
+    let session = &session.session.google();
     let page = engine
         .inner
-        .client
+        .google_client()
         .files_list(
             session,
             FileListOptions {
@@ -233,7 +233,7 @@ async fn verify_binary_fixture(event: &str) {
     assert_eq!(phase, "verify");
     assert_eq!(files.len(), 1);
     let id = files[0].id.as_ref().unwrap();
-    let file = engine.inner.client.files_get(session, id, FileGetOptions {
+    let file = engine.inner.google_client().files_get(session, id, FileGetOptions {
         fields: Some(FieldMask("id,name,parents,size,sha256Checksum,version,headRevisionId,trashed,mimeType,appProperties".into())),
         ..Default::default()
     }).await.unwrap();
@@ -265,7 +265,7 @@ async fn verify_binary_fixture(event: &str) {
     let revision = file.head_revision_id.as_ref().unwrap();
     let revisions = engine
         .inner
-        .client
+        .google_client()
         .revisions_list(
             session,
             id,
@@ -290,7 +290,7 @@ async fn verify_binary_fixture(event: &str) {
     );
     let mut stream = engine
         .inner
-        .client
+        .google_client()
         .get_file_bytes(session, id, None)
         .await
         .unwrap();

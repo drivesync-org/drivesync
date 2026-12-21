@@ -5,12 +5,15 @@
 //! module's private types, such as the remote executor of Operations, are compiled inside
 //! that module and recover their provider's runtime state through [`Provider::as_any`].
 use crate::{
-    accounts::ProviderSessionHandle,
+    accounts::{OAuthClient, ProviderSessionHandle, ProviderTokens},
     detectors::observation::remote::interfaces::{AuthorizedSession, RemoteObserverProvider},
     models::{AccountId, ProviderId},
-    EngineResult, RemoteFolder, RemoteFolderPage,
+    EngineErrorKind, EngineResult, RemoteFolder, RemoteFolderPage,
 };
-use std::{any::Any, collections::BTreeMap, future::Future, num::NonZeroU64, pin::Pin, sync::Arc};
+use std::{
+    any::Any, collections::BTreeMap, future::Future, num::NonZeroU64, path::PathBuf, pin::Pin,
+    sync::Arc,
+};
 
 /// Owned future of one provider request; it borrows nothing from its caller.
 pub(crate) type ProviderFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
@@ -19,6 +22,9 @@ pub(crate) type ProviderFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'sta
 pub(crate) trait Provider: Send + Sync {
     /// Identity stored in accounts and synchronization roots.
     fn id(&self) -> &ProviderId;
+
+    /// Browser sign-in, when the provider offers one.
+    fn sign_in(&self) -> Option<&dyn OAuthSignIn>;
 
     /// Constructor of read-only observers for scopes of this provider.
     fn observer(&self) -> Arc<dyn RemoteObserverProvider>;
@@ -58,6 +64,43 @@ pub(crate) trait Provider: Send + Sync {
     fn as_any(&self) -> &dyn Any;
 }
 
+/// OAuth 2.0 authorization code flow with PKCE and a loopback redirect.
+///
+/// The Engine owns the attempt: loopback listener, state, verifier, expiry and account
+/// persistence. The provider owns its endpoints, its clients and the scopes it requires.
+pub(crate) trait OAuthSignIn: Send + Sync {
+    /// The client of accounts that saved none of their own, if the application has one.
+    fn default_client(&self) -> Option<OAuthClient>;
+
+    /// Why sign-in cannot start without a usable client or redirect address.
+    fn unavailable(&self) -> EngineErrorKind;
+
+    /// Reads a client from a credentials file the user selected.
+    fn import_client(&self, file: PathBuf) -> ProviderFuture<EngineResult<OAuthClient>>;
+
+    /// Redirect addresses registered for `client`.
+    fn redirect_uris(&self, client: &OAuthClient) -> Vec<String>;
+
+    /// The address that asks the user for consent.
+    fn authorization_url(
+        &self,
+        client: &OAuthClient,
+        redirect: &str,
+        state: &str,
+        code_challenge: &str,
+    ) -> EngineResult<String>;
+
+    /// Exchanges an authorization code, failing with `AuthorizationDenied` unless every
+    /// scope the client requested was granted.
+    fn exchange(
+        &self,
+        client: &OAuthClient,
+        code: String,
+        redirect: String,
+        verifier: String,
+    ) -> ProviderFuture<EngineResult<ProviderTokens>>;
+}
+
 /// Providers registered for one Engine, keyed by identity. Clones share the providers.
 ///
 /// There is no default provider: an unknown identity is reported as unsupported by each
@@ -75,9 +118,21 @@ impl Providers {
         Self(Arc::new(registered))
     }
 
-    /// The providers shipped with the Engine, sharing `google` for Google Drive requests.
-    pub(crate) fn built_in(google: super::google::GoogleDriveClient) -> Self {
-        Self::new([Arc::new(super::google::GoogleProvider::new(google)) as Arc<dyn Provider>])
+    /// The providers shipped with the Engine. Google Drive requests share `google`, and
+    /// `google_oauth` names the application's Google OAuth client file, if any.
+    pub(crate) async fn built_in(
+        google: super::google::GoogleDriveClient,
+        google_oauth: Option<PathBuf>,
+    ) -> Self {
+        Self::new([
+            Arc::new(super::google::GoogleProvider::open(google, google_oauth).await)
+                as Arc<dyn Provider>,
+        ])
+    }
+
+    /// Every registered provider.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &Arc<dyn Provider>> {
+        self.0.values()
     }
 
     /// The provider registered under `id`, if any.
@@ -101,9 +156,9 @@ impl Providers {
 mod tests {
     use super::*;
 
-    #[test]
-    fn registry_resolves_only_registered_identities() {
-        let providers = Providers::built_in(Default::default());
+    #[tokio::test]
+    async fn registry_resolves_only_registered_identities() {
+        let providers = Providers::built_in(Default::default(), None).await;
         let google = providers.get(&ProviderId("google".into())).unwrap();
         assert_eq!(google.id(), &ProviderId("google".into()));
         assert!(providers.get(&ProviderId("other".into())).is_none());

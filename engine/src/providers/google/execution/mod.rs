@@ -1272,7 +1272,7 @@ impl RemoteExecutor for GoogleOperator {
                     )
                 }
             };
-            self.continue_upload(config, record, fs, journal, session.session.google())
+            self.continue_upload(config, record, fs, journal, &session.session.google())
                 .await
         })
     }
@@ -1302,7 +1302,7 @@ impl RemoteExecutor for GoogleOperator {
             let ids = activity::request(
                 Phase::Prepare,
                 self.client.files_generate_ids(
-                    session.session.google(),
+                    &session.session.google(),
                     GenerateIdsOptions {
                         count: Some(1),
                         space: Some("drive".into()),
@@ -1343,7 +1343,7 @@ impl RemoteExecutor for GoogleOperator {
                     )
                 }
             };
-            self.probe_recovery(config, record, fs, session.session.google())
+            self.probe_recovery(config, record, fs, &session.session.google())
                 .await
         })
     }
@@ -1374,7 +1374,7 @@ impl RemoteExecutor for GoogleOperator {
             )
             .await
             .map_err(|_| OperatorError::new(OperatorErrorKind::PermissionDenied))?;
-            self.run_with_journal(config, r, fs, session.session.google(), journal)
+            self.run_with_journal(config, r, fs, &session.session.google(), journal)
                 .await
         })
     }

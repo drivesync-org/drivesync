@@ -1,31 +1,52 @@
-//! Accounts-owned adaptation of existing provider contracts; no HTTP here.
+//! Accounts-owned adaptation of provider authorizations; no HTTP here.
 use super::*;
-use crate::providers::google::*;
 use credentials::Credentials;
+
+/// OAuth 2.0 bearer tokens granted or renewed by a provider. Secret fields never appear
+/// in `Debug` output.
+#[derive(Clone, Default)]
+pub struct ProviderTokens {
+    pub access_token: String,
+    pub token_type: String,
+    /// Lifetime of the access token in seconds.
+    pub expires_in: u64,
+    /// Absent when the provider keeps the previous refresh token valid.
+    pub refresh_token: Option<String>,
+}
+impl std::fmt::Debug for ProviderTokens {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ProviderTokens { .. }")
+    }
+}
+
+/// The OAuth client an account was authorized with. Its content belongs to the provider
+/// and is stored with the account's credentials.
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+pub(crate) struct OAuthClient(pub(crate) serde_json::Value);
+impl std::fmt::Debug for OAuthClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OAuthClient(..)")
+    }
+}
+
 /// An already obtained provider authorization. Secret fields remain private.
 pub struct ProviderAuthorizationHandle {
-    pub(super) provider: ProviderId,
-    pub(super) tokens: GoogleTokenResponse,
-    pub(super) google_oauth: Option<GoogleOAuthConfig>,
+    pub(crate) provider: ProviderId,
+    pub(crate) tokens: ProviderTokens,
+    /// The client that obtained the tokens, kept to renew them later.
+    pub(crate) client: Option<OAuthClient>,
 }
 impl ProviderAuthorizationHandle {
-    pub(crate) fn google_with_client(
-        tokens: GoogleTokenResponse,
-        config: GoogleOAuthConfig,
+    pub(crate) fn new(
+        provider: ProviderId,
+        tokens: ProviderTokens,
+        client: Option<OAuthClient>,
     ) -> Self {
         Self {
-            provider: ProviderId("google".into()),
+            provider,
             tokens,
-            google_oauth: Some(config),
-        }
-    }
-    /// Consumes the technical result obtained through Google's provider API.
-    /// Does not perform consent, code exchange or any network request.
-    pub fn google(tokens: GoogleTokenResponse) -> Self {
-        Self {
-            provider: ProviderId("google".into()),
-            tokens,
-            google_oauth: None,
+            client,
         }
     }
 }
@@ -34,23 +55,28 @@ impl std::fmt::Debug for ProviderAuthorizationHandle {
         f.write_str("ProviderAuthorizationHandle { .. }")
     }
 }
-/// Opaque session context, exposing only the provider-specific safe session.
-#[derive(Debug)]
+
+/// Opaque session context of one account. The access token never leaves the Engine.
 pub struct ProviderSessionHandle {
-    pub(super) google: GoogleSession,
+    pub(crate) account_id: AccountId,
+    pub(crate) access_token: String,
 }
-impl ProviderSessionHandle {
-    /// Borrows the provider session without exposing its access token.
-    pub fn google(&self) -> &GoogleSession {
-        &self.google
+impl std::fmt::Debug for ProviderSessionHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProviderSessionHandle")
+            .field("account_id", &self.account_id)
+            .finish_non_exhaustive()
     }
 }
+
 pub(super) struct Identity {
     pub subject: String,
     pub email: Option<String>,
     pub name: Option<String>,
 }
-/// Internal dependency seam, not a universal trait added to Providers.
+
+/// Identity lookup and token renewal of one provider, compiled inside Accounts so that it
+/// can read the private credential envelope.
 pub(super) trait Access: Send + Sync {
     fn credentials_available(&self, _value: &Credentials) -> bool {
         true
@@ -60,5 +86,9 @@ pub(super) trait Access: Send + Sync {
         &self,
         runtime: &tokio::runtime::Handle,
         value: &Credentials,
-    ) -> AccountsResult<GoogleTokenResponse>;
+    ) -> AccountsResult<ProviderTokens>;
+    /// Whether two clients may share a refresh token.
+    fn same_client(&self, a: &OAuthClient, b: &OAuthClient) -> bool {
+        a == b
+    }
 }

@@ -1,4 +1,4 @@
-//! Loopback consent context and provider-delegated exchange. No Google HTTP here.
+//! Loopback consent context and provider-delegated exchange. No provider HTTP here.
 use super::*;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use sha2::{Digest, Sha256};
@@ -29,7 +29,8 @@ pub(super) struct Attempt {
     verifier: String,
     redirect: String,
     account_id: Option<AccountId>,
-    config: GoogleOAuthConfig,
+    provider: Arc<dyn crate::providers::Provider>,
+    client: OAuthClient,
     deadline: Instant,
 }
 fn failure(kind: EngineErrorKind) -> EngineError {
@@ -42,65 +43,77 @@ fn random() -> EngineResult<String> {
         .map_err(|_| failure(EngineErrorKind::Internal))?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
-fn provider_error(error: GoogleApiFailure) -> EngineError {
-    let kind = match error.kind {
-        GoogleApiError::InvalidGrant
-        | GoogleApiError::AuthenticationRequired
-        | GoogleApiError::PermissionDenied
-        | GoogleApiError::ReauthorizationRequired => EngineErrorKind::AuthorizationDenied,
-        _ => EngineErrorKind::ProviderUnavailable,
-    };
-    let mut value = failure(kind);
-    value.retryable = error.retryable;
-    value
+/// The browser sign-in of `provider`, if it is registered and offers one.
+fn sign_in_provider(
+    inner: &Inner,
+    provider: &ProviderId,
+) -> EngineResult<Arc<dyn crate::providers::Provider>> {
+    inner
+        .providers
+        .get(provider)
+        .filter(|provider| provider.sign_in().is_some())
+        .ok_or_else(|| {
+            failure(EngineErrorKind::Accounts(
+                AccountsError::UnsupportedProvider,
+            ))
+        })
 }
 impl Engine {
     /// Prepares a loopback attempt and browser URL. Does not open a browser,
     /// exchange codes or persist accounts. The attempt expires after five minutes.
-    pub async fn begin_google_sign_in(
+    pub async fn begin_sign_in(
         &self,
-        request: BeginGoogleSignInRequest,
-    ) -> EngineResult<BeginGoogleSignInResult> {
-        self.begin_google_with_config(request, None).await
+        request: BeginSignInRequest,
+    ) -> EngineResult<BeginSignInResult> {
+        self.begin_with_client(request, None).await
     }
-    /// Checks a selected Desktop JSON without preparing consent or persisting secrets.
+    /// Checks a selected credentials file without preparing consent or persisting secrets.
     /// Sign-in reads and validates it again before use.
-    pub async fn validate_personal_google_credentials(
+    pub async fn validate_credentials(
         &self,
+        provider: ProviderId,
         file: std::path::PathBuf,
     ) -> EngineResult<()> {
-        self.personal_google_config(file).await.map(|_| ())
+        self.imported_client(&provider, file).await.map(|_| ())
     }
-    async fn personal_google_config(
+    async fn imported_client(
         &self,
+        provider: &ProviderId,
         file: std::path::PathBuf,
-    ) -> EngineResult<GoogleOAuthConfig> {
-        let client = self.inner.client.clone();
+    ) -> EngineResult<OAuthClient> {
+        let provider = sign_in_provider(&self.inner, provider)?;
         self.runtime()
-            .spawn(async move { client.import_desktop_config(file).await })
+            .spawn(async move {
+                provider
+                    .sign_in()
+                    .expect("checked")
+                    .import_client(file)
+                    .await
+            })
             .await
             .map_err(|_| failure(EngineErrorKind::Internal))?
-            .map_err(|_| failure(EngineErrorKind::InvalidOAuthCredentials))
     }
-    /// Imports an explicitly selected JSON and immediately prepares authorization.
-    /// The file path and credentials never enter account metadata or diagnostics.
-    pub async fn begin_personal_google_sign_in(
+    /// Imports an explicitly selected credentials file and immediately prepares
+    /// authorization. The file path and credentials never enter account metadata or
+    /// diagnostics.
+    pub async fn begin_sign_in_with_credentials(
         &self,
-        request: BeginGoogleSignInRequest,
+        request: BeginSignInRequest,
         file: std::path::PathBuf,
-    ) -> EngineResult<BeginGoogleSignInResult> {
-        let config = self.personal_google_config(file).await?;
-        self.begin_google_with_config(request, Some(config)).await
+    ) -> EngineResult<BeginSignInResult> {
+        let client = self.imported_client(&request.provider, file).await?;
+        self.begin_with_client(request, Some(client)).await
     }
-    /// Whether the explicitly supplied development configuration is available.
-    async fn begin_google_with_config(
+    async fn begin_with_client(
         &self,
-        request: BeginGoogleSignInRequest,
-        imported: Option<GoogleOAuthConfig>,
-    ) -> EngineResult<BeginGoogleSignInResult> {
+        request: BeginSignInRequest,
+        imported: Option<OAuthClient>,
+    ) -> EngineResult<BeginSignInResult> {
         let owner = self.clone();
         self.runtime()
             .spawn(async move {
+                let provider = sign_in_provider(&owner.inner, &request.provider)?;
+                let sign_in = provider.sign_in().expect("checked");
                 // Publish the attempt before disconnect can cancel account work.
                 let account = request
                     .account_id
@@ -111,30 +124,33 @@ impl Engine {
                     None => (None, owner.inner.ownership.unidentified.clone()),
                 };
                 let ownership = gate.read_owned().await;
-                let config = match imported {
-                    Some(config) => config,
+                let client = match imported {
+                    Some(client) => client,
                     None => {
                         let saved = if let Some(id) = &request.account_id {
-                            owner.inner.accounts.google_oauth(id.clone()).await?
+                            owner.inner.accounts.oauth_client(id.clone()).await?
                         } else {
                             None
                         };
-                        saved.or_else(|| owner.inner.oauth.clone()).ok_or_else(|| {
-                            failure(if owner.inner.invalid_local_oauth {
-                                EngineErrorKind::InvalidOAuthCredentials
-                            } else {
-                                EngineErrorKind::AuthorizationUnavailable
-                            })
-                        })?
+                        saved
+                            .or_else(|| sign_in.default_client())
+                            .ok_or_else(|| failure(sign_in.unavailable()))?
                     }
                 };
                 if let Some(id) = &request.account_id {
-                    owner.inner.accounts.get(GetAccountRequest {
-                        account_id: id.clone(),
-                    })?;
+                    let account = owner
+                        .inner
+                        .accounts
+                        .get(GetAccountRequest {
+                            account_id: id.clone(),
+                        })?
+                        .account;
+                    if account.provider != request.provider {
+                        return Err(failure(EngineErrorKind::InvalidConfiguration));
+                    }
                 }
-                let mut redirect = config
-                    .redirect_uris
+                let mut redirect = sign_in
+                    .redirect_uris(&client)
                     .iter()
                     .filter_map(|value| reqwest::Url::parse(value).ok())
                     .find(|url| {
@@ -148,13 +164,7 @@ impl Engine {
                             && url.username().is_empty()
                             && url.password().is_none()
                     })
-                    .ok_or_else(|| {
-                        failure(if owner.inner.invalid_local_oauth {
-                            EngineErrorKind::InvalidOAuthCredentials
-                        } else {
-                            EngineErrorKind::AuthorizationUnavailable
-                        })
-                    })?;
+                    .ok_or_else(|| failure(sign_in.unavailable()))?;
                 let address = if matches!(redirect.host_str(), Some("[::1]" | "::1")) {
                     "[::1]:0"
                 } else {
@@ -173,25 +183,13 @@ impl Engine {
                     .map_err(|_| failure(EngineErrorKind::InvalidConfiguration))?;
                 let state = random()?;
                 let verifier = random()?;
-                let url = owner
-                    .inner
-                    .client
-                    .authorization_request(
-                        &config,
-                        GoogleAuthorizationRequest {
-                            redirect_uri: redirect.to_string(),
-                            state: state.clone(),
-                            code_challenge: URL_SAFE_NO_PAD
-                                .encode(Sha256::digest(verifier.as_bytes())),
-                            code_challenge_method: "S256".into(),
-                            scopes: config.scopes.clone(),
-                            access_type: Some("offline".into()),
-                            prompt: Some("consent select_account".into()),
-                            ..Default::default()
-                        },
-                    )
-                    .map_err(provider_error)?;
-                let id = GoogleSignInId(random()?);
+                let url = sign_in.authorization_url(
+                    &client,
+                    redirect.as_str(),
+                    &state,
+                    &URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes())),
+                )?;
+                let id = SignInId(random()?);
                 let attempt = Arc::new(Attempt {
                     _ownership: ownership,
                     listener: tokio::sync::Mutex::new(Some(listener)),
@@ -201,7 +199,8 @@ impl Engine {
                     verifier,
                     redirect: redirect.to_string(),
                     account_id: request.account_id,
-                    config,
+                    provider: provider.clone(),
+                    client,
                     deadline: Instant::now() + LIFETIME,
                 });
                 owner
@@ -225,9 +224,9 @@ impl Engine {
                         }
                     }
                 });
-                Ok(BeginGoogleSignInResult {
+                Ok(BeginSignInResult {
                     connection_id: id,
-                    authorization_url: url.url,
+                    authorization_url: url,
                 })
             })
             .await
@@ -235,10 +234,10 @@ impl Engine {
     }
     /// Consumes one attempt. Dropping this future does not promise cancellation;
     /// callers must explicitly cancel when closing their connection view.
-    pub async fn finish_google_sign_in(
+    pub async fn finish_sign_in(
         &self,
-        request: FinishGoogleSignInRequest,
-    ) -> EngineResult<FinishGoogleSignInResult> {
+        request: FinishSignInRequest,
+    ) -> EngineResult<FinishSignInResult> {
         let owner = self.clone();
         self.runtime()
             .spawn(async move {
@@ -274,7 +273,7 @@ impl Engine {
             .await
             .map_err(|_| failure(EngineErrorKind::Internal))?
     }
-    async fn finish_attempt(&self, attempt: &Attempt) -> EngineResult<FinishGoogleSignInResult> {
+    async fn finish_attempt(&self, attempt: &Attempt) -> EngineResult<FinishSignInResult> {
         let exchange = async {
             let listener = attempt
                 .listener
@@ -283,12 +282,17 @@ impl Engine {
                 .take()
                 .ok_or_else(|| failure(EngineErrorKind::AlreadyInProgress))?;
             let code = callback(&listener, &attempt.redirect, &attempt.state).await?;
-            let config = &attempt.config;
-            self.inner
-                .client
-                .exchange_authorization_code(config, &code, &attempt.redirect, &attempt.verifier)
+            attempt
+                .provider
+                .sign_in()
+                .expect("checked")
+                .exchange(
+                    &attempt.client,
+                    code,
+                    attempt.redirect.clone(),
+                    attempt.verifier.clone(),
+                )
                 .await
-                .map_err(provider_error)
         };
         let notified = attempt.cancelled.notified();
         if *attempt
@@ -316,28 +320,14 @@ impl Engine {
                 _ => *phase = Phase::Committing,
             }
         }
-        if !attempt.config.scopes.iter().all(|required| {
-            tokens.scope.as_ref().is_none_or(|scope| {
-                scope.split_whitespace().any(|s| {
-                    s == required
-                        || matches!(
-                            (required.as_str(), s),
-                            ("email", "https://www.googleapis.com/auth/userinfo.email")
-                                | (
-                                    "profile",
-                                    "https://www.googleapis.com/auth/userinfo.profile"
-                                )
-                        )
-                })
-            })
-        }) {
-            return Err(failure(EngineErrorKind::AuthorizationDenied));
-        }
         if attempt.account_id.is_none() && tokens.refresh_token.is_none() {
             return Err(failure(EngineErrorKind::AuthorizationDenied));
         }
-        let authorization =
-            ProviderAuthorizationHandle::google_with_client(tokens, attempt.config.clone());
+        let authorization = ProviderAuthorizationHandle::new(
+            attempt.provider.id().clone(),
+            tokens,
+            Some(attempt.client.clone()),
+        );
         if let Some(id) = &attempt.account_id {
             let result = self
                 .inner
@@ -348,7 +338,7 @@ impl Engine {
                 })
                 .await?;
             self.inner.views.register(&result.account);
-            Ok(FinishGoogleSignInResult {
+            Ok(FinishSignInResult {
                 account: result.account,
                 created: false,
             })
@@ -357,13 +347,13 @@ impl Engine {
                 .inner
                 .accounts
                 .add(AddAccountRequest {
-                    provider: crate::models::ProviderId("google".into()),
+                    provider: attempt.provider.id().clone(),
                     request_id: None,
                     authorization,
                 })
                 .await?;
             self.inner.views.register(&result.account);
-            Ok(FinishGoogleSignInResult {
+            Ok(FinishSignInResult {
                 account: result.account,
                 created: result.created,
             })
@@ -371,23 +361,20 @@ impl Engine {
     }
     /// Cancels a pending attempt. Once secure persistence starts, returns false
     /// and lets the original finish call report its eventual durable result.
-    pub fn cancel_google_sign_in(
-        &self,
-        request: CancelGoogleSignInRequest,
-    ) -> CancelGoogleSignInResult {
+    pub fn cancel_sign_in(&self, request: CancelSignInRequest) -> CancelSignInResult {
         let mut entries = self
             .inner
             .attempts
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let Some(attempt) = entries.get(&request.connection_id) else {
-            return CancelGoogleSignInResult { cancelled: false };
+            return CancelSignInResult { cancelled: false };
         };
         let cancelled = attempt.cancel();
         if cancelled {
             entries.remove(&request.connection_id);
         }
-        CancelGoogleSignInResult { cancelled }
+        CancelSignInResult { cancelled }
     }
 }
 /// A bounded, GET-only HTTP callback parser. Invalid traffic receives an error

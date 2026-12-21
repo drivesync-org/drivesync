@@ -244,7 +244,7 @@ impl Controller {
     /// Existing completed identities return to the dashboard without replacing setup.
     pub(super) async fn preserve_completed_account(
         self: &Rc<Self>,
-        result: &drivesync_engine::EngineResult<drivesync_engine::FinishGoogleSignInResult>,
+        result: &drivesync_engine::EngineResult<drivesync_engine::FinishSignInResult>,
     ) -> bool {
         let Ok(result) = result else {
             return false;

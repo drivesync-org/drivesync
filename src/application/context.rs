@@ -1,6 +1,6 @@
 //! GTK-owned shared application state.
 use crate::client::EngineClient;
-use drivesync_engine::GoogleSignInId;
+use drivesync_engine::SignInId;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -11,6 +11,6 @@ pub(crate) struct Context {
     pub initializing: Rc<Cell<bool>>,
     pub engine: Rc<RefCell<Option<EngineClient>>>,
     pub navigation_generation: Rc<Cell<u64>>,
-    pub pending: Rc<RefCell<Option<GoogleSignInId>>>,
+    pub pending: Rc<RefCell<Option<SignInId>>>,
     pub desktop: crate::services::desktop_integration::Slot,
 }

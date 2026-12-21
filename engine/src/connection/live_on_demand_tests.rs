@@ -62,10 +62,10 @@ async fn real_on_demand_materialization_and_runtime_policy() {
         })
         .await
         .expect("real test account must authorize before creating any fixture");
-    let session = authorization.session.google();
+    let session = &authorization.session.google();
     let about = engine
         .inner
-        .client
+        .google_client()
         .about_get(
             session,
             AboutOptions {
@@ -80,7 +80,7 @@ async fn real_on_demand_materialization_and_runtime_policy() {
     );
     let root = engine
         .inner
-        .client
+        .google_client()
         .files_create(
             session,
             GoogleFileWrite {
@@ -112,7 +112,7 @@ async fn real_on_demand_materialization_and_runtime_policy() {
     ) -> FileId {
         let upload = engine
             .inner
-            .client
+            .google_client()
             .start_resumable_create(
                 session,
                 GoogleFileWrite {
@@ -131,7 +131,7 @@ async fn real_on_demand_materialization_and_runtime_policy() {
             .unwrap();
         let complete = engine
             .inner
-            .client
+            .google_client()
             .upload_chunk(
                 session,
                 &upload,
@@ -241,7 +241,7 @@ async fn real_on_demand_materialization_and_runtime_policy() {
     engine.stop_synchronization(account).await.unwrap();
     engine
         .inner
-        .client
+        .google_client()
         .files_update(
             session,
             &root,

@@ -1,5 +1,5 @@
 //! Google identity lookup and token refresh for Accounts.
-use super::provider::{Access, Identity};
+use super::provider::{Access, Identity, OAuthClient, ProviderTokens};
 use super::{credentials::Credentials, AccountsError, AccountsFailure, AccountsResult};
 use crate::providers::google::*;
 
@@ -22,8 +22,8 @@ fn failure(error: GoogleApiFailure) -> AccountsFailure {
 }
 impl Access for GoogleAccess {
     fn credentials_available(&self, value: &Credentials) -> bool {
-        match &value.google_oauth {
-            Some(config) => !config.client_id.is_empty(),
+        match &value.client {
+            Some(client) => oauth_config(client).is_some_and(|config| !config.client_id.is_empty()),
             None => !self.config.client_id.is_empty(),
         }
     }
@@ -42,17 +42,29 @@ impl Access for GoogleAccess {
         &self,
         runtime: &tokio::runtime::Handle,
         value: &Credentials,
-    ) -> AccountsResult<GoogleTokenResponse> {
+    ) -> AccountsResult<ProviderTokens> {
         let token = value
             .refresh
             .as_deref()
             .ok_or_else(|| AccountsFailure::new(AccountsError::AuthorizationFailed))?;
-        let config = value.google_oauth.as_ref().unwrap_or(&self.config);
+        let saved = match &value.client {
+            Some(client) => Some(
+                oauth_config(client)
+                    .ok_or_else(|| AccountsFailure::new(AccountsError::AuthorizationFailed))?,
+            ),
+            None => None,
+        };
+        let config = saved.as_ref().unwrap_or(&self.config);
         if config.client_id.is_empty() {
             return Err(AccountsFailure::new(AccountsError::AuthorizationFailed));
         }
         runtime
             .block_on(self.client.refresh_access_token(config, token))
+            .map(tokens)
             .map_err(failure)
+    }
+    /// A refresh token belongs to the client that obtained it.
+    fn same_client(&self, a: &OAuthClient, b: &OAuthClient) -> bool {
+        matches!((oauth_config(a), oauth_config(b)), (Some(a), Some(b)) if a.client_id == b.client_id)
     }
 }

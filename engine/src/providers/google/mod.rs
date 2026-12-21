@@ -14,6 +14,10 @@ pub use documents::{GoogleDocumentExport, GoogleDocumentRepresentations};
 pub(crate) mod folders;
 pub(crate) mod observation;
 mod provider;
-pub(crate) use provider::{catalog as provider_catalog, GoogleProvider, CONTENT_STRATEGY, ID};
+#[cfg(test)]
+pub(crate) use provider::oauth_client;
+pub(crate) use provider::{
+    catalog as provider_catalog, oauth_config, tokens, GoogleProvider, CONTENT_STRATEGY, ID,
+};
 pub(crate) mod semantics;
 pub(crate) mod workspace;

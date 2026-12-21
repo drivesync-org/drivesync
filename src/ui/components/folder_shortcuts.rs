@@ -105,12 +105,16 @@ fn render(
         &configuration.remote_path,
     );
     remote.set_widget_name("folder-shortcut-remote");
-    remote.set_sensitive(provider.0 == "google");
-    let id = configuration.remote_id.clone();
+    let prefix = crate::services::setup::list_providers()
+        .into_iter()
+        .find(|registered| &registered.id == provider)
+        .and_then(|registered| registered.folder_url_prefix);
+    remote.set_sensitive(prefix.is_some());
+    let url = remote_url(prefix.unwrap_or_default(), &configuration.remote_id);
     let feedback = feedback.downgrade();
     let remote_feedback = feedback.clone();
     remote.connect_clicked(move |button| {
-        launch(button, Target::Remote(id.clone()), remote_feedback.clone());
+        launch(button, Target::Remote(url.clone()), remote_feedback.clone());
     });
     cards.append(&remote);
     cards.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -193,8 +197,8 @@ fn launch(button: &gtk::Button, target: Target, feedback: glib::WeakRef<gtk::Lab
                     .launch_future(Some(&parent))
                     .await
             }
-            Target::Remote(id) => {
-                gtk::UriLauncher::new(&remote_url(&id))
+            Target::Remote(url) => {
+                gtk::UriLauncher::new(&url)
                     .launch_future(Some(&parent))
                     .await
             }
@@ -218,9 +222,10 @@ fn launch(button: &gtk::Button, target: Target, feedback: glib::WeakRef<gtk::Lab
     });
 }
 
-fn remote_url(id: &str) -> String {
+/// The web address of a remote folder, from its provider's address prefix.
+fn remote_url(prefix: &str, id: &str) -> String {
     let id = glib::uri_escape_string(id, None::<&str>, false);
-    format!("https://drive.google.com/drive/folders/{id}")
+    format!("{prefix}{id}")
 }
 
 /// Shortens paths inside the home directory for compact presentation.
@@ -263,7 +268,7 @@ mod tests {
     #[test]
     fn remote_url_keeps_the_drive_folder_identity() {
         assert_eq!(
-            remote_url("folder-id"),
+            remote_url("https://drive.google.com/drive/folders/", "folder-id"),
             "https://drive.google.com/drive/folders/folder-id"
         );
     }

@@ -40,7 +40,7 @@ async fn proposal(engine: &Engine, account: &AccountId) -> DeletionRequest {
 async fn children(engine: &Engine, session: &GoogleSession, root: &FileId) -> Vec<GoogleFile> {
     engine
         .inner
-        .client
+        .google_client()
         .files_list(
             session,
             FileListOptions {
@@ -104,10 +104,10 @@ async fn real_account_policy_consent_and_one_way_directions() {
         })
         .await
         .unwrap();
-    let session = authorization.session.google();
+    let session = &authorization.session.google();
     let about = engine
         .inner
-        .client
+        .google_client()
         .about_get(
             session,
             AboutOptions {
@@ -122,7 +122,7 @@ async fn real_account_policy_consent_and_one_way_directions() {
     );
     let root = engine
         .inner
-        .client
+        .google_client()
         .files_create(
             session,
             GoogleFileWrite {
@@ -168,7 +168,7 @@ async fn real_account_policy_consent_and_one_way_directions() {
         .unwrap();
     engine
         .inner
-        .client
+        .google_client()
         .files_update(
             session,
             &file,
@@ -204,7 +204,7 @@ async fn real_account_policy_consent_and_one_way_directions() {
         .is_empty());
     engine
         .inner
-        .client
+        .google_client()
         .files_update(
             session,
             &file,
@@ -248,7 +248,7 @@ async fn real_account_policy_consent_and_one_way_directions() {
         .unwrap();
     let remote = engine
         .inner
-        .client
+        .google_client()
         .files_create(
             session,
             GoogleFileWrite {
@@ -323,7 +323,7 @@ async fn real_account_policy_consent_and_one_way_directions() {
     engine.stop_synchronization(account).await.unwrap();
     engine
         .inner
-        .client
+        .google_client()
         .files_update(
             session,
             &root,
@@ -394,10 +394,10 @@ async fn portal_scope_absence(restore: bool) {
         })
         .await
         .unwrap();
-    let session = authorization.session.google();
+    let session = &authorization.session.google();
     let about = engine
         .inner
-        .client
+        .google_client()
         .about_get(
             session,
             AboutOptions {
@@ -412,7 +412,7 @@ async fn portal_scope_absence(restore: bool) {
     );
     let root = engine
         .inner
-        .client
+        .google_client()
         .files_create(
             session,
             GoogleFileWrite {
@@ -489,7 +489,7 @@ async fn portal_scope_absence(restore: bool) {
                         assert_eq!(entry.target, crate::DeletionTarget::Remote);
                         let remote = engine
                             .inner
-                            .client
+                            .google_client()
                             .files_get(
                                 session,
                                 &ids[path],
@@ -531,7 +531,7 @@ async fn portal_scope_absence(restore: bool) {
             if path == phase || (phase == "tree" && path.starts_with("tree/")) {
                 let remote = engine
                     .inner
-                    .client
+                    .google_client()
                     .files_get(
                         session,
                         id,
@@ -560,7 +560,7 @@ async fn portal_scope_absence(restore: bool) {
     if restore {
         engine
             .inner
-            .client
+            .google_client()
             .files_update(
                 session,
                 &tree,
@@ -591,7 +591,7 @@ async fn portal_scope_absence(restore: bool) {
                 }
                 let restored = engine
                     .inner
-                    .client
+                    .google_client()
                     .files_get(
                         session,
                         &tree,
@@ -622,7 +622,7 @@ async fn portal_scope_absence(restore: bool) {
         for (path, id) in &ids {
             let remote = engine
                 .inner
-                .client
+                .google_client()
                 .files_get(
                     session,
                     id,
@@ -643,7 +643,7 @@ async fn portal_scope_absence(restore: bool) {
     engine.stop_synchronization(account).await.unwrap();
     engine
         .inner
-        .client
+        .google_client()
         .files_update(
             session,
             &root,

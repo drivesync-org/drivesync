@@ -89,9 +89,9 @@ async fn real_tree_moves_edits_new_parent_and_restart_preserve_identities() {
         .unwrap();
     let metadata = engine
         .inner
-        .client
+        .google_client()
         .files_get(
-            session.session.google(),
+            &session.session.google(),
             &FileId(root.0.clone()),
             FileGetOptions::default(),
         )
@@ -129,9 +129,9 @@ async fn real_tree_moves_edits_new_parent_and_restart_preserve_identities() {
         let before = if phase == "sync" {
             let listing = engine
                 .inner
-                .client
+                .google_client()
                 .files_list(
-                    session.session.google(),
+                    &session.session.google(),
                     FileListOptions {
                         q: Some(format!("'{}' in parents and trashed = false", root.0)),
                         fields: Some(FieldMask("files(id),incompleteSearch,nextPageToken".into())),
@@ -196,9 +196,9 @@ async fn real_tree_moves_edits_new_parent_and_restart_preserve_identities() {
             .unwrap();
         engine
             .inner
-            .client
+            .google_client()
             .files_update(
-                session.session.google(),
+                &session.session.google(),
                 &FileId(folder.identity.remote_id.as_ref().unwrap().0.clone()),
                 GoogleFileWrite {
                     name: GooglePatch::Set("returned".into()),

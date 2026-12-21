@@ -1,38 +1,69 @@
 //! Account operations consumed by UI controllers; credentials stay in the engine.
 use drivesync_engine::*;
-/// Begins provider-specific authorization through the public connection API.
+/// Begins the provider's browser authorization through the public connection API.
 pub(crate) async fn begin(
     engine: &crate::client::EngineClient,
+    provider: ProviderId,
     account_id: Option<AccountId>,
-) -> EngineResult<BeginGoogleSignInResult> {
+) -> EngineResult<BeginSignInResult> {
     engine
-        .begin_google_sign_in(BeginGoogleSignInRequest { account_id })
+        .begin_sign_in(BeginSignInRequest {
+            provider,
+            account_id,
+        })
         .await
 }
-/// Imports a user-selected desktop file and prepares its OAuth attempt.
+/// Imports a user-selected credentials file and prepares its OAuth attempt.
 pub(crate) async fn begin_personal(
     engine: &crate::client::EngineClient,
+    provider: ProviderId,
     account_id: Option<AccountId>,
     path: std::path::PathBuf,
-) -> EngineResult<BeginGoogleSignInResult> {
+) -> EngineResult<BeginSignInResult> {
     engine
-        .begin_personal_google_sign_in(BeginGoogleSignInRequest { account_id }, path)
+        .begin_sign_in_with_credentials(
+            BeginSignInRequest {
+                provider,
+                account_id,
+            },
+            path,
+        )
         .await
 }
 /// Reuses the sign-in validator without starting authorization or storing credentials.
 pub(crate) async fn check_personal_credentials(
     engine: &crate::client::EngineClient,
+    provider: ProviderId,
     path: std::path::PathBuf,
 ) -> EngineResult<()> {
-    engine.validate_personal_google_credentials(path).await
+    engine.validate_credentials(provider, path).await
+}
+/// The provider of a saved account.
+pub(crate) async fn provider_of(
+    engine: &crate::client::EngineClient,
+    account_id: &AccountId,
+) -> EngineResult<ProviderId> {
+    engine
+        .list_accounts(ListAccountsRequest { provider: None })
+        .await?
+        .accounts
+        .into_iter()
+        .find(|account| &account.id == account_id)
+        .map(|account| account.provider)
+        .ok_or_else(|| EngineError {
+            kind: EngineErrorKind::Accounts(AccountsError::NotFound),
+            retryable: false,
+            message: "Engine request failed: account not found".into(),
+            recovery_url: None,
+        })
 }
 /// Waits for authorization and secure account persistence.
 pub(crate) async fn finish(
     engine: &crate::client::EngineClient,
-    connection_id: GoogleSignInId,
-) -> EngineResult<FinishGoogleSignInResult> {
+    connection_id: SignInId,
+) -> EngineResult<FinishSignInResult> {
     let result = engine
-        .finish_google_sign_in(FinishGoogleSignInRequest { connection_id })
+        .finish_sign_in(FinishSignInRequest { connection_id })
         .await?;
     if !result.created {
         super::configuration::restore_synchronization(
@@ -44,9 +75,9 @@ pub(crate) async fn finish(
     Ok(result)
 }
 /// Cancels an attempt without promising rollback of persistence already underway.
-pub(crate) fn cancel(engine: &crate::client::EngineClient, connection_id: GoogleSignInId) -> bool {
+pub(crate) fn cancel(engine: &crate::client::EngineClient, connection_id: SignInId) -> bool {
     engine
-        .cancel_google_sign_in(CancelGoogleSignInRequest { connection_id })
+        .cancel_sign_in(CancelSignInRequest { connection_id })
         .cancelled
 }
 /// Opens the public authorization URL without retaining it in persistent storage.

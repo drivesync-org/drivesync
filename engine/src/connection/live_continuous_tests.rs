@@ -74,16 +74,16 @@ pub(super) async fn remote_edit(engine: &Engine, account: &AccountId, id: &Remot
         })
         .await
         .unwrap();
-    let session = acquired.session.google();
+    let session = &acquired.session.google();
     let before = engine
         .inner
-        .client
+        .google_client()
         .files_get_snapshot(session, &FileId(id.0.clone()), FileGetOptions::default())
         .await
         .unwrap();
     let upload = engine
         .inner
-        .client
+        .google_client()
         .start_resumable_update_conditional(
             session,
             &FileId(id.0.clone()),
@@ -97,7 +97,7 @@ pub(super) async fn remote_edit(engine: &Engine, account: &AccountId, id: &Remot
     assert!(matches!(
         engine
             .inner
-            .client
+            .google_client()
             .upload_chunk_conditional(
                 session,
                 &upload,
@@ -170,9 +170,9 @@ async fn real_edits_atomic_replacement_permission_return_and_restart_converge() 
         .unwrap();
     let metadata = engine
         .inner
-        .client
+        .google_client()
         .files_get(
-            acquired.session.google(),
+            &acquired.session.google(),
             &FileId(root.0.clone()),
             FileGetOptions::default(),
         )
@@ -185,9 +185,9 @@ async fn real_edits_atomic_replacement_permission_return_and_restart_converge() 
     if phase == "edits" {
         let listing = engine
             .inner
-            .client
+            .google_client()
             .files_list(
-                acquired.session.google(),
+                &acquired.session.google(),
                 FileListOptions {
                     q: Some(format!("'{}' in parents and trashed = false", root.0)),
                     fields: Some(FieldMask("files(id),nextPageToken,incompleteSearch".into())),
@@ -237,9 +237,9 @@ async fn real_edits_atomic_replacement_permission_return_and_restart_converge() 
         let id = before[0].identity.remote_id.as_ref().unwrap();
         let current = engine
             .inner
-            .client
+            .google_client()
             .files_get(
-                acquired.session.google(),
+                &acquired.session.google(),
                 &FileId(id.0.clone()),
                 FileGetOptions {
                     fields: Some(FieldMask(

@@ -7,8 +7,8 @@ use crate::ProviderId;
 /// Supported authorization entry point for a registered provider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionMethod {
-    /// Browser authorization using the engine's Google connection API.
-    Google,
+    /// Browser authorization through the Engine's sign-in API.
+    Browser,
 }
 
 /// Presentation metadata and the available connection capability.
@@ -19,6 +19,9 @@ pub struct RegisteredProvider {
     /// Bundled SVG source, independent of filesystem paths and UI toolkits.
     pub icon_svg: &'static str,
     pub connection_method: ConnectionMethod,
+    /// Address prefix that opens a remote folder in the provider's web interface when
+    /// followed by the folder identity, escaped as one URI path segment.
+    pub folder_url_prefix: Option<&'static str>,
 }
 
 /// Returns the registered implementations, without network or credential I/O.

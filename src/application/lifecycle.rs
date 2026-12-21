@@ -3,7 +3,7 @@ use super::{background, Context};
 use crate::ui::{components::main_menu, dashboard::restoration};
 use crate::{core::i18n, ui::preferences};
 use adw::prelude::*;
-use drivesync_engine::{CancelGoogleSignInRequest, EngineConfig};
+use drivesync_engine::{CancelSignInRequest, EngineConfig};
 /// Each installed profile has its own native application identity.
 pub(crate) const APP_ID: &str = match option_env!("DRIVESYNC_APP_ID") {
     Some(id) => id,
@@ -48,7 +48,7 @@ pub(crate) fn run(arguments: Vec<String>) -> adw::gtk::glib::ExitCode {
                 shutdown_context.engine.borrow().as_ref(),
                 shutdown_context.pending.borrow_mut().take(),
             ) {
-                engine.cancel_google_sign_in(CancelGoogleSignInRequest { connection_id: id });
+                engine.cancel_sign_in(CancelSignInRequest { connection_id: id });
             }
             shutdown_context.desktop.borrow_mut().take();
         });

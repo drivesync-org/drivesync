@@ -94,9 +94,9 @@ async fn real_conflicts_survive_restart_and_selected_versions_preserve_both_copi
         .unwrap();
     let metadata = engine
         .inner
-        .client
+        .google_client()
         .files_get(
-            acquired.session.google(),
+            &acquired.session.google(),
             &FileId(root.0.clone()),
             FileGetOptions::default(),
         )
