@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FILES = (
     "Cargo.toml", "Cargo.lock", "data/com.rtosta.DriveSync.metainfo.xml",
     "data/com.rtosta.DriveSync.Devel.metainfo.xml", "flatpak/com.rtosta.DriveSync.yml",
-    "flatpak/com.rtosta.DriveSync.Devel.yml",
+    "flatpak/com.rtosta.DriveSync.Devel.yml", "plasma/CMakeLists.txt",
 )
 
 
@@ -58,13 +58,21 @@ def update_files(root, version):
     for name in FILES[2:4]:
         path = root / name
         path.write_text(replace_once(path.read_text(), r"^  <releases>\n", lambda _: "  <releases>\n" + entry))
-    for name in FILES[4:]:
+    # CMake versions are numeric: a prerelease carries the version it leads to.
+    path = root / "plasma/CMakeLists.txt"
+    path.write_text(replace_once(
+        path.read_text(), r"^(project\(drivesync-plasma VERSION )\S+", lambda m: m[1] + version.split("-")[0],
+    ))
+    for name in FILES[4:6]:
         path = root / name
         text = path.read_text()
         # A commit pin from an older release must not override the new tag. The new
         # release commit cannot be embedded in its own contents without a hash cycle.
         text = re.sub(r"^        commit: [0-9a-f]{40}\n", "", text, flags=re.M)
-        path.write_text(replace_once(text, r"^        tag: \S+\s*$", lambda _: "        tag: v" + version))
+        text, count = re.subn(r"^        tag: \S+$", "        tag: v" + version, text, flags=re.M)
+        if count != 2:
+            raise ValueError(f"{name}: expected the source tags of the application and its Plasma interface")
+        path.write_text(text)
 
 
 def update_lockfile(root, cargo_home=None):

@@ -29,7 +29,8 @@ jobs:
       matrix:
         task: [sdk-checks, package]
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # Packaging compiles Qt and KDE Frameworks when the cache has no build of them.
+    timeout-minutes: ${{ matrix.task == 'package' && 300 || 90 }}
     defaults:
       run:
         shell: bash
@@ -50,7 +51,7 @@ jobs:
       - name: Install Flatpak tools and runtimes
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder
+          sudo apt-get install -y flatpak flatpak-builder ostree
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --noninteractive flathub org.gnome.Platform//50 org.gnome.Sdk//50 org.freedesktop.Sdk.Extension.rust-stable//25.08 org.flatpak.Builder
 
@@ -74,6 +75,20 @@ jobs:
           fi
           python3 source/scripts/packaging/prepare-flatpak-manifest.py "${args[@]}" \
             --output "$RUNNER_TEMP/production-ci.json"
+
+      - name: Identify the SDK
+        if: matrix.task == 'package'
+        id: sdk
+        run: echo "commit=$(flatpak info --user --show-commit org.gnome.Sdk//50)" >> "$GITHUB_OUTPUT"
+
+      # Builder starts over when the SDK or an earlier module changes.
+      - name: Reuse compiled Qt and KDE Frameworks
+        if: matrix.task == 'package'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/flatpak-state
+          key: plasma-${{ steps.sdk.outputs.commit }}-${{ hashFiles('source/flatpak/plasma-dependencies.yml') }}
+          restore-keys: plasma-${{ steps.sdk.outputs.commit }}-
 
       - name: Download and verify production sources
         run: |
@@ -101,6 +116,10 @@ jobs:
           python3 source/scripts/packaging/check-oauth-build.py "$RUNNER_TEMP/flatpak-build/files"
           grep -Fx 'name=com.rtosta.DriveSync' "$RUNNER_TEMP/flatpak-build/metadata"
           grep -Fx 'runtime=org.gnome.Platform/x86_64/50' "$RUNNER_TEMP/flatpak-build/metadata"
+          # The Plasma interface must leave the application for its own extension.
+          ostree --repo="$RUNNER_TEMP/flatpak-repo" ls -R app/com.rtosta.DriveSync/x86_64/master /files > application.txt
+          grep '/files/ui/Plasma$' application.txt
+          if grep '/files/ui/Plasma/' application.txt; then exit 1; fi
 
       - name: Check Flathub package readiness
         if: matrix.task == 'package' && github.event_name == 'workflow_dispatch' && inputs.flathub_checks
@@ -118,13 +137,31 @@ jobs:
           mkdir -p artifacts
           version="${RELEASE_VERSION:-experimental-${GITHUB_SHA:0:12}}"
           bundle="DriveSync-${version}-x86_64.flatpak"
+          plasma="DriveSync-Plasma-${version}-x86_64.flatpak"
           flatpak build-bundle --arch=x86_64 \
             --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
             "$RUNNER_TEMP/flatpak-repo" "artifacts/$bundle" com.rtosta.DriveSync master
+          # The extension's branch is the interface contract the application asks for.
+          flatpak build-bundle --runtime --arch=x86_64 \
+            "$RUNNER_TEMP/flatpak-repo" "artifacts/$plasma" com.rtosta.DriveSync.UI.Plasma "$(cat source/plasma/compat)"
           cd artifacts
           sha256sum "$bundle" > "$bundle.sha256"
-          printf 'DriveSync production build\nCommit: %s\nInstall: flatpak install --user ./%s\nRun: flatpak run com.rtosta.DriveSync\nPersonal Google OAuth credentials are required. No automatic updates are provided.\n' \
-            "$GITHUB_SHA" "$bundle" > INSTALL.txt
+          sha256sum "$plasma" > "$plasma.sha256"
+          printf 'DriveSync production build\nCommit: %s\nInstall: flatpak install --user ./%s\nRun: flatpak run com.rtosta.DriveSync\nKDE Plasma interface (optional): flatpak install --user ./%s\nPersonal Google OAuth credentials are required. No automatic updates are provided.\n' \
+            "$GITHUB_SHA" "$bundle" "$plasma" > INSTALL.txt
+
+      - name: Check that the application mounts the installed extension
+        if: matrix.task == 'package'
+        run: |
+          flatpak install --user --noninteractive ./artifacts/DriveSync-[!P]*.flatpak
+          flatpak install --user --noninteractive ./artifacts/DriveSync-Plasma-*.flatpak
+          dbus-run-session -- flatpak run --command=sh com.rtosta.DriveSync -ec '
+            test -x /app/ui/Plasma/bin/drivesync-plasma
+            test -s /app/ui/Plasma/compat
+            export LD_LIBRARY_PATH=/app/ui/Plasma/lib
+            libraries=$(ldd /app/ui/Plasma/libexec/drivesync-plasma)
+            ! printf "%s\n" "$libraries" | grep "not found"
+          '
 
       - name: Upload production installer
         if: matrix.task == 'package'

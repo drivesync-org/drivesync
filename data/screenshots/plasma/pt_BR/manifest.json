@@ -1,0 +1,41 @@
+{
+    "fictional_data": true,
+    "language": "pt_BR",
+    "screenshots": [
+        {
+            "file": "01-overview.png",
+            "height": 1400,
+            "width": 2000
+        },
+        {
+            "file": "02-account-syncing.png",
+            "height": 1400,
+            "width": 2000
+        },
+        {
+            "file": "03-recent-activity.png",
+            "height": 1400,
+            "width": 2000
+        },
+        {
+            "file": "04-problems.png",
+            "height": 1400,
+            "width": 2000
+        },
+        {
+            "file": "05-conflict-resolution.png",
+            "height": 1400,
+            "width": 2000
+        },
+        {
+            "file": "06-folders-and-options.png",
+            "height": 1400,
+            "width": 2000
+        },
+        {
+            "file": "07-settings.png",
+            "height": 1400,
+            "width": 2000
+        }
+    ]
+}

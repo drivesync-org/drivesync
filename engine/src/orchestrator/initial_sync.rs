@@ -24,7 +24,8 @@ pub(super) struct InitialSync {
     cohort: BTreeSet<RemoteId>,
     paths: BTreeMap<RemoteId, crate::models::Path>,
     pub(super) persistence_failed: bool,
-    settled: BTreeSet<RemoteId>,
+    /// Identities assessed with current evidence, and the epoch that was current then.
+    settled: BTreeMap<RemoteId, u64>,
     /// Identities whose latest analysis needed no further work. Unlike `settled`, a
     /// redelivery from an older capture does not discard them: every confirmed operation
     /// starts a new epoch, so during a first pass almost every assessment is stale and
@@ -42,7 +43,7 @@ impl Default for InitialSync {
             cohort: BTreeSet::new(),
             paths: BTreeMap::new(),
             persistence_failed: false,
-            settled: BTreeSet::new(),
+            settled: BTreeMap::new(),
             checked: BTreeSet::new(),
             sealed: false,
             deferred: BTreeSet::new(),
@@ -159,9 +160,16 @@ impl InitialSync {
         }
         let current = matches!((file.observations.local_epoch, file.observations.remote_epoch),
             (Some(local), Some(remote)) if local >= epoch && remote >= epoch);
+        // Each source delivers on its own, so a File assembled before the other source's
+        // newest round can be assessed after that round already settled the item. It carries
+        // nothing newer, and since unchanged reads are not delivered again, nothing would
+        // settle the item once more: the pass would never complete.
+        let superseded = !current
+            && (done || outcome.decision == DecisionStatus::Defer)
+            && self.settled.get(id) == Some(&epoch);
         if done && current {
-            self.settled.insert(id.clone());
-        } else {
+            self.settled.insert(id.clone(), epoch);
+        } else if !superseded {
             self.settled.remove(id);
         }
     }
@@ -181,7 +189,9 @@ impl InitialSync {
         })
     }
     pub(super) fn ready(&self) -> bool {
-        self.phase == Phase::Remote && self.sealed && self.cohort.is_subset(&self.settled)
+        self.phase == Phase::Remote
+            && self.sealed
+            && self.cohort.iter().all(|id| self.settled.contains_key(id))
     }
     pub(super) fn complete(&mut self, epoch: u64) -> Result<BTreeSet<SynchronizationItem>, ()> {
         if let (Some(inventory), Some((root, identity))) = (&self.inventory, &self.root) {
@@ -194,7 +204,7 @@ impl InitialSync {
         // returns in this session; release them instead of keeping them for its rest.
         self.cohort = BTreeSet::new();
         self.paths = BTreeMap::new();
-        self.settled = BTreeSet::new();
+        self.settled = BTreeMap::new();
         self.checked = BTreeSet::new();
         Ok(std::mem::take(&mut self.deferred))
     }
@@ -273,6 +283,38 @@ mod progress_tests {
         assert!(sync.ready());
         assess(&mut sync, DecisionStatus::Ready, 2, 2);
         assert_eq!(assessed(&sync), 0);
+        assert!(!sync.ready());
+    }
+
+    /// The local and remote rounds of one epoch are delivered independently, so a File that
+    /// predates the round that settled its item can arrive last, and no read follows it.
+    #[test]
+    fn a_superseded_delivery_does_not_unsettle_an_item_of_the_same_epoch() {
+        let file = crate::orchestrator::analyzer::tests::fixture();
+        let id = file
+            .identity
+            .remote_id
+            .clone()
+            .or(file.remote.id.clone())
+            .unwrap();
+        let mut sync = InitialSync {
+            phase: Phase::Remote,
+            cohort: [id].into(),
+            sealed: true,
+            ..InitialSync::default()
+        };
+        assess(&mut sync, DecisionStatus::NoOp, 3, 3);
+        assert!(sync.ready());
+        assess(&mut sync, DecisionStatus::Defer, 1, 3);
+        assert!(sync.ready());
+        assess(&mut sync, DecisionStatus::NoOp, 1, 3);
+        assert!(sync.ready());
+
+        // Work planned from any evidence, or a deferral with current evidence, still counts.
+        assess(&mut sync, DecisionStatus::Ready, 1, 3);
+        assert!(!sync.ready());
+        assess(&mut sync, DecisionStatus::NoOp, 3, 3);
+        assess(&mut sync, DecisionStatus::Defer, 3, 3);
         assert!(!sync.ready());
     }
 }

@@ -11,7 +11,7 @@ Flatpak builds are intended for **x86_64 Linux** (64-bit Intel and AMD).
 
 Check [GitHub Releases](https://github.com/drivesync-org/drivesync/releases) for published versions. Development builds can also be downloaded from successful [Production Flatpak workflow runs](https://github.com/drivesync-org/drivesync/actions/workflows/production-flatpak.yml) when available.
 
-To download a workflow build, sign in to GitHub, select a successful run on `main` and download its `DriveSync-<commit>-x86_64` artifact. Extract the ZIP containing the Flatpak bundle and checksum. Workflow artifacts expire after 30 days.
+To download a workflow build, sign in to GitHub, select a successful run on `main` and download its `DriveSync-<commit>-x86_64` artifact. Extract the ZIP containing the Flatpak bundles and their checksums. Workflow artifacts expire after 30 days.
 
 Install Flatpak using your distribution's package manager or the [Flatpak setup guide](https://flatpak.org/setup/), then add Flathub for the required runtime:
 
@@ -19,7 +19,7 @@ Install Flatpak using your distribution's package manager or the [Flatpak setup 
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 ```
 
-Open a terminal in the directory containing a single downloaded bundle and its checksum:
+Open a terminal in the directory containing the downloaded bundle and its checksum:
 
 ```sh
 sha256sum -c DriveSync-*.flatpak.sha256
@@ -28,15 +28,36 @@ sha256sum -c DriveSync-*.flatpak.sha256
 Continue only if the checksum reports `OK`:
 
 ```sh
-flatpak install --user ./DriveSync-*.flatpak
+flatpak install --user ./DriveSync-<version>-x86_64.flatpak
 flatpak run com.rtosta.DriveSync
 ```
 
 You can also launch DriveSync from your desktop's application menu. The Flathub remote is used for runtime dependencies; DriveSync itself is not advertised as available on Flathub.
 
+### KDE Plasma interface
+
+On KDE Plasma, DriveSync can open a native Plasma interface instead of the GNOME
+one. It is an optional extension, published next to the application as
+`DriveSync-Plasma-<version>-x86_64.flatpak`. Install DriveSync first, then
+download the extension of the same version with its checksum:
+
+```sh
+sha256sum -c DriveSync-Plasma-*.flatpak.sha256
+flatpak install --user ./DriveSync-Plasma-<version>-x86_64.flatpak
+```
+
+Close DriveSync completely with **Quit** and open it again. Plasma sessions use the
+new interface automatically; other desktops keep the GNOME one. Accounts,
+folders and preferences are shared, and removing the extension returns to the
+GNOME interface:
+
+```sh
+flatpak uninstall --user com.rtosta.DriveSync.UI.Plasma
+```
+
 ### Update or uninstall
 
-Standalone Flatpak bundles do not update automatically. To update, close DriveSync, download a newer bundle, verify its checksum and repeat the installation command.
+Standalone Flatpak bundles do not update automatically. To update, close DriveSync, download a newer bundle, verify its checksum and repeat the installation command. Update the Plasma extension the same way.
 
 To uninstall:
 
@@ -111,7 +132,7 @@ DriveSync works without extensions. Optional integrations provide additional des
 | [GNOME Shell](https://github.com/drivesync-org/gnome-shell) | Monitor global and per-account synchronization status from GNOME Quick Settings. |
 | [Nautilus](https://github.com/drivesync-org/nautilus) | Identify managed folders and synchronization states through file-manager emblems and access DriveSync from context actions. |
 
-Follow the installation instructions in each integration repository. GNOME Shell can show basic status without sharing details. Enable **Share Synchronization Details** under **Preferences → Desktop Integration** for account display names and Nautilus file and folder states. This makes names and local folder paths available to other applications in your session. KDE/Dolphin integration is not included yet.
+Follow the installation instructions in each integration repository. GNOME Shell can show basic status without sharing details. Enable **Share Synchronization Details** under **Preferences → Desktop Integration** for account display names and Nautilus file and folder states. This makes names and local folder paths available to other applications in your session. Dolphin integration is not included yet.
 
 ## System requirements
 
@@ -120,7 +141,7 @@ Follow the installation instructions in each integration repository. GNOME Shell
 - A working desktop Secret Service and XDG Desktop Portal for credential storage, folder access and desktop integration.
 - A Google account, internet access and a web browser for authorization and online documents.
 
-GNOME is the primary desktop target. Compatibility with other desktop environments depends on their system services and has not been comprehensively validated.
+GNOME is the primary desktop target, and KDE Plasma has an [optional native interface](#kde-plasma-interface). Compatibility with other desktop environments depends on their system services and has not been comprehensively validated.
 
 ## Synchronization and safety
 

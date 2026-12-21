@@ -67,6 +67,16 @@ qt_add_resources(drivesync-plasma "artwork"
 set_source_files_properties(qml/Store.qml qml/Presentation.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 ecm_target_qml_sources(drivesync-plasma SOURCES qml/Store.qml qml/Presentation.qml)
 
+# The screenshot gallery drives the real pages; packaged builds leave it out.
+option(DRIVESYNC_GALLERY "Build the screenshot gallery instead of the interface" OFF)
+if(DRIVESYNC_GALLERY)
+    target_sources(drivesync-plasma PRIVATE gallery/gallery.h)
+    target_include_directories(drivesync-plasma PRIVATE gallery)
+    target_compile_definitions(drivesync-plasma PRIVATE DRIVESYNC_GALLERY)
+    set_source_files_properties(gallery/Gallery.qml PROPERTIES QT_RESOURCE_ALIAS qml/Gallery.qml)
+    ecm_target_qml_sources(drivesync-plasma SOURCES gallery/Gallery.qml)
+endif()
+
 target_compile_definitions(drivesync-plasma PRIVATE
     DRIVESYNC_APP_ID="${DRIVESYNC_APP_ID}"
     DRIVESYNC_VERSION="${PROJECT_VERSION}"

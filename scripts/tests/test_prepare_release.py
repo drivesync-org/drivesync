@@ -40,10 +40,13 @@ class PrepareReleaseTests(unittest.TestCase):
             path.write_text(re.sub(r"<releases>.*?</releases>",
                                    '<releases>\n    <release version="0.1.0-alpha.1"/>\n  </releases>',
                                    path.read_text(), flags=re.S))
-        for name in TOOL.FILES[4:]:
+        for name in TOOL.FILES[4:6]:
             path = self.root / name
-            path.write_text(TOOL.replace_once(path.read_text(), r"^        tag: \S+\s*$",
-                                             lambda _: "        tag: v0.1.0-alpha.1"))
+            path.write_text(re.sub(r"^        tag: \S+$", "        tag: v0.1.0-alpha.1",
+                                   path.read_text(), flags=re.M))
+        path = self.root / "plasma/CMakeLists.txt"
+        path.write_text(TOOL.replace_once(path.read_text(), r"^(project\(drivesync-plasma VERSION )\S+",
+                                         lambda m: m[1] + "0.1.0"))
         self.git("init", "-b", "main")
         self.git("config", "user.name", "Release test")
         self.git("config", "user.email", "release@example.invalid")
@@ -92,7 +95,9 @@ class PrepareReleaseTests(unittest.TestCase):
         self.assertEqual(self.git("tag", "--list"), "")
         self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
         self.assertEqual((self.root / ".git/index").read_bytes(), index_before)
-        self.assertEqual(set(self.git("diff", "--name-only").splitlines()), set(TOOL.FILES))
+        # The interface keeps the numeric version both prereleases lead to.
+        self.assertEqual(set(self.git("diff", "--name-only").splitlines()),
+                         set(TOOL.FILES) - {"plasma/CMakeLists.txt"})
         validator = TOOL.load_tool(self.root, ".github/scripts/release_metadata.py")
         self.assertEqual(validator.metadata(self.root, tag), ("0.1.0-alpha.2", True))
         for name in TOOL.FILES[2:4]:
@@ -101,6 +106,13 @@ class PrepareReleaseTests(unittest.TestCase):
             path.write_text(path.read_text().replace('type="development"/>',
                             'type="development"><description><p>Release details.</p></description></release>', 1))
         self.assertEqual(validator.metadata(self.root, tag), ("0.1.0-alpha.2", True))
+
+    def test_a_new_version_reaches_the_plasma_interface(self):
+        TOOL.update_files(self.root, "0.2.0-beta.1")
+        self.assertIn("project(drivesync-plasma VERSION 0.2.0 ",
+                      (self.root / "plasma/CMakeLists.txt").read_text())
+        self.assertEqual((self.root / "flatpak/com.rtosta.DriveSync.yml").read_text()
+                         .count("tag: v0.2.0-beta.1"), 2)
 
     def test_refuses_dirty_worktree_including_untracked_files(self):
         (self.root / "untracked.txt").write_text("keep")

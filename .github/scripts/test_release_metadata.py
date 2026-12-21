@@ -18,7 +18,10 @@ class ReleaseMetadataTests(unittest.TestCase):
             f'[workspace.package]\nversion = "{version}"\n[package]\nversion.workspace = true\n')
         (root / "engine/Cargo.toml").write_text('[package]\nversion.workspace = true\n')
         (root / "flatpak").mkdir(exist_ok=True)
-        (root / "flatpak/com.rtosta.DriveSync.yml").write_text(f'        tag: v{version}\n')
+        (root / "flatpak/com.rtosta.DriveSync.yml").write_text(f'        tag: v{version}\n' * 2)
+        (root / "plasma").mkdir(exist_ok=True)
+        (root / "plasma/CMakeLists.txt").write_text(
+            f'project(drivesync-plasma VERSION {version.partition("-")[0]} LANGUAGES CXX)\n')
         (root / "Cargo.lock").write_text("\n".join(
             f'[[package]]\nname = "{name}"\nversion = "{version}"\n'
             for name in ("drivesync", "drivesync-engine")
@@ -51,7 +54,8 @@ class ReleaseMetadataTests(unittest.TestCase):
         mutations = {
             "Cargo.toml": '[workspace.package]\nversion = "0.2.0"\n[package]\nversion.workspace = true',
             "engine/Cargo.toml": '[package]\nversion = "0.2.0"',
-            "flatpak/com.rtosta.DriveSync.yml": "        tag: v0.2.0\n",
+            "flatpak/com.rtosta.DriveSync.yml": "        tag: v0.1.0\n        tag: v0.2.0\n",
+            "plasma/CMakeLists.txt": "project(drivesync-plasma VERSION 0.2.0 LANGUAGES CXX)\n",
             "Cargo.lock": '[[package]]\nname = "drivesync"\nversion = "0.2.0"',
             "data/com.rtosta.DriveSync.metainfo.xml": '<component><releases><release version="0.2.0"/></releases></component>',
         }

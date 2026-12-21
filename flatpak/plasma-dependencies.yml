@@ -1,48 +1,20 @@
-# DriveSync interface for KDE Plasma, an optional extension of com.rtosta.DriveSync.
-# The application runs on the GNOME runtime, so the extension carries the parts of
-# Qt 6 and KDE Frameworks 6 that the interface loads. Everything is installed under
-# /app/ui/Plasma; the launcher in bin/ keeps these libraries out of the GTK process.
-id: com.rtosta.DriveSync.UI.Plasma
-# Interface contract version; matches the app's add-extensions version and plasma/compat.
-branch: '1'
-runtime: com.rtosta.DriveSync
-# Local builds install the application on the master branch.
-runtime-version: master
-sdk: org.gnome.Sdk//50
-build-extension: true
-separate-locales: false
-appstream-compose: false
-build-options:
-  prefix: /app/ui/Plasma
-  # Extensions get no separate debug extension; build without debug information.
-  no-debuginfo: true
-  prepend-path: /app/ui/Plasma/bin
-  prepend-pkg-config-path: /app/ui/Plasma/lib/pkgconfig
-  prepend-ld-library-path: /app/ui/Plasma/lib
-cleanup:
-  - /include
-  - /lib/cmake
-  - /lib/pkgconfig
-  - /lib/*.a
-  - /lib/*.prl
-  - /mkspecs
-  - /modules
-  - /metatypes
-  - /sbom
-  - /share/doc
-  - /share/man
-  - /share/qlogging-categories6
-  - /share/ECM
-  - /share/kf6/jsonschema
-  - /doc
-  - /phrasebooks
-  - /bin/kiconfinder6
-  - /bin/kreadconfig6
-  - /bin/kwriteconfig6
-  # Qt Shader Tools only compile shaders while building Qt Quick.
-  - /lib/libQt6ShaderTools.so*
+# Qt 6 and KDE Frameworks 6 for the KDE Plasma interface. The application runs on the
+# GNOME runtime, so the com.rtosta.DriveSync.UI.Plasma extension carries the parts that
+# the interface loads. Everything is installed under /app/ui/Plasma, which the
+# application manifests package as that extension and remove from the application.
+name: plasma-dependencies
+buildsystem: simple
+build-commands:
+  - test -d /app/ui/Plasma/lib
 modules:
   - name: qtbase
+    build-options: &plasma
+      prefix: /app/ui/Plasma
+      prepend-path: /app/ui/Plasma/bin
+      prepend-pkg-config-path: /app/ui/Plasma/lib/pkgconfig
+      prepend-ld-library-path: /app/ui/Plasma/lib
+      # Qt keeps its debug symbols even in release builds.
+      strip: true
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
@@ -61,28 +33,30 @@ modules:
       - -DFEATURE_system_zlib=ON
       - -DFEATURE_openssl_linked=ON
     cleanup:
-      - /bin
-      - /libexec
+      - /ui/Plasma/bin
+      - /ui/Plasma/libexec
     sources:
       - type: archive
         url: https://download.qt.io/official_releases/qt/6.11/6.11.2/submodules/qtbase-everywhere-src-6.11.2.tar.xz
         sha256: 5b2e00eccaf5a4d8c14134ffa0ea8dfd0a35ae1ffc7f8d87fa4305a1ed23cf22
 
   - name: qtshadertools
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
       - -DCMAKE_PREFIX_PATH=/app/ui/Plasma
       - -DCMAKE_BUILD_TYPE=Release
     cleanup:
-      - /bin
-      - /libexec
+      - /ui/Plasma/bin
+      - /ui/Plasma/libexec
     sources:
       - type: archive
         url: https://download.qt.io/official_releases/qt/6.11/6.11.2/submodules/qtshadertools-everywhere-src-6.11.2.tar.xz
         sha256: 805046b8b7757665586890b375940047e874ae3ab00adb6d3f2b38fc6b200b1c
 
   - name: qtsvg
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
@@ -94,6 +68,7 @@ modules:
         sha256: d594337feca84c26fb67fe87b85e6a5c12fda404b611d905f9d138210c311876
 
   - name: qtdeclarative
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
@@ -102,8 +77,8 @@ modules:
       - -DQT_BUILD_EXAMPLES=OFF
       - -DQT_BUILD_TESTS=OFF
     cleanup:
-      - /bin
-      - /libexec
+      - /ui/Plasma/bin
+      - /ui/Plasma/libexec
     sources:
       - type: archive
         url: https://download.qt.io/official_releases/qt/6.11/6.11.2/submodules/qtdeclarative-everywhere-src-6.11.2.tar.xz
@@ -111,6 +86,7 @@ modules:
 
   # Only the translation tools, to build Qt's own translations below.
   - name: qttools
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
@@ -127,12 +103,12 @@ modules:
       - -DFEATURE_clang=OFF
       - -DFEATURE_qtattributionsscanner=OFF
     cleanup:
-      - /bin
-      - /libexec
-      - /lib/libQt6Designer*
-      - /lib/libQt6Help*
-      - /lib/libQt6UiTools*
-      - /lib/libQt6UiPlugin*
+      - /ui/Plasma/bin
+      - /ui/Plasma/libexec
+      - /ui/Plasma/lib/libQt6Designer*
+      - /ui/Plasma/lib/libQt6Help*
+      - /ui/Plasma/lib/libQt6UiTools*
+      - /ui/Plasma/lib/libQt6UiPlugin*
     sources:
       - type: archive
         url: https://download.qt.io/official_releases/qt/6.11/6.11.2/submodules/qttools-everywhere-src-6.11.2.tar.xz
@@ -140,6 +116,7 @@ modules:
 
   # Wording of standard buttons and dialogs (Cancel, Save) in the user's language.
   - name: qttranslations
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
@@ -151,6 +128,7 @@ modules:
         sha256: 021684c1a7937a9fabc3b056a6698ad5978794caf9ac190fd6cc11399e67c014
 
   - name: extra-cmake-modules
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
@@ -163,6 +141,7 @@ modules:
         sha256: fac715dbed88a9faa8ca0c43d7c2fc83d748707a5038178c472ed469cef6fd12
 
   - name: kcoreaddons
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts: &kf-opts
@@ -178,6 +157,7 @@ modules:
         sha256: 911158054cc15842fdef00f6777c8de3365fd2e730b4c7470242032c5fa64e02
 
   - name: ki18n
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts: *kf-opts
@@ -187,17 +167,19 @@ modules:
         sha256: fcf97b077d407a0bdc1158412f4a03f91fb4b823e3fe408f6d9814f5597e0fd3
 
   - name: kconfig
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts: *kf-opts
     cleanup:
-      - /libexec
+      - /ui/Plasma/libexec
     sources:
       - type: archive
         url: https://download.kde.org/stable/frameworks/6.33/kconfig-6.33.0.tar.xz
         sha256: d99d1d45b9bf21c50196eee6a0d57c16019941055c74a511d6bf5b63b6512cf4
 
   - name: kguiaddons
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
@@ -214,6 +196,7 @@ modules:
         sha256: 741ba03a63b8ae9f48aec5e32a1bd5cf4f7a29b040f75d7c863db1aca57124d9
 
   - name: kcolorscheme
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts: *kf-opts
@@ -223,6 +206,7 @@ modules:
         sha256: 211f14bba1a160ace047dbef59561fc230507b843daaa8403d2023c9e3c89f27
 
   - name: karchive
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts: *kf-opts
@@ -232,6 +216,7 @@ modules:
         sha256: 0d084f20f3977f3cb94aa2cceb49204178fe65bd273ac0339e784b66cec5ef59
 
   - name: kwidgetsaddons
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts: *kf-opts
@@ -242,6 +227,7 @@ modules:
 
   # Icons the interface uses, compiled into a library as the fallback theme.
   - name: breeze-icons
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
@@ -255,6 +241,7 @@ modules:
         sha256: e1e6d57c1d6c0552c6fff61caff02af857ea46d65c37e9c370b68e6c6dbe15e3
 
   - name: kiconthemes
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts: *kf-opts
@@ -264,6 +251,7 @@ modules:
         sha256: 02a08e602b9107030af9343a7e9d55e977d977e10952cde8ec6767ff44126484
 
   - name: kwindowsystem
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
@@ -278,6 +266,7 @@ modules:
         sha256: 1ca3494a26ef7dd0a77e71739bd08393b526c750749373ef2bfaaea24e0a4946
 
   - name: kcrash
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts: *kf-opts
@@ -287,6 +276,7 @@ modules:
         sha256: 4ce5e146185f01044cc31b3b06ad7b1c3e089e06f06cdd2de2ee79264c769559
 
   - name: kglobalaccel
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts: *kf-opts
@@ -296,6 +286,7 @@ modules:
         sha256: dad730e76469485e4137ce57ca4f6b9868fd2dfa0be841792b5d85495930d283
 
   - name: kirigami
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts: *kf-opts
@@ -306,6 +297,7 @@ modules:
 
   # Required by the desktop style's text fields; no dictionary backend is needed.
   - name: sonnet
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
@@ -315,7 +307,7 @@ modules:
       - -DBUILD_DESIGNERPLUGIN=OFF
       - -DSONNET_NO_BACKENDS=ON
     cleanup:
-      - /bin
+      - /ui/Plasma/bin
     sources:
       - type: archive
         url: https://download.kde.org/stable/frameworks/6.33/sonnet-6.33.0.tar.xz
@@ -323,6 +315,7 @@ modules:
 
   # Draws Qt Quick controls with the desktop's widget style.
   - name: qqc2-desktop-style
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts: *kf-opts
@@ -333,6 +326,7 @@ modules:
 
   # Only the Breeze widget style: no window decoration, cursors, wallpapers or settings module.
   - name: breeze
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
@@ -345,10 +339,10 @@ modules:
       - -DWITH_DECORATIONS=OFF
       - -DWITH_WALLPAPERS=OFF
     cleanup:
-      - /bin
-      - /share/color-schemes
-      - /share/icons
-      - /share/wallpapers
+      - /ui/Plasma/bin
+      - /ui/Plasma/share/color-schemes
+      - /ui/Plasma/share/icons
+      - /ui/Plasma/share/wallpapers
     sources:
       - type: archive
         url: https://download.kde.org/stable/plasma/6.8.4/breeze-6.8.4.tar.xz
@@ -359,6 +353,7 @@ modules:
           - sed -i 's/feature_summary(WHAT ALL FATAL_ON_MISSING_REQUIRED_PACKAGES)/feature_summary(WHAT ALL)/' CMakeLists.txt
 
   - name: kirigami-addons
+    build-options: *plasma
     buildsystem: cmake-ninja
     builddir: true
     config-opts: *kf-opts
@@ -366,43 +361,3 @@ modules:
       - type: archive
         url: https://download.kde.org/stable/kirigami-addons/kirigami-addons-1.16.2.tar.xz
         sha256: 71e5c4dcadfb73547450bae0f8bfe3688832045aa7a84e5b9027fe9d810a9673
-
-  - name: drivesync-plasma
-    buildsystem: cmake-ninja
-    builddir: true
-    subdir: plasma
-    config-opts:
-      - -DCMAKE_PREFIX_PATH=/app/ui/Plasma
-      - -DCMAKE_BUILD_TYPE=Release
-      - -DDRIVESYNC_APP_ID=com.rtosta.DriveSync
-    post-install:
-      # The launcher gives the interface its libraries without exposing them to the
-      # rest of the application.
-      - install -Dm755 /app/ui/Plasma/bin/drivesync-plasma /app/ui/Plasma/libexec/drivesync-plasma
-      - install -Dm755 /run/build/drivesync-plasma/plasma/drivesync-plasma.sh /app/ui/Plasma/bin/drivesync-plasma
-    sources:
-      - type: dir
-        path: ..
-        skip:
-          - .git
-          - target
-          - _build
-      - type: script
-        dest: plasma
-        dest-filename: drivesync-plasma.sh
-        commands:
-          - export LD_LIBRARY_PATH=/app/ui/Plasma/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
-          - export XDG_DATA_DIRS=/app/ui/Plasma/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}
-          - exec /app/ui/Plasma/libexec/drivesync-plasma "$@"
-
-  # Qt and KDE Frameworks keep their debug symbols even without debug flags, and an
-  # extension gets no debug extension to move them to, so they are dropped here.
-  # objcopy writes a new file because the build tree is read-only in place.
-  - name: strip
-    buildsystem: simple
-    build-commands:
-      - >-
-        find /app/ui/Plasma -type f \( -name '*.so*' -o -path '*/libexec/*' \)
-        -exec sh -c 'for file; do
-        objcopy --strip-unneeded "$file" "$file.stripped" && mv "$file.stripped" "$file";
-        done' sh {} +

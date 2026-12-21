@@ -1,7 +1,7 @@
 # Contributing to DriveSync
 
 Contributions are welcome through bug reports, usability feedback, translations,
-documentation and code changes. DriveSync is an experimental Alpha; use a dedicated
+documentation and code changes. DriveSync is young software; use a dedicated
 test folder and keep important files backed up when testing synchronization.
 
 ## Report a problem or suggest a change
