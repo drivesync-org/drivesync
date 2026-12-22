@@ -22,6 +22,7 @@ impl NameRules {
     pub(crate) fn for_provider(id: &ProviderId) -> Self {
         match id.0.as_str() {
             super::dropbox::ID => Self::Dropbox,
+            super::onedrive::ID => Self::OneDrive,
             _ => Self::CaseSensitive,
         }
     }

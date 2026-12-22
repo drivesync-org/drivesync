@@ -9,6 +9,7 @@ pub(crate) use contract::{OAuthSignIn, Provider, ProviderCapabilities, Providers
 pub(crate) mod cloud;
 pub(crate) mod dropbox;
 pub mod google;
+pub(crate) mod onedrive;
 #[cfg(test)]
 pub(crate) mod stub;
 pub(crate) mod time;

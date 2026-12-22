@@ -124,13 +124,16 @@ impl Engine {
         config: EngineConfig,
         client: Option<crate::providers::google::GoogleDriveClient>,
     ) -> EngineResult<Self> {
-        let clouds = [crate::providers::dropbox::provider()];
+        let clouds = [
+            crate::providers::dropbox::provider(),
+            crate::providers::onedrive::provider(),
+        ];
         Self::open_with_providers(config, client, clouds).await
     }
     async fn open_with_providers(
         config: EngineConfig,
         client: Option<crate::providers::google::GoogleDriveClient>,
-        clouds: [crate::providers::cloud::CloudProvider; 1],
+        clouds: [crate::providers::cloud::CloudProvider; 2],
     ) -> EngineResult<Self> {
         if !config.data_directory.is_absolute()
             || config.application_id.trim().is_empty()

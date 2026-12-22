@@ -27,6 +27,7 @@ impl ContentStrategy {
         match id.0.as_str() {
             super::google::ID => Some(super::google::CONTENT_STRATEGY),
             super::dropbox::ID => Some(super::dropbox::CONTENT_STRATEGY),
+            super::onedrive::ID => Some(super::onedrive::CONTENT_STRATEGY),
             _ => None,
         }
     }

@@ -150,12 +150,12 @@ impl Providers {
     /// The providers shipped with the Engine. Google Drive requests share `google`, and
     /// `google_oauth` names the application's Google OAuth client file, if any.
     ///
-    /// Dropbox is registered but not offered by [`super::list_providers`]: so
-    /// far it was only exercised against simulated servers.
+    /// Dropbox and OneDrive are registered but not offered by [`super::list_providers`]: so
+    /// far they were only exercised against simulated servers.
     pub(crate) async fn built_in(
         google: super::google::GoogleDriveClient,
         google_oauth: Option<PathBuf>,
-        clouds: [CloudProvider; 1],
+        clouds: [CloudProvider; 2],
     ) -> Self {
         let google = super::google::GoogleProvider::open(google, google_oauth).await;
         Self::new(
@@ -198,7 +198,10 @@ mod tests {
         let providers = Providers::built_in(
             Default::default(),
             None,
-            [super::super::dropbox::provider()],
+            [
+                super::super::dropbox::provider(),
+                super::super::onedrive::provider(),
+            ],
         )
         .await;
         let google = providers.get(&ProviderId("google".into())).unwrap();
