@@ -134,6 +134,9 @@ fn analyze_item(file: &File) -> Decision {
     if file.environment.restore_deletion.is_some() {
         return restoration::analyze(file, validation, changeset);
     }
+    if restoration::returned(file) {
+        return restoration::analyze_returned(file, validation, changeset);
+    }
     if let Some(decision) = trash::analyze(file, validation.clone(), changeset.clone()) {
         return decision;
     }
@@ -423,6 +426,7 @@ fn validate(file: &File) -> Validation {
                 )
             })
             && !conflicts::authorized(file)
+            && !restoration::returned(file)
             && !(complete(file)
                 && parents_correspond(file)
                 && crate::evidence::equivalent(&file.local, &file.remote))

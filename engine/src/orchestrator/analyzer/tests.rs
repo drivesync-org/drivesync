@@ -1370,3 +1370,45 @@ fn portal_placeholder_refresh_confirms_identity_without_materializing_or_uploadi
     assert!(!matches(&f));
     assert!(analyze(&f).operations.is_empty());
 }
+
+#[test]
+fn a_file_put_back_after_its_confirmed_deletion_is_restored_even_after_a_recorded_conflict() {
+    let mut f = fixture();
+    let deleted_local = f.baseline.local.as_mut().unwrap();
+    deleted_local.state = FileState::Absent;
+    let deleted_remote = f.baseline.remote.as_mut().unwrap();
+    deleted_remote.state = FileState::Absent;
+    deleted_remote.trashed = Evidence::Known(true);
+    f.remote = deleted_remote.clone();
+    f.environment.destination_remote_parent_id = Evidence::Known(RemoteId("parent-a".into()));
+    f.environment.destination_local_parent = Evidence::Known(PathBuf::from("folder"));
+    f.prior_conflict = Some(stored_conflict(&f, None));
+
+    let decision = analyze(&f);
+    assert_eq!(decision.status, DecisionStatus::Ready, "{decision:?}");
+    assert_eq!(decision.operations.len(), 1);
+    assert_eq!(
+        decision.operations[0].action,
+        OperationAction::RestoreRemote
+    );
+    assert_eq!(decision.operations[0].deletion_refusal, None);
+
+    // Its parent must be back first.
+    let mut orphan = f.clone();
+    orphan.environment.destination_remote_parent_id = Evidence::NotCollected;
+    assert!(analyze(&orphan).operations.is_empty());
+
+    // Different content on either side is still a conflict.
+    let mut edited = f.clone();
+    edited.local.checksum = checksum("edited");
+    let mut replaced = f.clone();
+    replaced.remote.checksum = checksum("replaced");
+    // The provider discarded the item for good.
+    let mut discarded = f;
+    discarded.remote.trashed = Evidence::NotCollected;
+    for changed in [edited, replaced, discarded] {
+        let decision = analyze(&changed);
+        assert_eq!(decision.status, DecisionStatus::Conflict, "{decision:?}");
+        assert!(decision.operations.is_empty());
+    }
+}
