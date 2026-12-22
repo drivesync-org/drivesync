@@ -1,5 +1,7 @@
 //! Execution with fixed scope, optimistic persistence, and explicit uncertain effects.
 pub(crate) mod activity;
+#[path = "../../providers/cloud/execution/mod.rs"]
+mod cloud;
 mod conflicts;
 mod filesystem;
 // Keep descriptor and journal capabilities private to the Operations executor boundary.
@@ -73,6 +75,12 @@ impl DefaultOperatorFactory {
             return Some(Arc::new(google::GoogleOperator::new(
                 self.accounts.clone(),
                 google.client().clone(),
+            )));
+        }
+        if let Some(cloud) = any.downcast_ref::<crate::providers::cloud::CloudProvider>() {
+            return Some(Arc::new(cloud::CloudOperator::new(
+                self.accounts.clone(),
+                cloud,
             )));
         }
         None

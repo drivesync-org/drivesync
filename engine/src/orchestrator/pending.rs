@@ -39,6 +39,15 @@ pub(super) fn transient(kind: SynchronizationIssueKind) -> bool {
     )
 }
 
+/// Problems of a name that exists only here. They end with the name, which no record holds.
+fn local_name(kind: SynchronizationIssueKind) -> bool {
+    use crate::SynchronizationProjectionIssue::{InvalidLocalName, NameCollision};
+    matches!(
+        kind,
+        SynchronizationIssueKind::Unsupported(Some(InvalidLocalName | NameCollision))
+    )
+}
+
 #[derive(Default)]
 pub(super) struct Reconciliation {
     unbound_ambiguities: BTreeSet<SynchronizationItem>,
@@ -101,6 +110,7 @@ impl Reconciliation {
         *local_epoch >= epoch
             && remote_epoch >= remote
             && (transient(pending.issue.kind)
+                || local_name(pending.issue.kind)
                 || (pending.issue.kind == SynchronizationIssueKind::Conflict
                     && self.unbound_ambiguities.contains(&key(&pending.item))))
             && !self.local_items.contains(&pending.item)

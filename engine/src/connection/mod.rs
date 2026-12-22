@@ -124,6 +124,14 @@ impl Engine {
         config: EngineConfig,
         client: Option<crate::providers::google::GoogleDriveClient>,
     ) -> EngineResult<Self> {
+        let clouds = [crate::providers::dropbox::provider()];
+        Self::open_with_providers(config, client, clouds).await
+    }
+    async fn open_with_providers(
+        config: EngineConfig,
+        client: Option<crate::providers::google::GoogleDriveClient>,
+        clouds: [crate::providers::cloud::CloudProvider; 1],
+    ) -> EngineResult<Self> {
         if !config.data_directory.is_absolute()
             || config.application_id.trim().is_empty()
             || config
@@ -146,8 +154,12 @@ impl Engine {
             .as_ref()
             .unwrap()
             .spawn(async move {
-                let providers =
-                    Providers::built_in(client.unwrap_or_default(), config.google_oauth_file).await;
+                let providers = Providers::built_in(
+                    client.unwrap_or_default(),
+                    config.google_oauth_file,
+                    clouds,
+                )
+                .await;
                 let ownership = Arc::new(ConnectionOwnership::default());
                 let setup = AccountsConfig::new(
                     config.data_directory,

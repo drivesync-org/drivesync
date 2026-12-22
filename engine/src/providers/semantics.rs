@@ -21,7 +21,9 @@ pub(crate) enum RemoteKind {
 
 /// The kind of an item from its provider MIME type.
 pub(crate) fn kind(mime: &str) -> RemoteKind {
-    super::google::semantics::kind(mime).unwrap_or(RemoteKind::Binary)
+    super::google::semantics::kind(mime)
+        .or_else(|| super::cloud::kind(mime))
+        .unwrap_or(RemoteKind::Binary)
 }
 
 /// Orders two revisions of the same item.

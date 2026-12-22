@@ -1,5 +1,7 @@
 //! Account identity, local metadata and private credential ownership.
 // The access adapter receives the private Accounts credential envelope.
+#[path = "../providers/cloud/access.rs"]
+mod cloud_access;
 mod credentials;
 #[path = "../providers/google/access.rs"]
 mod google_access;
@@ -57,6 +59,12 @@ impl AccountsConfig {
                         client: google.client().clone(),
                         config: google.oauth().cloned().unwrap_or_default(),
                     }) as Arc<dyn provider::Access>,
+                );
+            } else if let Some(cloud) = any.downcast_ref::<crate::providers::cloud::CloudProvider>()
+            {
+                access.insert(
+                    provider.id().clone(),
+                    Arc::new(cloud_access::CloudAccess(cloud.service())),
                 );
             }
         }

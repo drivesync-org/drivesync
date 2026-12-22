@@ -1,0 +1,472 @@
+//! Decides what an interrupted operation did, from current evidence only.
+//!
+//! Without a marker on the item, three facts make the answer safe. A creation cannot happen
+//! twice, because the name is taken by the first. A content replacement is conditional on
+//! the replaced state, so an old request and its repetition cannot both succeed. Any other
+//! change ends in exactly the state this operation intended, whoever sent the request.
+use super::*;
+
+fn applied(
+    local: Option<crate::inventory::models::LocalState>,
+    remote: RemoteState,
+) -> RecoveryAssessment {
+    RecoveryAssessment {
+        outcome: ExecutionEffect::Applied,
+        issue: None,
+        effect: Some(AppliedEffect {
+            local,
+            remote_id: remote.id.clone(),
+            remote: Some(remote),
+            verified: true,
+        }),
+    }
+}
+
+fn not_applied() -> RecoveryAssessment {
+    RecoveryAssessment {
+        outcome: ExecutionEffect::NotApplied,
+        issue: Some(RecoveryIssue::NotDispatched),
+        effect: None,
+    }
+}
+
+use RecoveryAssessment as Answer;
+
+/// An early `Err` is the answer itself, not a failure.
+type Found<T> = Result<T, Box<RecoveryAssessment>>;
+
+fn unknown(issue: RecoveryIssue) -> Box<RecoveryAssessment> {
+    Box::new(Answer::unknown(issue))
+}
+
+fn or<T, E>(result: Result<T, E>, issue: RecoveryIssue) -> Found<T> {
+    result.map_err(|_| unknown(issue))
+}
+
+/// The intended change may still be applied by the interrupted request. Repeating it under
+/// the recorded revision is safe, because the change is the same.
+fn pending(record: &RecoveryRecord) -> RecoveryAssessment {
+    let conditional = matches!(&record.remote.version, Evidence::Known(version)
+        if crate::providers::valid_revision(*version)
+            && record.command.preconditions.as_ref()
+                .is_some_and(|pre| pre.observed_remote_version == Some(*version)));
+    Answer::unknown(if conditional {
+        RecoveryIssue::ConditionalWritePending
+    } else {
+        RecoveryIssue::RemoteInconclusive
+    })
+}
+
+fn later(current: &RemoteState, before: &RemoteState) -> bool {
+    matches!((&current.version, &before.version), (Evidence::Known(a), Evidence::Known(b)) if a > b)
+}
+
+impl Operation<'_> {
+    pub(super) async fn assess(&self, record: &RecoveryRecord) -> RecoveryAssessment {
+        if let Some(id) = &record.command.conflict_id {
+            if record.conflict_archive.as_ref() != Some(id) {
+                return not_applied();
+            }
+            if !self.fs.conflict_archived(id).unwrap_or(false) {
+                return Answer::unknown(RecoveryIssue::DestinationChanged);
+            }
+        }
+        let result = match record.command.action {
+            OperationAction::TrashRemote | OperationAction::RemoveLocal => {
+                Box::pin(self.assess_removal(record)).await
+            }
+            OperationAction::RestoreRemote => Box::pin(self.assess_restoration(record)).await,
+            OperationAction::RenameRemote | OperationAction::MoveRemote => {
+                Box::pin(self.assess_relocation(record)).await
+            }
+            OperationAction::RenameLocal
+            | OperationAction::MoveLocal
+            | OperationAction::CreateLocalDirectory
+            | OperationAction::CreatePlaceholder
+            | OperationAction::Materialize
+            | OperationAction::Download
+            | OperationAction::UpdateLocalContent => {
+                Box::pin(self.assess_local_effect(record)).await
+            }
+            OperationAction::CreateRemoteDirectory | OperationAction::Upload => {
+                Box::pin(self.assess_creation(record)).await
+            }
+            OperationAction::UpdateRemoteContent => Box::pin(self.assess_replacement(record)).await,
+            _ => Err(unknown(RecoveryIssue::UnsupportedAction)),
+        };
+        result.unwrap_or_else(|assessment| *assessment)
+    }
+
+    /// The recorded item as it is now, still inside the scope.
+    async fn recorded(&self, record: &RecoveryRecord) -> Found<RemoteState> {
+        let id = record
+            .command
+            .remote_id
+            .as_ref()
+            .ok_or_else(|| unknown(RecoveryIssue::MissingCommand))?;
+        let (current, _) = or(
+            self.within(id, Some(&record.remote)).await,
+            RecoveryIssue::RemoteInconclusive,
+        )?;
+        Ok(current.state)
+    }
+
+    /// Confirms that nothing moved since `remote` was read.
+    async fn settled(&self, record: &RecoveryRecord, remote: &RemoteState) -> Found<()> {
+        if self.recorded(record).await?.version != remote.version {
+            return Err(unknown(RecoveryIssue::SourceChanged));
+        }
+        if let Some(ancestors) = &record.remote_ancestry {
+            or(
+                self.check_ancestry(ancestors).await,
+                RecoveryIssue::ParentChanged,
+            )?;
+        }
+        Ok(())
+    }
+
+    async fn dispatched(&self, record: &RecoveryRecord) -> Found<()> {
+        let Some(ancestors) = &record.remote_ancestry else {
+            return Err(Box::new(not_applied()));
+        };
+        or(
+            self.check_ancestry(ancestors).await,
+            RecoveryIssue::ParentChanged,
+        )
+    }
+
+    async fn assess_relocation(&self, record: &RecoveryRecord) -> Found<RecoveryAssessment> {
+        self.dispatched(record).await?;
+        let remote = self.recorded(record).await?;
+        let remote_only = record.command.local_path.is_none()
+            && record.local.path.is_none()
+            && record.local.state != FileState::Present
+            && record
+                .command
+                .preconditions
+                .as_ref()
+                .is_some_and(|pre| pre.local_unchanged == Evidence::NotApplicable);
+        let local = || {
+            if remote_only {
+                Ok(record.local.clone())
+            } else {
+                or(self.fs.check(&record.local), RecoveryIssue::SourceChanged)
+            }
+        };
+        let before = local()?;
+        if crate::conflicts::remote_matches(&remote, &record.remote) {
+            return Ok(pending(record));
+        }
+        let mut expected = RemoteState {
+            version: remote.version.clone(),
+            ..record.remote.clone()
+        };
+        if record.command.action == OperationAction::RenameRemote {
+            expected.name = Evidence::Known(record.command.name.clone().unwrap_or_default());
+        } else {
+            expected.parents = Evidence::Known(record.command.parent_id.iter().cloned().collect());
+        }
+        if !later(&remote, &record.remote) || !crate::conflicts::remote_matches(&remote, &expected)
+        {
+            return Err(unknown(RecoveryIssue::DestinationChanged));
+        }
+        self.settled(record, &remote).await?;
+        if local()? != before {
+            return Err(unknown(RecoveryIssue::SourceChanged));
+        }
+        Ok(applied((!remote_only).then_some(before), remote))
+    }
+
+    async fn assess_local_effect(&self, record: &RecoveryRecord) -> Found<RecoveryAssessment> {
+        let action = record.command.action;
+        let moves = matches!(
+            action,
+            OperationAction::RenameLocal | OperationAction::MoveLocal
+        );
+        if moves {
+            self.dispatched(record).await?;
+        }
+        if action == OperationAction::Materialize
+            && self.fs.check(&record.local).is_ok()
+            && Filesystem::materialization_target(&record.command)
+                .is_ok_and(|path| self.fs.check_absent(&path).is_ok())
+        {
+            return Ok(not_applied());
+        }
+        let remote = self.recorded(record).await?;
+        let same = if action == OperationAction::UpdateLocalContent {
+            crate::evidence::unchanged_binary(&remote, &record.remote)
+        } else {
+            crate::conflicts::remote_matches(&remote, &record.remote)
+        };
+        if !same {
+            return Err(unknown(RecoveryIssue::SourceChanged));
+        }
+        if action == OperationAction::UpdateLocalContent
+            && record.stage_identity.is_none()
+            && self.fs.check(&record.local).is_ok()
+        {
+            return Ok(not_applied());
+        }
+        let find = || {
+            let found = if moves {
+                self.fs.moved(record)
+            } else if action == OperationAction::Materialize {
+                self.fs.materialized(record)
+            } else {
+                self.fs.published(record)
+            };
+            match found {
+                Ok(None) => Err(Box::new(not_applied())),
+                Ok(Some(local)) if moves || crate::evidence::equivalent(&local, &remote) => {
+                    Ok(local)
+                }
+                _ => Err(unknown(RecoveryIssue::DestinationChanged)),
+            }
+        };
+        let local = find()?;
+        self.settled(record, &remote).await?;
+        if !find().is_ok_and(|current| current == local) {
+            return Err(unknown(RecoveryIssue::DestinationChanged));
+        }
+        Ok(applied(Some(local), remote))
+    }
+
+    async fn assess_removal(&self, record: &RecoveryRecord) -> Found<RecoveryAssessment> {
+        self.dispatched(record).await?;
+        or(self.scope_folder().await, RecoveryIssue::RootChanged)?;
+        let changed = || unknown(RecoveryIssue::SourceChanged);
+        let remote = self.recorded(record).await?;
+        let absent = || {
+            self.fs.confirm_scope_absence(
+                &record.local,
+                &self.config.sync_root_id,
+                &self.config.provider_id,
+            )
+        };
+        let local = if record.command.action == OperationAction::TrashRemote {
+            if crate::conflicts::remote_matches(&remote, &record.remote) {
+                return Ok(pending(record));
+            }
+            if !checks::deleted_from(&remote, &record.remote) || absent().is_err() {
+                return Err(changed());
+            }
+            record.local.clone()
+        } else {
+            if !crate::conflicts::remote_matches(&remote, &record.remote) {
+                return Err(changed());
+            }
+            if record.local_trash.is_none() {
+                return if self.fs.check(&record.local).is_ok() {
+                    Ok(not_applied())
+                } else {
+                    Err(changed())
+                };
+            }
+            match self.fs.trashed(record) {
+                Ok(Some(local)) => local,
+                Ok(None) => return Ok(not_applied()),
+                Err(_) => return Err(unknown(RecoveryIssue::DestinationChanged)),
+            }
+        };
+        self.settled(record, &remote).await?;
+        or(self.scope_folder().await, RecoveryIssue::RootChanged)?;
+        if record.command.action == OperationAction::RemoveLocal
+            && self.fs.trashed(record).ok().flatten().as_ref() != Some(&local)
+        {
+            return Err(unknown(RecoveryIssue::DestinationChanged));
+        }
+        Ok(applied(Some(local), remote))
+    }
+
+    async fn assess_restoration(&self, record: &RecoveryRecord) -> Found<RecoveryAssessment> {
+        let local = or(
+            self.retained_local(&record.local),
+            RecoveryIssue::SourceChanged,
+        )?;
+        let remote = self.recorded(record).await?;
+        if checks::restored_from(&remote, &record.remote) {
+            Ok(applied(Some(local), remote))
+        } else if crate::conflicts::remote_matches(&remote, &record.remote) {
+            Ok(pending(record))
+        } else {
+            Err(unknown(RecoveryIssue::SourceChanged))
+        }
+    }
+
+    /// The item that now holds the name this operation wanted to create.
+    async fn created(&self, record: &RecoveryRecord) -> Found<Option<RemoteState>> {
+        let (Some(parent), Some(name)) = (&record.command.parent_id, &record.command.name) else {
+            return Err(unknown(RecoveryIssue::MissingCommand));
+        };
+        let (folder, _) = or(
+            self.within(parent, None).await,
+            RecoveryIssue::RemoteInconclusive,
+        )?;
+        if folder.state.trashed != Evidence::Known(false) {
+            return Err(unknown(RecoveryIssue::ParentChanged));
+        }
+        let found = or(
+            activity::request(
+                Phase::CheckDestination,
+                self.storage.child(&self.token, &folder.item, name),
+            )
+            .await,
+            RecoveryIssue::RemoteInconclusive,
+        )?;
+        match found {
+            Some(item) => or(
+                self.read(&item.id, None).await,
+                RecoveryIssue::RemoteInconclusive,
+            )
+            .map(|current| Some(current.state)),
+            None => Ok(None),
+        }
+    }
+
+    async fn assess_creation(&self, record: &RecoveryRecord) -> Found<RecoveryAssessment> {
+        let source = || {
+            or(
+                self.fs
+                    .check_remote_source(record.command.action, &record.local),
+                RecoveryIssue::SourceChanged,
+            )
+        };
+        let local = source()?;
+        match self.created(record).await? {
+            Some(remote) if crate::evidence::equivalent(&local, &remote) => {
+                Ok(applied(Some(source()?), remote))
+            }
+            // Someone else holds the name, so this operation can no longer create it.
+            Some(_) => Ok(not_applied()),
+            None if record.transfer.is_some() => {
+                Ok(Answer::unknown(RecoveryIssue::TransferIncomplete))
+            }
+            None => Ok(not_applied()),
+        }
+    }
+
+    async fn assess_replacement(&self, record: &RecoveryRecord) -> Found<RecoveryAssessment> {
+        let source = || {
+            or(
+                self.fs.reconcile_source(&record.local),
+                RecoveryIssue::SourceChanged,
+            )
+        };
+        let local = source()?;
+        let remote = self.recorded(record).await?;
+        if crate::conflicts::remote_matches(&remote, &record.remote) {
+            return Ok(not_applied());
+        }
+        if !later(&remote, &record.remote)
+            || remote.parents != record.remote.parents
+            || !crate::evidence::equivalent(&local, &remote)
+        {
+            return Err(unknown(RecoveryIssue::RemoteInconclusive));
+        }
+        self.settled(record, &remote).await?;
+        Ok(applied(Some(source()?), remote))
+    }
+
+    /// Continues an interrupted creation from what its session already stored.
+    pub(super) async fn continue_upload(
+        &self,
+        record: &RecoveryRecord,
+        journal: &dyn ExecutionJournal,
+    ) -> RecoveryAssessment {
+        self.resume(record, journal)
+            .await
+            .unwrap_or_else(|assessment| *assessment)
+    }
+
+    async fn resume(
+        &self,
+        record: &RecoveryRecord,
+        journal: &dyn ExecutionJournal,
+    ) -> Found<RecoveryAssessment> {
+        let missing = || unknown(RecoveryIssue::MissingCommand);
+        if record.command.action != OperationAction::Upload {
+            return Err(missing());
+        }
+        let (Some(parent), Some(name), Some(path), Some(transfer)) = (
+            &record.command.parent_id,
+            &record.command.name,
+            &record.command.local_path,
+            &record.transfer,
+        ) else {
+            return Err(missing());
+        };
+        or(self.fs.check(&record.local), RecoveryIssue::SourceChanged)?;
+        if record.local.size != Evidence::Known(transfer.total_bytes) {
+            return Err(unknown(RecoveryIssue::SourceChanged));
+        }
+        let folder = or(
+            self.destination(parent, name, None, true).await,
+            RecoveryIssue::DestinationChanged,
+        )?;
+        if self.fs.root_identity().ok().as_ref() != Some(&record.root_identity)
+            || self.fs.parent_identity(path).ok() != record.parent_identity
+        {
+            return Err(unknown(RecoveryIssue::ParentChanged));
+        }
+        let target = Target::Create {
+            parent: folder,
+            name: name.clone(),
+        };
+        let stored = activity::request(
+            Phase::Resume,
+            self.storage.upload_offset(
+                &self.token,
+                &transfer.session_uri,
+                transfer.confirmed_offset,
+            ),
+        )
+        .await;
+        let (transfer, checkpoint) = match stored {
+            Ok(offset) if (transfer.confirmed_offset..=transfer.total_bytes).contains(&offset) => {
+                let transfer = TransferReference {
+                    confirmed_offset: offset,
+                    ..transfer.clone()
+                };
+                (transfer.clone(), RecoveryCheckpoint::Transfer(transfer))
+            }
+            Err(error) if error.kind == CloudErrorKind::SessionExpired => {
+                let transfer = or(
+                    self.open_session(&target, transfer.total_bytes).await,
+                    RecoveryIssue::RemoteInconclusive,
+                )?;
+                (
+                    transfer.clone(),
+                    RecoveryCheckpoint::RestartTransfer(transfer),
+                )
+            }
+            _ => return Err(unknown(RecoveryIssue::RemoteInconclusive)),
+        };
+        let mut resumed = Span::start(Phase::Resume, State::Running);
+        resumed.progress(
+            Progress::Bytes(Bytes {
+                confirmed: Some(transfer.confirmed_offset),
+                total: Some(transfer.total_bytes),
+                ..Bytes::default()
+            }),
+            true,
+        );
+        resumed.finish(Outcome::Complete);
+        or(
+            journal.checkpoint(checkpoint),
+            RecoveryIssue::InventoryConflict,
+        )?;
+        let request = ExecuteOperationRequest {
+            operation: record.command.clone(),
+            execution_id: record.execution_id.clone(),
+            expected_revision: Some(record.expected_revision.unwrap_or(0)),
+            identity: record.identity.clone(),
+            local: record.local.clone(),
+            remote: record.remote.clone(),
+            completed_steps: record.completed_steps.clone(),
+        };
+        // Whether it succeeded, failed or lost its answer, the name tells the result.
+        let _ = self.transfer(&request, &target, transfer, journal).await;
+        self.assess_creation(&journal.record()).await
+    }
+}

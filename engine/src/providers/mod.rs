@@ -6,6 +6,8 @@
 pub(crate) mod bandwidth;
 mod contract;
 pub(crate) use contract::{OAuthSignIn, Provider, ProviderCapabilities, Providers};
+pub(crate) mod cloud;
+pub(crate) mod dropbox;
 pub mod google;
 #[cfg(test)]
 pub(crate) mod stub;
@@ -18,6 +20,8 @@ pub(crate) mod native;
 pub use native::{reference_type as native_reference_type, NativeReferenceType};
 mod digest;
 pub(crate) use digest::ContentStrategy;
+mod names;
+pub(crate) use names::NameRules;
 mod semantics;
 pub(crate) use semantics::{
     kind, revision_order, supported_checksum, valid_checksum, valid_revision, RemoteKind,

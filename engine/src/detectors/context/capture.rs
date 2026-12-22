@@ -1,5 +1,6 @@
 //! Scoped current evidence and destination resolution. No synchronization writes occur here.
 use super::*;
+use crate::providers::NameRules;
 use crate::SynchronizationProjectionIssue as ProjectionIssue;
 use crate::{
     detectors::observation::models::{CaptureEntries, ScopeCapture},
@@ -495,6 +496,7 @@ impl Context {
             captures,
             snapshots,
             &self.config.remote_root_id,
+            NameRules::for_provider(&self.config.provider_id),
             self.on_demand(),
             self.config.former.is_some(),
             trace,
@@ -652,6 +654,7 @@ impl Context {
             &captures,
             &snapshots,
             &self.config.remote_root_id,
+            NameRules::for_provider(&self.config.provider_id),
             self.on_demand(),
             self.config.former.is_some(),
             trace,
@@ -1179,6 +1182,8 @@ impl Context {
             && !matches!(&file.local.name,Evidence::Known(n) if projections::valid_name(n))
         {
             Some(ProjectionIssue::InvalidLocalName)
+        } else if let Some(issue) = view.name_rule_issue(file) {
+            Some(issue)
         } else if let (Evidence::Known(name), Evidence::Known(mime)) =
             (&file.remote.name, &file.remote.mime_type)
         {
@@ -1284,8 +1289,48 @@ struct View<'a> {
     persisted_identities: BTreeMap<(IdentityKey, Option<u128>), usize>,
     local_complete: bool,
     remote_complete: bool,
+    rules: NameRules,
+    /// Names each folder holds under one folded name. Empty while the provider compares
+    /// names like Linux does.
+    folded_local: BTreeMap<(Path, String), usize>,
+    folded_remote: BTreeMap<(RemoteId, String), Vec<&'a str>>,
 }
 impl<'a> View<'a> {
+    /// Why the provider's folders cannot hold the local name of `file`, if they cannot.
+    /// A name the provider already holds for this item is always representable.
+    fn name_rule_issue(&self, file: &File) -> Option<ProjectionIssue> {
+        let (FileState::Present, Evidence::Known(name)) = (file.local.state, &file.local.name)
+        else {
+            return None;
+        };
+        // An item only planned for the provider also carries a name, the one it would get.
+        let held = file.remote.state == FileState::Present
+            && file.remote.name == Evidence::Known(name.clone());
+        if self.rules.case_sensitive() || held {
+            return None;
+        }
+        if !self.rules.accepts(name) {
+            return Some(ProjectionIssue::InvalidLocalName);
+        }
+        let folded = self.rules.folded(name);
+        if file.identity.remote_id.is_some() {
+            // Only a local rename the provider cannot repeat; a remote one still applies here.
+            let renamed_here = file.baseline.remote.as_ref().is_some_and(|baseline| {
+                baseline.name == file.remote.name
+                    && matches!(&baseline.name, Evidence::Known(current)
+                        if self.rules.folded(current) == folded
+                            && !self.rules.renames(current, name))
+            });
+            return renamed_here.then_some(ProjectionIssue::InvalidLocalName);
+        }
+        let local = matches!(&file.local.parent, Evidence::Known(parent)
+            if self.folded_local.get(&(parent.clone(), folded.clone())).is_some_and(|count| *count > 1));
+        let remote = matches!(&file.environment.destination_remote_parent_id, Evidence::Known(parent)
+        if self.folded_remote.get(&(parent.clone(), folded)).is_some_and(|names| {
+            names.iter().any(|other| other != name)
+        }));
+        (local || remote).then_some(ProjectionIssue::NameCollision)
+    }
     /// A proposed edge is cyclic iff its destination reaches its source. Captures
     /// supply single-parent identities; an incomplete or cyclic chain stays unknown.
     /// Uses the same acyclicity invariant/reference as [`projected_paths`]; this
@@ -1393,6 +1438,7 @@ impl<'a> View<'a> {
         captures: &'a Captures,
         snapshots: &'a [InventorySnapshot],
         root: &RemoteId,
+        rules: NameRules,
         on_demand: bool,
         reconnected: bool,
         trace: Trace<'_>,
@@ -1438,6 +1484,33 @@ impl<'a> View<'a> {
                     .entry(parent.to_path_buf())
                     .or_default()
                     .push(name.to_owned());
+            }
+        }
+        let mut folded_local: BTreeMap<_, usize> = BTreeMap::new();
+        let mut folded_remote: BTreeMap<_, Vec<&str>> = BTreeMap::new();
+        if !rules.case_sensitive() {
+            for (parent, name) in local_names
+                .iter()
+                .flat_map(|(parent, names)| names.iter().map(move |name| (parent, name)))
+            {
+                *folded_local
+                    .entry((parent.clone(), rules.folded(name)))
+                    .or_default() += 1;
+            }
+            for entry in remote.values() {
+                if entry.state != FileState::Present {
+                    continue;
+                }
+                if let (Evidence::Known(parents), Evidence::Known(name)) =
+                    (&entry.parents, &entry.name)
+                {
+                    for parent in parents {
+                        folded_remote
+                            .entry((parent.clone(), rules.folded(name)))
+                            .or_default()
+                            .push(name);
+                    }
+                }
             }
         }
         let local_names: BTreeMap<Path, Arc<[String]>> = local_names
@@ -1671,6 +1744,9 @@ impl<'a> View<'a> {
             persisted_identities,
             local_complete,
             remote_complete,
+            rules,
+            folded_local,
+            folded_remote,
         }
     }
 }

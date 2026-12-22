@@ -26,6 +26,7 @@ impl ContentStrategy {
     pub(crate) fn for_provider(id: &crate::ProviderId) -> Option<Self> {
         match id.0.as_str() {
             super::google::ID => Some(super::google::CONTENT_STRATEGY),
+            super::dropbox::ID => Some(super::dropbox::CONTENT_STRATEGY),
             _ => None,
         }
     }

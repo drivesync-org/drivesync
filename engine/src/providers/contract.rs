@@ -4,6 +4,7 @@
 //! Engine modules reach a provider only through this contract. Specialists that need a
 //! module's private types, such as the remote executor of Operations, are compiled inside
 //! that module and recover their provider's runtime state through [`Provider::as_any`].
+use super::cloud::CloudProvider;
 use crate::{
     accounts::{OAuthClient, ProviderSessionHandle, ProviderTokens},
     detectors::observation::remote::interfaces::{AuthorizedSession, RemoteObserverProvider},
@@ -148,14 +149,22 @@ impl Providers {
 
     /// The providers shipped with the Engine. Google Drive requests share `google`, and
     /// `google_oauth` names the application's Google OAuth client file, if any.
+    ///
+    /// Dropbox is registered but not offered by [`super::list_providers`]: so
+    /// far it was only exercised against simulated servers.
     pub(crate) async fn built_in(
         google: super::google::GoogleDriveClient,
         google_oauth: Option<PathBuf>,
+        clouds: [CloudProvider; 1],
     ) -> Self {
-        Self::new([
-            Arc::new(super::google::GoogleProvider::open(google, google_oauth).await)
-                as Arc<dyn Provider>,
-        ])
+        let google = super::google::GoogleProvider::open(google, google_oauth).await;
+        Self::new(
+            std::iter::once(Arc::new(google) as Arc<dyn Provider>).chain(
+                clouds
+                    .into_iter()
+                    .map(|cloud| Arc::new(cloud) as Arc<dyn Provider>),
+            ),
+        )
     }
 
     /// Every registered provider.
@@ -186,7 +195,12 @@ mod tests {
 
     #[tokio::test]
     async fn registry_resolves_only_registered_identities() {
-        let providers = Providers::built_in(Default::default(), None).await;
+        let providers = Providers::built_in(
+            Default::default(),
+            None,
+            [super::super::dropbox::provider()],
+        )
+        .await;
         let google = providers.get(&ProviderId("google".into())).unwrap();
         assert_eq!(google.id(), &ProviderId("google".into()));
         assert!(providers.get(&ProviderId("other".into())).is_none());

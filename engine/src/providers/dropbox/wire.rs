@@ -1,0 +1,149 @@
+//! Response bodies of the Dropbox API.
+use crate::{
+    models::RemoteId,
+    providers::{
+        cloud::{CloudError, CloudErrorKind, CloudResult, Item, ItemKind},
+        time::timestamp,
+    },
+};
+use serde::Deserialize;
+use serde_json::Value;
+
+#[derive(Deserialize)]
+pub(super) struct Account {
+    pub account_id: String,
+    pub email: String,
+    #[serde(default)]
+    pub email_verified: bool,
+    pub name: Name,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Name {
+    pub display_name: String,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Session {
+    pub session_id: String,
+}
+
+#[derive(Deserialize)]
+pub(super) struct ListFolder {
+    pub entries: Vec<Entry>,
+    pub cursor: String,
+    pub has_more: bool,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Metadata {
+    pub metadata: Entry,
+}
+
+#[derive(Deserialize, Default)]
+struct Sharing {
+    #[serde(default)]
+    read_only: bool,
+    #[serde(default)]
+    traverse_only: bool,
+    #[serde(default)]
+    no_access: bool,
+}
+
+/// A file, a folder or, only in listings, a deleted path.
+#[derive(Deserialize)]
+pub(super) struct Entry {
+    #[serde(rename = ".tag", default)]
+    tag: String,
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    name: String,
+    path_lower: Option<String>,
+    #[serde(default)]
+    rev: String,
+    size: Option<u64>,
+    content_hash: Option<String>,
+    server_modified: Option<String>,
+    is_downloadable: Option<bool>,
+    symlink_info: Option<Value>,
+    sharing_info: Option<Sharing>,
+}
+
+fn invalid() -> CloudError {
+    CloudError::new(CloudErrorKind::InvalidResponse)
+}
+
+impl Entry {
+    pub(super) fn is_folder(&self) -> bool {
+        self.tag == "folder"
+    }
+
+    /// The path of a deleted entry, which has no identity.
+    pub(super) fn deleted(&self) -> Option<String> {
+        self.path_lower.clone().filter(|_| self.tag == "deleted")
+    }
+
+    /// The item without its parent. An entry outside every mounted folder has no path, and
+    /// therefore no place the Engine could describe.
+    pub(super) fn item(self) -> CloudResult<Item> {
+        match self.tag.as_str() {
+            "file" => self.file(),
+            "folder" => self.folder(),
+            _ => Err(invalid()),
+        }
+    }
+
+    pub(super) fn folder(self) -> CloudResult<Item> {
+        self.normalize(ItemKind::Folder)
+    }
+
+    pub(super) fn file(self) -> CloudResult<Item> {
+        // Paper documents and symbolic links have no bytes to compare.
+        let content = self.is_downloadable != Some(false) && self.symlink_info.is_none();
+        self.normalize(if content {
+            ItemKind::File
+        } else {
+            ItemKind::Unsupported
+        })
+    }
+
+    fn normalize(self, kind: ItemKind) -> CloudResult<Item> {
+        let sharing = self.sharing_info.unwrap_or_default();
+        let file = kind == ItemKind::File;
+        if self.id.is_empty()
+            || self.name.is_empty()
+            || (file && (self.rev.is_empty() || self.size.is_none()))
+        {
+            return Err(invalid());
+        }
+        Ok(Item {
+            id: RemoteId(self.id),
+            name: self.name,
+            parent: None,
+            kind,
+            size: self.size.filter(|_| file),
+            digest: self
+                .content_hash
+                .filter(|_| file)
+                .map(|hash| super::CONTENT_STRATEGY.checksum(&hash).ok_or_else(invalid))
+                .transpose()?,
+            tag: self.rev,
+            modified: self.server_modified.as_deref().and_then(timestamp),
+            path: Some(self.path_lower.ok_or_else(invalid)?),
+            children: None,
+            read_only: sharing.read_only || sharing.traverse_only || sharing.no_access,
+        })
+    }
+}
+
+/// The offset a session expects, from the error that refused another one.
+pub(super) fn correct_offset(error: &Value) -> Option<u64> {
+    error["correct_offset"]
+        .as_u64()
+        .or_else(|| error["lookup_failed"]["correct_offset"].as_u64())
+        .filter(|_| {
+            error[".tag"] == "incorrect_offset"
+                || error["lookup_failed"][".tag"] == "incorrect_offset"
+        })
+}
