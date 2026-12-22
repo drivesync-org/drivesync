@@ -1791,10 +1791,6 @@ msgstr "A API do Google Drive está desativada. A página de ativação foi aber
 msgid "Could not open the activation page. Open this link in your browser, enable Google Drive API, then choose the remote folder again:"
 msgstr "Não foi possível abrir a página de ativação. Abra este link no navegador, ative a API do Google Drive e escolha a pasta remota novamente:"
 
-#: src/ui/dashboard/pages/conflicts/resolver.rs:114
-msgid "How would you like to resolve this conflict?"
-msgstr "Como deseja resolver este conflito?"
-
 #: src/ui/dashboard/pages/conflicts/resolver.rs:117
 msgid "Keep the version on this computer"
 msgstr "Manter a versão deste computador"
@@ -1802,21 +1798,6 @@ msgstr "Manter a versão deste computador"
 #: src/ui/dashboard/pages/conflicts/resolver.rs:122
 msgid "Keep the Google Drive version"
 msgstr "Manter a versão do Google Drive"
-
-#: src/ui/dashboard/pages/conflicts/resolver.rs:132
-msgid "Expected result"
-msgstr "Resultado esperado"
-
-#: src/ui/dashboard/pages/conflicts/resolver.rs:133
-#: src/ui/dashboard/pages/conflicts/resolver.rs:279
-msgid "Select a version to see the expected result."
-msgstr "Selecione uma versão para ver o resultado esperado."
-
-msgid "Updates the copy on Google Drive."
-msgstr "Atualiza a cópia no Google Drive."
-
-msgid "Updates the copy on this computer."
-msgstr "Atualiza a cópia neste computador."
 
 msgid "Replace Google Drive copy"
 msgstr "Substituir cópia no Google Drive"
@@ -1832,14 +1813,6 @@ msgstr "A cópia do Google Drive substituirá a cópia neste computador."
 
 msgid "Original contents are preserved in recovery copies before replacement."
 msgstr "O conteúdo original é preservado em cópias de recuperação antes da substituição."
-
-#: src/ui/dashboard/pages/conflicts/components.rs:118
-msgid "Last modified"
-msgstr "Última modificação"
-
-#: src/ui/dashboard/pages/conflicts/components.rs:117
-msgid "Size"
-msgstr "Tamanho"
 
 msgid "Follow synchronization in GNOME Shell and Nautilus. DriveSync works independently of these optional extensions."
 msgstr "Acompanhe a sincronização no GNOME Shell e no Nautilus. O DriveSync funciona independentemente dessas extensões opcionais."
@@ -2595,3 +2568,15 @@ msgstr[1] "Listando arquivos na nuvem: {total} itens encontrados até agora"
 
 msgid "The document could not be found in the cloud. Check your connection and the account, then try again."
 msgstr "Não foi possível localizar o documento na nuvem. Verifique sua conexão e a conta e tente novamente."
+
+msgid "Which version do you want to keep?"
+msgstr "Qual versão você quer manter?"
+
+msgid "Most recent"
+msgstr "Mais recente"
+
+msgid "Modified: {date}"
+msgstr "Modificado: {date}"
+
+msgid "Size: {size}"
+msgstr "Tamanho: {size}"

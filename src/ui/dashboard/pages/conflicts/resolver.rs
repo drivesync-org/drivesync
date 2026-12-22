@@ -37,6 +37,9 @@ pub(in crate::ui::dashboard) struct ConflictChoiceRequest {
     pub(in crate::ui::dashboard) choice: ConflictChoice,
 }
 type ChoiceCallback = Rc<RefCell<Option<Box<dyn Fn(ConflictChoiceRequest)>>>>;
+fn recovery() -> String {
+    gettext("Original contents are preserved in recovery copies before replacement.")
+}
 #[derive(Clone)]
 /// Revision-bound, explicitly confirmed choice; submission never implies resolution.
 pub(in crate::ui::dashboard) struct ConflictResolver {
@@ -46,8 +49,11 @@ pub(in crate::ui::dashboard) struct ConflictResolver {
     path: gtk::Label,
     account: gtk::Label,
     reason: gtk::Label,
-    local_metadata: components::VersionMetadata,
-    remote_metadata: components::VersionMetadata,
+    titles: [String; 2],
+    local_card: components::VersionCard,
+    remote_card: components::VersionCard,
+    details: gtk::Label,
+    technical: gtk::Expander,
     result: gtk::Label,
     feedback: gtk::Label,
     spinner: adw::Spinner,
@@ -68,12 +74,12 @@ impl ConflictResolver {
             .default_height(760)
             .title(gettext("Synchronization conflicts"))
             .build();
-        let toolbar = adw::ToolbarView::new();
-        let body = gtk::Box::new(gtk::Orientation::Vertical, 16);
+        components::install_style(&window);
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 24);
         body.set_margin_top(24);
         body.set_margin_bottom(24);
-        body.set_margin_start(24);
-        body.set_margin_end(24);
+        body.set_margin_start(18);
+        body.set_margin_end(18);
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 16);
         let icon = gtk::Image::from_icon_name("text-x-generic-symbolic");
         icon.set_pixel_size(48);
@@ -97,8 +103,30 @@ impl ConflictResolver {
         header.append(&icon);
         header.append(&titles);
         body.append(&header);
-        let (notice, reason) = components::notice();
-        body.append(&notice);
+
+        let question = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let heading = components::text(&gettext("Which version do you want to keep?"));
+        heading.add_css_class("heading");
+        question.append(&heading);
+        let reason = components::text("");
+        reason.add_css_class("dim-label");
+        question.append(&reason);
+        body.append(&question);
+
+        let local_title = gettext("On this computer");
+        let remote_title = named(gettext("Google Drive"), provider);
+        let local_card = components::VersionCard::new(
+            &local_title,
+            "computer-symbolic",
+            &gettext("Keep the version on this computer"),
+            None,
+        );
+        let remote_card = components::VersionCard::new(
+            &remote_title,
+            "folder-remote-symbolic",
+            &named(gettext("Keep the Google Drive version"), provider),
+            Some(&local_card.choice),
+        );
         let comparison = gtk::FlowBox::builder()
             .selection_mode(gtk::SelectionMode::None)
             .min_children_per_line(1)
@@ -106,58 +134,50 @@ impl ConflictResolver {
             .column_spacing(12)
             .row_spacing(12)
             .homogeneous(true)
+            .css_classes(["conflict-versions"])
             .build();
-        let (local_card, local_metadata) =
-            components::version(&gettext("On this computer"), "computer-symbolic");
-        let (remote_card, remote_metadata) = components::version(
-            &named(gettext("Google Drive"), provider),
-            "folder-remote-symbolic",
-        );
-        for card in [&local_card, &remote_card] {
-            card.set_size_request(320, -1);
-            comparison.insert(card, -1);
+        for version in [&local_card, &remote_card] {
+            version.card.set_size_request(300, -1);
+            let child = gtk::FlowBoxChild::builder()
+                .child(&version.card)
+                .focusable(false)
+                .build();
+            comparison.insert(&child, -1);
         }
         body.append(&comparison);
-        let options = adw::PreferencesGroup::builder()
-            .title(gettext("How would you like to resolve this conflict?"))
-            .build();
-        let (local_row, local) = components::option(
-            &gettext("Keep the version on this computer"),
-            &named(gettext("Updates the copy on Google Drive."), provider),
-            None,
-        );
-        let (remote_row, remote) = components::option(
-            &named(gettext("Keep the Google Drive version"), provider),
-            &gettext("Updates the copy on this computer."),
-            Some(&local),
-        );
-        for row in [&local_row, &remote_row] {
-            options.add(row);
-        }
-        body.append(&options);
-        let preview = components::card();
-        let preview_body = components::content(&preview);
-        preview_body.append(&components::heading(&gettext("Expected result")));
-        let result = components::text(&gettext("Select a version to see the expected result."));
-        preview_body.append(&result);
-        let feedback = components::text("");
+
+        let result = components::text("");
+        body.append(&result);
+        let progress = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         let spinner = adw::Spinner::new();
-        spinner.set_halign(gtk::Align::Start);
-        preview_body.append(&spinner);
-        preview_body.append(&feedback);
-        let footer = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        preview.set_margin_start(24);
-        preview.set_margin_end(24);
-        preview.set_margin_top(8);
-        preview.set_margin_bottom(8);
-        footer.append(
-            &adw::Clamp::builder()
-                .maximum_size(1080)
-                .child(&preview)
-                .build(),
-        );
+        let feedback = components::text("");
+        progress.append(&spinner);
+        progress.append(&feedback);
+        feedback
+            .bind_property("visible", &progress, "visible")
+            .sync_create()
+            .build();
+        body.append(&progress);
+
+        let confirm = gtk::Button::with_label(&gettext("Resolve conflict"));
+        confirm.add_css_class("suggested-action");
+        let later = gtk::Button::with_label(&gettext("Cancel"));
+        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        buttons.set_halign(gtk::Align::End);
+        buttons.append(&later);
+        buttons.append(&confirm);
+        body.append(&buttons);
+
+        let details = components::text("");
+        details.set_selectable(true);
+        details.add_css_class("dim-label");
+        let technical = gtk::Expander::new(Some(&gettext("Technical details")));
+        technical.set_child(Some(&details));
+        body.append(&technical);
+
         let clamp = adw::Clamp::builder()
-            .maximum_size(1080)
+            .maximum_size(800)
+            .tightening_threshold(800)
             .child(&body)
             .build();
         let scroll = gtk::ScrolledWindow::builder()
@@ -165,18 +185,9 @@ impl ConflictResolver {
             .vexpand(true)
             .child(&clamp)
             .build();
-        toolbar.set_content(Some(&scroll));
-        let actions = gtk::ActionBar::new();
-        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        let confirm = gtk::Button::with_label(&gettext("Resolve conflict"));
-        confirm.add_css_class("destructive-action");
-        let later = gtk::Button::with_label(&gettext("Cancel"));
-        buttons.append(&later);
-        buttons.append(&confirm);
-        actions.pack_end(&buttons);
-        footer.append(&actions);
-        toolbar.add_bottom_bar(&footer);
-        window.set_child(Some(&toolbar));
+        window.set_child(Some(&scroll));
+        let local = local_card.choice.clone();
+        let remote = remote_card.choice.clone();
         gtk::prelude::GtkWindowExt::set_focus(&window, Some(&later));
         let value = Self {
             window,
@@ -185,8 +196,11 @@ impl ConflictResolver {
             path,
             account,
             reason,
-            local_metadata,
-            remote_metadata,
+            titles: [local_title, remote_title],
+            local_card,
+            remote_card,
+            details,
+            technical,
             result,
             feedback,
             spinner,
@@ -218,15 +232,15 @@ impl ConflictResolver {
                     *selected.borrow_mut() = Some(choice);
                     *state.borrow_mut() = ConflictResolverState::Confirming;
                     if let Some(result) = result.upgrade() {
-                        result.set_label(&named(gettext(match choice {
+                        let replaced = named(gettext(match choice {
                             ConflictChoice::KeepLocal => {
                                 "The copy on this computer will replace the copy on Google Drive."
                             }
                             ConflictChoice::KeepRemote => {
                                 "The copy on Google Drive will replace the copy on this computer."
                             }
-                        }), &provider));
-                        result.add_css_class("warning");
+                        }), &provider);
+                        result.set_label(&format!("{replaced} {}", recovery()));
                     }
                     if let Some(confirm) = confirm.upgrade() {
                         confirm.set_label(&named(
@@ -306,13 +320,19 @@ impl ConflictResolver {
         self.path.set_tooltip_text(Some(&conflict.name));
         self.account.set_label(&conflict.account);
         self.reason.set_label(&conflict.differences);
-        self.local_metadata.set(&conflict.local, &conflict.remote);
-        self.remote_metadata.set(&conflict.remote, &conflict.local);
+        self.local_card.set(&conflict.local, &conflict.remote);
+        self.remote_card.set(&conflict.remote, &conflict.local);
+        let details = [&conflict.local, &conflict.remote]
+            .into_iter()
+            .zip(&self.titles)
+            .filter_map(|(version, title)| components::technical(title, version))
+            .collect::<Vec<_>>();
+        self.details.set_label(&details.join("\n\n"));
+        self.technical.set_expanded(false);
+        self.technical.set_visible(!details.is_empty());
         self.local.set_active(false);
         self.remote.set_active(false);
-        self.result
-            .set_label(&gettext("Select a version to see the expected result."));
-        self.result.remove_css_class("warning");
+        self.result.set_label(&recovery());
         self.confirm.set_label(&gettext("Resolve conflict"));
         *self.conflict.borrow_mut() = Some((conflict.id, conflict.revision));
         self.choice.borrow_mut().take();
@@ -436,14 +456,15 @@ mod tests {
         dialog.window.present();
         assert!(!dialog.confirm.is_sensitive());
         assert!(dialog.path.is_visible());
-        assert!(dialog.local_metadata.size.has_css_class("accent"));
-        assert!(dialog.remote_metadata.modified.has_css_class("accent"));
+        assert!(!dialog.local_card.newest.is_visible());
+        assert!(dialog.remote_card.newest.is_visible());
         dialog.remote.set_active(true);
         let remote_result = dialog.result.label();
         let remote_action = dialog.confirm.label();
         dialog.local.set_active(true);
         assert!(!dialog.remote.is_active());
-        assert!(dialog.result.has_css_class("warning"));
+        assert!(dialog.local_card.card.has_css_class("selected"));
+        assert!(!dialog.remote_card.card.has_css_class("selected"));
         assert_ne!(dialog.result.label(), remote_result);
         assert_ne!(dialog.confirm.label(), remote_action);
         assert_eq!(choices.get(), 0, "selecting a version must not submit it");
@@ -452,12 +473,12 @@ mod tests {
             std::time::Duration::from_millis(200),
         ));
         let local_card = dialog
-            .local_metadata
+            .local_card
             .size
             .ancestor(gtk::FlowBoxChild::static_type())
             .unwrap();
         let remote_card = dialog
-            .remote_metadata
+            .remote_card
             .size
             .ancestor(gtk::FlowBoxChild::static_type())
             .unwrap();
@@ -515,12 +536,12 @@ mod tests {
             differences: "Conteúdo".into(),
         });
         assert!(!dialog.spinner.property::<bool>("visible"));
-        assert!(!dialog.local_metadata.size.has_css_class("accent"));
-        assert!(!dialog.remote_metadata.modified.has_css_class("accent"));
-        assert_eq!(
-            dialog.local_metadata.modified.label(),
-            gettext("Unavailable")
-        );
+        assert!(!dialog.remote_card.newest.is_visible());
+        assert!(dialog
+            .local_card
+            .modified
+            .label()
+            .contains(&gettext("Unavailable")));
         dialog.confirm.emit_clicked();
         assert_eq!(
             choices.get(),

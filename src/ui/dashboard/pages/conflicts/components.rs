@@ -13,172 +13,161 @@ pub(super) fn text(value: &str) -> gtk::Label {
         .build()
 }
 
-pub(super) fn card() -> gtk::Box {
-    let outer = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    outer.add_css_class("card");
-    let inner = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    inner.set_margin_top(16);
-    inner.set_margin_bottom(16);
-    inner.set_margin_start(16);
-    inner.set_margin_end(16);
-    outer.append(&inner);
-    outer
+/// Installs the review styles for as long as `window` exists.
+pub(super) fn install_style(window: &gtk::Window) {
+    let css = gtk::CssProvider::new();
+    css.load_from_string(include_str!("style.css"));
+    let display = gtk::prelude::WidgetExt::display(window);
+    gtk::style_context_add_provider_for_display(
+        &display,
+        &css,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+    window.connect_destroy(move |_| {
+        gtk::style_context_remove_provider_for_display(&display, &css);
+    });
 }
 
-pub(super) fn content(card: &gtk::Box) -> gtk::Box {
-    card.first_child().unwrap().downcast().unwrap()
-}
-
-pub(super) fn heading(value: &str) -> gtk::Label {
-    let label = text(value);
-    label.add_css_class("heading");
-    label
-}
-
+/// One replica: what is known about it and the control that keeps it.
 #[derive(Clone)]
-pub(super) struct VersionMetadata {
+pub(super) struct VersionCard {
+    pub(super) card: gtk::Box,
+    pub(super) choice: gtk::CheckButton,
     pub(super) size: gtk::Label,
     pub(super) modified: gtk::Label,
-    details: gtk::Label,
-    technical: gtk::Expander,
+    pub(super) newest: gtk::Label,
 }
 
-impl VersionMetadata {
-    pub(super) fn set(&self, version: &ConflictVersion, other: &ConflictVersion) {
-        fn differs<T: PartialEq>(value: Option<T>, other: Option<T>) -> bool {
-            value
-                .zip(other)
-                .is_some_and(|(value, other)| value != other)
+impl VersionCard {
+    pub(super) fn new(
+        title: &str,
+        icon: &str,
+        action: &str,
+        group: Option<&gtk::CheckButton>,
+    ) -> Self {
+        let card = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        for class in ["card", "activatable", "conflict-version"] {
+            card.add_css_class(class);
         }
+        let choice = gtk::CheckButton::builder()
+            .valign(gtk::Align::Start)
+            .build();
+        choice.set_group(group);
+        choice.update_property(&[gtk::accessible::Property::Label(action)]);
+        card.append(&choice);
 
-        let size_differs = differs(version.size, other.size);
-        let size = version.size.map(|size| {
-            gtk::glib::format_size_full(
-                size,
-                if size_differs {
-                    gtk::glib::FormatSizeFlags::LONG_FORMAT
-                } else {
-                    gtk::glib::FormatSizeFlags::DEFAULT
-                },
-            )
-        });
-        let modified_differs = differs(version.modified_at, other.modified_at);
-        let modified = version.modified_at.and_then(|instant| {
-            gtk::glib::DateTime::from_unix_utc(instant.unix_millis.div_euclid(1000))
-                .and_then(|date| date.to_local())
-                .and_then(|date| date.format("%x %X"))
-                .ok()
-                .map(|date| {
-                    if modified_differs && instant.unix_millis.rem_euclid(1000) != 0 {
-                        format!("{date}.{:03}", instant.unix_millis.rem_euclid(1000))
-                    } else {
-                        date.to_string()
-                    }
-                })
-        });
-        for (label, value, differs) in [
-            (&self.size, size.as_deref(), size_differs),
-            (&self.modified, modified.as_deref(), modified_differs),
-        ] {
-            label.set_label(value.unwrap_or(&gettext("Unavailable")));
-            label.remove_css_class("accent");
-            label.remove_css_class("heading");
-            label.remove_css_class("dim-label");
-            if value.is_none() {
-                label.add_css_class("dim-label");
-            } else if differs {
-                label.add_css_class("accent");
-                label.add_css_class("heading");
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        header.append(&gtk::Image::from_icon_name(icon));
+        let heading = text(title);
+        heading.add_css_class("heading");
+        header.append(&heading);
+        let newest = gtk::Label::builder()
+            .label(gettext("Most recent"))
+            .css_classes(["caption-heading", "conflict-newest"])
+            .valign(gtk::Align::Center)
+            .visible(false)
+            .build();
+        header.append(&newest);
+        body.append(&header);
+        let modified = text("");
+        body.append(&modified);
+        let size = text("");
+        size.add_css_class("dim-label");
+        body.append(&size);
+        card.append(&body);
+
+        // The whole card selects the version; the radio button keeps keyboard access.
+        let click = gtk::GestureClick::new();
+        click.connect_released({
+            let choice = choice.downgrade();
+            move |_, _, _, _| {
+                if let Some(choice) = choice.upgrade().filter(|choice| choice.is_sensitive()) {
+                    choice.set_active(true);
+                }
             }
+        });
+        card.add_controller(click);
+        choice.connect_toggled({
+            let card = card.downgrade();
+            move |choice| {
+                if let Some(card) = card.upgrade() {
+                    if choice.is_active() {
+                        card.add_css_class("selected");
+                    } else {
+                        card.remove_css_class("selected");
+                    }
+                }
+            }
+        });
+        Self {
+            card,
+            choice,
+            size,
+            modified,
+            newest,
         }
+    }
 
-        let mut details = Vec::new();
-        if let Some(number) = version.provider_version {
-            details.push(gettext("Version {version}").replace("{version}", &number.to_string()));
-        }
-        if let Some(checksum) = &version.checksum {
-            details.push(format!("{} {}", checksum.algorithm, checksum.value));
-        }
-        self.details.set_label(&details.join("\n"));
-        self.technical.set_expanded(false);
-        self.technical.set_visible(!details.is_empty());
+    pub(super) fn set(&self, version: &ConflictVersion, other: &ConflictVersion) {
+        let unavailable = || gettext("Unavailable");
+        self.modified
+            .set_label(&gettext("Modified: {date}").replace(
+                "{date}",
+                &modified(version, other).unwrap_or_else(unavailable),
+            ));
+        self.size.set_label(
+            &gettext("Size: {size}")
+                .replace("{size}", &size(version, other).unwrap_or_else(unavailable)),
+        );
+        self.newest.set_visible(
+            version
+                .modified_at
+                .zip(other.modified_at)
+                .is_some_and(|(own, other)| own.unix_millis > other.unix_millis),
+        );
     }
 }
 
-pub(super) fn version(title: &str, icon: &str) -> (gtk::Box, VersionMetadata) {
-    let card = card();
-    let body = content(&card);
-    let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    header.append(&gtk::Image::from_icon_name(icon));
-    header.append(&heading(title));
-    body.append(&header);
-    body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-
-    let size = version_field(&body, &gettext("Size"));
-    let modified = version_field(&body, &gettext("Last modified"));
-    let details = text("");
-    details.set_selectable(true);
-    let technical = gtk::Expander::new(Some(&gettext("Technical details")));
-    technical.set_child(Some(&details));
-    body.append(&technical);
-    (
-        card,
-        VersionMetadata {
-            size,
-            modified,
-            details,
-            technical,
-        },
-    )
+/// The rounded size, or the exact one when rounding would hide the difference.
+fn size(version: &ConflictVersion, other: &ConflictVersion) -> Option<String> {
+    let rounded = |size| gtk::glib::format_size(size).to_string();
+    let own = version.size?;
+    let hidden = other
+        .size
+        .is_some_and(|other| other != own && rounded(other) == rounded(own));
+    Some(if hidden {
+        gtk::glib::format_size_full(own, gtk::glib::FormatSizeFlags::LONG_FORMAT).to_string()
+    } else {
+        rounded(own)
+    })
 }
 
-fn version_field(body: &gtk::Box, title: &str) -> gtk::Label {
-    let field = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    let caption = text(title);
-    caption.add_css_class("dim-label");
-    let value = text("");
-    value.set_selectable(true);
-    field.append(&caption);
-    field.append(&value);
-    body.append(&field);
-    value
+/// The local date, with milliseconds only when the copies differ within the same second.
+fn modified(version: &ConflictVersion, other: &ConflictVersion) -> Option<String> {
+    let own = version.modified_at?.unix_millis;
+    let date = gtk::glib::DateTime::from_unix_utc(own.div_euclid(1000))
+        .and_then(|date| date.to_local())
+        .and_then(|date| date.format("%x %X"))
+        .ok()?;
+    let hidden = other.modified_at.is_some_and(|other| {
+        other.unix_millis != own && other.unix_millis.div_euclid(1000) == own.div_euclid(1000)
+    });
+    Some(if hidden {
+        format!("{date}.{:03}", own.rem_euclid(1000))
+    } else {
+        date.to_string()
+    })
 }
 
-pub(super) fn option(
-    title: &str,
-    subtitle: &str,
-    group: Option<&gtk::CheckButton>,
-) -> (adw::ActionRow, gtk::CheckButton) {
-    let row = adw::ActionRow::builder()
-        .title(title)
-        .subtitle(subtitle)
-        .title_lines(0)
-        .subtitle_lines(0)
-        .build();
-    row.set_use_markup(false);
-    let check = gtk::CheckButton::new();
-    check.set_group(group);
-    check.update_property(&[gtk::accessible::Property::Label(title)]);
-    check.set_valign(gtk::Align::Center);
-    row.add_prefix(&check);
-    row.set_activatable_widget(Some(&check));
-    (row, check)
-}
-
-pub(super) fn notice() -> (gtk::Box, gtk::Label) {
-    let card = card();
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    let icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
-    icon.set_valign(gtk::Align::Start);
-    icon.add_css_class("warning");
-    row.append(&icon);
-    let message = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    let reason = heading("");
-    message.append(&reason);
-    message.append(&text(&gettext(
-        "Original contents are preserved in recovery copies before replacement.",
-    )));
-    row.append(&message);
-    content(&card).append(&row);
-    (card, reason)
+/// Provider version and checksum of one replica, or nothing when neither is known.
+pub(super) fn technical(title: &str, version: &ConflictVersion) -> Option<String> {
+    let mut details = Vec::new();
+    if let Some(number) = version.provider_version {
+        details.push(gettext("Version {version}").replace("{version}", &number.to_string()));
+    }
+    if let Some(checksum) = &version.checksum {
+        details.push(format!("{} {}", checksum.algorithm, checksum.value));
+    }
+    (!details.is_empty()).then(|| format!("{title}\n{}", details.join("\n")))
 }
