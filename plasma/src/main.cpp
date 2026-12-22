@@ -64,7 +64,7 @@ int main(int argc, char *argv[])
     KAboutData about(QStringLiteral("drivesync"),
                      i18nc("@title application name", "DriveSync"),
                      QStringLiteral(DRIVESYNC_VERSION),
-                     i18nc("@info application description", "Synchronize local files with Google Drive"),
+                     i18nc("@info application description", "Synchronize local files with the cloud"),
                      KAboutLicense::GPL_V3,
                      i18nc("@info copyright", "© 2026 Rafael Tosta Santos"));
     about.addAuthor(QStringLiteral("Rafael Tosta Santos"), i18nc("@info:credit", "Developer"));

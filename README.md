@@ -12,7 +12,7 @@
   <a href="https://github.com/drivesync-org/drivesync/issues">Feedback</a>
 </p>
 
-DriveSync is a free and open-source desktop application for keeping your local files and Google Drive in sync. Connect multiple accounts, choose which folders to synchronize and monitor their status from a single application.
+DriveSync is a free and open-source desktop application for keeping your local files in sync with the cloud. It supports Google Drive and Dropbox. Connect multiple accounts, choose which folders to synchronize and monitor their status from a single application.
 
 DriveSync follows GNOME design guidelines and can also be used on other Linux desktops with compatible system services.
 
@@ -20,7 +20,7 @@ DriveSync follows GNOME design guidelines and can also be used on other Linux de
 
 ## Features
 
-- Synchronize multiple Google accounts independently.
+- Synchronize multiple accounts independently.
 - Choose local and remote folders, with bidirectional, download-only or upload-only synchronization.
 - Save disk space with on-demand files and open Google Workspace documents in your browser.
 - Review conflicts and send supported deletions to the trash.
@@ -33,11 +33,11 @@ DriveSync follows GNOME design guidelines and can also be used on other Linux de
 Download a Flatpak for **x86_64 Linux** from [GitHub Releases](https://github.com/drivesync-org/drivesync/releases) when available.
 Follow the [installation and user guide](docs/USER_GUIDE.md) for installation, updates and account setup.
 
-You need a Google account and your own Google OAuth credentials; the application guides you through setup, and the [Google credentials guide](docs/GOOGLE_CREDENTIALS.md) explains each step. DriveSync is not currently distributed through Flathub.
+Google accounts need your own Google OAuth credentials; the application guides you through setup, and the [Google credentials guide](docs/GOOGLE_CREDENTIALS.md) explains each step. Dropbox accounts only need a sign-in in the browser. DriveSync is not currently distributed through Flathub.
 
 ## Current limitations
 
-Google Drive is the only supported cloud provider. Each account uses one local and remote folder pair. On-demand downloads and Google Workspace documents require internet access. GNOME is the primary desktop target; KDE/Dolphin integration is not included yet.
+Google Drive and Dropbox are the supported services. Each account uses one local and remote folder pair. On-demand downloads and Google Workspace documents require internet access. GNOME is the primary desktop target; KDE/Dolphin integration is not included yet.
 
 See the [user guide](docs/USER_GUIDE.md) for requirements and synchronization behavior.
 

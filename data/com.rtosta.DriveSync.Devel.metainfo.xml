@@ -3,20 +3,26 @@
 <component type="desktop-application">
   <id>com.rtosta.DriveSync.Devel</id>
   <name>DriveSync</name>
-  <summary>Keep your files synchronized with Google Drive</summary>
-  <summary xml:lang="pt_BR">Mantenha seus arquivos sincronizados com o Google Drive</summary>
+  <summary>Keep your files synchronized with the cloud</summary>
+  <summary xml:lang="pt_BR">Mantenha seus arquivos sincronizados com a nuvem</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
   <description>
-    <p>DriveSync is a free and open-source application that keeps your local files synchronized with Google Drive on Linux.</p>
-    <p xml:lang="pt_BR">O DriveSync é um aplicativo livre e de código aberto que mantém seus arquivos locais sincronizados com o Google Drive no Linux.</p>
+    <p>DriveSync is a free and open-source application that keeps your local files synchronized with cloud storage services on Linux.</p>
+    <p xml:lang="pt_BR">O DriveSync é um aplicativo livre e de código aberto que mantém seus arquivos locais sincronizados com serviços de armazenamento na nuvem no Linux.</p>
     <p>Manage multiple accounts, choose which folders to synchronize and monitor synchronization status from a single interface.</p>
     <p xml:lang="pt_BR">Gerencie várias contas, escolha quais pastas sincronizar e acompanhe o estado da sincronização em uma única interface.</p>
+    <p>Supported services:</p>
+    <p xml:lang="pt_BR">Serviços suportados:</p>
+    <ul>
+      <li>Google Drive</li>
+      <li>Dropbox</li>
+    </ul>
     <p>Features:</p>
     <p xml:lang="pt_BR">Funcionalidades:</p>
     <ul>
-      <li>Synchronize multiple Google Drive accounts independently.</li>
-      <li xml:lang="pt_BR">Sincronize várias contas do Google Drive de forma independente.</li>
+      <li>Synchronize multiple accounts independently.</li>
+      <li xml:lang="pt_BR">Sincronize várias contas de forma independente.</li>
       <li>Choose bidirectional, download-only or upload-only synchronization.</li>
       <li xml:lang="pt_BR">Escolha sincronização bidirecional, somente download ou somente upload.</li>
       <li>Save disk space with on-demand files, downloaded when opened.</li>
@@ -32,10 +38,10 @@
       <li>Extend desktop integration with optional GNOME Shell and Nautilus extensions.</li>
       <li xml:lang="pt_BR">Amplie a integração com o ambiente de trabalho usando extensões opcionais para o GNOME Shell e o Nautilus.</li>
     </ul>
-    <p>Setup required after installation: DriveSync does not include a shared Google sign-in. Each Google account needs its own personal OAuth credentials, created once for free in Google Cloud. The setup assistant guides you through every step, and a step-by-step guide is linked in the Help section of this page.</p>
-    <p xml:lang="pt_BR">Configuração necessária após a instalação: o DriveSync não inclui um login compartilhado do Google. Cada conta do Google precisa de credenciais pessoais do OAuth, criadas uma única vez e gratuitamente no Google Cloud. O assistente de configuração guia você em cada etapa, e um guia passo a passo está no link de Ajuda desta página.</p>
-    <p>Credentials and sign-in tokens are stored only in your desktop keyring. DriveSync follows GNOME design guidelines. It is an independent project and is not affiliated with Google.</p>
-    <p xml:lang="pt_BR">As credenciais e os tokens de acesso ficam guardados somente no chaveiro do seu ambiente de trabalho. O DriveSync segue as diretrizes de design do GNOME. É um projeto independente, sem afiliação com o Google.</p>
+    <p>Setup required for Google accounts: DriveSync does not include a shared Google sign-in. Each Google account needs its own personal OAuth credentials, created once for free in Google Cloud. The setup assistant guides you through every step, and a step-by-step guide is linked in the Help section of this page. Dropbox accounts only need a sign-in in the browser.</p>
+    <p xml:lang="pt_BR">Configuração necessária para contas do Google: o DriveSync não inclui um login compartilhado do Google. Cada conta do Google precisa de credenciais pessoais do OAuth, criadas uma única vez e gratuitamente no Google Cloud. O assistente de configuração guia você em cada etapa, e um guia passo a passo está no link de Ajuda desta página. Contas do Dropbox só precisam do login no navegador.</p>
+    <p>Credentials and sign-in tokens are stored only in your desktop keyring. DriveSync follows GNOME design guidelines. It is an independent project and is not affiliated with Google or Dropbox.</p>
+    <p xml:lang="pt_BR">As credenciais e os tokens de acesso ficam guardados somente no chaveiro do seu ambiente de trabalho. O DriveSync segue as diretrizes de design do GNOME. É um projeto independente, sem afiliação com o Google ou o Dropbox.</p>
     <p>Files are kept in ~/DriveSync by default, where changes are detected immediately. Other folders can be chosen and are accessed through the desktop file portal.</p>
     <p xml:lang="pt_BR">Os arquivos ficam em ~/DriveSync por padrão, onde as alterações são detectadas imediatamente. Outras pastas podem ser escolhidas e são acessadas pelo portal de arquivos do ambiente de trabalho.</p>
   </description>

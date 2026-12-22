@@ -22,8 +22,8 @@ msgstr "DriveSync"
 #: src/main.cpp:24
 #, kde-format
 msgctxt "@info application description"
-msgid "Synchronize local files with Google Drive"
-msgstr "Sincronize arquivos locais com o Google Drive"
+msgid "Synchronize local files with the cloud"
+msgstr "Sincronize arquivos locais com a nuvem"
 
 #: src/main.cpp:26
 #, kde-format

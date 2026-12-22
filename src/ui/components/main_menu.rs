@@ -29,6 +29,19 @@ pub(crate) fn add_account_button() -> gtk::Button {
         .build()
 }
 
+/// What the application does, then the services it can connect to.
+fn description() -> String {
+    let services: Vec<_> = crate::services::setup::list_providers()
+        .into_iter()
+        .map(|provider| provider.name)
+        .collect();
+    format!(
+        "{}\n\n{}",
+        gettext("Keep your files synchronized with the cloud"),
+        gettext("Supported services: {services}").replace("{services}", &services.join(", "))
+    )
+}
+
 /// Installs the native About window action.
 pub(crate) fn install(app: &adw::Application, window: &adw::ApplicationWindow) {
     let action = gtk::gio::SimpleAction::new("about", None);
@@ -49,7 +62,7 @@ pub(crate) fn install(app: &adw::Application, window: &adw::ApplicationWindow) {
                 .license_type(gtk::License::Gpl30Only)
                 .website(crate::core::build_info::WEBSITE_URL)
                 .issue_url("https://github.com/drivesync-org/drivesync/issues")
-                .comments(gettext("Keep your files synchronized with Google Drive"))
+                .comments(description())
                 .build();
             about.add_link(
                 &gettext("Source Code"),

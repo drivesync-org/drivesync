@@ -204,8 +204,11 @@ msgid "Unavailable"
 msgstr "Indisponível"
 
 #: src/ui/components/main_menu.rs:55
-msgid "Keep your files synchronized with Google Drive"
-msgstr "Mantenha seus arquivos sincronizados com o Google Drive"
+msgid "Keep your files synchronized with the cloud"
+msgstr "Mantenha seus arquivos sincronizados com a nuvem"
+
+msgid "Supported services: {services}"
+msgstr "Serviços suportados: {services}"
 
 #: src/ui/dashboard/pages/conflicts/mod.rs:123
 #: src/ui/dashboard/pages/diagnostic.rs:189
