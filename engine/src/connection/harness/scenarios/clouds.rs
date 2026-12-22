@@ -314,40 +314,38 @@ async fn documents() {
             async move { engine.native_reference_url(path).await }
         };
         assert_eq!(
-            open(&h, "Notas & ideias.paper.dsdbxdoc").await.unwrap(),
+            open(&h, "Notas & ideias.dspaper").await.unwrap(),
             "https://www.dropbox.com/home?preview=Notas%20%26%20ideias.paper"
         );
 
         // The address follows the document, wherever it was moved from.
-        h.local("a").rename(
-            "Notas & ideias.paper.dsdbxdoc",
-            "Fotos/Notas.paper.dsdbxdoc",
-        );
+        h.local("a")
+            .rename("Notas & ideias.dspaper", "Fotos/Notas.dspaper");
         h.converge("a").await;
         assert_eq!(h.remote_id("a", "Fotos/Notas.paper"), id);
         assert_eq!(
-            open(&h, "Fotos/Notas.paper.dsdbxdoc").await.unwrap(),
+            open(&h, "Fotos/Notas.dspaper").await.unwrap(),
             "https://www.dropbox.com/home/Fotos?preview=Notas.paper"
         );
         h.remote("a").rename(&id, "Atas.paper");
         h.converge("a").await;
-        assert!(h.local("a").exists("Fotos/Atas.paper.dsdbxdoc"));
+        assert!(h.local("a").exists("Fotos/Atas.dspaper"));
 
         // The address needs the service.
         h.set_unavailable("a", true);
-        assert!(open(&h, "Fotos/Atas.paper.dsdbxdoc").await.is_err());
+        assert!(open(&h, "Fotos/Atas.dspaper").await.is_err());
         h.set_unavailable("a", false);
         h.restart_engine().await;
         h.converge("a").await;
-        assert!(open(&h, "Fotos/Atas.paper.dsdbxdoc").await.is_ok());
+        assert!(open(&h, "Fotos/Atas.dspaper").await.is_ok());
 
         if mode == Mode::TrashPropagation {
             h.remote("a").trash(&id);
         } else {
-            h.local("a").trash("Fotos/Atas.paper.dsdbxdoc");
+            h.local("a").trash("Fotos/Atas.dspaper");
         }
         h.converge("a").await;
-        assert!(!h.local("a").exists("Fotos/Atas.paper.dsdbxdoc"));
+        assert!(!h.local("a").exists("Fotos/Atas.dspaper"));
         assert_eq!(h.remote("a").trashed().len(), 1);
         h.finish().await;
     }
@@ -365,7 +363,7 @@ async fn dropbox_paper_reported_as_downloadable_is_still_a_reference_suite_regul
         assert_eq!(h.requests("a", Endpoint::Download), 0);
         assert_eq!(
             h.engine
-                .native_reference_url(h.local("a").path("Modelo.papert.dsdbxdoc"))
+                .native_reference_url(h.local("a").path("Modelo.dspapert"))
                 .await
                 .unwrap(),
             "https://www.dropbox.com/home?preview=Modelo.papert"
@@ -389,6 +387,49 @@ async fn dropbox_paper_reported_as_downloadable_is_still_a_reference_suite_regul
         }
         h.finish().await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn dropbox_references_carry_one_extension_and_keep_the_document_type_suite_regular() {
+    let h = Scenario::new("dropbox-reference-names")
+        .service(Service::Dropbox)
+        .account(
+            "a",
+            Seed::new()
+                .native_file("site.web", DOCUMENT)
+                .native_file("texto.gdoc", DOCUMENT)
+                .native_file("planilha.gsheet", DOCUMENT)
+                .native_file("slides.gslides", DOCUMENT)
+                .native_file("OUTRO.PAPER", DOCUMENT)
+                .native_file("desconhecido", DOCUMENT),
+        )
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    for name in [
+        "site.dsweb",
+        "texto.dsgdoc",
+        "planilha.dsgsheet",
+        "slides.dsgslides",
+        "OUTRO.PAPER.dsdbxdoc",
+        "desconhecido.dsdbxdoc",
+    ] {
+        assert!(h.local("a").exists(name), "{name}");
+    }
+    let id = h.remote_id("a", "planilha.gsheet");
+    h.local("a").rename("planilha.dsgsheet", "contas.dsgsheet");
+    h.converge("a").await;
+    assert_eq!(h.remote_id("a", "contas.gsheet"), id);
+
+    // Another type is not a new name: nothing is sent and the problem is reported.
+    let mutations = h.api_mutations("a").len();
+    h.local("a").rename("texto.dsgdoc", "texto.dsgsheet");
+    h.wait_until("the changed type is reported", |h| h.blocker("a").is_some())
+        .await;
+    assert_eq!(h.api_mutations("a").len(), mutations);
+    h.local("a").rename("texto.dsgsheet", "texto.dsgdoc");
+    h.converge("a").await;
+    h.finish().await;
 }
 
 /// Puts back a file that the simulated user moved to the desktop trash.
@@ -454,7 +495,7 @@ async fn references_restored_after_their_deletion_return_to_the_provider_suite_r
         ),
         async {
             for (service, mime, name, reference) in [
-                (Service::Dropbox, DOCUMENT, "N.paper", "N.paper.dsdbxdoc"),
+                (Service::Dropbox, DOCUMENT, "N.paper", "N.dspaper"),
                 (
                     Service::Google,
                     "application/vnd.google-apps.spreadsheet",

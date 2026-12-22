@@ -213,9 +213,15 @@ mod tests {
             let mime = format!("application/vnd.google-apps.{kind}");
             let expected = format!("Report.txt.{extension}");
             assert_eq!(local_name("Report.txt", &mime), Some(expected.clone()));
-            assert_eq!(native::logical_name(&expected, &mime), Some("Report.txt"));
+            assert_eq!(
+                native::logical_name(&expected, &mime).as_deref(),
+                Some("Report.txt")
+            );
             let renamed = format!("Report.{extension}");
-            assert_eq!(native::logical_name(&renamed, &mime), Some("Report"));
+            assert_eq!(
+                native::logical_name(&renamed, &mime).as_deref(),
+                Some("Report")
+            );
             assert!(native::logical_name("Report", &mime).is_none());
             assert!(local_name(&"a".repeat(255), &mime).is_none());
         }

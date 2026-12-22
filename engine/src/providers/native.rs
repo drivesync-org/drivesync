@@ -8,7 +8,7 @@ use crate::{
 /// Local reference file of one native document type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NativeReferenceType {
-    /// DriveSync-owned extension appended to the document name.
+    /// DriveSync-owned extension of the reference.
     pub extension: &'static str,
     /// Shared MIME type registered for that extension.
     pub local_mime: &'static str,
@@ -31,13 +31,21 @@ pub fn reference_type(mime: &str) -> Option<NativeReferenceType> {
 
 /// Local name of the reference of the native document `name`.
 pub(crate) fn link_name(name: &str, mime: &str) -> Option<String> {
+    if mime == super::cloud::DOCUMENT {
+        return Some(super::dropbox::documents::link_name(name));
+    }
     Some(format!("{name}.{}", reference_type(mime)?.extension))
 }
 
-/// Remove exactly the managed suffix; logical extensions remain the user's choice.
-pub(crate) fn logical_name<'a>(name: &'a str, mime: &str) -> Option<&'a str> {
-    let name = name.strip_suffix(&format!(".{}", reference_type(mime)?.extension))?;
-    crate::projections::valid_name(name).then_some(name)
+/// Undo exactly the managed suffix; logical extensions remain the user's choice.
+pub(crate) fn logical_name(name: &str, mime: &str) -> Option<String> {
+    let name = if mime == super::cloud::DOCUMENT {
+        super::dropbox::documents::logical_name(name)?
+    } else {
+        name.strip_suffix(&format!(".{}", reference_type(mime)?.extension))?
+            .to_owned()
+    };
+    crate::projections::valid_name(&name).then_some(name)
 }
 
 /// The inert reference descriptor expected for a native document of the given identity.

@@ -359,7 +359,7 @@ pub(super) fn check_observation(
                             && ((s.baseline.projection == Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut)
                                 && paths[0] == format!("{path}.dsync"))
                                 || (s.baseline.projection == Some(crate::inventory::models::ProjectionKind::NativeDocumentShortcut)
-                                    && super::native_suffix(observed.remote.mime(id)).is_some_and(|suffix| paths[0] == format!("{path}.{suffix}"))))
+                                    && super::native_suffix(observed.remote.mime(id)).is_some_and(|suffix| paths[0] == super::native_path(path, suffix))))
                         })) =>
             {
                 out.push(violation(

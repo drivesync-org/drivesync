@@ -52,6 +52,9 @@
     <comment>DriveSync Dropbox document reference</comment>
     <comment xml:lang="pt_BR">Referência de documento do Dropbox do DriveSync</comment>
     <glob pattern="*.dsdbxdoc" weight="50"/>
+    <glob pattern="*.dspaper" weight="50"/>
+    <glob pattern="*.dspapert" weight="50"/>
+    <glob pattern="*.dsweb" weight="50"/>
     <icon name="com.rtosta.DriveSync-document"/>
     <generic-icon name="x-office-document"/>
     <magic priority="80"><match type="string" value="DriveSync native reference&#10;" offset="0"><match type="string" value="&quot;mime_type&quot;:&quot;application/vnd.drivesync.document&quot;" offset="26:16384"/></match></magic>

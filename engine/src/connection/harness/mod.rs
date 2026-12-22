@@ -1816,7 +1816,7 @@ impl Harness {
                 Some(former) => former.clone(),
                 None => expected_native_bytes(&item.identity, mime),
             };
-            entry.path = format!("{path}.{suffix}");
+            entry.path = native_path(path, suffix);
             entry.size = Some(bytes.len() as u64);
             entry.sha256 = Some(drive::sha256_hex(&bytes));
         }
@@ -1836,6 +1836,25 @@ fn native_suffix(mime: &str) -> Option<&'static str> {
         "application/vnd.drivesync.document" => "dsdbxdoc",
         _ => return None,
     })
+}
+fn native_path(path: &str, suffix: &str) -> String {
+    if suffix == "dsdbxdoc" {
+        for (service, local) in [
+            ("paper", "dspaper"),
+            ("papert", "dspapert"),
+            ("web", "dsweb"),
+            ("gdoc", "dsgdoc"),
+            ("gsheet", "dsgsheet"),
+            ("gslides", "dsgslides"),
+        ] {
+            if let Some((stem, extension)) = path.rsplit_once('.') {
+                if extension == service {
+                    return format!("{stem}.{local}");
+                }
+            }
+        }
+    }
+    format!("{path}.{suffix}")
 }
 fn expected_native_bytes(identity: &crate::models::FileIdentity, mime: &str) -> Vec<u8> {
     let quote = |text: &str| serde_json::to_string(text).unwrap();

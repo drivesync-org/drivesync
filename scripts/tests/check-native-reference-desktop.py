@@ -36,6 +36,19 @@ with tempfile.TemporaryDirectory(prefix='drivesync-native-mime-') as directory:
             assert local_mime in result, result
             assert f'com.rtosta.DriveSync-{icon}' in result, result
         print(f'{suffix}: MIME and icon recognized with and without suffix')
+    # Dropbox references take their type from the extension that replaced the original one.
+    content = ('DriveSync native reference\n{"source":{"method":"OpenRemote",'
+               '"mime_type":"application/vnd.drivesync.document"}}\n')
+    for suffix, expected in (
+        *((suffix, 'dropbox-document') for suffix in ('dspaper', 'dspapert', 'dsweb')),
+        *((suffix, f'google-{category}') for category, suffix in GOOGLE[:3]),
+    ):
+        path = root / f'dropbox.{suffix}'
+        path.write_text(content)
+        result = subprocess.check_output(['gio', 'info', '-a', 'standard::content-type', str(path)],
+                                         env=environment, text=True)
+        assert f'application/x-drivesync-{expected}' in result, result
+    print('Dropbox references: MIME recognized by the extension')
     for name, content, expected in (
         ('real.html', '<!doctype html><html>user content</html>', 'text/html'),
         ('file.dsync', 'DriveSync placeholder\n{}\n', 'application/x-drivesync-placeholder'),

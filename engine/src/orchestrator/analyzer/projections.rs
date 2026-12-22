@@ -120,6 +120,17 @@ pub(super) fn analyze(
     };
     let corresponding = parents_correspond(file);
     let local_rename = file.local.name != old_local.name;
+    // A document keeps its type: another managed suffix would change its extension.
+    if local_rename
+        && matches!(&old_local.name, Evidence::Known(old)
+            if std::path::Path::new(old).extension() != std::path::Path::new(local_name).extension())
+    {
+        return Some(blocked(
+            "Native reference suffix must be preserved.",
+            Reason::Other,
+            DecisionStatus::Unsupported,
+        ));
+    }
     let remote_rename = file.remote.name != old_remote.name;
     let local_move = file.local.parent != old_local.parent;
     let remote_move = file.remote.parents != old_remote.parents;
@@ -165,11 +176,7 @@ pub(super) fn analyze(
                 DecisionStatus::Defer,
             ));
         };
-        op.name = Some(if from_local {
-            logical_name.to_owned()
-        } else {
-            name
-        });
+        op.name = Some(if from_local { logical_name } else { name });
         operations.push(op);
     }
     if !corresponding {

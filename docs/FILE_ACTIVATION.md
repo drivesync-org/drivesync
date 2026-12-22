@@ -67,10 +67,14 @@ remain synchronized with remote-only availability. Local and remote deletions re
 the ordinary session trash authorization and safety barriers. Copying or editing
 reference bytes cannot create a document or upload the artifact.
 
-Dropbox documents that cannot be downloaded, such as Paper, use the same mechanism with
-the `.dsdbxdoc` extension and the `application/x-drivesync-dropbox-document` type. Their
-website addresses documents by path, not by identity, so activation asks the service for
-the current path and fails while offline.
+Dropbox documents that cannot be downloaded, such as Paper, use the same mechanism. Their
+reference replaces the extension of the document instead of adding one: `.dspaper`,
+`.dspapert`, `.dsweb`, and the `.dsgdoc`, `.dsgsheet` and `.dsgslides` of Google accounts
+for Google documents. The change applies to the local name only, and a reference cannot be
+renamed to another type. Any other name receives `.dsdbxdoc`. All share one provider
+category, so the desktop type and icon come from the extension. The Dropbox website
+addresses documents by path, not by identity, so activation asks the service for the current
+path and fails while offline.
 
 HTML artifacts are preserved without conversion into native references. Interrupted
 current operations retain their ordinary durable staging and recovery checks.

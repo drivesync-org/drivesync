@@ -5,20 +5,53 @@ use reqwest::Url;
 /// The website, below which folders are addressed by path.
 pub(crate) const HOME: &str = "https://www.dropbox.com/home";
 
-/// The service reports these documents without a stable type, so all share one reference.
+/// The service reports these documents without a stable type, so all share one reference. Its
+/// extension is added to names that [`EXTENSIONS`] does not cover.
 pub(crate) const REFERENCE: NativeReferenceType = NativeReferenceType {
     extension: "dsdbxdoc",
     local_mime: "application/x-drivesync-dropbox-document",
     icon: "com.rtosta.DriveSync-document",
 };
 
-/// Whether `name` is a Paper document or template. The service has reported some of them as
+/// Extensions of the service and the one that takes their place in the local reference. Google
+/// documents share the extensions of Google accounts, so the desktop shows both alike.
+const EXTENSIONS: [(&str, &str); 6] = [
+    (".paper", ".dspaper"),
+    (".papert", ".dspapert"),
+    (".web", ".dsweb"),
+    (".gdoc", ".dsgdoc"),
+    (".gsheet", ".dsgsheet"),
+    (".gslides", ".dsgslides"),
+];
+
+/// Name of the local reference of the document `name`. Other letter cases keep the whole
+/// name, because the replaced extension could not be told from the reference.
+pub(crate) fn link_name(name: &str) -> String {
+    EXTENSIONS
+        .iter()
+        .find_map(|(service, local)| Some(format!("{}{local}", name.strip_suffix(service)?)))
+        .unwrap_or_else(|| format!("{name}.{}", REFERENCE.extension))
+}
+
+/// The document name that `link` stands for, the inverse of [`link_name`].
+pub(crate) fn logical_name(link: &str) -> Option<String> {
+    EXTENSIONS
+        .iter()
+        .find_map(|(service, local)| Some(format!("{}{service}", link.strip_suffix(local)?)))
+        .or_else(|| {
+            link.strip_suffix(REFERENCE.extension)?
+                .strip_suffix('.')
+                .map(str::to_owned)
+        })
+}
+
+/// Whether `name` is a Paper or a Google document. The service has reported some of them as
 /// downloadable, although they only open in the website.
-pub(super) fn is_paper(name: &str) -> bool {
+pub(super) fn opens_in_website(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, extension)| {
-        ["paper", "papert"]
+        ["paper", "papert", "gdoc", "gsheet", "gslides"]
             .iter()
-            .any(|paper| extension.eq_ignore_ascii_case(paper))
+            .any(|known| extension.eq_ignore_ascii_case(known))
     })
 }
 
@@ -70,12 +103,32 @@ mod tests {
     }
 
     #[test]
-    fn paper_is_recognized_by_its_extension_only() {
-        for name in ["Notas.paper", "Modelo.papert", "A.b.PAPER"] {
-            assert!(is_paper(name), "{name:?}");
+    fn references_replace_the_extension_of_the_service() {
+        for (name, link) in [
+            ("Notas.paper", "Notas.dspaper"),
+            ("Modelo.papert", "Modelo.dspapert"),
+            ("atalho.web", "atalho.dsweb"),
+            ("a.b.gdoc", "a.b.dsgdoc"),
+            ("planilha.gsheet", "planilha.dsgsheet"),
+            ("slides.gslides", "slides.dsgslides"),
+            ("Notas.PAPER", "Notas.PAPER.dsdbxdoc"),
+            ("sem extensão", "sem extensão.dsdbxdoc"),
+        ] {
+            assert_eq!(link_name(name), link);
+            assert_eq!(logical_name(link).as_deref(), Some(name));
+        }
+        for link in ["Notas.paper", "Notas", "Notas.dsync", "dsdbxdoc"] {
+            assert_eq!(logical_name(link), None, "{link:?}");
+        }
+    }
+
+    #[test]
+    fn documents_are_recognized_by_their_extension_only() {
+        for name in ["Notas.paper", "Modelo.papert", "A.b.PAPER", "Plano.gsheet"] {
+            assert!(opens_in_website(name), "{name:?}");
         }
         for name in ["paper", "Notas.paper.txt", "Notas.papers", "Notas.web", ""] {
-            assert!(!is_paper(name), "{name:?}");
+            assert!(!opens_in_website(name), "{name:?}");
         }
     }
 

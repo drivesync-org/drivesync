@@ -959,21 +959,17 @@ impl Context {
                     ) || (file.environment.on_demand
                         && file.local.state == FileState::Absent
                         && matches!(&file.remote.mime_type, Evidence::Known(mime) if crate::providers::kind(mime) == crate::providers::RemoteKind::Binary));
-                    let destination_name = if placeholder_name {
-                        name.strip_suffix(".dsync").unwrap_or(name)
-                    } else if crate::projections::workspace(&file.remote) {
-                        match &file.remote.mime_type {
-                            Evidence::Known(mime) => {
-                                crate::providers::native::logical_name(name, mime).unwrap_or(name)
-                            }
-                            _ => name,
+                    let destination_name = match &file.remote.mime_type {
+                        _ if placeholder_name => name.strip_suffix(".dsync").map(str::to_owned),
+                        Evidence::Known(mime) if crate::projections::workspace(&file.remote) => {
+                            crate::providers::native::logical_name(name, mime)
                         }
-                    } else {
-                        name
-                    };
+                        _ => None,
+                    }
+                    .unwrap_or_else(|| name.clone());
                     let matches = view
                         .matches
-                        .get(&(parent_id.clone(), destination_name.to_owned()))
+                        .get(&(parent_id.clone(), destination_name))
                         .cloned()
                         .unwrap_or_default();
                     if matches.is_empty()

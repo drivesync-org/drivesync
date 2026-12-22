@@ -108,7 +108,9 @@ impl Entry {
         // Neither symbolic links nor documents, such as Paper, have bytes to compare.
         let kind = if self.symlink_info.is_some() {
             ItemKind::Unsupported
-        } else if self.is_downloadable == Some(false) || super::documents::is_paper(&self.name) {
+        } else if self.is_downloadable == Some(false)
+            || super::documents::opens_in_website(&self.name)
+        {
             ItemKind::Document
         } else {
             ItemKind::File
