@@ -193,3 +193,60 @@ async fn adopting_many_references_does_not_read_the_drive_once_per_item_suite_re
     assert!(requests < 60, "{requests} requests for 60 references");
     h.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn references_are_not_reported_before_the_drive_is_read_suite_regular() {
+    let mut h = scenario("reconnect-early-report")
+        .launch(Mode::OnDemand)
+        .await;
+    h.converge("a").await;
+    h.reconnect("a").await;
+    // The problems page lists every pending item whose issue is not a deferral.
+    let reported = |h: &Harness| {
+        h.view("a")
+            .and_then(|view| view.root.clone())
+            .map_or(0, |root| {
+                root.pending
+                    .iter()
+                    .filter(|entry| {
+                        matches!(
+                            entry.issue.kind,
+                            crate::SynchronizationIssueKind::Unsupported(_)
+                        )
+                    })
+                    .count()
+            })
+    };
+    // A session without the proof finishes its initial pass and associates nothing.
+    let markers = h.local("a").path(".drivesync");
+    let aside = h.directory.join("former-markers");
+    std::fs::rename(&markers, &aside).unwrap();
+    h.start("a", Mode::OnDemand).await;
+    h.wait_until("the initial pass of the unproven session", |h| {
+        h.view("a")
+            .and_then(|view| view.root.clone())
+            .is_some_and(|root| root.initial.is_none() && reported(h) > 0)
+    })
+    .await;
+    h.stop("a").await;
+    for entry in std::fs::read_dir(&aside).unwrap() {
+        let entry = entry.unwrap();
+        let target = markers.join(entry.file_name());
+        if !target.exists() {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+    let gate = Gate::new();
+    h.inject("a", Endpoint::List, Fault::Hold(gate.clone()), None);
+    h.start("a", Mode::OnDemand).await;
+    gate.held().await;
+    let mut early = 0;
+    for _ in 0..200 {
+        early = early.max(reported(&h));
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    gate.release();
+    h.converge("a").await;
+    assert_eq!(early, 0, "references reported before the Drive was read");
+    h.finish().await;
+}

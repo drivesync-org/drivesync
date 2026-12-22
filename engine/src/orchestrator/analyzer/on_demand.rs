@@ -43,6 +43,17 @@ pub(super) fn analyze(
             vec![],
         )
     };
+    // Until both replicas are read completely, the item this descriptor names may still
+    // turn up and associate it.
+    if file.baseline.state == BaselineState::NeverSynced
+        && placeholder::descriptor(&file.local).is_some()
+        && !complete(file)
+    {
+        return Some(blocked(
+            DecisionStatus::Defer,
+            "Associating a placeholder requires complete current scope evidence.",
+        ));
+    }
     let Evidence::Known(LocalRepresentation::Placeholder(descriptor)) = representation else {
         return Some(blocked(
             DecisionStatus::Unsupported,
