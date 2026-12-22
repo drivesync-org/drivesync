@@ -19,7 +19,7 @@ Build and install from a local checkout:
 ./scripts/packaging/install-user.sh devel
 ```
 
-The script prepares the required Flatpak build environment. Production and development variants share the same behavior, permissions, offline dependencies and personal credential setup, except that Devel also offers providers still being validated. Application identity isolates account storage, Secret Service entries, D-Bus names and activation schemes. The Devel icon uses construction stripes to distinguish the installations visually.
+The script prepares the required Flatpak build environment. Production and development variants share the same behavior, permissions, offline dependencies and personal credential setup. Application identity isolates account storage, Secret Service entries, D-Bus names and activation schemes. The Devel icon uses construction stripes to distinguish the installations visually.
 
 ### Plasma interface
 

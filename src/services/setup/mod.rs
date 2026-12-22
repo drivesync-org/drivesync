@@ -6,14 +6,9 @@ pub(crate) use draft::SetupDraft;
 use drivesync_engine::providers;
 pub(crate) use providers::{ConnectionMethod, RegisteredProvider};
 pub(crate) use validation::check_local_folder;
-/// Reads the owning provider catalog, without a second UI registry. Only the Devel profile,
-/// whose accounts are separate, also offers providers not yet validated with real accounts.
+/// Reads the owning provider catalog, without a second UI registry.
 pub(crate) fn list_providers() -> Vec<RegisteredProvider> {
-    let mut offered = providers::list_providers();
-    if crate::service::interface::devel() {
-        offered.extend(providers::preview_providers());
-    }
-    offered
+    providers::list_providers()
 }
 
 /// Human-readable path; the stored URI preserves non-UTF-8 filename bytes.

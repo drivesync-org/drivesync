@@ -40,6 +40,6 @@ in issues.
 
 ## Boundaries
 
-[Engine overview](engine/README.md) introduces ownership boundaries. Google Drive is the supported provider. [Dropbox and OneDrive](engine/providers/cloud/README.md) are implemented against simulated services only and are not offered to users. Additional providers require explicit evidence, identity, revision, representation and recovery semantics; unsupported providers must not fall back to Google.
+[Engine overview](engine/README.md) introduces ownership boundaries. Google Drive is the supported provider. [Dropbox](engine/providers/cloud/README.md) is offered while it is validated with real accounts. OneDrive is implemented against a simulated service only and is not offered to users. Additional providers require explicit evidence, identity, revision, representation and recovery semantics; unsupported providers must not fall back to Google.
 
 General repository rules live in [AGENTS.md](../AGENTS.md). Common environment and validation commands live in [Validation](VALIDATION.md); the Harness guide documents scenario selection and runner-specific options. Read large references by heading instead of loading the entire documentation set.
