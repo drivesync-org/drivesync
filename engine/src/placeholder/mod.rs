@@ -301,8 +301,7 @@ pub(crate) fn matches(
     local: &crate::inventory::models::LocalState,
     remote: &crate::inventory::models::RemoteState,
 ) -> bool {
-    use crate::models::{Checksum, Evidence, FileKind, FileState};
-    use sha2::{Digest, Sha256};
+    use crate::models::{Evidence, FileKind, FileState};
     let Evidence::Known(LocalRepresentation::Placeholder(descriptor)) = &local.representation
     else {
         return false;
@@ -316,11 +315,7 @@ pub(crate) fn matches(
         && remote.trashed == Evidence::Known(false)
         && Some(&descriptor.identity.remote_id) == remote.id.as_ref()
         && local.size == Evidence::Known(bytes.len() as u64)
-        && local.checksum
-            == Evidence::Known(Checksum {
-                algorithm: "sha256".into(),
-                value: format!("{:x}", Sha256::digest(bytes)),
-            })
+        && crate::evidence::digest_of(&local.checksum, &bytes)
 }
 
 pub(crate) fn local_name(name: &str, mime: &str, deferred: bool) -> Option<String> {

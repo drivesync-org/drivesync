@@ -1329,7 +1329,7 @@ fn portal_placeholder_refresh_confirms_identity_without_materializing_or_uploadi
     )
     .unwrap();
     let bytes = descriptor.encode().unwrap();
-    let mut digest = crate::providers::ContentDigest::start();
+    let mut digest = crate::providers::ContentStrategy::Sha256.start();
     digest.update(&bytes);
     f.local.path = Some("folder/file.txt.dsync".into());
     f.local.name = Evidence::Known("file.txt.dsync".into());

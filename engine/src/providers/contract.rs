@@ -73,16 +73,16 @@ pub(crate) struct ProviderCapabilities {
     /// The identity of a new remote item can be reserved before its content is sent, so an
     /// interrupted creation is resumed or confirmed under that identity, never repeated.
     pub reserved_ids: bool,
-    /// Names differing only in letter case are distinct items in one folder, as they are
-    /// on Linux.
-    pub case_sensitive_names: bool,
+    /// A folder never holds two items under one name, and creating an item fails while its
+    /// name is taken. An interrupted creation is confirmed or repeated by name.
+    pub unique_names: bool,
 }
 
 impl ProviderCapabilities {
-    /// Whether the Engine can synchronize safely with this storage: it recovers creations
-    /// only through reserved identities and maps local names one to one.
+    /// Whether the Engine can synchronize safely with this storage: a creation whose answer
+    /// was lost must never be able to produce a second item.
     pub(crate) fn synchronizable(self) -> bool {
-        self.reserved_ids && self.case_sensitive_names
+        self.reserved_ids || self.unique_names
     }
 }
 
@@ -102,6 +102,12 @@ pub(crate) trait OAuthSignIn: Send + Sync {
 
     /// Redirect addresses registered for `client`.
     fn redirect_uris(&self, client: &OAuthClient) -> Vec<String>;
+
+    /// Whether the port of a redirect address must be the registered one. Otherwise the
+    /// Engine listens on any free port, as RFC 8252 allows for loopback addresses.
+    fn fixed_redirect_ports(&self) -> bool {
+        false
+    }
 
     /// The address that asks the user for consent.
     fn authorization_url(
@@ -201,15 +207,17 @@ mod tests {
     }
 
     #[test]
-    fn synchronization_requires_reserved_identities_and_case_sensitive_names() {
-        for (reserved_ids, case_sensitive_names) in [(true, true), (true, false), (false, true)] {
+    fn synchronization_requires_creations_that_cannot_be_duplicated() {
+        for (reserved_ids, unique_names) in
+            [(true, true), (true, false), (false, true), (false, false)]
+        {
             assert_eq!(
                 ProviderCapabilities {
                     reserved_ids,
-                    case_sensitive_names,
+                    unique_names,
                 }
                 .synchronizable(),
-                reserved_ids && case_sensitive_names
+                reserved_ids || unique_names
             );
         }
     }

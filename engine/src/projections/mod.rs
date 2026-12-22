@@ -177,10 +177,8 @@ pub(crate) fn content_matches(local: &LocalState, id: &RemoteId) -> bool {
                         crate::placeholder::ContentSource::OpenRemote { .. }
                     )
                     && descriptor.encode().ok().is_some_and(|bytes| {
-                        let mut digest = crate::providers::ContentDigest::start();
-                        digest.update(&bytes);
                         local.size == Evidence::Known(bytes.len() as u64)
-                            && local.checksum == Evidence::Known(digest.finish())
+                            && crate::evidence::digest_of(&local.checksum, &bytes)
                     })
             }
             _ => false,

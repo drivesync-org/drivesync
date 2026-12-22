@@ -25,7 +25,7 @@ impl StubProvider {
             id: ProviderId(id.into()),
             capabilities: ProviderCapabilities {
                 reserved_ids: true,
-                case_sensitive_names: true,
+                unique_names: false,
             },
         }
     }

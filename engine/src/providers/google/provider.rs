@@ -104,12 +104,12 @@ impl Provider for GoogleProvider {
         Some(self)
     }
 
-    /// Drive reserves identities with `files.generateIds` and keeps names that differ
-    /// only in case apart.
+    /// Drive reserves identities with `files.generateIds` and accepts equal names in one
+    /// folder.
     fn capabilities(&self) -> ProviderCapabilities {
         ProviderCapabilities {
             reserved_ids: true,
-            case_sensitive_names: true,
+            unique_names: false,
         }
     }
 

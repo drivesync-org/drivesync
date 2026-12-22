@@ -362,18 +362,18 @@ fn providers_without_an_executor_or_with_unsafe_storage_are_refused() {
         Arc::new(Associations),
     ))
     .unwrap();
-    let mut insensitive = StubProvider::synchronizable("insensitive");
-    insensitive.capabilities.case_sensitive_names = false;
+    let mut unsafe_storage = StubProvider::synchronizable("unsafe");
+    unsafe_storage.capabilities.reserved_ids = false;
     let factory = super::super::DefaultOperatorFactory::new(
         accounts,
         executor.inventory.clone(),
         crate::providers::Providers::new([
             Arc::new(StubProvider::synchronizable("example"))
                 as Arc<dyn crate::providers::Provider>,
-            Arc::new(insensitive) as Arc<dyn crate::providers::Provider>,
+            Arc::new(unsafe_storage) as Arc<dyn crate::providers::Provider>,
         ]),
     );
-    for provider in ["example", "insensitive", "google"] {
+    for provider in ["example", "unsafe", "google"] {
         let mut config = executor.config.clone();
         config.provider_id = ProviderId(provider.into());
         assert!(

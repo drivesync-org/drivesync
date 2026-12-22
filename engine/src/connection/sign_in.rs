@@ -58,6 +58,45 @@ fn sign_in_provider(
             ))
         })
 }
+/// Binds the first usable redirect address, or None when there is no address at all. A fixed
+/// port may be taken by another program, so the remaining addresses are tried in order.
+async fn listen(
+    addresses: impl Iterator<Item = reqwest::Url>,
+    fixed: bool,
+) -> EngineResult<Option<(TcpListener, reqwest::Url)>> {
+    let mut found = false;
+    for mut redirect in addresses {
+        found = true;
+        let host = if matches!(redirect.host_str(), Some("[::1]" | "::1")) {
+            std::net::IpAddr::from(std::net::Ipv6Addr::LOCALHOST)
+        } else {
+            std::net::Ipv4Addr::LOCALHOST.into()
+        };
+        let port = if fixed {
+            redirect.port_or_known_default().unwrap_or_default()
+        } else {
+            0
+        };
+        let Ok(listener) = TcpListener::bind((host, port)).await else {
+            continue;
+        };
+        if !fixed {
+            let port = listener
+                .local_addr()
+                .map_err(|_| failure(EngineErrorKind::Internal))?
+                .port();
+            redirect
+                .set_port(Some(port))
+                .map_err(|_| failure(EngineErrorKind::InvalidConfiguration))?;
+        }
+        return Ok(Some((listener, redirect)));
+    }
+    if found {
+        Err(failure(EngineErrorKind::Internal))
+    } else {
+        Ok(None)
+    }
+}
 impl Engine {
     /// Prepares a loopback attempt and browser URL. Does not open a browser,
     /// exchange codes or persist accounts. The attempt expires after five minutes.
@@ -149,11 +188,12 @@ impl Engine {
                         return Err(failure(EngineErrorKind::InvalidConfiguration));
                     }
                 }
-                let mut redirect = sign_in
-                    .redirect_uris(&client)
+                let fixed = sign_in.fixed_redirect_ports();
+                let registered = sign_in.redirect_uris(&client);
+                let addresses = registered
                     .iter()
                     .filter_map(|value| reqwest::Url::parse(value).ok())
-                    .find(|url| {
+                    .filter(|url| {
                         url.scheme() == "http"
                             && matches!(
                                 url.host_str(),
@@ -163,24 +203,10 @@ impl Engine {
                             && url.fragment().is_none()
                             && url.username().is_empty()
                             && url.password().is_none()
-                    })
+                    });
+                let (listener, redirect) = listen(addresses, fixed)
+                    .await?
                     .ok_or_else(|| failure(sign_in.unavailable()))?;
-                let address = if matches!(redirect.host_str(), Some("[::1]" | "::1")) {
-                    "[::1]:0"
-                } else {
-                    "127.0.0.1:0"
-                };
-                let listener = TcpListener::bind(address)
-                    .await
-                    .map_err(|_| failure(EngineErrorKind::Internal))?;
-                redirect
-                    .set_port(Some(
-                        listener
-                            .local_addr()
-                            .map_err(|_| failure(EngineErrorKind::Internal))?
-                            .port(),
-                    ))
-                    .map_err(|_| failure(EngineErrorKind::InvalidConfiguration))?;
                 let state = random()?;
                 let verifier = random()?;
                 let url = sign_in.authorization_url(

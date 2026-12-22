@@ -101,7 +101,10 @@ impl OperatorFactory for DefaultOperatorFactory {
         if config.sync_root_id.0.is_empty() || config.remote_root_id.0.is_empty() {
             return Err(filesystem::invalid());
         }
-        let filesystem = Filesystem::open(&config.local_root)?;
+        let filesystem = Filesystem::open(&config.local_root)?.hashing(
+            crate::providers::ContentStrategy::for_provider(&config.provider_id)
+                .ok_or_else(|| OperatorError::new(OperatorErrorKind::UnsupportedProvider))?,
+        );
         if config
             .expected_root_identity
             .as_ref()
@@ -1291,7 +1294,10 @@ pub(crate) fn native_reference_url(
     {
         return Err(filesystem::stale());
     }
-    let fs = Filesystem::open(&config.roots.local_root)?;
+    let fs = Filesystem::open(&config.roots.local_root)?.hashing(
+        crate::providers::ContentStrategy::for_provider(&config.provider_id)
+            .ok_or_else(filesystem::invalid)?,
+    );
     if config.expected_root_identity.as_ref() != Some(&fs.root_identity()?) {
         return Err(filesystem::stale());
     }

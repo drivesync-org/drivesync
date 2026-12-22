@@ -484,7 +484,6 @@ fn apply_effect(snapshot: &mut InventorySnapshot, request: &InventoryWrite) -> b
                 }
                 super::models::RecoveryCheckpoint::RestartTransfer(transfer) => {
                     if record.command.action != super::models::OperationAction::Upload
-                        || record.reserved_remote_id.is_none()
                         || transfer.confirmed_offset != 0
                         || transfer.session_uri.is_empty()
                         || !record.transfer.as_ref().is_some_and(|old| {

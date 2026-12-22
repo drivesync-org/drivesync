@@ -1,7 +1,6 @@
 mod api;
-mod bandwidth;
+pub(crate) use crate::providers::bandwidth::Bandwidth;
 pub use api::*;
-pub(crate) use bandwidth::Bandwidth;
 mod downloads;
 mod uploads;
 

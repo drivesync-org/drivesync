@@ -67,7 +67,7 @@ impl GoogleOperator {
                     "local.bin",
                     &mut source,
                     *local_size,
-                    &local_hash.value,
+                    local_hash,
                 )?;
                 let mut download = activity::request(
                     Phase::DownloadHeaders,
@@ -91,7 +91,7 @@ impl GoogleOperator {
                     "remote.bin",
                     &mut temp,
                     *remote_size,
-                    &remote_hash.value,
+                    remote_hash,
                 )?;
                 let after = Box::pin(self.verify_replica_effect(r, session, remote_id)).await?;
                 if after.file.version != before.file.version {

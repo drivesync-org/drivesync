@@ -4,6 +4,13 @@ use crate::{
     models::*,
 };
 
+/// Whether `checksum` is the digest of `bytes` under its own supported algorithm.
+pub(crate) fn digest_of(checksum: &Evidence<Checksum>, bytes: &[u8]) -> bool {
+    matches!(checksum, Evidence::Known(checksum)
+        if crate::providers::ContentStrategy::of(checksum)
+            .is_some_and(|strategy| strategy.digest(bytes) == *checksum))
+}
+
 /// A managed directory slot can be revalidated after verified Portal admission.
 /// This proves logical directory structure, never child content or native inode continuity.
 pub(crate) fn portal_directory_slot(

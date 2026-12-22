@@ -2,6 +2,7 @@
 //!
 //! The Engine never reads provider metadata conventions directly. Each provider claims the
 //! MIME types it defines; any type that no provider claims is ordinary file content.
+use super::ContentStrategy;
 use crate::models::Checksum;
 
 /// What a remote item is, independently of the provider that reported it.
@@ -36,44 +37,13 @@ pub(crate) fn valid_revision(version: u64) -> bool {
     version > 0
 }
 
-/// Digest algorithm the Engine computes for local replicas.
-const SHA256: &str = "sha256";
-
 /// Whether `hash` uses an algorithm the Engine can compute for a local replica, so that a
 /// remote and a local digest of the same content compare equal.
 pub(crate) fn supported_checksum(hash: &Checksum) -> bool {
-    hash.algorithm == SHA256
-}
-
-/// Whether `value` is a well-formed SHA-256 digest in lowercase or uppercase hexadecimal.
-pub(crate) fn valid_digest(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+    ContentStrategy::of(hash).is_some()
 }
 
 /// Whether `checksum` is a supported and well-formed digest.
 pub(crate) fn valid_checksum(checksum: &Checksum) -> bool {
-    supported_checksum(checksum) && valid_digest(&checksum.value)
-}
-
-/// Streaming digest of a local replica, comparable with the provider's content digest.
-pub(crate) struct ContentDigest(sha2::Sha256);
-
-impl ContentDigest {
-    pub(crate) fn start() -> Self {
-        use sha2::Digest;
-        Self(sha2::Sha256::new())
-    }
-
-    pub(crate) fn update(&mut self, bytes: &[u8]) {
-        use sha2::Digest;
-        self.0.update(bytes);
-    }
-
-    pub(crate) fn finish(self) -> Checksum {
-        use sha2::Digest;
-        Checksum {
-            algorithm: SHA256.into(),
-            value: format!("{:x}", self.0.finalize()),
-        }
-    }
+    ContentStrategy::of(checksum).is_some_and(|strategy| strategy.valid(&checksum.value))
 }

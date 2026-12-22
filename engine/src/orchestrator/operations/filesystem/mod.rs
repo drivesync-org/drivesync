@@ -3,10 +3,10 @@ pub(super) mod conflicts;
 mod staging;
 mod trash;
 use super::activity::{
-    self, Algorithm, Bytes, Effect, HashProgress, Outcome, Phase, Progress, Span, State, Wait,
+    self, Bytes, Effect, HashProgress, Outcome, Phase, Progress, Span, State, Wait,
 };
 use super::models::*;
-use crate::{inventory::models::LocalState, models::*};
+use crate::{inventory::models::LocalState, models::*, providers::ContentStrategy};
 use sha2::{Digest, Sha256};
 use std::{
     ffi::CString,
@@ -25,6 +25,8 @@ use std::{
 pub(super) struct Filesystem {
     root: File,
     absolute: PathBuf,
+    /// How file content is hashed, so that it compares with the provider's digests.
+    digest: ContentStrategy,
 }
 pub(super) struct Entry {
     pub parent: File,
@@ -58,6 +60,7 @@ fn directory(path: &StdPath) -> Result<File, OperatorError> {
         .map_err(error)
 }
 impl Filesystem {
+    /// Pins `root`, hashing content with SHA-256 unless [`Self::hashing`] selects another digest.
     pub fn open(root: &StdPath) -> Result<Self, OperatorError> {
         if !root.is_absolute() {
             return Err(invalid());
@@ -73,7 +76,12 @@ impl Filesystem {
         Ok(Self {
             root: dir,
             absolute: root.to_owned(),
+            digest: ContentStrategy::Sha256,
         })
+    }
+    /// Hashes file content like the provider of the synchronized root.
+    pub fn hashing(self, digest: ContentStrategy) -> Self {
+        Self { digest, ..self }
     }
     pub fn validate_root(&self) -> Result<(), OperatorError> {
         let current = Self::open(&self.absolute)?;
@@ -202,9 +210,9 @@ impl Filesystem {
                 Evidence::Known(crate::placeholder::inspect(&mut file).map_err(error)?);
             file.rewind().map_err(error)?;
             let mut progress =
-                HashProgress::new(Phase::Checksum, Some(before.len()), Algorithm::Sha256);
+                HashProgress::new(Phase::Checksum, Some(before.len()), self.digest.into());
             let result = (|| {
-                let mut digest = Sha256::new();
+                let mut digest = self.digest.start();
                 let mut buf = [0; 65536];
                 loop {
                     let n = file.read(&mut buf).map_err(error)?;
@@ -218,10 +226,7 @@ impl Filesystem {
                 if stamp(&before) != stamp(&after) || stamp(&meta) != stamp(&after) {
                     return Err(stale());
                 }
-                Ok(Evidence::Known(Checksum {
-                    algorithm: "sha256".into(),
-                    value: format!("{:x}", digest.finalize()),
-                }))
+                Ok(Evidence::Known(digest.finish()))
             })();
             progress.result(&result);
             result?
@@ -274,7 +279,7 @@ impl Filesystem {
         if current.identity != expected.identity
             || current.kind != Evidence::Known(FileKind::Regular)
             || current.size != expected.size
-            || !matches!((&current.checksum,&expected.checksum),(Evidence::Known(a),Evidence::Known(b)) if a==b && a.algorithm=="sha256" && !a.value.is_empty())
+            || !matches!((&current.checksum,&expected.checksum),(Evidence::Known(a),Evidence::Known(b)) if a==b && crate::providers::supported_checksum(a) && !a.value.is_empty())
         {
             return Err(stale());
         }
@@ -341,6 +346,7 @@ impl Filesystem {
         Self {
             root: parent,
             absolute: self.absolute.clone(),
+            digest: self.digest,
         }
         .root_identity()
         .map(Some)
@@ -363,7 +369,9 @@ impl Filesystem {
                 return Err(stale());
             }
             if let Evidence::Known(hash) = &expected.checksum {
-                if hash.algorithm != "sha256" || expected.checksum != current.checksum {
+                if !crate::providers::supported_checksum(hash)
+                    || expected.checksum != current.checksum
+                {
                     return Err(stale());
                 }
             }

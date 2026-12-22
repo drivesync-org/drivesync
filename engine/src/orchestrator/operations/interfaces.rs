@@ -70,8 +70,8 @@ pub(super) trait RemoteExecutor: Send + Sync {
         })
     }
     /// Reserve a recoverable remote create identity before committing dispatch intent.
-    /// Required of every provider that declares `reserved_ids`; the Engine does not
-    /// operate other providers.
+    /// Required of every provider that declares `reserved_ids`. A provider with
+    /// `unique_names` instead returns None and recovers creations by parent and name.
     fn reserve<'a>(
         &'a self,
         _: &'a OperatorConfig,

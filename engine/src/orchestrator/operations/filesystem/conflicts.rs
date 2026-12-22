@@ -64,15 +64,16 @@ impl Filesystem {
         parent: &File,
         name: &str,
         size: u64,
-        hash: &str,
+        hash: &Checksum,
     ) -> Result<(), OperatorError> {
-        let mut progress = HashProgress::new(Phase::VerifyArchive, Some(size), Algorithm::Sha256);
+        let strategy = ContentStrategy::of(hash).ok_or_else(stale)?;
+        let mut progress = HashProgress::new(Phase::VerifyArchive, Some(size), strategy.into());
         let result = (|| {
             let mut file = Self::archive_file(parent, name)?;
             if file.metadata().map_err(error)?.len() != size {
                 return Err(stale());
             }
-            let mut digest = Sha256::new();
+            let mut digest = strategy.start();
             let mut buffer = [0; 65536];
             loop {
                 let n = file.read(&mut buffer).map_err(error)?;
@@ -82,7 +83,7 @@ impl Filesystem {
                 digest.update(&buffer[..n]);
                 progress.processed(n);
             }
-            if format!("{:x}", digest.finalize()) != hash {
+            if digest.finish() != *hash {
                 return Err(stale());
             }
             Ok(())
@@ -111,23 +112,19 @@ impl Filesystem {
             || !crate::conflicts::resolvable(&manifest.local, &manifest.remote)
             || manifest.local.size != Evidence::Known(manifest.local_size)
             || manifest.remote.size != Evidence::Known(manifest.remote_size)
-            || !matches!(&manifest.local.checksum,Evidence::Known(h) if h.algorithm=="sha256" && h.value==manifest.local_hash)
-            || !matches!(&manifest.remote.checksum,Evidence::Known(h) if h.algorithm=="sha256" && h.value==manifest.remote_hash)
         {
             return Err(stale());
         }
-        Self::verify_archive(
-            &parent,
-            "local.bin",
-            manifest.local_size,
-            &manifest.local_hash,
-        )?;
-        Self::verify_archive(
-            &parent,
-            "remote.bin",
-            manifest.remote_size,
-            &manifest.remote_hash,
-        )?;
+        let (Evidence::Known(local_hash), Evidence::Known(remote_hash)) =
+            (&manifest.local.checksum, &manifest.remote.checksum)
+        else {
+            return Err(stale());
+        };
+        if local_hash.value != manifest.local_hash || remote_hash.value != manifest.remote_hash {
+            return Err(stale());
+        }
+        Self::verify_archive(&parent, "local.bin", manifest.local_size, local_hash)?;
+        Self::verify_archive(&parent, "remote.bin", manifest.remote_size, remote_hash)?;
         Ok(true)
     }
     fn location_archived(&self, parent: &File, id: &Id) -> Result<bool, OperatorError> {
@@ -175,7 +172,7 @@ impl Filesystem {
             "location.json",
             &mut bytes.as_slice(),
             bytes.len() as u64,
-            &format!("{:x}", Sha256::digest(&bytes)),
+            &ContentStrategy::Sha256.digest(&bytes),
         )?;
         if !self.conflict_archived(id)? {
             return Err(stale());
@@ -189,7 +186,7 @@ impl Filesystem {
         name: &str,
         source: &mut impl Read,
         size: u64,
-        hash: &str,
+        hash: &Checksum,
     ) -> Result<(), OperatorError> {
         let parent = self.conflict_directory(id)?;
         if Self::verify_archive(&parent, name, size, hash).is_ok() {
@@ -208,7 +205,8 @@ impl Filesystem {
             .open(entry.anchored())
             .map_err(error)?;
         let mut copy = Span::start(Phase::ArchiveConflict, State::Running);
-        let mut hash_progress = HashProgress::new(Phase::Checksum, Some(size), Algorithm::Sha256);
+        let strategy = ContentStrategy::of(hash).ok_or_else(invalid)?;
+        let mut hash_progress = HashProgress::new(Phase::Checksum, Some(size), strategy.into());
         let mut bytes = Bytes {
             total: Some(size),
             read: Some(0),
@@ -217,7 +215,7 @@ impl Filesystem {
         };
         let result = (|| {
             let mut count = 0u64;
-            let mut digest = Sha256::new();
+            let mut digest = strategy.start();
             let mut buffer = [0; 65536];
             loop {
                 let n = source.read(&mut buffer).map_err(error)?;
@@ -235,7 +233,7 @@ impl Filesystem {
                 digest.update(&buffer[..n]);
                 hash_progress.processed(n);
             }
-            if count != size || format!("{:x}", digest.finalize()) != hash {
+            if count != size || digest.finish() != *hash {
                 return Err(stale());
             }
             Ok(())
@@ -260,7 +258,7 @@ impl Filesystem {
         manifest: ArchiveManifest,
     ) -> Result<(), OperatorError> {
         let bytes = serde_json::to_vec(&manifest).map_err(|_| invalid())?;
-        let hash = format!("{:x}", Sha256::digest(&bytes));
+        let hash = ContentStrategy::Sha256.digest(&bytes);
         self.archive_bytes(
             id,
             execution,
@@ -288,8 +286,8 @@ mod tests {
         let execution = Id("execution".into());
         let local = b"local";
         let remote = b"remote";
-        let lh = format!("{:x}", Sha256::digest(local));
-        let rh = format!("{:x}", Sha256::digest(remote));
+        let lh = ContentStrategy::Sha256.digest(local);
+        let rh = ContentStrategy::Sha256.digest(remote);
         std::fs::write(executor.config.local_root.join("file"), local).unwrap();
         let mut states = crate::orchestrator::operations::tests::request(
             &executor,
@@ -297,10 +295,7 @@ mod tests {
         );
         states.remote.mime_type = Evidence::Known("application/octet-stream".into());
         states.remote.size = Evidence::Known(6);
-        states.remote.checksum = Evidence::Known(Checksum {
-            algorithm: "sha256".into(),
-            value: rh.clone(),
-        });
+        states.remote.checksum = Evidence::Known(rh.clone());
         assert!(!executor.filesystem.conflict_archived(&id).unwrap());
         executor
             .filesystem
@@ -326,9 +321,9 @@ mod tests {
                     id: id.0.clone(),
                     local: states.local.clone(),
                     remote: states.remote.clone(),
-                    local_hash: lh.clone(),
+                    local_hash: lh.value.clone(),
                     local_size: 5,
-                    remote_hash: rh.clone(),
+                    remote_hash: rh.value.clone(),
                     remote_size: 6,
                 },
             )
@@ -342,7 +337,7 @@ mod tests {
                 "local.bin",
                 &mut b"other".as_slice(),
                 5,
-                &format!("{:x}", Sha256::digest(b"other"))
+                &ContentStrategy::Sha256.digest(b"other")
             )
             .is_err());
         assert_eq!(

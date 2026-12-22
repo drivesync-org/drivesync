@@ -242,6 +242,7 @@ fn prepare_in_trash(
     let parent_identity = Filesystem {
         root: dest.parent.try_clone().map_err(error)?,
         absolute: trash_path.join("files"),
+        digest: ContentStrategy::Sha256,
     }
     .root_identity()?;
     let reference = TrashReference {
@@ -359,7 +360,7 @@ impl Filesystem {
                 }
                 let parent = reference.destination.parent().ok_or_else(stale)?;
                 let name = reference.destination.file_name().ok_or_else(stale)?;
-                let trash = Filesystem::open(parent)?;
+                let trash = Filesystem::open(parent)?.hashing(self.digest);
                 if trash.root_identity()? != reference.parent_identity {
                     return Err(stale());
                 }
@@ -414,7 +415,7 @@ impl Filesystem {
         let reference = record.local_trash.as_ref().ok_or_else(stale)?;
         let parent = reference.destination.parent().ok_or_else(stale)?;
         let name = reference.destination.file_name().ok_or_else(stale)?;
-        let trash = Filesystem::open(parent)?;
+        let trash = Filesystem::open(parent)?.hashing(self.digest);
         if trash.root_identity()? != reference.parent_identity {
             return Err(stale());
         }

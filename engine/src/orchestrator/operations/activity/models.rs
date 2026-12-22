@@ -151,6 +151,19 @@ pub(crate) enum State {
 pub(crate) enum Algorithm {
     Sha256,
     Md5AndSha256,
+    DropboxContentHash,
+    QuickXor,
+}
+
+impl From<crate::providers::ContentStrategy> for Algorithm {
+    fn from(strategy: crate::providers::ContentStrategy) -> Self {
+        use crate::providers::ContentStrategy;
+        match strategy {
+            ContentStrategy::Sha256 => Self::Sha256,
+            ContentStrategy::DropboxContentHash => Self::DropboxContentHash,
+            ContentStrategy::QuickXor => Self::QuickXor,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
