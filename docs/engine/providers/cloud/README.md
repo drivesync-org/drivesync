@@ -1,6 +1,6 @@
 # Dropbox and OneDrive
 
-Dropbox HTTP API v2 and Microsoft Graph v1.0, for personal accounts, with OAuth 2.0 and PKCE as public clients. Neither is offered to users yet: only simulated services have validated them.
+Dropbox HTTP API v2 and Microsoft Graph v1.0, for personal accounts, with OAuth 2.0 and PKCE as public clients. Neither is offered to users yet: only simulated services have validated them. The Devel application offers Dropbox, so it can be tested with a real account apart from the ones in use.
 
 Each service implements one interface, `Storage`: names, items, changes, transfers and recoverable changes. The shared layer turns it into sign-in, observation, execution and recovery, so the synchronization rules are written once.
 

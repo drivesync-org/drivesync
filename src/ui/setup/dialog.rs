@@ -263,14 +263,13 @@ impl SetupDialog {
         self.title.set_subtitle(&if state.folders_only {
             String::new()
         } else {
-            state.step.title()
+            state.title()
         });
         self.progress.set_visible(!state.folders_only);
+        self.progress.set_fraction(state.progress());
+        self.progress.set_tooltip_text(Some(&state.title()));
         self.progress
-            .set_fraction(f64::from(state.step.number()) / 7.0);
-        self.progress.set_tooltip_text(Some(&state.step.title()));
-        self.progress
-            .update_property(&[gtk::accessible::Property::Label(&state.step.title())]);
+            .update_property(&[gtk::accessible::Property::Label(&state.title())]);
         self.back
             .set_visible(!state.folders_only && state.step != Step::Provider);
         self.version.set_visible(state.step == Step::Provider);

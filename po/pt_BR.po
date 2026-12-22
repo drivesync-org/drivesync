@@ -2544,3 +2544,34 @@ msgstr "Conhecer o site do DriveSync"
 
 msgid "Open the website in your browser"
 msgstr "Abrir o site no navegador"
+
+msgid "1 of 5 · Choose provider"
+msgstr "1 de 5 · Escolher provedor"
+
+msgid "2 of 5 · Sign in"
+msgstr "2 de 5 · Entrar na conta"
+
+msgid "3 of 5 · Choose folders"
+msgstr "3 de 5 · Escolher pastas"
+
+msgid "4 of 5 · Account preferences"
+msgstr "4 de 5 · Preferências da conta"
+
+msgid "5 of 5 · Review configuration"
+msgstr "5 de 5 · Revisar configuração"
+
+msgid "Connect your {provider} account"
+msgstr "Conecte sua conta do {provider}"
+
+msgid ""
+"You will be redirected to {provider} to authorize access.\n"
+"DriveSync does not have access to your password. Tokens are stored on your device."
+msgstr ""
+"Você será redirecionado ao {provider} para autorizar o acesso.\n"
+"O DriveSync não tem acesso à sua senha. Os tokens ficam armazenados no seu dispositivo."
+
+msgid "Sign in with {provider}"
+msgstr "Entrar com o {provider}"
+
+msgid "Sign in to {provider} using your web browser."
+msgstr "Entre no {provider} pelo seu navegador."

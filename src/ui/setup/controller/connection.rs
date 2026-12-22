@@ -344,6 +344,7 @@ impl Controller {
                 return;
             }
             owner.finish_connection(result, generation);
+            owner.propose_default_local_folder();
             if owner.state.borrow().closing {
                 owner.finish_close_if_idle();
             } else if !owner.state.borrow().closed {
@@ -377,7 +378,8 @@ impl Controller {
                 state.activation_url = None;
                 state.remote_authorization_required = false;
                 state.account = Some(result.account);
-                state.step = Step::Activation;
+                state.step = Step::Connection;
+                state.step = state.next_step();
                 state.feedback.clear();
             }
             Err(error) if state.generation == generation => {

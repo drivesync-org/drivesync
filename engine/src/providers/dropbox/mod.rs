@@ -14,9 +14,9 @@ use super::{
         Authorization, Call, Change, ChangePage, CloudError, CloudErrorKind as E, CloudProvider,
         CloudResult, Fragment, Item, ItemKind, OAuthApp, Person, Sent, Service, Storage, Target,
     },
-    ContentStrategy, NameRules,
+    ConnectionMethod, ContentStrategy, NameRules, RegisteredProvider,
 };
-use crate::models::RemoteId;
+use crate::models::{ProviderId, RemoteId};
 use reqwest::{header, Method, RequestBuilder, Url};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -37,6 +37,19 @@ const REDIRECTS: [&str; 3] = [
 ];
 /// Dropbox accepts up to 150 MiB for each request and asks for multiples of 4 MiB.
 const FRAGMENT: usize = 4 * 1024 * 1024;
+
+/// Catalog entry, available without an Engine.
+pub(crate) fn catalog() -> RegisteredProvider {
+    RegisteredProvider {
+        id: ProviderId(ID.into()),
+        name: "Dropbox".into(),
+        icon_svg: include_str!("icon.svg"),
+        connection_method: ConnectionMethod::Browser,
+        personal_credentials: false,
+        // The web interface opens folders by path, not by identity.
+        folder_url_prefix: None,
+    }
+}
 
 /// Addresses of the service.
 #[derive(Clone)]

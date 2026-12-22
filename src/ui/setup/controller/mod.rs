@@ -269,14 +269,15 @@ impl Controller {
                 }
                 let step = self.state.borrow().step;
                 match step {
-                    Step::Provider => self.state.borrow_mut().step = Step::Credentials,
-                    Step::Credentials => self.state.borrow_mut().step = Step::Connection,
-                    Step::Connection => self.state.borrow_mut().step = Step::Activation,
+                    Step::Provider | Step::Credentials | Step::Connection | Step::Folders => {
+                        let next = self.state.borrow().next_step();
+                        self.state.borrow_mut().step = next;
+                        self.propose_default_local_folder();
+                    }
                     Step::Activation => {
                         self.verify_api();
                         return;
                     }
-                    Step::Folders => self.state.borrow_mut().step = Step::Preferences,
                     Step::Preferences => {
                         self.review();
                         return;

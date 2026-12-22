@@ -47,6 +47,20 @@ pub(super) fn bind(
     let presentation = view.handle();
     let weak_nav = nav.downgrade();
     let weak_toasts = toasts.downgrade();
+    if let (Some(engine), Some(id)) = (context.engine.borrow().clone(), account_id.clone()) {
+        let presentation = view.handle();
+        gtk::glib::spawn_future_local(async move {
+            let Ok(id) = accounts::provider_of(&engine, &id).await else {
+                return;
+            };
+            let provider = crate::services::setup::list_providers()
+                .into_iter()
+                .find(|provider| provider.id == id);
+            if let Some(provider) = provider.filter(|provider| !provider.personal_credentials) {
+                presentation.set_browser_only(&provider.name);
+            }
+        });
+    }
     let creating = view.handle();
     view.on_create(move || {
         let presentation = creating.clone();

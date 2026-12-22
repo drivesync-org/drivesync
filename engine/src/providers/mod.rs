@@ -15,7 +15,7 @@ pub(crate) mod stub;
 pub(crate) mod time;
 
 mod registry;
-pub use registry::{list_providers, ConnectionMethod, RegisteredProvider};
+pub use registry::{list_providers, preview_providers, ConnectionMethod, RegisteredProvider};
 
 pub(crate) mod native;
 pub use native::{reference_type as native_reference_type, NativeReferenceType};

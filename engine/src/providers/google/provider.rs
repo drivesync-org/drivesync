@@ -29,6 +29,7 @@ pub(crate) fn catalog() -> RegisteredProvider {
         name: "Google Drive".into(),
         icon_svg: include_str!("assets/drive.svg"),
         connection_method: ConnectionMethod::Browser,
+        personal_credentials: true,
         folder_url_prefix: Some("https://drive.google.com/drive/folders/"),
     }
 }

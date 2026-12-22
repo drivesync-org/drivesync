@@ -1,6 +1,7 @@
 //! Compact native connection presentation independent of authentication.
 use adw::{gtk, prelude::*};
 use gettextrs::gettext;
+use std::{cell::RefCell, rc::Rc};
 
 /// Controls owned by one browser authorization window.
 pub(super) struct ConnectionView {
@@ -11,9 +12,11 @@ pub(super) struct ConnectionView {
     create: gtk::Button,
     import: gtk::Button,
     copy: gtk::Button,
+    title: gtk::Label,
     subtitle: gtk::Label,
     spinner: adw::Spinner,
     feedback: gtk::Label,
+    browser_only: Rc<RefCell<Option<String>>>,
 }
 
 impl ConnectionView {
@@ -69,25 +72,16 @@ impl ConnectionView {
             personal: self.personal.downgrade(),
             guide: self.guide.handle(),
             copy: self.copy.downgrade(),
+            title: self.title.downgrade(),
             subtitle: self.subtitle.downgrade(),
             spinner: self.spinner.downgrade(),
             feedback: self.feedback.downgrade(),
+            browser_only: self.browser_only.clone(),
         }
     }
     /// Changes presentation only; the controller owns authorization/cancellation.
     pub(super) fn set_waiting(&self, waiting: bool) {
-        self.personal.set_sensitive(!waiting);
-        set_waiting(
-            &self.connect,
-            &self.subtitle,
-            &self.spinner,
-            &self.feedback,
-            waiting,
-        );
-        self.guide.handle().set_enabled(!waiting);
-        if waiting {
-            self.connect.set_sensitive(true);
-        }
+        self.handle().set_waiting(waiting);
     }
 }
 
@@ -100,11 +94,28 @@ pub(super) struct ConnectionHandle {
     personal: gtk::glib::WeakRef<gtk::Box>,
     guide: crate::ui::components::google_setup_guide::GuideHandle,
     copy: gtk::glib::WeakRef<gtk::Button>,
+    title: gtk::glib::WeakRef<gtk::Label>,
     subtitle: gtk::glib::WeakRef<gtk::Label>,
     spinner: gtk::glib::WeakRef<adw::Spinner>,
     feedback: gtk::glib::WeakRef<gtk::Label>,
+    /// Name of a provider that needs no personal credentials.
+    browser_only: Rc<RefCell<Option<String>>>,
 }
 impl ConnectionHandle {
+    /// Presents a provider whose accounts only sign in through the browser.
+    pub(crate) fn set_browser_only(&self, provider: &str) {
+        self.browser_only.replace(Some(provider.to_owned()));
+        if let Some(personal) = self.personal.upgrade() {
+            personal.set_visible(false);
+        }
+        if let Some(title) = self.title.upgrade() {
+            title.set_label(provider);
+        }
+        if let Some(window) = self.window.upgrade() {
+            window.set_title(Some(provider));
+        }
+        self.set_waiting(false);
+    }
     pub(crate) fn set_waiting(&self, waiting: bool) {
         if let Some(personal) = self.personal.upgrade() {
             personal.set_sensitive(!waiting);
@@ -115,9 +126,18 @@ impl ConnectionHandle {
             self.spinner.upgrade(),
             self.feedback.upgrade(),
         ) {
-            set_waiting(&connect, &subtitle, &spinner, &feedback, waiting);
+            let provider = self.browser_only.borrow();
+            set_waiting(
+                &connect,
+                &subtitle,
+                &spinner,
+                &feedback,
+                provider.as_deref(),
+                waiting,
+            );
             self.guide.set_enabled(!waiting);
-            if waiting {
+            // The guide holds the button back until its steps were read.
+            if waiting || provider.is_some() {
                 connect.set_sensitive(true);
             }
         }
@@ -156,6 +176,7 @@ fn set_waiting(
     subtitle: &gtk::Label,
     spinner: &adw::Spinner,
     feedback: &gtk::Label,
+    provider: Option<&str>,
     waiting: bool,
 ) {
     connect.set_label(&if waiting {
@@ -166,6 +187,8 @@ fn set_waiting(
     connect.set_sensitive(true);
     subtitle.set_label(&if waiting {
         gettext("Complete authorization in your web browser, then return here.")
+    } else if let Some(provider) = provider {
+        gettext("Sign in to {provider} using your web browser.").replace("{provider}", provider)
     } else {
         gettext("Sign in to Google using your web browser.")
     });
@@ -202,14 +225,13 @@ pub(super) fn build(parent: Option<&gtk::Window>) -> ConnectionView {
     image.add_css_class("dim-label");
     image.set_margin_bottom(8);
     content.append(&image);
-    content.append(
-        &gtk::Label::builder()
-            .label(gettext("Google Account"))
-            .css_classes(["title-1"])
-            .wrap(true)
-            .justify(gtk::Justification::Center)
-            .build(),
-    );
+    let title = gtk::Label::builder()
+        .label(gettext("Google Account"))
+        .css_classes(["title-1"])
+        .wrap(true)
+        .justify(gtk::Justification::Center)
+        .build();
+    content.append(&title);
     let subtitle = gtk::Label::builder()
         .wrap(true)
         .justify(gtk::Justification::Center)
@@ -272,9 +294,11 @@ pub(super) fn build(parent: Option<&gtk::Window>) -> ConnectionView {
         create,
         import,
         copy,
+        title,
         subtitle,
         spinner,
         feedback,
+        browser_only: Rc::default(),
     };
     view.set_waiting(false);
     view

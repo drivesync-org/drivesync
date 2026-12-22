@@ -15,17 +15,6 @@ pub(super) enum Step {
     Review,
 }
 impl Step {
-    pub(super) fn number(self) -> u32 {
-        match self {
-            Self::Provider => 1,
-            Self::Credentials => 2,
-            Self::Connection => 3,
-            Self::Activation => 4,
-            Self::Folders => 5,
-            Self::Preferences => 6,
-            Self::Review => 7,
-        }
-    }
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Provider => "provider",
@@ -37,7 +26,7 @@ impl Step {
             Self::Review => "review",
         }
     }
-    pub(super) fn title(self) -> String {
+    fn personal_credentials_title(self) -> String {
         match self {
             Self::Provider => gettextrs::gettext("1 of 7 · Choose provider"),
             Self::Credentials => gettextrs::gettext("2 of 7 · Personal credentials"),
@@ -48,7 +37,36 @@ impl Step {
             Self::Review => gettextrs::gettext("7 of 7 · Review configuration"),
         }
     }
+    fn browser_title(self) -> String {
+        match self {
+            Self::Provider => gettextrs::gettext("1 of 5 · Choose provider"),
+            Self::Credentials | Self::Connection | Self::Activation => {
+                gettextrs::gettext("2 of 5 · Sign in")
+            }
+            Self::Folders => gettextrs::gettext("3 of 5 · Choose folders"),
+            Self::Preferences => gettextrs::gettext("4 of 5 · Account preferences"),
+            Self::Review => gettextrs::gettext("5 of 5 · Review configuration"),
+        }
+    }
 }
+/// Steps when each account needs its own credentials.
+const PERSONAL_CREDENTIALS_STEPS: &[Step] = &[
+    Step::Provider,
+    Step::Credentials,
+    Step::Connection,
+    Step::Activation,
+    Step::Folders,
+    Step::Preferences,
+    Step::Review,
+];
+/// Steps when browser sign-in is all an account needs.
+const BROWSER_STEPS: &[Step] = &[
+    Step::Provider,
+    Step::Connection,
+    Step::Folders,
+    Step::Preferences,
+    Step::Review,
+];
 /// One account's setup state. Provider changes cannot reuse another identity.
 #[derive(Default)]
 pub(super) struct SetupState {
@@ -80,6 +98,38 @@ pub(super) struct SetupState {
     pub(crate) generation: u64,
 }
 impl SetupState {
+    pub(crate) fn personal_credentials(&self) -> bool {
+        self.provider
+            .as_ref()
+            .is_none_or(|provider| provider.personal_credentials)
+    }
+    fn steps(&self) -> &'static [Step] {
+        if self.personal_credentials() {
+            PERSONAL_CREDENTIALS_STEPS
+        } else {
+            BROWSER_STEPS
+        }
+    }
+    fn position(&self) -> usize {
+        self.steps()
+            .iter()
+            .position(|step| *step == self.step)
+            .unwrap_or(0)
+    }
+    pub(crate) fn next_step(&self) -> Step {
+        let steps = self.steps();
+        steps[(self.position() + 1).min(steps.len() - 1)]
+    }
+    pub(crate) fn progress(&self) -> f64 {
+        (self.position() + 1) as f64 / self.steps().len() as f64
+    }
+    pub(crate) fn title(&self) -> String {
+        if self.personal_credentials() {
+            self.step.personal_credentials_title()
+        } else {
+            self.step.browser_title()
+        }
+    }
     /// The provider of the account being set up: the saved account's, or the one chosen.
     pub(crate) fn provider_id(&self) -> Option<drivesync_engine::ProviderId> {
         self.account
@@ -246,15 +296,7 @@ impl SetupState {
         if self.busy || self.folders_only {
             return;
         }
-        self.step = match self.step {
-            Step::Provider => Step::Provider,
-            Step::Credentials => Step::Provider,
-            Step::Connection => Step::Credentials,
-            Step::Activation => Step::Connection,
-            Step::Folders => Step::Activation,
-            Step::Preferences => Step::Folders,
-            Step::Review => Step::Preferences,
-        };
+        self.step = self.steps()[self.position().saturating_sub(1)];
         self.feedback.clear();
     }
 }
@@ -395,7 +437,7 @@ mod tests {
         state.draft.local_uri = Some("file:///tmp/selected".into());
         for number in (1..7).rev() {
             state.back();
-            assert_eq!(state.step.number(), number);
+            assert_eq!(state.position() + 1, number);
         }
         state.select_provider(provider);
         assert_eq!(state.account_nickname, "Personal drive");
@@ -411,6 +453,24 @@ mod tests {
         );
         assert!(!state.preferences.propagate_deletions);
         assert!(!state.preferences.confirm_deletions);
+    }
+    #[test]
+    fn browser_sign_in_skips_the_credential_and_activation_steps() {
+        let mut provider = crate::services::setup::list_providers().remove(0);
+        provider.personal_credentials = false;
+        let mut state = SetupState::default();
+        state.select_provider(provider);
+        let mut visited = vec![state.step];
+        while state.step != Step::Review {
+            state.step = state.next_step();
+            visited.push(state.step);
+        }
+        assert_eq!(visited, BROWSER_STEPS);
+        assert_eq!(state.progress(), 1.0);
+        for step in BROWSER_STEPS.iter().rev().skip(1) {
+            state.back();
+            assert_eq!(state.step, *step);
+        }
     }
     #[test]
     fn busy_operations_block_navigation_and_back_keeps_choices() {

@@ -178,6 +178,14 @@ impl Controller {
             .or(account.display_name.as_deref())
             .unwrap_or(&account.provider_user_id)
             .to_owned();
+        // The same address can have an account in another provider, or in the released
+        // application, whose folder must never be proposed here.
+        let label = match state.provider.as_ref() {
+            Some(provider) if !provider.personal_credentials => {
+                format!("{label} ({})", provider.name)
+            }
+            _ => label,
+        };
         state.draft.local_uri = crate::services::local_folder::prepare_default_folder(&label);
     }
     pub(super) fn choose_local(self: &Rc<Self>) {

@@ -16,6 +16,7 @@ pub(in crate::ui::setup) struct ConnectionPage {
     import: gtk::Button,
     guide: crate::ui::components::google_setup_guide::GoogleSetupGuide,
     spinner: adw::Spinner,
+    security: gtk::Label,
 }
 impl ConnectionPage {
     pub(crate) fn new() -> Self {
@@ -59,9 +60,14 @@ impl ConnectionPage {
         shield.set_pixel_size(20);
         shield.add_css_class("dim-label");
         security.append(&shield);
-        security.append(&gtk::Label::builder()
-            .label(gettext("You will be redirected to Google to authorize access.\nDriveSync does not have access to your Google password. Credentials and tokens are stored on your device."))
-            .wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).xalign(0.0).max_width_chars(48).css_classes(["caption"]).build());
+        let security_text = gtk::Label::builder()
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .xalign(0.0)
+            .max_width_chars(48)
+            .css_classes(["caption"])
+            .build();
+        security.append(&security_text);
         root.append(&identity);
         root.append(&spinner);
         let actions = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -96,6 +102,7 @@ impl ConnectionPage {
             sign_in_icon,
             copy,
             spinner,
+            security: security_text,
         }
     }
     pub(crate) fn widget(&self) -> &impl IsA<gtk::Widget> {
@@ -112,6 +119,8 @@ impl ConnectionPage {
     ) {
         let (reauthorize, credentials, cancelling) = mode;
         let name = provider.map(|p| p.name.as_str()).unwrap_or("");
+        let google = provider.is_none_or(|p| p.personal_credentials);
+        let named = |text: String| text.replace("{provider}", name);
         if self.provider.text() != name {
             if let Some(provider) = provider {
                 let bytes = gtk::glib::Bytes::from_static(provider.icon_svg.as_bytes());
@@ -123,8 +132,15 @@ impl ConnectionPage {
         }
         self.provider.set_label(&if credentials {
             gettext("Create or import credentials")
-        } else {
+        } else if google {
             gettext("Authenticate your Google account")
+        } else {
+            named(gettext("Connect your {provider} account"))
+        });
+        self.security.set_label(&if google {
+            gettext("You will be redirected to Google to authorize access.\nDriveSync does not have access to your Google password. Credentials and tokens are stored on your device.")
+        } else {
+            named(gettext("You will be redirected to {provider} to authorize access.\nDriveSync does not have access to your password. Tokens are stored on your device."))
         });
         self.description.set_label(&gettext(if credentials {
             "Create a Desktop app in Google Cloud and import its JSON. Already have the file? Import it to continue."
@@ -148,13 +164,15 @@ impl ConnectionPage {
             gettext("Cancel sign-in")
         } else if reauthorize {
             gettext("Authorize Drive access…")
-        } else {
+        } else if google {
             gettext("Sign in with Google")
+        } else {
+            named(gettext("Sign in with {provider}"))
         };
         self.connect_label.set_label(&label);
         self.connect
             .update_property(&[gtk::accessible::Property::Label(&label)]);
-        self.sign_in_icon.set_visible(!signing_in);
+        self.sign_in_icon.set_visible(google && !signing_in);
         self.copy
             .set_visible(has_url && (identity.is_none() || reauthorize));
         self.copy.set_sensitive(has_url);
