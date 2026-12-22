@@ -17,10 +17,12 @@ ColumnLayout {
     property var actions: []
     /// First-pass progress of an account, or null.
     property var initial: null
+    /// Service of the accounts shown, or Store.severalProviders.
+    property string provider: ""
     /// Most actions listed; the rest are summarized.
     property int limit: 5
 
-    readonly property var presentation: Presentation.status(engineState)
+    readonly property var presentation: Presentation.status(engineState, provider)
 
     spacing: 0
 
@@ -120,7 +122,7 @@ ColumnLayout {
                         spacing: 0
                         QQC2.Label {
                             Layout.fillWidth: true
-                            text: Presentation.itemName(row.modelData.item) || Presentation.actionTitle(row.modelData)
+                            text: Presentation.itemName(row.modelData.item) || Presentation.actionTitle(row.modelData, status.provider)
                             elide: Text.ElideMiddle
                         }
                         QQC2.Label {
@@ -129,7 +131,7 @@ ColumnLayout {
                             opacity: 0.7
                             text: {
                                 const quantity = Presentation.quantityText(row.modelData.progress?.primary);
-                                const title = Presentation.actionTitle(row.modelData);
+                                const title = Presentation.actionTitle(row.modelData, status.provider);
                                 return quantity ? KI18n.i18nc("@info:status action, progress", "%1 · %2", title, quantity) : title;
                             }
                             elide: Text.ElideRight

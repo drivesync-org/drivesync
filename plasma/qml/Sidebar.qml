@@ -92,7 +92,7 @@ Kirigami.GlobalDrawer {
                     id: entry
                     required property var modelData
 
-                    readonly property var status: Presentation.status(Store.view(modelData.id)?.state)
+                    readonly property var status: Presentation.status(Store.view(modelData.id)?.state, modelData.provider)
 
                     width: ListView.view.width
                     highlighted: ListView.isCurrentItem && drawer.window.pageStack.layers.depth <= 1

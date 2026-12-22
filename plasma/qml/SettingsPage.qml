@@ -228,7 +228,9 @@ FormCard.FormCardPage {
         FormCard.FormDelegateSeparator {}
 
         FormCard.FormComboBoxDelegate {
-            text: KI18n.i18nc("@label:listbox", "Check Google Drive")
+            text: Store.commonProvider() === Store.severalProviders
+                ? KI18n.i18nc("@label:listbox", "Check the cloud services")
+                : Presentation.named(KI18n.i18nc("@label:listbox", "Check Google Drive"), Store.commonProvider())
             textRole: "text"
             valueRole: "value"
             model: page.intervalModel([5, 10, 15, 30, 60, 120, 300])

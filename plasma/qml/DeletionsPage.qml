@@ -13,6 +13,7 @@ FormCard.FormCardPage {
     id: page
 
     required property string accountId
+    readonly property string provider: Store.provider(accountId)
     property var deletions: []
     property bool loaded: false
     property bool answering: false
@@ -81,8 +82,8 @@ FormCard.FormCardPage {
                 icon.name: modelData.is_directory ? "folder" : "text-x-generic"
                 text: modelData.display_name
                 description: modelData.target === "Remote"
-                    ? KI18n.i18nc("@info", "Deleted on this computer; the copy in Drive goes to the trash")
-                    : KI18n.i18nc("@info", "Deleted in Drive; the copy on this computer goes to the trash")
+                    ? Presentation.named(KI18n.i18nc("@info", "Deleted on this computer; the copy in Drive goes to the trash"), page.provider)
+                    : Presentation.named(KI18n.i18nc("@info", "Deleted in Drive; the copy on this computer goes to the trash"), page.provider)
             }
         }
     }

@@ -13,6 +13,7 @@ FormCard.FormCardPage {
     id: page
 
     required property string accountId
+    readonly property string provider: Store.provider(accountId)
     property var conflicts: []
     property var failures: []
     property bool loaded: false
@@ -59,7 +60,7 @@ FormCard.FormCardPage {
     }
     FormCard.FormSectionText {
         visible: page.conflicts.length > 0
-        text: KI18n.i18nc("@info", "The file changed on this computer and in Drive. Choose which version to keep; the other one is saved for recovery.")
+        text: Presentation.named(KI18n.i18nc("@info", "The file changed on this computer and in Drive. Choose which version to keep; the other one is saved for recovery."), page.provider)
     }
     FormCard.FormCard {
         visible: page.conflicts.length > 0

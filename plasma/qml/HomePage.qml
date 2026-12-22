@@ -31,6 +31,7 @@ FormCard.FormCardPage {
     AccountStatus {
         Layout.fillWidth: true
         visible: Store.accounts.length > 0
+        provider: Store.commonProvider()
         engineState: Store.engineView?.state ?? null
         actions: Store.engineView?.actions ?? []
     }
@@ -49,7 +50,7 @@ FormCard.FormCardPage {
             delegate: FormCard.AbstractFormDelegate {
                 id: row
                 required property var modelData
-                readonly property var status: Presentation.status(Store.view(modelData.id)?.state)
+                readonly property var status: Presentation.status(Store.view(modelData.id)?.state, modelData.provider)
 
                 onClicked: applicationWindow().showAccount(modelData.id)
 

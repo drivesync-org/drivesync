@@ -8,6 +8,8 @@ import com.rtosta.DriveSync.Plasma
 FormCard.FormCard {
     id: options
 
+    /// Service of the account.
+    property string provider: ""
     property alias onDemand: onDemand.checked
     property alias propagateDeletions: propagate.checked
     property alias confirmDeletions: confirm.checked
@@ -42,7 +44,7 @@ FormCard.FormCard {
     FormCard.FormSwitchDelegate {
         id: onDemand
         text: KI18n.i18nc("@option:check", "Download files on demand")
-        description: KI18n.i18nc("@info", "New Drive files appear as placeholders and download when opened.")
+        description: Presentation.named(KI18n.i18nc("@info", "New Drive files appear as placeholders and download when opened."), options.provider)
     }
     FormCard.FormDelegateSeparator {}
     FormCard.FormSwitchDelegate {

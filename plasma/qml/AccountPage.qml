@@ -12,6 +12,7 @@ FormCard.FormCardPage {
     id: page
 
     required property string accountId
+    readonly property string provider: Store.provider(accountId)
 
     readonly property var account: Store.account(accountId)
     readonly property var view: Store.view(accountId)
@@ -39,10 +40,10 @@ FormCard.FormCardPage {
             onTriggered: Qt.openUrlExternally(page.configuration.local_uri)
         },
         Kirigami.Action {
-            text: KI18n.i18nc("@action:button", "Open in Drive")
+            text: Presentation.named(KI18n.i18nc("@action:button", "Open in Drive"), page.provider)
             icon.name: "internet-services"
             enabled: page.configuration !== null
-            onTriggered: Qt.openUrlExternally("https://drive.google.com/drive/folders/" + page.configuration.remote_id)
+            onTriggered: Qt.openUrlExternally(Presentation.remoteFolderUrl(page.configuration, page.provider))
         },
         Kirigami.Action {
             text: KI18n.i18nc("@action:button", "Recent Activity")
@@ -123,6 +124,7 @@ FormCard.FormCardPage {
     }
 
     AccountStatus {
+        provider: page.provider
         Layout.fillWidth: true
         engineState: page.view?.state ?? null
         actions: page.root?.actions ?? []
@@ -139,9 +141,9 @@ FormCard.FormCardPage {
 
         FormCard.FormButtonDelegate {
             icon.name: "folder-cloud"
-            text: KI18n.i18nc("@label", "Folder in Drive")
+            text: Presentation.named(KI18n.i18nc("@label", "Folder in Drive"), page.provider)
             description: page.configuration?.remote_path ?? ""
-            onClicked: Qt.openUrlExternally("https://drive.google.com/drive/folders/" + page.configuration.remote_id)
+            onClicked: Qt.openUrlExternally(Presentation.remoteFolderUrl(page.configuration, page.provider))
         }
         FormCard.FormDelegateSeparator {}
         FormCard.FormButtonDelegate {
@@ -168,7 +170,7 @@ FormCard.FormCardPage {
         FormCard.FormTextDelegate {
             text: KI18n.i18nc("@label", "Files on demand")
             description: page.configuration?.on_demand
-                ? KI18n.i18nc("@info", "New Drive files are downloaded when opened.")
+                ? Presentation.named(KI18n.i18nc("@info", "New Drive files are downloaded when opened."), page.provider)
                 : KI18n.i18nc("@info", "All files are downloaded.")
         }
         FormCard.FormDelegateSeparator {}
@@ -211,7 +213,7 @@ FormCard.FormCardPage {
     Kirigami.PromptDialog {
         id: disconnectDialog
         title: KI18n.i18nc("@title:dialog", "Disconnect Account?")
-        subtitle: KI18n.i18nc("@info", "Synchronization of %1 stops and DriveSync forgets its authorization. No file is deleted, on this computer or in Drive.", page.account?.email ?? "")
+        subtitle: Presentation.named(KI18n.i18nc("@info", "Synchronization of %1 stops and DriveSync forgets its authorization. No file is deleted, on this computer or in Drive.", "%1"), page.provider).arg(page.account?.email ?? "")
         standardButtons: Kirigami.Dialog.NoButton
         customFooterActions: [
             Kirigami.Action {
@@ -224,7 +226,7 @@ FormCard.FormCardPage {
                         if (!error && result.Ok) {
                             Engine.call("RemoveConfiguration", [id], () => Store.refreshAccounts());
                         } else {
-                            applicationWindow().showPassiveNotification(Presentation.errorText(result?.Err));
+                            applicationWindow().showPassiveNotification(Presentation.errorText(result?.Err, page.provider));
                         }
                     });
                 }

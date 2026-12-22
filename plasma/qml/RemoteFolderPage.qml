@@ -13,6 +13,7 @@ Kirigami.ScrollablePage {
     id: page
 
     required property string accountId
+    readonly property string provider: Store.provider(accountId)
     /// Folders from "My Drive" to the one shown: `{id, name}`.
     property var trail: []
     property var folders: []
@@ -24,7 +25,7 @@ Kirigami.ScrollablePage {
 
     readonly property var current: trail.length > 0 ? trail[trail.length - 1] : null
 
-    title: current ? current.name : KI18n.i18nc("@title:window", "Folder in Drive")
+    title: current ? current.name : Presentation.named(KI18n.i18nc("@title:window", "Folder in Drive"), page.provider)
 
     function load(token) {
         loading = true;
@@ -32,7 +33,7 @@ Kirigami.ScrollablePage {
         Engine.call("ListRemoteFolders", [{ account_id: accountId, parent_id: current.id, page_token: token || null }], (result, failure) => {
             loading = false;
             if (failure || result.Err) {
-                error = Presentation.errorText(result?.Err ?? { kind: "Internal" });
+                error = Presentation.errorText(result?.Err ?? { kind: "Internal" }, page.provider);
                 return;
             }
             folders = token ? folders.concat(result.Ok.folders) : result.Ok.folders;
@@ -57,7 +58,7 @@ Kirigami.ScrollablePage {
         Engine.call("RemoteFolderRoot", [accountId], (result, failure) => {
             loading = false;
             if (failure || result.Err) {
-                error = Presentation.errorText(result?.Err ?? { kind: "Internal" });
+                error = Presentation.errorText(result?.Err ?? { kind: "Internal" }, page.provider);
                 return;
             }
             open(result.Ok);

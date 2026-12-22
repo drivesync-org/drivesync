@@ -29,6 +29,20 @@ QtObject {
         return accounts.find(account => account.id === id) ?? null;
     }
 
+    /// What commonProvider() answers for accounts of more than one service.
+    readonly property string severalProviders: "several"
+
+    /// The service of an account, or "" when it is not known.
+    function provider(id) {
+        return account(id)?.provider ?? "";
+    }
+
+    /// The service every account uses.
+    function commonProvider() {
+        const providers = new Set(accounts.map(account => account.provider));
+        return providers.size > 1 ? severalProviders : (accounts[0]?.provider ?? "");
+    }
+
     function accountName(account) {
         return account ? (account.display_name || account.email) : "";
     }

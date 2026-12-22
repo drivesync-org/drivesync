@@ -13,6 +13,7 @@ FormCard.FormCardPage {
     id: page
 
     required property string accountId
+    readonly property string provider: Store.provider(accountId)
     required property var conflict
     property string error: ""
     property bool applying: false
@@ -81,12 +82,12 @@ FormCard.FormCardPage {
         Layout.topMargin: Kirigami.Units.largeSpacing
         FormCard.FormTextDelegate {
             icon.name: "folder-cloud"
-            text: KI18n.i18nc("@label", "In Drive")
+            text: Presentation.named(KI18n.i18nc("@label", "In Drive"), page.provider)
             description: page.versionText(page.conflict.remote)
         }
         FormCard.FormButtonDelegate {
             icon.name: "dialog-ok-apply"
-            text: KI18n.i18nc("@action:button", "Keep the Drive Version")
+            text: Presentation.named(KI18n.i18nc("@action:button", "Keep the Drive Version"), page.provider)
             enabled: !page.applying
             onClicked: page.resolve("KeepRemote")
         }

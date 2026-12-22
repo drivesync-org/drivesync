@@ -1593,3 +1593,33 @@ msgstr "Credenciais JSON (*.json)"
 msgctxt "@title:window"
 msgid "Choose local folder"
 msgstr "Escolher pasta local"
+
+#: qml/Presentation.qml
+#, kde-format
+msgctxt "@info"
+msgid "Files on this computer and in the cloud match."
+msgstr "Os arquivos deste computador e da nuvem estão iguais."
+
+#: qml/Presentation.qml
+#, kde-format
+msgctxt "@info"
+msgid "Comparing this computer with the cloud."
+msgstr "Comparando este computador com a nuvem."
+
+#: qml/Presentation.qml
+#, kde-format
+msgctxt "@info:status"
+msgid "Checking the Cloud"
+msgstr "Verificando a nuvem"
+
+#: qml/Presentation.qml
+#, kde-format
+msgctxt "@info"
+msgid "The folder cannot be read. Check the connection and the authorization of the account."
+msgstr "Não foi possível ler a pasta. Verifique a conexão e a autorização da conta."
+
+#: qml/SettingsPage.qml
+#, kde-format
+msgctxt "@label:listbox"
+msgid "Check the cloud services"
+msgstr "Verificar os serviços de nuvem"

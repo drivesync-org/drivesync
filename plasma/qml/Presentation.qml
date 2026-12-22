@@ -4,6 +4,7 @@ pragma Singleton
 import QtQuick
 import org.kde.ki18n
 import org.kde.coreaddons as KCoreAddons
+import com.rtosta.DriveSync.Plasma
 
 /// Wording, icons and tones for the service's states. The service reports facts;
 /// this interface decides how a Plasma user reads them.
@@ -13,6 +14,27 @@ QtObject {
     readonly property string neutral: "neutral"
     readonly property string warning: "warning"
     readonly property string negative: "negative"
+
+    /// The name of a service other than the one the texts were written for.
+    readonly property var otherServices: ({ dropbox: "Dropbox", onedrive: "OneDrive" })
+
+    /// `text`, already translated, for an account of `provider`. The texts are written for
+    /// Google Drive and every translation keeps that name, so it can be replaced afterwards;
+    /// for Google accounts nothing changes. Never pass a text that already contains user data.
+    function named(text, provider) {
+        const name = otherServices[provider];
+        return name ? text.replace(/Google Drive|Google|\bDrive\b/g, name) : text;
+    }
+
+    /// The web address of the folder an account synchronizes.
+    function remoteFolderUrl(configuration, provider) {
+        if (provider === "dropbox") {
+            // The saved path starts at the root; the GTK interface puts spaces around its separators.
+            const path = configuration.remote_path.split("/").slice(1).map(name => name.trim());
+            return ["https://www.dropbox.com/home"].concat(path.map(encodeURIComponent)).join("/");
+        }
+        return "https://drive.google.com/drive/folders/" + configuration.remote_id;
+    }
 
     function pauseReason(reason) {
         switch (reason) {
@@ -43,18 +65,20 @@ QtObject {
         return parts.join(" ");
     }
 
-    /// `{title, description, icon, tone}` for a State.
-    function status(state) {
+    /// `{title, description, icon, tone}` for a State. `provider` is Store.severalProviders
+    /// when the state covers accounts of more than one service.
+    function status(state, provider) {
+        const several = provider === Store.severalProviders;
         if (!state) {
             return { title: KI18n.i18nc("@info:status", "Connecting to DriveSync"), description: "", icon: "state-sync", tone: neutral };
         }
         switch (state.summary) {
         case "Synchronized":
-            return { title: KI18n.i18nc("@info:status", "Synchronized"), description: KI18n.i18nc("@info", "Files on this computer and in Drive match."), icon: "state-ok", tone: positive };
+            return { title: KI18n.i18nc("@info:status", "Synchronized"), description: several ? KI18n.i18nc("@info", "Files on this computer and in the cloud match.") : named(KI18n.i18nc("@info", "Files on this computer and in Drive match."), provider), icon: "state-ok", tone: positive };
         case "Synchronizing":
             return { title: KI18n.i18nc("@info:status", "Synchronizing"), description: KI18n.i18nc("@info", "Changes are being copied."), icon: "state-sync", tone: neutral };
         case "Checking":
-            return { title: KI18n.i18nc("@info:status", "Checking for Changes"), description: KI18n.i18nc("@info", "Comparing this computer with Drive."), icon: "state-sync", tone: neutral };
+            return { title: KI18n.i18nc("@info:status", "Checking for Changes"), description: several ? KI18n.i18nc("@info", "Comparing this computer with the cloud.") : named(KI18n.i18nc("@info", "Comparing this computer with Drive."), provider), icon: "state-sync", tone: neutral };
         case "Starting":
             return { title: KI18n.i18nc("@info:status", "Starting"), description: "", icon: "state-sync", tone: neutral };
         case "Waiting":
@@ -76,7 +100,7 @@ QtObject {
         return { title: state.summary, description: "", icon: "state-information", tone: neutral };
     }
 
-    function actionTitle(action) {
+    function actionTitle(action, provider) {
         switch (action.kind) {
         case "Download":
             return KI18n.i18nc("@info:status", "Downloading");
@@ -95,7 +119,9 @@ QtObject {
         case "CheckLocal":
             return KI18n.i18nc("@info:status", "Checking This Computer");
         case "CheckRemote":
-            return KI18n.i18nc("@info:status", "Checking Drive");
+            return provider === Store.severalProviders
+                ? KI18n.i18nc("@info:status", "Checking the Cloud")
+                : named(KI18n.i18nc("@info:status", "Checking Drive"), provider);
         case "Verify":
             return KI18n.i18nc("@info:status", "Verifying");
         case "Recover":
@@ -194,7 +220,7 @@ QtObject {
         return KCoreAddons.Format.formatRelativeDateTime(new Date(timestamp.unix_millis), Locale.ShortFormat);
     }
 
-    function errorText(error) {
+    function errorText(error, provider) {
         if (!error) {
             return "";
         }
@@ -203,16 +229,19 @@ QtObject {
         case "InvalidOAuthCredentials":
             return KI18n.i18nc("@info", "The selected file is not a Google “Desktop app” credentials file.");
         case "AuthorizationDenied":
-            return KI18n.i18nc("@info", "Google did not authorize DriveSync. Try signing in again.");
+            return named(KI18n.i18nc("@info", "Google did not authorize DriveSync. Try signing in again."), provider);
         case "TimedOut":
             return KI18n.i18nc("@info", "The sign-in took too long. Try again.");
         case "Cancelled":
             return "";
         case "OAuthAccountMismatch":
-            return KI18n.i18nc("@info", "Sign in with the same Google account to reauthorize it.");
+            return named(KI18n.i18nc("@info", "Sign in with the same Google account to reauthorize it."), provider);
         case "ProviderUnavailable":
-            return KI18n.i18nc("@info", "Google Drive cannot be reached. Check the network connection.");
+            return named(KI18n.i18nc("@info", "Google Drive cannot be reached. Check the network connection."), provider);
         case "RemoteFolder":
+            if (otherServices[provider]) {
+                return KI18n.i18nc("@info", "The folder cannot be read. Check the connection and the authorization of the account.");
+            }
             return KI18n.i18nc("@info", "The Drive folder cannot be read. Check that the Drive API is enabled for the credentials.");
         case "Accounts":
             if (error.kind.Accounts === "AlreadyExists") {

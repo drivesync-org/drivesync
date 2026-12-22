@@ -14,6 +14,7 @@ FormCard.FormCardPage {
     id: page
 
     required property string accountId
+    readonly property string provider: Store.provider(accountId)
     /// Changing an account that already synchronizes.
     property bool editing: false
 
@@ -123,7 +124,7 @@ FormCard.FormCardPage {
     FormCard.FormCard {
         FormCard.FormButtonDelegate {
             icon.name: "folder-cloud"
-            text: KI18n.i18nc("@label", "Folder in Drive")
+            text: Presentation.named(KI18n.i18nc("@label", "Folder in Drive"), page.provider)
             description: page.remotePath || KI18n.i18nc("@info", "Not chosen")
             onClicked: page.chooseRemote()
         }
@@ -146,6 +147,7 @@ FormCard.FormCardPage {
     }
     SynchronizationOptions {
         id: options
+        provider: page.provider
     }
 
     FormCard.FormCard {
