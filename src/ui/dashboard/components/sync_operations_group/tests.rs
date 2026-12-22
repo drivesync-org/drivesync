@@ -18,6 +18,15 @@ fn first_pass_takes_precedence_and_empty_state_is_explicit() {
     group.set(Some(progress), 3);
     assert!(group.initial.is_visible() && !group.active.is_visible());
     assert_eq!(group.initial_bar.fraction(), 0.5);
+    assert!(group.initial_bar.is_visible());
+    group.set(
+        Some(InitialProgress {
+            assessed: 100,
+            ..progress
+        }),
+        0,
+    );
+    assert!(group.initial.is_visible() && !group.initial_bar.is_visible());
     group.clear();
     assert!(group.state.is_visible());
     assert_eq!(group.state.label(), gettext("No operations at the moment."));
@@ -32,6 +41,12 @@ fn first_pass_progress_reports_percent_and_what_is_left() {
     });
     assert!(text.starts_with("26%"), "{text}");
     assert!(text.contains("3,366") || text.contains("3366") || text.contains("3.366"));
+    let finishing = initial_progress(InitialProgress {
+        assessed: 4566,
+        total: 4566,
+        listing_complete: true,
+    });
+    assert!(!finishing.contains('%'), "{finishing}");
     let listing = initial_progress(InitialProgress {
         assessed: 9,
         total: 5,

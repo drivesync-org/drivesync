@@ -386,7 +386,7 @@ pub struct RootView {
     pub recent: Vec<ActionResult>,
     pub audit: Option<AuditHorizon>,
 }
-/// Remote items the first synchronization pass has assessed.
+/// Remote items the first synchronization pass has nothing left to do for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InitialProgress {
     pub assessed: u64,

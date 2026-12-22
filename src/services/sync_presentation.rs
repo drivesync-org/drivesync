@@ -77,7 +77,7 @@ pub(crate) fn health(health: SyncHealth) -> StatusPresentation {
         ),
         SyncHealth::Checking => StatusPresentation::new(
             "Verifying synchronization",
-            "Waiting for synchronization verification.",
+            "Checking whether your files are up to date.",
             "view-refresh-symbolic",
             Tone::Neutral,
             false,

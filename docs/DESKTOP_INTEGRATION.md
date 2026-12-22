@@ -446,7 +446,7 @@ This abbreviated GVariant dictionary illustrates field types; omitted fields and
  'waiting_accounts': <uint32 0>, 'attention_accounts': <uint32 0>,
  'conflict_count': <uint32 0>, 'details_shared': <false>, 'accounts': <@aa{sv} []>,
  'home_card': <{'title': <'Verifying synchronization'>,
-   'description': <'Waiting for synchronization verification.'>,
+   'description': <'Checking whether your files are up to date.'>,
    'icon': <'view-refresh-symbolic'>, 'tone': <'neutral'>}>,
  'account_cards': <@aa{sv} []>}
 ```

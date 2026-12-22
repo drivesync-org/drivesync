@@ -1593,8 +1593,8 @@ msgid "Choose folders"
 msgstr "Escolher pastas"
 
 #: src/ui/dashboard/presentation/health/models.rs:18
-msgid "Waiting for synchronization verification."
-msgstr "Aguardando a verificação da sincronização."
+msgid "Checking whether your files are up to date."
+msgstr "Conferindo se seus arquivos estão em dia."
 
 #: src/ui/components/synchronization_options.rs:31
 #: src/ui/setup/pages/review.rs:91
@@ -2497,6 +2497,9 @@ msgid "{percent}% complete · {remaining} item left"
 msgid_plural "{percent}% complete · {remaining} items left"
 msgstr[0] "{percent}% concluído · falta {remaining} item"
 msgstr[1] "{percent}% concluído · faltam {remaining} itens"
+
+msgid "Finishing: checking all items one last time"
+msgstr "Finalizando: conferindo todos os itens uma última vez"
 
 msgid "All up to date: {total} item synchronized"
 msgid_plural "All up to date: {total} items synchronized"

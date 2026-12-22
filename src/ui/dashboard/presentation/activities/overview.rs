@@ -91,6 +91,17 @@ impl OverviewTracker {
         } else {
             Synchronized::default()
         };
+        // A pass resumed after a restart may not list the items it already knows again.
+        if let (None, Some(progress)) = (remote.count, initial) {
+            remote.count = Some(Count {
+                unit: Unit::ItemsCollected,
+                value: progress.total,
+            });
+            remote.partial = false;
+            if remote.status == ActivityStatus::Unknown && progress.listing_complete {
+                remote.status = ActivityStatus::Idle;
+            }
+        }
         // Incremental observation after a restart lists nothing; fall back to known items.
         if remote.count.is_none() {
             if let Some(audit) = audit {
@@ -289,6 +300,15 @@ mod tests {
         let overview = tracker.account(&view("a", 1, Some((10, 100)), None), remote);
         assert_eq!(overview.synchronized.count, Some((60, 100)));
         assert_eq!(overview.synchronized.status, ActivityStatus::Running);
+        // The items found stay visible even when this session listed nothing itself.
+        assert_eq!(
+            overview.remote.count,
+            Some(Count {
+                unit: Unit::ItemsCollected,
+                value: 100
+            })
+        );
+        assert_eq!(overview.remote.status, ActivityStatus::Idle);
         // A new session or a finished pass starts from the Engine's value again.
         assert_eq!(seen(&mut tracker, 5, 2), 5);
         assert_eq!(
@@ -363,7 +383,8 @@ mod tests {
         assert_eq!(overview.synchronized.count, Some((60, 150)));
         assert!(overview.synchronized.partial);
         assert_eq!(overview.synchronized.status, ActivityStatus::Running);
-        assert_eq!(overview.remote.count.unwrap().value, 50);
+        // The account in its first pass contributes the items found so far.
+        assert_eq!(overview.remote.count.unwrap().value, 150);
         assert!(overview.remote.partial);
         assert_eq!(overview.initial.unwrap().total, 100);
     }

@@ -26,7 +26,7 @@ pub(super) struct InitialSync {
     pub(super) persistence_failed: bool,
     /// Identities assessed with current evidence, and the epoch that was current then.
     settled: BTreeMap<RemoteId, u64>,
-    /// Identities whose latest analysis needed no further work. Unlike `settled`, a
+    /// Identities whose latest analysis or executed plan left no further work. Unlike `settled`, a
     /// redelivery from an older capture does not discard them: every confirmed operation
     /// starts a new epoch, so during a first pass almost every assessment is stale and
     /// counting only `settled` made the reported progress fall back to zero.
@@ -152,7 +152,20 @@ impl InitialSync {
                 )
             });
         let done = terminal || blocked;
-        if done {
+        // An association still to be executed is not finished work for the user, and a
+        // reconnected account can queue thousands. An association that needs a decision
+        // has no plan and is reported by its blocker.
+        let queued = outcome.decision == DecisionStatus::Adopt
+            && !outcome
+                .results
+                .iter()
+                .any(|result| result.status == OperationResultStatus::Succeeded)
+            && !blockers
+                .with_remote(id)
+                .any(|(_, issue)| issue.kind == SynchronizationIssueKind::AdoptionRequired);
+        if queued {
+            self.checked.remove(id);
+        } else if done {
             self.checked.insert(id.clone());
         } else if outcome.decision != DecisionStatus::Defer {
             // New work was planned for it; a plain deferral carries no new verdict.
@@ -245,6 +258,29 @@ mod progress_tests {
             results: Vec::new(),
         };
         sync.assessed(&file, &outcome, epoch, &Default::default());
+    }
+
+    /// Reconnecting plans one association per item. Counting them when queued reported 100%
+    /// minutes before the last one was executed.
+    #[test]
+    fn a_queued_association_is_not_reported_as_finished() {
+        let file = crate::orchestrator::analyzer::tests::fixture();
+        let id = file
+            .identity
+            .remote_id
+            .clone()
+            .or(file.remote.id.clone())
+            .unwrap();
+        let mut sync = InitialSync {
+            phase: Phase::Remote,
+            cohort: [id].into(),
+            sealed: true,
+            ..InitialSync::default()
+        };
+        assess(&mut sync, DecisionStatus::Adopt, 1, 1);
+        assert_eq!(sync.progress().unwrap().assessed, 0);
+        assess(&mut sync, DecisionStatus::NoOp, 1, 1);
+        assert_eq!(sync.progress().unwrap().assessed, 1);
     }
 
     /// Each confirmed operation starts a new epoch, so most redeliveries during a first pass

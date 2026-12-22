@@ -81,7 +81,8 @@ impl SyncOperationsGroup {
             }
             let fraction = progress.assessed.min(progress.total) as f64 / progress.total as f64;
             self.initial_bar.set_fraction(fraction);
-            self.initial_bar.set_visible(progress.listing_complete);
+            self.initial_bar
+                .set_visible(progress.listing_complete && progress.assessed < progress.total);
         }
         let show_active = progress.is_none() && active > 0;
         if show_active {
@@ -132,6 +133,10 @@ pub(in crate::ui::dashboard) fn initial_progress(progress: InitialProgress) -> S
     }
     let assessed = progress.assessed.min(progress.total);
     let remaining = progress.total - assessed;
+    if remaining == 0 {
+        // The pass ends only after a last look at both sides, so 100% would look stuck.
+        return gettext("Finishing: checking all items one last time");
+    }
     let percent = assessed * 100 / progress.total.max(1);
     let n = u32::try_from(remaining).unwrap_or(u32::MAX);
     ngettext(
