@@ -169,7 +169,11 @@ impl SyncActivitiesGroup {
     pub(in crate::ui::dashboard) fn set_accounts(&self, accounts: &[drivesync_engine::Account]) {
         self.remote
             .row
-            .set_title(&crate::services::service_name::remote_files(accounts));
+            .set_title(&crate::services::service_name::shared(
+                gettext("Files on Drive"),
+                gettext("Files in the cloud"),
+                accounts,
+            ));
     }
     /// Activity completion is not evidence of functional convergence.
     pub(in crate::ui::dashboard) fn update(&self, data: &Overview) {

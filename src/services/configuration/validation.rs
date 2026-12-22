@@ -25,6 +25,6 @@ pub(super) async fn validate(
     engine
         .remote_folder(value.account_id.clone(), value.remote_id.clone())
         .await
-        .map_err(|e| crate::core::error_messages::engine_error(&e))?;
+        .map_err(|e| crate::services::service_name::account_error(&e, Some(&account.provider)))?;
     Ok(account.clone())
 }

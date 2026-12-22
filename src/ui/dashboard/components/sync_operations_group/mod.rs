@@ -2,7 +2,7 @@
 mod row;
 
 use adw::{gtk, prelude::*};
-use drivesync_engine::sync_view::InitialProgress;
+use drivesync_engine::{sync_view::InitialProgress, Account};
 use gettextrs::{gettext, ngettext};
 pub(in crate::ui::dashboard) use row::SyncOperationRow;
 
@@ -15,6 +15,7 @@ pub(in crate::ui::dashboard) struct SyncOperationsGroup {
     initial_bar: gtk::ProgressBar,
     active: adw::ActionRow,
     spinner: gtk::Spinner,
+    accounts: std::rc::Rc<std::cell::RefCell<Vec<Account>>>,
 }
 impl SyncOperationsGroup {
     pub(in crate::ui::dashboard) fn new() -> Self {
@@ -63,16 +64,21 @@ impl SyncOperationsGroup {
             initial_bar,
             active,
             spinner,
+            accounts: Default::default(),
         };
         group.set(None, 0);
         group
+    }
+    /// The accounts whose operations are shown. Takes effect with the next progress.
+    pub(in crate::ui::dashboard) fn set_accounts(&self, accounts: &[Account]) {
+        self.accounts.replace(accounts.to_vec());
     }
     /// Shows first-pass progress while it runs, otherwise how many operations are in
     /// flight. The caller keeps `progress` monotonic; see `OverviewTracker`.
     pub(in crate::ui::dashboard) fn set(&self, progress: Option<InitialProgress>, active: usize) {
         let progress = progress.filter(|p| p.total > 0);
         if let Some(progress) = progress {
-            let text = initial_progress(progress);
+            let text = initial_progress(progress, &self.accounts.borrow());
             if self.initial.subtitle().as_deref() != Some(text.as_str()) {
                 self.initial.set_subtitle(&text);
                 self.initial.set_tooltip_text(Some(&text));
@@ -120,14 +126,25 @@ impl SyncOperationsGroup {
 
 /// How far the first synchronization pass is. While Drive is still being listed the
 /// total can grow, so no percentage is given yet.
-pub(in crate::ui::dashboard) fn initial_progress(progress: InitialProgress) -> String {
+pub(in crate::ui::dashboard) fn initial_progress(
+    progress: InitialProgress,
+    accounts: &[Account],
+) -> String {
     use crate::ui::dashboard::presentation::operations::format::number;
     if !progress.listing_complete {
         let n = u32::try_from(progress.total).unwrap_or(u32::MAX);
-        return ngettext(
-            "Listing files on Drive: {total} item found so far",
-            "Listing files on Drive: {total} items found so far",
-            n,
+        return crate::services::service_name::shared(
+            ngettext(
+                "Listing files on Drive: {total} item found so far",
+                "Listing files on Drive: {total} items found so far",
+                n,
+            ),
+            ngettext(
+                "Listing files in the cloud: {total} item found so far",
+                "Listing files in the cloud: {total} items found so far",
+                n,
+            ),
+            accounts,
         )
         .replace("{total}", &number(progress.total));
     }

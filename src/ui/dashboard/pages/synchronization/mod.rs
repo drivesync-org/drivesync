@@ -143,10 +143,12 @@ impl SynchronizationView {
             self.global.set(true);
             self.widget.set_visible(false);
             self.activities.set_accounts(&self.roster.borrow());
+            self.operations.set_accounts(&self.roster.borrow());
             self.show_global(context);
             return;
         };
         self.activities.set_accounts(std::slice::from_ref(&account));
+        self.operations.set_accounts(std::slice::from_ref(&account));
         self.global.set(false);
         let Some(engine) = context.engine.borrow().clone() else {
             self.widget.set_visible(false);

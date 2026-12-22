@@ -295,7 +295,7 @@ pub(super) fn editor(
                         *picker.borrow_mut() = Some(dialog);
                     }
                     Err(e) => {
-                        let mut message = crate::core::error_messages::engine_error(&e);
+                        let mut message = crate::services::service_name::account_error(&e, Some(&account.provider));
                         if e.kind == drivesync_engine::EngineErrorKind::RemoteFolder(drivesync_engine::RemoteFolderErrorKind::ApiDisabled) {
                             if let Some(url) = e.recovery_url.as_deref() {
                                 let opened = crate::services::accounts::open_drive_api_activation(url.as_str()).await;

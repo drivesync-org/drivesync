@@ -27,21 +27,18 @@ pub(crate) fn named(text: String, provider: &ProviderId) -> String {
     }
 }
 
-/// Title of the files kept by the services of `accounts`.
-pub(crate) fn remote_files(accounts: &[Account]) -> String {
+/// `text` for the only service of `accounts`, or `several` when they use more than one.
+pub(crate) fn shared(text: String, several: String, accounts: &[Account]) -> String {
     let mut providers = accounts.iter().map(|account| &account.provider);
-    let Some(first) = providers.next() else {
-        return gettext("Files on Drive");
-    };
-    if providers.all(|provider| provider == first) {
-        named(gettext("Files on Drive"), first)
-    } else {
-        gettext("Files in the cloud")
+    match providers.next() {
+        Some(first) if providers.all(|provider| provider == first) => named(text, first),
+        Some(_) => several,
+        None => text,
     }
 }
 
-/// A sign-in failure, in the terms of the service that refused it.
-pub(crate) fn sign_in_error(
+/// A failure of an account, in the terms of its service.
+pub(crate) fn account_error(
     error: &drivesync_engine::EngineError,
     provider: Option<&ProviderId>,
 ) -> String {

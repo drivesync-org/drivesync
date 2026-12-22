@@ -51,9 +51,13 @@ pub(in crate::ui::dashboard) fn build(
         let latest = latest.clone();
         let update_list = update_list.clone();
         let activities = Rc::downgrade(&activities);
+        let operations = Rc::downgrade(&operations);
         move |accounts| {
             if let Some(activities) = activities.upgrade() {
                 activities.set_accounts(&accounts);
+            }
+            if let Some(operations) = operations.upgrade() {
+                operations.set_accounts(&accounts);
             }
             update_list(health_adapter::accounts(
                 &accounts,

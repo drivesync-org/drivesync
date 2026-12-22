@@ -82,7 +82,7 @@ impl Controller {
                         if crate::ui::components::remote_folder_picker::engine_source::needs_authorization(&error) {
                             state.require_remote_authorization();
                         } else {
-                            state.feedback = crate::core::error_messages::engine_error(&error);
+                            state.feedback = crate::services::service_name::account_error(&error, state.provider_id().as_ref());
                         }
                     }
                     owner.render();

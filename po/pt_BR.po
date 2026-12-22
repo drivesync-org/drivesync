@@ -2584,3 +2584,11 @@ msgstr "Aguardando os itens que requerem atenção"
 
 msgid "Authorization was not completed. Sign in again."
 msgstr "A autorização não foi concluída. Entre na conta novamente."
+
+msgid "Listing files in the cloud: {total} item found so far"
+msgid_plural "Listing files in the cloud: {total} items found so far"
+msgstr[0] "Listando arquivos na nuvem: {total} item encontrado até agora"
+msgstr[1] "Listando arquivos na nuvem: {total} itens encontrados até agora"
+
+msgid "The document could not be found in the cloud. Check your connection and the account, then try again."
+msgstr "Não foi possível localizar o documento na nuvem. Verifique sua conexão e a conta e tente novamente."

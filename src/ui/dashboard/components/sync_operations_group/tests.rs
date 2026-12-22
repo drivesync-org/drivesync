@@ -34,23 +34,49 @@ fn first_pass_takes_precedence_and_empty_state_is_explicit() {
 
 #[test]
 fn first_pass_progress_reports_percent_and_what_is_left() {
-    let text = initial_progress(InitialProgress {
-        assessed: 1200,
-        total: 4566,
-        listing_complete: true,
-    });
+    let text = initial_progress(
+        InitialProgress {
+            assessed: 1200,
+            total: 4566,
+            listing_complete: true,
+        },
+        &[],
+    );
     assert!(text.starts_with("26%"), "{text}");
     assert!(text.contains("3,366") || text.contains("3366") || text.contains("3.366"));
-    let finishing = initial_progress(InitialProgress {
-        assessed: 4566,
-        total: 4566,
-        listing_complete: true,
-    });
+    let finishing = initial_progress(
+        InitialProgress {
+            assessed: 4566,
+            total: 4566,
+            listing_complete: true,
+        },
+        &[],
+    );
     assert!(!finishing.contains('%'), "{finishing}");
-    let listing = initial_progress(InitialProgress {
-        assessed: 9,
+    let listing = initial_progress(
+        InitialProgress {
+            assessed: 9,
+            total: 5,
+            listing_complete: false,
+        },
+        &[],
+    );
+    assert!(listing.contains("Listing files on Drive") && listing.contains('5'));
+    let accounts = ["dropbox", "google"].map(|provider| Account {
+        id: drivesync_engine::AccountId(provider.into()),
+        provider: drivesync_engine::ProviderId(provider.into()),
+        provider_user_id: "fixture".into(),
+        email: None,
+        display_name: None,
+        state: drivesync_engine::AccountState::Connected,
+        created_at: drivesync_engine::models::DateTime { unix_millis: 0 },
+        updated_at: drivesync_engine::models::DateTime { unix_millis: 0 },
+    });
+    let progress = InitialProgress {
+        assessed: 0,
         total: 5,
         listing_complete: false,
-    });
-    assert!(listing.contains("Listing files on Drive") && listing.contains('5'));
+    };
+    assert!(initial_progress(progress, &accounts[..1]).contains("Listing files on Dropbox"));
+    assert!(initial_progress(progress, &accounts).contains("Listing files in the cloud"));
 }

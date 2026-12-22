@@ -34,7 +34,7 @@ pub(super) fn install(app: &adw::Application, context: &Context) {
                     }
                     let path = crate::services::local_folder::activation_path(&file, &roots).await.map_err(|error| Failure::Open(named(error)))?;
                     if path.extension().is_none_or(|suffix| suffix != "dsync") {
-                        let url = engine.native_reference_url(path).await.map_err(|error| Failure::Open(sanitized(&error)))?;
+                        let url = engine.native_reference_url(path).await.map_err(|error| Failure::Open(document(&error)))?;
                         gtk::UriLauncher::new(&url).launch_future(None::<&gtk::Window>).await.map_err(|error| Failure::Open(named(error)))?;
                         return Ok(());
                     }
@@ -86,6 +86,19 @@ type Message = (String, bool);
 pub(crate) enum Failure {
     Download(Message),
     Open(Message),
+}
+
+/// Why the document of a native reference could not be opened.
+pub(crate) fn document(error: &drivesync_engine::EngineError) -> Message {
+    use drivesync_engine::EngineErrorKind as Kind;
+    match error.kind {
+        // The Engine asks the service where the document is now.
+        Kind::RemoteFolder(_) | Kind::Accounts(_) => (
+            gettext("The document could not be found in the cloud. Check your connection and the account, then try again."),
+            false,
+        ),
+        _ => sanitized(error),
+    }
 }
 
 /// Engine messages are fixed, localized categories without item names.

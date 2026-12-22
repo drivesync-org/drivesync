@@ -383,7 +383,7 @@ impl Controller {
                 state.feedback.clear();
             }
             Err(error) if state.generation == generation => {
-                state.feedback = crate::services::service_name::sign_in_error(
+                state.feedback = crate::services::service_name::account_error(
                     &error,
                     state.provider_id().as_ref(),
                 )

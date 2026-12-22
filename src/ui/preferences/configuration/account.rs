@@ -79,7 +79,10 @@ pub(super) fn nickname_editor(
                 }
                 Err(error) => {
                     row.add_css_class("error");
-                    let message = crate::core::error_messages::engine_error(&error);
+                    let message = crate::services::service_name::account_error(
+                        &error,
+                        Some(&selected.borrow().provider),
+                    );
                     row.set_tooltip_text(Some(&message));
                     if let Some(toasts) = toasts.upgrade() {
                         toasts.add_toast(adw::Toast::new(&message));
