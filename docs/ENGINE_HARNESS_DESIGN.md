@@ -114,7 +114,7 @@ Without it a remote-originated change waits for the provider's real 15 s poll. E
 `converge`, `converge_data`, `settle` and `observe_cycles` when they validate other behavior; `observe_cycles`
 requests refreshes and is not evidence of autonomous monitoring. The dedicated monitoring cases use
 `converge_autonomously` and `observe_autonomous_cycles`, which only wait for provider-visible `/changes` requests
-and never notify the Engine. Provider outage recovery also retries on the Engine's unchanged 15 s schedule.
+and never notify the Engine. Provider outage recovery also retries on the Engine's own schedule, which starts at 1 s and backs off to 15 s.
 
 Convergence (`Harness::converged`) is the conjunction of: equal local and remote trees (content hashes), no
 unfinished operation in the Inventory, an idle worker, and the Engine's own published proof. The published proof is
