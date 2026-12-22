@@ -426,6 +426,7 @@ pub(crate) fn open(
             expected_root_identity: config.expected_root_identity.clone(),
             trash_propagation_authorized: config.trash_propagation_authorized,
             initial_association_authorized: config.initial_association_authorized,
+            former: config.former.clone(),
             account_id: config.roots.account_id.clone(),
             sync_root_id: config.sync_root_id.clone(),
             provider_id: config.provider_id.clone(),

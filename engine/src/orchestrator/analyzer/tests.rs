@@ -36,6 +36,7 @@ pub(in crate::orchestrator) fn fixture() -> File {
             remote: Some(remote),
             confirmed_at: Some(timestamp(1)),
             projection: None,
+            adopted: false,
         },
         observations: Observations {
             local_epoch: None,
@@ -295,6 +296,7 @@ fn differing_bytes_or_ambiguous_candidates_do_not_adopt_even_with_authorization(
         local: file.local.clone(),
         remote: file.remote.clone(),
         parents_correspond: Evidence::Known(true),
+        former: false,
     };
     file.association_candidates = vec![candidate.clone(), candidate];
     assert!(analyze(&file).operations.is_empty());
@@ -329,6 +331,7 @@ fn initial_remote(directory: bool, registered: bool) -> File {
         remote: None,
         confirmed_at: None,
         projection: None,
+        adopted: false,
     };
     f.local.state = FileState::Absent;
     f.local.identity = Evidence::NotCollected;
@@ -420,6 +423,7 @@ pub(crate) fn initial_local(directory: bool, registered: bool) -> File {
         remote: None,
         confirmed_at: None,
         projection: None,
+        adopted: false,
     };
     file.identity.remote_id = None;
     file.remote.id = None;
@@ -870,6 +874,7 @@ fn workspace_creation_baseline_refresh_and_remote_rename_never_plan_uploads() {
         remote: Some(f.remote.clone()),
         confirmed_at: Some(timestamp(9)),
         projection: Some(crate::inventory::models::ProjectionKind::NativeDocumentShortcut),
+        adopted: false,
     };
     assert_eq!(analyze(&f).status, DecisionStatus::NoOp);
     let mut remounted = f.clone();
@@ -881,18 +886,16 @@ fn workspace_creation_baseline_refresh_and_remote_rename_never_plan_uploads() {
     assert!(analyze(&remounted).operations.is_empty());
     assert!(crate::evidence::portal_reference_slot(
         &remounted.local,
-        f.baseline.local.as_ref().unwrap(),
         &remounted.remote,
-        f.baseline.remote.as_ref().unwrap(),
+        &f.baseline,
         &remounted.identity
     ));
     let mut unrelated = remounted.identity.clone();
     unrelated.account_id = crate::models::AccountId("another-account".into());
     assert!(!crate::evidence::portal_reference_slot(
         &remounted.local,
-        f.baseline.local.as_ref().unwrap(),
         &remounted.remote,
-        f.baseline.remote.as_ref().unwrap(),
+        &f.baseline,
         &unrelated
     ));
     remounted.environment.local_replacement = Evidence::Known(true);
@@ -1344,13 +1347,7 @@ fn portal_placeholder_refresh_confirms_identity_without_materializing_or_uploadi
         identity.inode += 100;
     }
     let matches = |f: &File| {
-        crate::evidence::portal_placeholder_slot(
-            &f.local,
-            f.baseline.local.as_ref().unwrap(),
-            &f.remote,
-            f.baseline.remote.as_ref().unwrap(),
-            &f.identity,
-        )
+        crate::evidence::portal_placeholder_slot(&f.local, &f.remote, &f.baseline, &f.identity)
     };
     assert!(matches(&f));
     f.environment.local_replacement = Evidence::Known(true);

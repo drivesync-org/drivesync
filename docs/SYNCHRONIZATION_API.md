@@ -42,8 +42,14 @@ persist the choice with their account configuration.
 
 Item availability is independent of synchronization health. A confirmed placeholder
 can be synchronized and `RemoteOnly`. The `.dsync` descriptor is versioned and scoped
-to account, provider, root and item. Its bytes never establish an Inventory association.
-Copies and edited descriptors cannot authorize uploads or materialization.
+to account, provider, root and item. Its bytes alone never establish an Inventory
+association. Copies and edited descriptors cannot authorize uploads or materialization.
+
+Connecting an account again gives it a new identity. When the folder's persistent binding
+proves that a connection no longer registered synchronized the same folder with the same
+Drive root, its intact descriptors, folders and identical files are associated again, each
+one after it matches the item currently observed in Drive. No local file is rewritten.
+Anything that differs is preserved and reported as before.
 
 `Engine::materialize` accepts account/item identity; `materialize_path` resolves a
 local desktop activation inside an active root. Concurrent requests share the account

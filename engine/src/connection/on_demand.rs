@@ -135,8 +135,9 @@ impl Engine {
                                 SynchronizationErrorKind::InvalidObservation,
                             )
                         })?;
-                        if file.local.representation
-                            != Evidence::Known(LocalRepresentation::Placeholder(Box::new(expected)))
+                        if !matches!(&file.local.representation,
+                            Evidence::Known(LocalRepresentation::Placeholder(descriptor))
+                            if crate::placeholder::describes(descriptor, &expected, Some(&file.baseline)))
                             || file.baseline.projection
                                 != Some(
                                     crate::inventory::models::ProjectionKind::RemoteOnlyShortcut,

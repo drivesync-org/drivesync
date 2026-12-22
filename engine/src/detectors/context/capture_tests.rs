@@ -143,6 +143,7 @@ fn seed(context: &Context, local: LocalObservation, remote: RemoteObservation) {
         remote: Some(remote_state(remote)),
         confirmed_at: Some(crate::models::DateTime { unix_millis: 1 }),
         projection: Some(projection),
+        adopted: false,
     };
     let pending = PendingOperation {
         id: Id(item.0.clone()),
@@ -489,6 +490,7 @@ fn reopened_records_are_revisited_and_remote_omission_is_unknown() {
         remote_available: true,
         trash_propagation_authorized: false,
         initial_association_authorized: false,
+        former: None,
     };
     drop(context);
     let context = Context::open(config).unwrap();

@@ -44,6 +44,8 @@ pub(crate) struct ContextConfig {
     pub remote_available: bool,
     /// Explicit authorization to associate an initially untracked item.
     pub initial_association_authorized: bool,
+    /// Earlier connections whose descriptors in this root may be associated again.
+    pub former: Option<std::sync::Arc<crate::placeholder::FormerConnections>>,
     /// Explicit recoverable trash propagation authorization for this session only.
     pub trash_propagation_authorized: bool,
 }
@@ -183,6 +185,9 @@ pub(crate) struct AssociationCandidate {
     pub remote: RemoteState,
     /// Directory associations, not projected names alone, establish corresponding parents.
     pub parents_correspond: Evidence<bool>,
+    /// The local side is the intact descriptor that a proven former connection wrote for
+    /// this remote item, which no Inventory record holds yet.
+    pub former: bool,
 }
 
 /// Selects one item of the current view.

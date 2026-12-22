@@ -309,6 +309,7 @@ mod initial_tests {
             local: r.local.clone(),
             remote: r.remote.clone(),
             parents_correspond: Evidence::Known(true),
+            former: false,
         }];
         executor
             .record_conflict(&file, "Initial collision".into())

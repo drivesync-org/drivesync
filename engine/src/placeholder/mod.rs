@@ -4,6 +4,9 @@
 //! proof of an Inventory association. Activation must resolve its complete scope and
 //! item identity through the Engine before admitting an operation. Paths and URLs are
 //! deliberately absent: destinations come from current scoped observations.
+mod former;
+pub(crate) use former::{describes, descriptor, same_item, FormerConnections};
+
 use crate::models::{AccountId, ItemId, ProviderId, RemoteId, SyncRootId};
 use serde::{Deserialize, Serialize};
 use std::io::Read;

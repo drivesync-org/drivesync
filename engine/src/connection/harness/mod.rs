@@ -100,6 +100,8 @@ pub(crate) struct Acct {
     pub local: Local,
     pub remote: Remote,
     pub remote_root: String,
+    /// Descriptor bytes by remote ID, written by the connection before `Harness::reconnect`.
+    pub former_descriptors: std::collections::BTreeMap<String, Vec<u8>>,
 }
 impl Acct {
     pub fn request(&self) -> StartSynchronizationRequest {
@@ -661,12 +663,7 @@ impl Harness {
     }
 
     /// Signs one account in through the real OAuth flow against the simulator and seeds its state.
-    pub async fn add_account(&mut self, label: &str, seed: Seed) {
-        self.stage(format!("preparing account {label}"));
-        let subject = format!("{label}-{}", self.unique);
-        let remote_root = format!("root-{subject}");
-        self.sim.add_account(&subject, &remote_root);
-        let remote = self.sim.account(&subject);
+    async fn sign_in(&self, label: &str, subject: &str) -> Account {
         let begin = tokio::time::timeout_at(
             self.deadline,
             self.engine.begin_sign_in(BeginSignInRequest {
@@ -684,14 +681,14 @@ impl Harness {
                 .finish_sign_in(FinishSignInRequest { connection_id: id })
                 .await
         });
-        tokio::time::timeout_at(self.deadline, callback(&begin, &subject))
+        tokio::time::timeout_at(self.deadline, callback(&begin, subject))
             .await
             .unwrap_or_else(|_| {
                 self.fail(&format!(
                     "global deadline expired during OAuth callback for {label}"
                 ))
             });
-        let account = tokio::time::timeout_at(self.deadline, finish)
+        tokio::time::timeout_at(self.deadline, finish)
             .await
             .unwrap_or_else(|_| {
                 self.fail(&format!(
@@ -700,7 +697,47 @@ impl Harness {
             })
             .unwrap()
             .unwrap()
-            .account;
+            .account
+    }
+
+    /// Disconnects the account and signs the same provider identity in again over the same
+    /// folder, without starting it. Descriptors keep the bytes the former connection wrote.
+    pub async fn reconnect(&mut self, label: &str) {
+        self.stop(label).await;
+        self.stage(format!("reconnecting {label}"));
+        let index = self.accounts.iter().position(|a| a.label == label).unwrap();
+        let former = self.accounts[index].account.id.clone();
+        let local = self.local(label);
+        let descriptors = local
+            .tree()
+            .into_iter()
+            .filter_map(|entry| {
+                let bytes = std::fs::read(local.path(&entry.path)).ok()?;
+                let descriptor = crate::placeholder::Placeholder::decode(&bytes).ok()?;
+                Some((descriptor.identity().remote_id.0.clone(), bytes))
+            })
+            .collect();
+        self.engine
+            .disconnect_account(crate::RemoveAccountRequest {
+                account_id: former.clone(),
+            })
+            .await
+            .unwrap();
+        let subject = self.accounts[index].subject.clone();
+        let account = self.sign_in(label, &subject).await;
+        assert_ne!(account.id, former, "a reconnection receives a new identity");
+        self.accounts[index].account = account;
+        self.accounts[index].former_descriptors = descriptors;
+        self.started.retain(|(started, _)| started != label);
+    }
+
+    pub async fn add_account(&mut self, label: &str, seed: Seed) {
+        self.stage(format!("preparing account {label}"));
+        let subject = format!("{label}-{}", self.unique);
+        let remote_root = format!("root-{subject}");
+        self.sim.add_account(&subject, &remote_root);
+        let remote = self.sim.account(&subject);
+        let account = self.sign_in(label, &subject).await;
         // Keep Inventory and reports native while exercising a separately granted mount.
         let local_root = match std::env::var_os("DRIVESYNC_HARNESS_LOCAL_ROOT") {
             Some(base) => {
@@ -755,6 +792,7 @@ impl Harness {
             local,
             remote,
             remote_root,
+            former_descriptors: Default::default(),
         });
     }
 
@@ -1704,7 +1742,10 @@ impl Harness {
             };
             let descriptor =
                 crate::placeholder::for_item(&item.identity, &acct.account.provider).unwrap();
-            let bytes = descriptor.encode().unwrap();
+            let bytes = match acct.former_descriptors.get(&id.0) {
+                Some(former) => former.clone(),
+                None => descriptor.encode().unwrap(),
+            };
             entry.path = format!("{path}.dsync");
             entry.size = Some(bytes.len() as u64);
             entry.sha256 = Some(drive::sha256_hex(&bytes));
@@ -1725,7 +1766,10 @@ impl Harness {
             let Some(entry) = tree.iter_mut().find(|entry| &entry.path == path) else {
                 continue;
             };
-            let bytes = expected_native_bytes(&item.identity, mime);
+            let bytes = match acct.former_descriptors.get(id) {
+                Some(former) => former.clone(),
+                None => expected_native_bytes(&item.identity, mime),
+            };
             entry.path = format!("{path}.{suffix}");
             entry.size = Some(bytes.len() as u64);
             entry.sha256 = Some(drive::sha256_hex(&bytes));

@@ -19,6 +19,7 @@ fn config(account: &str, root: &str) -> OperatorConfig {
         remote_root_id: RemoteId("private-remote".into()),
         expected_root_identity: None,
         initial_association_authorized: false,
+        former: None,
         trash_propagation_authorized: false,
     }
 }
@@ -445,6 +446,7 @@ async fn public_actions_follow_receipts_and_explicit_parents_across_modules() {
         expected_root_identity: None,
         trash_propagation_authorized: false,
         initial_association_authorized: false,
+        former: None,
     });
     let detectors = d::ActivityInbox::test_scope(scope.clone());
     let inventory = i::ActivityInbox::new(i::Scope {

@@ -11,6 +11,7 @@ mod native;
 mod on_demand;
 mod performance;
 mod public_contract;
+mod reconnection;
 mod recovery;
 mod reference;
 

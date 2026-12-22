@@ -11,6 +11,8 @@ pub(crate) struct OrchestratorConfig {
     pub expected_root_identity: Option<crate::models::LocalIdentity>,
     pub trash_propagation_authorized: bool,
     pub initial_association_authorized: bool,
+    /// Earlier connections whose descriptors in this root may be associated again.
+    pub former: Option<std::sync::Arc<crate::placeholder::FormerConnections>>,
     pub roots: StartSynchronizationRequest,
     pub sync_root_id: SyncRootId,
     pub provider_id: ProviderId,

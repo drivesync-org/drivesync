@@ -130,6 +130,18 @@ impl WriterLease {
         )
     }
 
+    /// Every scope proven to have synchronized this folder, the current one included.
+    pub(super) fn proven_scopes(&self, directory: &Path) -> std::collections::BTreeSet<SyncRootId> {
+        binding::proven(
+            self._directories
+                .last()
+                .expect("lease keeps the root descriptor"),
+            &self.identity,
+            &self.admitted_path,
+            directory,
+        )
+    }
+
     pub(super) fn has_document_portal_identity(&self) -> bool {
         binding::is_document_portal_identity(
             self._directories
@@ -305,6 +317,41 @@ mod tests {
         assert_eq!(std::fs::read(proof).unwrap(), old_proof);
         assert!(!marker.exists());
         drop(writer);
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn only_intact_bindings_of_the_same_folder_prove_a_scope() {
+        let _serial = SERIAL.lock().unwrap();
+        let (base, subject) = fixture();
+        let storage = base.join("storage");
+        let root = base.join("a");
+        let scope = |name: &str| SyncRootId(name.into());
+        let writer = WriterLease::acquire(&root, "test", &subject).unwrap();
+        assert!(writer.proven_scopes(&storage).is_empty());
+        for name in ["kept", "no-marker", "no-proof"] {
+            writer.bind(&storage, &scope(name), false).unwrap();
+        }
+        std::fs::remove_file(root.join(".drivesync/root-no-marker.json")).unwrap();
+        std::fs::remove_file(storage.join("scope-no-proof.json")).unwrap();
+        assert_eq!(
+            writer.proven_scopes(&storage),
+            [scope("kept")].into_iter().collect()
+        );
+        drop(writer);
+        // Copied metadata proves nothing about the folder that received it.
+        let copy = base.join("b/.drivesync");
+        std::fs::create_dir(&copy).unwrap();
+        std::fs::set_permissions(&copy, std::os::unix::fs::PermissionsExt::from_mode(0o700))
+            .unwrap();
+        std::fs::copy(
+            root.join(".drivesync/root-kept.json"),
+            copy.join("root-kept.json"),
+        )
+        .unwrap();
+        let other = WriterLease::acquire(&base.join("b"), "test", &subject).unwrap();
+        assert!(other.proven_scopes(&storage).is_empty());
+        drop(other);
         std::fs::remove_dir_all(base).unwrap();
     }
 

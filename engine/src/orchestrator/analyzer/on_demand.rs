@@ -10,6 +10,9 @@ pub(super) fn analyze(
     validation: Validation,
     changeset: Changeset,
 ) -> Option<Decision> {
+    if former_descriptor(file) {
+        return None;
+    }
     let representation = &file.local.representation;
     if matches!(
         representation,
@@ -47,10 +50,9 @@ pub(super) fn analyze(
         ));
     };
     if !projected
-        || file.identity.item_id.as_ref() != Some(&descriptor.identity().item_id)
-        || file.identity.account_id != descriptor.identity().account_id
-        || file.identity.sync_root_id != descriptor.identity().sync_root_id
-        || file.identity.remote_id.as_ref() != Some(&descriptor.identity().remote_id)
+        || !placeholder::for_item(&file.identity, &descriptor.identity().provider_id).is_some_and(
+            |expected| placeholder::describes(descriptor, &expected, Some(&file.baseline)),
+        )
         || !file.baseline.local.as_ref().is_some_and(|old| {
             (old.identity == file.local.identity
                 || file.environment.local_replacement == Evidence::Known(true))

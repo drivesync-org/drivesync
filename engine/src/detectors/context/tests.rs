@@ -36,6 +36,7 @@ pub(super) fn context() -> (Context, PathBuf) {
         remote_available: false,
         trash_propagation_authorized: false,
         initial_association_authorized: false,
+        former: None,
     })
     .unwrap();
     (context, directory)
@@ -221,6 +222,7 @@ fn current_sides_join_only_through_persisted_identity_and_never_update_baseline(
         remote: Some(remote_state(remote.clone())),
         confirmed_at: Some(DateTime { unix_millis: 1 }),
         projection: Some(ProjectionKind::Native),
+        adopted: false,
     };
     let mut running = pending.clone();
     running.state = OperationState::Running;

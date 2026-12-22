@@ -473,6 +473,7 @@ mod association_tests {
             local: file.local.clone(),
             remote: file.remote.clone(),
             parents_correspond: Evidence::NotCollected,
+            former: false,
         });
         let mut retries = Retries::default();
         let now = Instant::now();

@@ -299,6 +299,39 @@ pub(super) fn verify(
     publish(&storage, &saved_path, &marker)
 }
 
+/// Scopes whose marker in this folder still equals the proof saved in private storage, for
+/// the folder's current identity. An unreadable or differing marker proves nothing.
+pub(super) fn proven(
+    root: &File,
+    runtime: &LocalIdentity,
+    admitted_path: &Path,
+    storage: &Path,
+) -> std::collections::BTreeSet<SyncRootId> {
+    let find = || -> EngineResult<std::collections::BTreeSet<SyncRootId>> {
+        let storage = directory_handle(storage)?;
+        let identity = identity(root, runtime, admitted_path)?;
+        let metadata = directory(&fd_path(root, ".drivesync"))?;
+        let attributes = metadata.metadata().map_err(|_| unavailable())?;
+        if attributes.uid() != unsafe { libc::geteuid() } || attributes.mode() & 0o077 != 0 {
+            return Err(changed());
+        }
+        let binding =
+            |path: PathBuf| -> Option<Binding> { serde_json::from_slice(&read(&path).ok()??).ok() };
+        Ok(fs::read_dir(fd_path(&metadata, "."))
+            .map_err(|_| unavailable())?
+            .filter_map(|entry| {
+                let name = entry.ok()?.file_name().into_string().ok()?;
+                let scope = name.strip_prefix("root-")?.strip_suffix(".json")?;
+                let marker = binding(fd_path(&metadata, &name))?;
+                let saved = binding(fd_path(&storage, &format!("scope-{scope}.json")))?;
+                (marker == saved && marker.scope == scope && marker.identity == identity)
+                    .then(|| SyncRootId(scope.to_owned()))
+            })
+            .collect())
+    };
+    find().unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -431,7 +431,11 @@ impl Orchestrator {
                     .remote
                     .as_ref()
                     .is_some_and(|old| crate::conflicts::remote_matches(old, &file.remote));
-            if identity_only_confirmation {
+            // Adopting a former descriptor reads and changes no replica either, and a
+            // reconnected account can have thousands of them.
+            let descriptor_adoption = expected_action == OperationAction::Adopt
+                && crate::placeholder::descriptor(&file.local).is_some();
+            if identity_only_confirmation || descriptor_adoption {
                 // Confirmation changes Inventory, not either replica, so it asks for no
                 // new observation. After a reboot Document Portal renumbers every inode
                 // and each item is confirmed once; a local round per confirmation rescanned
@@ -443,13 +447,14 @@ impl Orchestrator {
                 self.resolve_transient(&resources);
             } else if expected_action != OperationAction::RegisterIdentity {
                 self.invalidate_transient(&resources);
-                // Projecting a remote item locally leaves the remote replica unchanged;
+                // Projecting or adopting an item locally leaves the remote replica unchanged;
                 // the effect's remote state only records the evidence it was based on.
                 let local_projection = matches!(
                     expected_action,
                     OperationAction::CreatePlaceholder
                         | OperationAction::CreateLocalDirectory
                         | OperationAction::CreateLocalShortcut
+                        | OperationAction::Adopt
                 );
                 let epoch = super::epochs::advance(
                     &self.capture_epoch,
@@ -470,6 +475,7 @@ impl Orchestrator {
                             | OperationAction::CreateLocalShortcut
                             | OperationAction::CreatePlaceholder
                             | OperationAction::Materialize
+                            | OperationAction::Adopt
                     )
                     .then(|| result.effect.as_ref())
                     .flatten()

@@ -132,6 +132,10 @@ pub(crate) struct Baseline {
     pub confirmed_at: Option<DateTime>,
     /// Physical representation of the local replica, when applicable.
     pub projection: Option<ProjectionKind>,
+    /// `local` holds a descriptor written by a former connection of the same account and
+    /// root, which an adoption associated with this item.
+    #[serde(default)]
+    pub adopted: bool,
 }
 
 impl Baseline {
@@ -142,6 +146,7 @@ impl Baseline {
             remote: None,
             confirmed_at: None,
             projection: None,
+            adopted: false,
         }
     }
 
@@ -153,6 +158,7 @@ impl Baseline {
             remote: None,
             confirmed_at: None,
             projection: None,
+            adopted: false,
         }
     }
 }

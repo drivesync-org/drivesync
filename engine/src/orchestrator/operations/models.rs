@@ -16,6 +16,8 @@ pub(crate) struct OperatorConfig {
     pub preferences: crate::SynchronizationPreferences,
     /// Explicit initial-association authorization for this session only.
     pub initial_association_authorized: bool,
+    /// Earlier connections whose descriptors in this root may be associated again.
+    pub former: Option<std::sync::Arc<crate::placeholder::FormerConnections>>,
     /// Production admission always pins an identity; synthetic test executors may omit it.
     pub expected_root_identity: Option<crate::models::LocalIdentity>,
     /// Explicit recoverable trash propagation authorization for this session only.

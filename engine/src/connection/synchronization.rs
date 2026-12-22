@@ -6,8 +6,7 @@ use crate::{
     orchestrator::{self, OrchestratorConfig, OrchestratorHandle},
     synchronization::*,
 };
-use sha2::{Digest, Sha256};
-use std::{os::unix::ffi::OsStrExt, path::PathBuf};
+use std::path::PathBuf;
 
 fn initialization_error(stage: &str, mut error: EngineError) -> EngineError {
     error.message = format!("{stage}: {}", error.message);
@@ -129,16 +128,42 @@ fn validate(request: &StartSynchronizationRequest) -> EngineResult<()> {
 }
 /// Stable scope identity includes opaque account and provider-root IDs, never a local path alone.
 pub(super) fn root_id(request: &StartSynchronizationRequest) -> SyncRootId {
-    let mut hash = Sha256::new();
-    for bytes in [
-        request.account_id.0.as_bytes(),
-        request.remote_root_id.0.as_bytes(),
-        request.local_root.as_os_str().as_bytes(),
-    ] {
-        hash.update((bytes.len() as u64).to_le_bytes());
-        hash.update(bytes);
+    SyncRootId::of_connection(
+        &request.account_id,
+        &request.remote_root_id,
+        &request.local_root,
+    )
+}
+/// Earlier connections proven to have used this folder with this Drive root. The scope of an
+/// account that is still registered belongs to that account and is never one of them.
+fn former_connections(
+    accounts: &crate::accounts::Accounts,
+    writer: &super::scope::WriterLease,
+    storage: &std::path::Path,
+    request: &StartSynchronizationRequest,
+    provider: &crate::ProviderId,
+) -> EngineResult<Option<Arc<crate::placeholder::FormerConnections>>> {
+    let mut scopes = writer.proven_scopes(storage);
+    if scopes.is_empty() {
+        return Ok(None);
     }
-    SyncRootId(format!("{:x}", hash.finalize()))
+    for account in accounts
+        .list(crate::accounts::ListAccountsRequest { provider: None })?
+        .accounts
+    {
+        scopes.remove(&SyncRootId::of_connection(
+            &account.id,
+            &request.remote_root_id,
+            &request.local_root,
+        ));
+    }
+    let former = crate::placeholder::FormerConnections::new(
+        provider.clone(),
+        request.remote_root_id.clone(),
+        request.local_root.clone(),
+        scopes,
+    );
+    Ok((!former.is_empty()).then(|| Arc::new(former)))
 }
 /// Separate sibling storage, never Accounts metadata, credentials, or an implicit migration.
 pub(super) fn directory(accounts: &std::path::Path) -> PathBuf {
@@ -333,11 +358,12 @@ impl Engine {
                                     && old.remote_root_id == request.remote_root_id
                             } && session.orchestrator.config().preferences == preferences
                                 && (replace_scope
-                                    || (session
+                                    || ((session
                                         .orchestrator
                                         .config()
                                         .initial_association_authorized
                                         == initial_association_authorized
+                                        || session.orchestrator.config().former.is_some())
                                         && session
                                             .orchestrator
                                             .config()
@@ -462,11 +488,23 @@ impl Engine {
                                     error(SynchronizationErrorKind::InventoryUnavailable),
                                 )
                             })?;
+                        let former = former_connections(
+                            &accounts,
+                            &writer,
+                            &directory,
+                            &request,
+                            &account.provider,
+                        )?;
+                        // Matching replicas of the same root were already one item for the
+                        // former connection, so its folders and equal files pair again.
+                        let initial_association_authorized =
+                            initial_association_authorized || former.is_some();
                         let config = OrchestratorConfig {
                             verified_portal_root: writer.has_document_portal_identity(),
                             preferences,
                             expected_root_identity: Some(writer.identity.clone()),
                             initial_association_authorized,
+                            former: former.clone(),
                             trash_propagation_authorized,
                             sync_root_id: root_id(&request),
                             roots: request,
@@ -485,6 +523,7 @@ impl Engine {
                             local_root_available: true,
                             remote_available: false,
                             initial_association_authorized,
+                            former,
                             trash_propagation_authorized,
                         })
                         .map_err(|_| {

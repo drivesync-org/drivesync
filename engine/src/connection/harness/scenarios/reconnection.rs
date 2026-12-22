@@ -1,0 +1,195 @@
+//! One account disconnected and connected again over the folder it already synchronized.
+use super::super::*;
+use crate::placeholder::Placeholder;
+use std::{collections::BTreeMap, os::unix::fs::MetadataExt};
+
+const DOCUMENT: &str = "application/vnd.google-apps.document";
+
+fn scenario(name: &'static str) -> Scenario {
+    Scenario::new(name).account(
+        "a",
+        Seed::new()
+            .local_file("own.txt", b"conventional content")
+            .remote_file("docs/deep/report.pdf", b"remote content")
+            .remote_file("top.bin", b"another remote file")
+            .native_file("docs/notes", DOCUMENT),
+    )
+}
+
+/// Inode and bytes of every regular file, so a rewrite with equal bytes is noticed too.
+fn files(local: &Local) -> BTreeMap<String, (u64, Vec<u8>)> {
+    local
+        .tree()
+        .into_iter()
+        .filter_map(|entry| {
+            let path = local.path(&entry.path);
+            let metadata = std::fs::metadata(&path).unwrap();
+            metadata
+                .is_file()
+                .then(|| (entry.path, (metadata.ino(), std::fs::read(path).unwrap())))
+        })
+        .collect()
+}
+
+/// Removes the proof that an earlier connection used this folder; the current scope's stays.
+fn forget_former_connections(h: &Harness, label: &str) {
+    let current = synchronization::root_id(&h.acct(label).request()).0;
+    for entry in std::fs::read_dir(h.local(label).path(".drivesync")).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_name().to_string_lossy() != format!("root-{current}.json") {
+            std::fs::remove_file(entry.path()).unwrap();
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_reconnected_account_adopts_its_former_references_untouched_suite_regular() {
+    let mut h = scenario("reconnect-adoption").launch(Mode::OnDemand).await;
+    h.converge("a").await;
+    let before = files(&h.local("a"));
+    assert_eq!(before.len(), 4, "{:?}", before.keys());
+    h.reconnect("a").await;
+    let mutations = h.api_mutations("a").len();
+    h.start("a", Mode::OnDemand).await;
+    h.converge("a").await;
+    assert_eq!(files(&h.local("a")), before, "no local file was rewritten");
+    assert_eq!(h.api_mutations("a").len(), mutations);
+    assert_eq!(h.requests("a", Endpoint::Download), 0);
+    let account = h.acct("a").account.id.clone();
+    for path in [
+        "docs/deep/report.pdf.dsync",
+        "top.bin.dsync",
+        "docs/notes.dsgdoc",
+    ] {
+        let descriptor = Placeholder::decode(&h.local("a").read(path)).unwrap();
+        assert_ne!(descriptor.identity().account_id, account);
+        assert!(
+            h.inventory("a").iter().any(|item| {
+                item.identity.item_id.as_ref() == Some(&descriptor.identity().item_id)
+                    && item.identity.remote_id.as_ref() == Some(&descriptor.identity().remote_id)
+            }),
+            "{path} keeps the item it names"
+        );
+    }
+
+    // The confirmed Inventory vouches for adopted references from here on.
+    forget_former_connections(&h, "a");
+    h.restart_engine().await;
+    h.converge("a").await;
+    assert_eq!(files(&h.local("a")), before);
+    assert!(h
+        .engine
+        .native_reference_url(h.local("a").path("docs/notes.dsgdoc"))
+        .await
+        .is_ok());
+    let top = h.remote_id("a", "top.bin");
+    std::fs::rename(
+        h.local("a").path("top.bin.dsync"),
+        h.local("a").path("renamed.bin.dsync"),
+    )
+    .unwrap();
+    h.converge("a").await;
+    assert_eq!(h.remote_id("a", "renamed.bin"), top);
+    let report = Placeholder::decode(&h.local("a").read("docs/deep/report.pdf.dsync")).unwrap();
+    let target = tokio::time::timeout(
+        h.remaining(),
+        h.engine
+            .materialize(account, report.identity().item_id.clone()),
+    )
+    .await
+    .unwrap_or_else(|_| h.fail("the adopted placeholder was not materialized"))
+    .unwrap();
+    assert_eq!(target, h.local("a").path("docs/deep/report.pdf"));
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("docs/deep/report.pdf"), b"remote content");
+    assert!(!h.local("a").exists("docs/deep/report.pdf.dsync"));
+    h.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn references_without_a_proven_former_connection_stay_unassociated_suite_regular() {
+    let mut h = scenario("reconnect-unproven").launch(Mode::OnDemand).await;
+    h.converge("a").await;
+    let before = files(&h.local("a"));
+    h.reconnect("a").await;
+    let mutations = h.api_mutations("a").len();
+    std::fs::remove_dir_all(h.local("a").path(".drivesync")).unwrap();
+    h.start("a", Mode::OnDemand).await;
+    h.observe_cycles("a", 3).await;
+    assert_eq!(files(&h.local("a")), before);
+    assert_eq!(h.api_mutations("a").len(), mutations);
+    assert!(
+        h.inventory("a").is_empty(),
+        "nothing pairs without the binding"
+    );
+    h.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_former_reference_that_no_longer_matches_its_item_is_preserved_suite_regular() {
+    let mut h = scenario("reconnect-mismatch").launch(Mode::OnDemand).await;
+    h.converge("a").await;
+    h.reconnect("a").await;
+    let local = h.local("a");
+    // A copy, and a descriptor moved onto the name of another item.
+    let top = local.read("top.bin.dsync");
+    let report = local.read("docs/deep/report.pdf.dsync");
+    local.write("copy.bin.dsync", &top);
+    local.write("top.bin.dsync", &report);
+    let before = files(&local);
+    let mutations = h.api_mutations("a").len();
+    let (top, report) = (
+        h.remote_id("a", "top.bin"),
+        h.remote_id("a", "docs/deep/report.pdf"),
+    );
+    h.start("a", Mode::OnDemand).await;
+    h.wait_until("the intact reference to be adopted", |h| {
+        h.observe_inventory("a").is_ok_and(|items| {
+            items.iter().any(|item| {
+                item.baseline.state == crate::inventory::models::BaselineState::Synced
+                    && item
+                        .identity
+                        .remote_id
+                        .as_ref()
+                        .is_some_and(|id| id.0 == report)
+            })
+        })
+    })
+    .await;
+    h.observe_cycles("a", 3).await;
+    assert_eq!(files(&local), before);
+    assert_eq!(h.api_mutations("a").len(), mutations);
+    assert!(
+        !h.inventory("a").iter().any(|item| {
+            item.baseline.state == crate::inventory::models::BaselineState::Synced
+                && item
+                    .identity
+                    .remote_id
+                    .as_ref()
+                    .is_some_and(|id| id.0 == top)
+        }),
+        "neither the copy nor the replaced reference stands for the item"
+    );
+    h.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn adopting_many_references_does_not_read_the_drive_once_per_item_suite_regular() {
+    let seed = (0..60).fold(Seed::new(), |seed, index| {
+        seed.remote_file(&format!("docs/{index}.bin"), format!("{index}").as_bytes())
+    });
+    let mut h = Scenario::new("reconnect-volume")
+        .account("a", seed)
+        .launch(Mode::OnDemand)
+        .await;
+    h.converge("a").await;
+    let before = files(&h.local("a"));
+    h.reconnect("a").await;
+    let requests = h.sim.log().len();
+    h.start("a", Mode::OnDemand).await;
+    h.converge("a").await;
+    assert_eq!(files(&h.local("a")), before);
+    let requests = h.sim.log().len() - requests;
+    assert!(requests < 60, "{requests} requests for 60 references");
+    h.finish().await;
+}

@@ -496,6 +496,7 @@ impl Context {
             snapshots,
             &self.config.remote_root_id,
             self.on_demand(),
+            self.config.former.is_some(),
             trace,
         );
         let queries = std::cell::Cell::new(0);
@@ -613,6 +614,13 @@ impl Context {
                     .is_some_and(|identity| identity == &file.local.identity)
             });
         }
+        // The remote item adopts its former descriptor. The descriptor's own local-only
+        // lookup is the same pair, not a second item.
+        files.retain(|file| {
+            file.identity.item_id.is_some()
+                || file.identity.remote_id.is_some()
+                || !matches!(file.association_candidates.as_slice(), [candidate] if candidate.former)
+        });
         // A newly relocated parent's durable path must be confirmed before its descendants.
         // Otherwise a child's unmet parent precondition can repeatedly invalidate the whole batch.
         files.sort_by_key(|file| {
@@ -645,6 +653,7 @@ impl Context {
             &snapshots,
             &self.config.remote_root_id,
             self.on_demand(),
+            self.config.former.is_some(),
             trace,
         );
         self.enrich_view(file, &view);
@@ -747,8 +756,8 @@ impl Context {
                                 .is_some_and(|(old_local, old_remote)| {
                                     let current = local_state((*entry).clone());
                                     crate::evidence::portal_directory_slot(&current, old_local, &file.remote, old_remote)
-                                        || crate::evidence::portal_reference_slot(&current, old_local, &file.remote, old_remote, &file.identity)
-                                        || crate::evidence::portal_placeholder_slot(&current, old_local, &file.remote, old_remote, &file.identity)
+                                        || crate::evidence::portal_reference_slot(&current, &file.remote, &file.baseline, &file.identity)
+                                        || crate::evidence::portal_placeholder_slot(&current, &file.remote, &file.baseline, &file.identity)
                                 })
                             && view.owners.get(&path) == Some(&1)
                             && !file.pending_operations.iter().any(|operation| matches!(operation.state,
@@ -1079,22 +1088,61 @@ impl Context {
             if let (Some(local_entry), Some(entries)) = (local.get(path), view.candidates.get(path))
             {
                 file.association_candidates
-                    .extend(entries.iter().map(|entry| AssociationCandidate {
-                        local: local_state((*local_entry).clone()),
-                        remote: remote_state((*entry).clone()),
-                        parents_correspond: match (&local_entry.parent, &entry.parents) {
-                            (Evidence::Known(local_parent), Evidence::Known(remote_parents))
-                                if remote_parents.len() == 1
+                    .extend(entries.iter().map(|entry| {
+                        let local = local_state((*local_entry).clone());
+                        let remote = remote_state((*entry).clone());
+                        AssociationCandidate {
+                            former: self.former_descriptor(&local, &remote, view),
+                            local,
+                            remote,
+                            parents_correspond: match (&local_entry.parent, &entry.parents) {
+                                (
+                                    Evidence::Known(local_parent),
+                                    Evidence::Known(remote_parents),
+                                ) if remote_parents.len() == 1
                                     && view.associated.get(&remote_parents[0])
                                         == Some(local_parent) =>
-                            {
-                                Evidence::Known(true)
-                            }
-                            _ => Evidence::NotCollected,
-                        },
+                                {
+                                    Evidence::Known(true)
+                                }
+                                _ => Evidence::NotCollected,
+                            },
+                        }
                     }));
             }
         }
+        if file.inventory_lookup == InventoryLookupStatus::NotFound {
+            if let [candidate] = file.association_candidates.as_slice() {
+                if let Some(descriptor) =
+                    crate::placeholder::descriptor(&candidate.local).filter(|_| candidate.former)
+                {
+                    // The bytes stay as they are, so the item keeps the ID they carry.
+                    file.registration_id = Some(descriptor.identity().item_id.clone());
+                    if file.environment.projection_issue
+                        == Some(ProjectionIssue::OccupiedWorkspacePath)
+                    {
+                        file.environment.projection_issue = None;
+                    }
+                }
+            }
+        }
+    }
+    /// Whether `local` is the intact descriptor of `remote` written by a proven former
+    /// connection, while no Inventory record holds that item.
+    fn former_descriptor(
+        &self,
+        local: &crate::inventory::models::LocalState,
+        remote: &crate::inventory::models::RemoteState,
+        view: &View<'_>,
+    ) -> bool {
+        self.config.former.as_ref().is_some_and(|former| {
+            crate::placeholder::descriptor(local).is_some_and(|descriptor| {
+                former.wrote(descriptor)
+                    && remote.id.as_ref() == Some(&descriptor.identity().remote_id)
+                    && !view.registered.contains(&descriptor.identity().remote_id)
+                    && crate::evidence::equivalent(local, remote)
+            })
+        })
     }
     fn projection_policy(&self, file: &mut File, view: &View<'_>) {
         use crate::projections;
@@ -1223,6 +1271,8 @@ struct View<'a> {
     siblings: BTreeMap<RemoteId, Siblings>,
     local_names: BTreeMap<Path, Arc<[String]>>,
     associated: BTreeMap<RemoteId, Path>,
+    /// Remote items that already have an Inventory record.
+    registered: BTreeSet<&'a RemoteId>,
     local_parents: BTreeMap<Path, Vec<RemoteId>>,
     matches: BTreeMap<(RemoteId, String), Vec<RemoteId>>,
     projected: BTreeMap<RemoteId, Path>,
@@ -1344,6 +1394,7 @@ impl<'a> View<'a> {
         snapshots: &'a [InventorySnapshot],
         root: &RemoteId,
         on_demand: bool,
+        reconnected: bool,
         trace: Trace<'_>,
     ) -> Self {
         let local = captures.locals(trace);
@@ -1500,7 +1551,8 @@ impl<'a> View<'a> {
                     .map(|id| (id, snapshot))
             })
             .collect();
-        let names: BTreeMap<_, _> = remote
+        let registered = by_remote.keys().copied().collect();
+        let mut names: BTreeMap<_, _> = remote
             .iter()
             .filter_map(|(id, entry)| {
                 let snapshot = by_remote.get(id).copied();
@@ -1523,7 +1575,29 @@ impl<'a> View<'a> {
         let mut remote_indexes = trace.batch(Work::Index, remote.len());
         let mut matches: BTreeMap<_, Vec<_>> = BTreeMap::new();
         let mut siblings: BTreeMap<RemoteId, (Vec<String>, Vec<RemoteId>)> = BTreeMap::new();
-        let projected = projected_paths(&remote, root, &names);
+        let mut projected = projected_paths(&remote, root, &names);
+        if on_demand && reconnected {
+            // A former connection may have left the content itself, downloaded or created
+            // here. The identical file represents the item, not a new placeholder beside it.
+            for (id, path) in &mut projected {
+                let Some(entry) = remote.get(id).filter(|_| !by_remote.contains_key(id)) else {
+                    continue;
+                };
+                let Ok(content) = crate::placeholder::content_path(path) else {
+                    continue;
+                };
+                let (Some(held), Evidence::Known(name)) = (local.get(&content), &entry.name) else {
+                    continue;
+                };
+                if crate::evidence::equivalent(
+                    &local_state((*held).clone()),
+                    &remote_state((*entry).clone()),
+                ) {
+                    names.insert(id.clone(), name.clone());
+                    *path = content;
+                }
+            }
+        }
         let mut projected_matches: BTreeMap<_, Vec<_>> = BTreeMap::new();
         let mut candidates: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for (id, entry) in &remote {
@@ -1585,6 +1659,7 @@ impl<'a> View<'a> {
             siblings,
             local_names,
             associated,
+            registered,
             local_parents,
             matches,
             projected,

@@ -192,6 +192,7 @@ fn revisions_prevent_lost_updates_and_baselines_require_verified_effects() {
         remote: Some(remote_state()),
         confirmed_at: Some(timestamp(4)),
         projection: Some(ProjectionKind::Native),
+        adopted: false,
     };
     let rejected_confirmation = db.write(write(
         item_id,
@@ -264,6 +265,7 @@ fn verified_operation_can_confirm_a_baseline() {
                 remote: Some(remote_state()),
                 confirmed_at: Some(timestamp(4)),
                 projection: Some(ProjectionKind::Native),
+                adopted: false,
             },
             parent: None,
         },
@@ -514,6 +516,7 @@ fn confirmed_current_location_is_indexed_without_replacing_historical_baseline()
         remote: Some(remote_state()),
         confirmed_at: Some(timestamp(1)),
         projection: Some(ProjectionKind::Native),
+        adopted: false,
     };
     let initial_effect = AppliedEffect {
         local: baseline.local.clone(),
@@ -590,6 +593,7 @@ fn confirmed_trash_releases_only_the_live_path_index_and_keeps_history() {
         remote: Some(remote.clone()),
         confirmed_at: Some(timestamp(1)),
         projection: Some(ProjectionKind::Native),
+        adopted: false,
     };
     let mut request = write(
         "item-a",
@@ -805,6 +809,7 @@ fn a_renumbered_root_device_moves_settled_item_identities_with_it() {
         remote: Some(remote_state()),
         confirmed_at: Some(timestamp(1)),
         projection: Some(ProjectionKind::Native),
+        adopted: false,
     };
     let settled = db.write(write(
         "item-a",

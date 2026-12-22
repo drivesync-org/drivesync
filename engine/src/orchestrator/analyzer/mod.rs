@@ -830,6 +830,13 @@ fn known_values_differ<T: PartialEq>(left: &Evidence<T>, right: &Evidence<T>) ->
     matches!((left, right), (Evidence::Known(left), Evidence::Known(right)) if left != right)
 }
 
+/// An unassociated item whose only counterpart is the descriptor a proven former connection
+/// wrote for it. It is associated like any initial pair of matching replicas.
+fn former_descriptor(file: &File) -> bool {
+    file.baseline.state == BaselineState::NeverSynced
+        && matches!(file.association_candidates.as_slice(), [candidate] if candidate.former)
+}
+
 fn analyze_unbased(file: &File, validation: Validation, changeset: Changeset) -> Decision {
     use crate::inventory::models::{LocalState, RemoteState};
     let pair: Option<(&LocalState, &RemoteState)> = if file.association_candidates.len() == 1 {

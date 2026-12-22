@@ -6,6 +6,9 @@ pub(super) fn analyze(
     validation: Validation,
     changeset: Changeset,
 ) -> Option<Decision> {
+    if former_descriptor(file) {
+        return None;
+    }
     let projected = file.baseline.projection == Some(ProjectionKind::NativeDocumentShortcut);
     if !projected && file.baseline.state == BaselineState::Synced {
         return None;
@@ -86,7 +89,7 @@ pub(super) fn analyze(
     }
     let expected_descriptor = crate::providers::native::reference(&file.identity, mime);
     if !matches!((&file.local.representation, expected_descriptor),
-        (Evidence::Known(crate::placeholder::LocalRepresentation::NativeReference(actual)), Some(expected)) if actual.as_ref() == &expected)
+        (Evidence::Known(crate::placeholder::LocalRepresentation::NativeReference(actual)), Some(expected)) if crate::placeholder::describes(actual, &expected, Some(&file.baseline)))
     {
         return Some(blocked(
             "Native reference scope or category does not match its Inventory association.",

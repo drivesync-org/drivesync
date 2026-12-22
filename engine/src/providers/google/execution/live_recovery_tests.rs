@@ -313,6 +313,7 @@ async fn real_receipt_loss_and_new_engine_recovery() {
             expected_root_identity: None,
             trash_propagation_authorized: false,
             initial_association_authorized: false,
+            former: None,
             account_id: account.clone(),
             sync_root_id: scope(&account, &remote_root, &local_root),
             provider_id: ProviderId("google".into()),

@@ -256,6 +256,10 @@ impl PersistingOperator {
                         ProjectionKind::Native
                     },
                 ),
+                adopted: crate::placeholder::descriptor(local).is_some_and(|descriptor| {
+                    descriptor.identity().account_id != self.config.account_id
+                        || descriptor.identity().sync_root_id != self.config.sync_root_id
+                }),
             },
             parent,
         ))
@@ -487,16 +491,14 @@ impl PersistingOperator {
                     crate::evidence::portal_directory_slot(&r.local, local, &r.remote, remote)
                         || crate::evidence::portal_reference_slot(
                             &r.local,
-                            local,
                             &r.remote,
-                            remote,
+                            &stored.baseline,
                             &stored.identity,
                         )
                         || crate::evidence::portal_placeholder_slot(
                             &r.local,
-                            local,
                             &r.remote,
-                            remote,
+                            &stored.baseline,
                             &stored.identity,
                         )
                 });
@@ -631,6 +633,52 @@ impl PersistingOperator {
         }
         Ok(())
     }
+    /// A descriptor acts for an item only in the scope it was written for, or after the
+    /// confirmed baseline adopted it. Adoption itself needs a proven former connection.
+    fn validate_descriptor(
+        &self,
+        r: &ExecuteOperationRequest,
+        baseline: Option<&Baseline>,
+    ) -> Result<(), OperatorError> {
+        use crate::placeholder::{self, LocalRepresentation};
+        let native =
+            crate::projections::workspace(&r.remote) && r.local.state == FileState::Present;
+        let descriptor = placeholder::descriptor(&r.local);
+        let confirms = matches!(
+            r.operation.action,
+            OperationAction::Adopt | OperationAction::ConfirmBaseline
+        ) && descriptor.is_some();
+        if !native && !confirms && r.operation.action != OperationAction::Materialize {
+            return Ok(());
+        }
+        let descriptor = descriptor.ok_or_else(filesystem::stale)?;
+        let expected = if native {
+            let Evidence::Known(mime) = &r.remote.mime_type else {
+                return Err(filesystem::stale());
+            };
+            crate::providers::native::reference(&r.identity, mime)
+        } else {
+            placeholder::for_item(&r.identity, &self.config.provider_id)
+        }
+        .ok_or_else(filesystem::stale)?;
+        let native_descriptor = matches!(
+            r.local.representation,
+            Evidence::Known(LocalRepresentation::NativeReference(_))
+        );
+        let former = r.operation.action == OperationAction::Adopt
+            && self
+                .config
+                .former
+                .as_ref()
+                .is_some_and(|former| former.wrote(descriptor))
+            && placeholder::same_item(descriptor, &expected);
+        if native_descriptor != native
+            || !(former || placeholder::describes(descriptor, &expected, baseline))
+        {
+            return Err(filesystem::stale());
+        }
+        Ok(())
+    }
     fn validate(
         &self,
         r: &ExecuteOperationRequest,
@@ -649,13 +697,10 @@ impl PersistingOperator {
             return Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation));
         }
         if op.action == OperationAction::Materialize {
-            let expected = crate::placeholder::for_item(&r.identity, &self.config.provider_id)
-                .ok_or_else(filesystem::stale)?;
-            if r.local.representation
-                != Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(
-                    Box::new(expected),
-                ))
-            {
+            if !matches!(
+                r.local.representation,
+                Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(_))
+            ) {
                 return Err(filesystem::stale());
             }
             self.filesystem
@@ -760,6 +805,7 @@ impl PersistingOperator {
                             | OperationAction::TrashRemote
                             | OperationAction::RemoveLocal
                             | OperationAction::ConfirmBaseline
+                            | OperationAction::Adopt
                     ) {
                         return Err(filesystem::stale());
                     }
@@ -780,20 +826,6 @@ impl PersistingOperator {
                 _ => {}
             }
         }
-        if crate::projections::workspace(&r.remote) && r.local.state == FileState::Present {
-            let Evidence::Known(mime) = &r.remote.mime_type else {
-                return Err(filesystem::stale());
-            };
-            let expected = crate::providers::native::reference(&r.identity, mime)
-                .ok_or_else(filesystem::stale)?;
-            if r.local.representation
-                != Evidence::Known(crate::placeholder::LocalRepresentation::NativeReference(
-                    Box::new(expected),
-                ))
-            {
-                return Err(filesystem::stale());
-            }
-        }
         // A second unresolved execution must be recovered before any new mutation.
         let lookup = self.inventory.lookup_with_context(
             InventoryLookup {
@@ -806,6 +838,10 @@ impl PersistingOperator {
             },
             context,
         );
+        self.validate_descriptor(
+            r,
+            lookup.snapshot.as_ref().map(|snapshot| &snapshot.baseline),
+        )?;
         match lookup.status {
             InventoryLookupStatus::Found => {
                 let snapshot = lookup.snapshot.ok_or_else(filesystem::stale)?;
@@ -1269,7 +1305,7 @@ pub(crate) fn native_reference_url(
     };
     let expected = crate::providers::native::reference(&file.identity, mime_type)
         .ok_or_else(filesystem::stale)?;
-    if descriptor.as_ref() != &expected
+    if !crate::placeholder::describes(descriptor, &expected, Some(&file.baseline))
         || config.provider_id != descriptor.identity().provider_id
         || !crate::projections::content_matches(&local, &descriptor.identity().remote_id)
         || !matches!(&file.baseline.remote, Some(remote) if remote.id.as_ref() == Some(&descriptor.identity().remote_id) && remote.mime_type == Evidence::Known(mime_type.clone()))

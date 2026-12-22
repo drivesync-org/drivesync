@@ -529,6 +529,7 @@ impl GoogleOperator {
                         | OperationAction::TrashRemote
                         | OperationAction::RemoveLocal
                         | OperationAction::ConfirmBaseline
+                        | OperationAction::Adopt
                 ) {
                     return Err(filesystem::stale());
                 }
@@ -654,10 +655,12 @@ impl GoogleOperator {
                     });
                 }
                 let before = snapshot.as_ref().ok_or_else(filesystem::stale)?;
-                if matches!(
-                    op.action,
-                    OperationAction::Adopt | OperationAction::ConfirmBaseline
-                ) {
+                if !observed
+                    && matches!(
+                        op.action,
+                        OperationAction::Adopt | OperationAction::ConfirmBaseline
+                    )
+                {
                     let parents = before
                         .file
                         .parents
@@ -1423,6 +1426,8 @@ fn observed_projection(action: OperationAction, request: &ExecuteOperationReques
         OperationAction::CreatePlaceholder
         | OperationAction::CreateLocalShortcut
         | OperationAction::CreateLocalDirectory => true,
+        // A former descriptor names its remote item, so no destination has to be compared.
+        OperationAction::Adopt => crate::placeholder::descriptor(&request.local).is_some(),
         OperationAction::RegisterIdentity => {
             request.operation.remote_id.is_some() && request.remote.state == FileState::Present
         }

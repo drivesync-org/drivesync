@@ -16,6 +16,29 @@ macro_rules! string_id {
 
 string_id!(Id, SyncRootId, ItemId, RemoteId);
 
+impl SyncRootId {
+    /// Scope of one connection. It includes the opaque account and provider-root IDs, never
+    /// a local path alone.
+    pub(crate) fn of_connection(
+        account: &AccountId,
+        remote_root: &RemoteId,
+        local_root: &std::path::Path,
+    ) -> Self {
+        use sha2::{Digest, Sha256};
+        use std::os::unix::ffi::OsStrExt;
+        let mut hash = Sha256::new();
+        for bytes in [
+            account.0.as_bytes(),
+            remote_root.0.as_bytes(),
+            local_root.as_os_str().as_bytes(),
+        ] {
+            hash.update((bytes.len() as u64).to_le_bytes());
+            hash.update(bytes);
+        }
+        Self(format!("{:x}", hash.finalize()))
+    }
+}
+
 /// Stable application account identity, independent of presentation fields.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct AccountId(pub String);

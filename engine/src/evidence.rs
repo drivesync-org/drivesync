@@ -1,6 +1,6 @@
 //! Pure convergence predicates shared by planning and execution verification.
 use crate::{
-    inventory::models::{LocalState, RemoteState},
+    inventory::models::{Baseline, LocalState, RemoteState},
     models::*,
 };
 
@@ -29,11 +29,13 @@ pub(crate) fn portal_directory_slot(
 /// A transient inode change must not discard this stronger, independently verified binding.
 pub(crate) fn portal_reference_slot(
     local: &LocalState,
-    previous: &LocalState,
     remote: &RemoteState,
-    old_remote: &RemoteState,
+    baseline: &Baseline,
     identity: &FileIdentity,
 ) -> bool {
+    let (Some(previous), Some(old_remote)) = (&baseline.local, &baseline.remote) else {
+        return false;
+    };
     previous.state == FileState::Present
         && previous.kind == Evidence::Known(FileKind::Regular)
         && local.path.is_some()
@@ -47,18 +49,21 @@ pub(crate) fn portal_reference_slot(
         && crate::projections::equivalent(local, remote)
         && matches!((&local.representation, &remote.mime_type),
             (Evidence::Known(crate::placeholder::LocalRepresentation::NativeReference(actual)), Evidence::Known(mime))
-            if crate::providers::native::reference(identity, mime).as_ref() == Some(actual.as_ref()))
+            if crate::providers::native::reference(identity, mime)
+                .is_some_and(|expected| crate::placeholder::describes(actual, &expected, Some(baseline))))
 }
 
 /// Rebind an unchanged managed placeholder only within its persisted synchronized slot.
 /// Callers require verified Portal admission and a complete, unique scope scan.
 pub(crate) fn portal_placeholder_slot(
     local: &LocalState,
-    previous: &LocalState,
     remote: &RemoteState,
-    old_remote: &RemoteState,
+    baseline: &Baseline,
     identity: &FileIdentity,
 ) -> bool {
+    let (Some(previous), Some(old_remote)) = (&baseline.local, &baseline.remote) else {
+        return false;
+    };
     previous.state == FileState::Present
         && local.path.is_some()
         && local.path == previous.path
@@ -71,10 +76,8 @@ pub(crate) fn portal_placeholder_slot(
         && equivalent(local, remote)
         && matches!(&local.representation,
             Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(descriptor))
-            if descriptor.identity().account_id == identity.account_id
-                && descriptor.identity().sync_root_id == identity.sync_root_id
-                && Some(&descriptor.identity().item_id) == identity.item_id.as_ref()
-                && Some(&descriptor.identity().remote_id) == identity.remote_id.as_ref())
+            if crate::placeholder::for_item(identity, &descriptor.identity().provider_id)
+                .is_some_and(|expected| crate::placeholder::describes(descriptor, &expected, Some(baseline))))
 }
 
 pub(crate) fn equivalent(local: &LocalState, remote: &RemoteState) -> bool {
