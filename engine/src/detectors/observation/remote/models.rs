@@ -135,6 +135,11 @@ pub(crate) struct ProviderFailure {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RemoteObserveFailure {
     pub kind: RemoteObserverError,
+    /// Whether the observer kept what it had read, so an incremental round continues from
+    /// there. Otherwise only a recovery round, which reads the scope again, is conclusive.
+    pub resumable: bool,
+    /// Pages accepted in the failed round.
+    pub pages_read: u64,
     pub provider: Option<Box<ProviderFailure>>,
 }
 
@@ -162,6 +167,8 @@ impl From<RemoteObserverError> for RemoteObserveFailure {
     fn from(kind: RemoteObserverError) -> Self {
         Self {
             kind,
+            resumable: false,
+            pages_read: 0,
             provider: None,
         }
     }

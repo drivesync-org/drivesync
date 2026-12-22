@@ -798,6 +798,9 @@ async fn remote(
     };
     let mut invalidated = false;
     let mut logged = String::new();
+    // Consecutive failed rounds; `retrying` stays set until a round succeeds.
+    let mut stalled = 0u32;
+    let mut retrying = false;
     // The observer's quiet view the Context holds: (collection epoch, capture generation,
     // observer revision). It lets an unchanged round skip materializing the whole view.
     let mut held: Option<(u64, u64, u64)> = None;
@@ -806,14 +809,16 @@ async fn remote(
     let mut collection: Option<ActivityGuard> = None;
     while !cancel.is_cancelled() && !handle.is_finished() {
         let activity = worker.begin(Source::Remote, Phase::Prepare, State::Running);
-        if matches!(
-            mode,
-            RemoteObserveMode::Initial | RemoteObserveMode::Recovery
-        ) {
+        if retrying
+            || matches!(
+                mode,
+                RemoteObserveMode::Initial | RemoteObserveMode::Recovery
+            )
+        {
             worker.health(Source::Remote, true, true).await;
         }
         // A paginated traversal may have started before a concurrent operation. Keep
-        // the original epoch until every page has been collected or the round fails.
+        // the original epoch until every page has been collected or the traversal restarts.
         let epoch = *collection_epoch.get_or_insert_with(|| handle.collection_epoch());
         worker.scan_state(Source::Remote, ScanState::Reading, None);
         let collecting = collection
@@ -852,7 +857,7 @@ async fn remote(
                     account_id: config.roots.account_id.clone(),
                 })
                 .await
-                .map_err(session_failure)?;
+                .map_err(|error| session_failure(error, mode))?;
             let session = provider.observer_session(&config.roots.account_id, &session.session);
             observing.transition(State::Running, Details::default);
             observer
@@ -925,6 +930,8 @@ async fn remote(
                     .health(Source::Remote, result.has_more, !complete)
                     .await;
                 mode = RemoteObserveMode::Incremental;
+                retrying = false;
+                stalled = 0;
                 if complete {
                     collection_epoch = None;
                     // As for local reads, a complete listing identical to the one the Context
@@ -1007,10 +1014,18 @@ async fn remote(
             Err(failure) if failure.kind == RemoteObserverError::Cancelled => break,
             Err(failure) => {
                 crate::performance::event("remote_round_error", failure.kind);
-                if let Some(collection) = collection.take() {
-                    collection.finish(State::Failed);
+                if failure.resumable {
+                    // The observer kept every page it read. The epoch stays with them.
+                    if let Some(collection) = &collection {
+                        collection.set_state(State::Waiting(Wait::Retry));
+                    }
+                } else {
+                    if let Some(collection) = collection.take() {
+                        collection.finish(State::Failed);
+                    }
+                    collection_epoch = None;
                 }
-                collection_epoch = None;
+                held = None;
                 worker.health(Source::Remote, false, true).await;
                 if !invalidated {
                     if !deliver(
@@ -1031,26 +1046,32 @@ async fn remote(
                     invalidated = true;
                 }
                 worker.health(Source::Remote, false, true).await;
-                mode = RemoteObserveMode::Recovery;
-                let delay = Duration::from_secs(15);
+                mode = if failure.resumable {
+                    RemoteObserveMode::Incremental
+                } else {
+                    RemoteObserveMode::Recovery
+                };
+                retrying = true;
+                stalled = if failure.pages_read > 0 {
+                    1
+                } else {
+                    stalled + 1
+                };
+                let delay = retry_delay(&failure, stalled);
                 worker.retrying(&failure, &mut logged, delay);
                 delay
             }
         };
-        let reason = if mode == RemoteObserveMode::Recovery {
-            Wait::Retry
-        } else {
-            Wait::Refresh
-        };
+        let reason = if retrying { Wait::Retry } else { Wait::Refresh };
         let waiting = activity.child(Phase::Idle, State::Waiting(reason), Details::default());
         tokio::select! {
             _ = cancelled(cancel) => {},
             _ = handle.remote_refresh() => {},
             // Only a routine wait follows the configured interval.
-            _ = settings_changed(&mut settings), if mode != RemoteObserveMode::Recovery && delay == routine => {},
-            _ = pause_changed(&mut pause), if delay == routine => {},
+            _ = settings_changed(&mut settings), if !retrying && delay == routine => {},
+            _ = pause_changed(&mut pause), if !retrying && delay == routine => {},
             // A pause suspends routine queries only; pagination and recovery continue.
-            _ = tokio::time::sleep(delay), if !(paused && delay == routine && mode != RemoteObserveMode::Recovery) => {},
+            _ = tokio::time::sleep(delay), if !(paused && delay == routine && !retrying) => {},
         }
         waiting.finish(if cancel.is_cancelled() {
             State::Cancelled
@@ -1068,10 +1089,37 @@ async fn remote(
     }
 }
 
-/// A session that Accounts could not provide, named by its sanitized category.
-fn session_failure(error: crate::accounts::AccountsFailure) -> RemoteObserveFailure {
+/// Wait after a failure that needs a new traversal, and the longest wait of a resumed one.
+const RETRY_INTERVAL: Duration = Duration::from_secs(15);
+/// A provider may ask for a longer wait, up to this limit.
+const MAX_RETRY_INTERVAL: Duration = Duration::from_secs(5 * 60);
+
+/// A traversal that keeps advancing between refusals retries after a second, doubling up to
+/// [`RETRY_INTERVAL`] while no page is accepted. A wait requested by the provider wins.
+fn retry_delay(failure: &RemoteObserveFailure, stalled: u32) -> Duration {
+    let delay = if failure.resumable {
+        Duration::from_secs(1 << stalled.saturating_sub(1).min(4)).min(RETRY_INTERVAL)
+    } else {
+        RETRY_INTERVAL
+    };
+    let requested = failure
+        .provider
+        .as_ref()
+        .and_then(|provider| provider.retry_after_seconds)
+        .map_or(Duration::ZERO, Duration::from_secs);
+    delay.max(requested.min(MAX_RETRY_INTERVAL))
+}
+
+/// A session that Accounts could not provide, named by its sanitized category. The observer
+/// was not reached, so a pending restart of its traversal remains pending.
+fn session_failure(
+    error: crate::accounts::AccountsFailure,
+    mode: RemoteObserveMode,
+) -> RemoteObserveFailure {
     RemoteObserveFailure {
         kind: RemoteObserverError::AuthorizationRequired,
+        resumable: mode == RemoteObserveMode::Incremental,
+        pages_read: 0,
         provider: Some(Box::new(ProviderFailure {
             category: format!("{:?}", error.kind),
             step: Step::Session,
@@ -1141,6 +1189,33 @@ mod tests {
         // A configured interval above the ceiling is kept.
         let slow = Duration::from_secs(120);
         assert_eq!(poll_interval(slow, 5), slow);
+    }
+
+    #[test]
+    fn a_resumed_traversal_backs_off_only_while_it_does_not_advance() {
+        let failure = |resumable, retry_after_seconds| RemoteObserveFailure {
+            kind: RemoteObserverError::Unavailable,
+            resumable,
+            pages_read: 0,
+            provider: Some(Box::new(ProviderFailure {
+                category: "RateLimited".into(),
+                step: Step::List,
+                http_status: Some(429),
+                reason: None,
+                retry_after_seconds,
+            })),
+        };
+        let seconds = |stalled| retry_delay(&failure(true, None), stalled).as_secs();
+        assert_eq!([1, 2, 3, 4, 5, u32::MAX].map(seconds), [1, 2, 4, 8, 15, 15]);
+        assert_eq!(retry_delay(&failure(false, None), 1), RETRY_INTERVAL);
+        assert_eq!(
+            retry_delay(&failure(true, Some(40)), 1),
+            Duration::from_secs(40)
+        );
+        assert_eq!(
+            retry_delay(&failure(true, Some(u64::MAX)), 1),
+            MAX_RETRY_INTERVAL
+        );
     }
 
     #[test]

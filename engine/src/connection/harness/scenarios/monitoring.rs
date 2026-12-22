@@ -666,3 +666,29 @@ async fn initial_and_restarted_source_reads_never_raise_problem_attention_suite_
     }
     h.finish().await;
 }
+
+/// Folders already read are not read again when a later one is refused for a while.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_refused_folder_does_not_restart_the_first_listing_suite_regular() {
+    let mut h = Scenario::new("monitoring-listing-resumes")
+        .account(
+            "a",
+            Seed::new()
+                .remote_file("one/a.bin", b"a")
+                .remote_file("two/b.bin", b"b")
+                .remote_file("three/c.bin", b"c"),
+        )
+        .prepare()
+        .await;
+    h.inject("a", Endpoint::List, Fault::Status(403), Some(2));
+    h.start("a", Mode::Plain).await;
+    h.wait_until("first complete listing", |h| {
+        h.requests("a", Endpoint::Changes) > 0
+    })
+    .await;
+    // One listing per folder and the root, plus the two refusals; one traversal.
+    assert_eq!(h.requests("a", Endpoint::List), 6);
+    assert_eq!(h.requests("a", Endpoint::StartToken), 1);
+    h.converge("a").await;
+    h.finish().await;
+}

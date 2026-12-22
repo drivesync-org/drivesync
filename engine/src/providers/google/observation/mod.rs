@@ -451,7 +451,10 @@ impl GoogleObserver {
                             state.feed_token = None;
                             state.feed_seen.clear();
                         }
-                        return Err(failure(Step::Changes, error));
+                        return Err(RemoteObserveFailure {
+                            pages_read: pages,
+                            ..failure(Step::Changes, error)
+                        });
                     }
                 };
                 pages += 1;
@@ -738,7 +741,10 @@ impl GoogleObserver {
                     ),
                 )
                 .await
-                .map_err(|error| failure(Step::List, error))?;
+                .map_err(|error| RemoteObserveFailure {
+                    pages_read: pages,
+                    ..failure(Step::List, error)
+                })?;
             pages += 1;
             capture.pages_read += 1;
             if response.incomplete_search != Some(false) {
@@ -1264,6 +1270,9 @@ fn observation_kind(
     }
 }
 
+/// A refused request leaves the traversal where it was: the same page is requested again.
+/// An answer that rejects the request itself, such as an expired page token, or that
+/// contradicts what was already read, needs a new traversal.
 fn failure(step: Step, error: GoogleApiFailure) -> RemoteObserveFailure {
     let kind = match error.kind {
         GoogleApiError::AuthenticationRequired
@@ -1272,11 +1281,20 @@ fn failure(step: Step, error: GoogleApiFailure) -> RemoteObserveFailure {
         | GoogleApiError::InsufficientScope => RemoteObserverError::AuthorizationRequired,
         GoogleApiError::PermissionDenied => RemoteObserverError::PermissionDenied,
         GoogleApiError::NotFoundOrInaccessible => RemoteObserverError::IncompleteCoverage,
-        GoogleApiError::ExpiredCursor => RemoteObserverError::InvalidCursor,
+        GoogleApiError::ExpiredCursor | GoogleApiError::InvalidArgument => {
+            RemoteObserverError::InvalidCursor
+        }
         _ => RemoteObserverError::Unavailable,
     };
     RemoteObserveFailure {
         kind,
+        resumable: matches!(
+            kind,
+            RemoteObserverError::Unavailable
+                | RemoteObserverError::PermissionDenied
+                | RemoteObserverError::AuthorizationRequired
+        ),
+        pages_read: 0,
         provider: Some(Box::new(ProviderFailure {
             category: format!("{:?}", error.kind),
             step,

@@ -109,6 +109,67 @@ async fn paginated_capture_publishes_only_complete_coverage_then_uses_changes_cu
         .all(|r| r.method == "GET"));
 }
 #[tokio::test]
+async fn a_refused_page_is_requested_again_without_restarting_the_listing() {
+    let page = r#"{"files":[{"id":"one","name":"a","mimeType":"text/plain","parents":["root"],"trashed":false}],"incompleteSearch":false,"nextPageToken":"next"}"#;
+    let refused = || Reply::json(403, r#"{"error":{"errors":[{"reason":"forbidden"}]}}"#);
+    let server = Server::start(vec![
+        Reply::json(200, r#"{"startPageToken":"start"}"#),
+        root(),
+        Reply::json(200, page),
+        refused(),
+        refused(),
+        Reply::json(
+            200,
+            r#"{"files":[{"id":"two","name":"b","mimeType":"text/plain","parents":["root"],"trashed":false}],"incompleteSearch":false}"#,
+        ),
+        refused(),
+        root(),
+    ]);
+    let observer = observer(&server);
+    let token = CancellationToken::new();
+    let auth = session();
+    let round =
+        |mode| observer.observe(request(mode, 16), &auth, &token, RemoteActivity::default());
+    let first = round(RemoteObserveMode::Initial).await.unwrap_err();
+    assert_eq!(first, RemoteObserverError::PermissionDenied);
+    assert!(first.resumable);
+    assert_eq!(first.pages_read, 1);
+    assert_eq!(
+        first.describe(),
+        "PermissionDenied during List, HTTP 403, reason: forbidden"
+    );
+    let second = round(RemoteObserveMode::Incremental).await.unwrap_err();
+    assert_eq!(second.pages_read, 0);
+    // The listing ends here, but its final access check is refused.
+    let third = round(RemoteObserveMode::Incremental).await.unwrap_err();
+    assert!(third.resumable);
+    let complete = round(RemoteObserveMode::Incremental).await.unwrap();
+    assert_eq!(complete.coverage, ObservationCoverage::Complete);
+    assert_eq!(complete.observations.len(), 2);
+    assert_eq!(server.requests.lock().unwrap().len(), 8);
+}
+#[tokio::test]
+async fn a_rejected_page_token_restarts_the_listing() {
+    let page = r#"{"files":[],"incompleteSearch":false,"nextPageToken":"next"}"#;
+    let server = Server::start(vec![
+        Reply::json(200, r#"{"startPageToken":"start"}"#),
+        root(),
+        Reply::json(200, page),
+        Reply::json(400, r#"{"error":{"errors":[{"reason":"invalid"}]}}"#),
+    ]);
+    let failure = observer(&server)
+        .observe(
+            request(RemoteObserveMode::Initial, 16),
+            &session(),
+            &CancellationToken::new(),
+            RemoteActivity::default(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(failure, RemoteObserverError::InvalidCursor);
+    assert!(!failure.resumable);
+}
+#[tokio::test]
 async fn incomplete_search_and_cursor_cycles_never_confirm_absence() {
     for page in [
         r#"{"files":[],"incompleteSearch":true}"#,
