@@ -9,8 +9,8 @@ use crate::{
     detectors::observation::remote::interfaces::{AuthorizedSession, RemoteObserverProvider},
     models::{AccountId, ProviderId},
     providers::{
-        contract::ProviderFuture, ConnectionMethod, ContentStrategy, OAuthSignIn, Provider,
-        ProviderCapabilities, RegisteredProvider,
+        contract::ProviderFuture, ConnectionMethod, ContentStrategy, FolderAddress, OAuthSignIn,
+        Provider, ProviderCapabilities, RegisteredProvider,
     },
     EngineError, EngineErrorKind, EngineResult, RemoteFolder, RemoteFolderPage,
 };
@@ -30,7 +30,7 @@ pub(crate) fn catalog() -> RegisteredProvider {
         icon_svg: include_str!("assets/drive.svg"),
         connection_method: ConnectionMethod::Browser,
         personal_credentials: true,
-        folder_url_prefix: Some("https://drive.google.com/drive/folders/"),
+        folder_address: FolderAddress::Identity("https://drive.google.com/drive/folders/"),
     }
 }
 

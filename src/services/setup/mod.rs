@@ -4,7 +4,7 @@ mod draft;
 mod validation;
 pub(crate) use draft::SetupDraft;
 use drivesync_engine::providers;
-pub(crate) use providers::{ConnectionMethod, RegisteredProvider};
+pub(crate) use providers::{ConnectionMethod, FolderAddress, RegisteredProvider};
 pub(crate) use validation::check_local_folder;
 /// Reads the owning provider catalog, without a second UI registry.
 pub(crate) fn list_providers() -> Vec<RegisteredProvider> {

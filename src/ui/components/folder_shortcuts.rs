@@ -1,5 +1,5 @@
 //! Account-bound cards that open the saved local and remote folders.
-use crate::services::configuration::Configuration;
+use crate::services::{configuration::Configuration, setup::FolderAddress};
 use adw::{gtk, prelude::*};
 use drivesync_engine::{Account, ProviderId};
 use gettextrs::gettext;
@@ -105,16 +105,17 @@ fn render(
         &configuration.remote_path,
     );
     remote.set_widget_name("folder-shortcut-remote");
-    let prefix = crate::services::setup::list_providers()
+    let url = crate::services::setup::list_providers()
         .into_iter()
         .find(|registered| &registered.id == provider)
-        .and_then(|registered| registered.folder_url_prefix);
-    remote.set_sensitive(prefix.is_some());
-    let url = remote_url(prefix.unwrap_or_default(), &configuration.remote_id);
+        .map(|registered| remote_url(registered.folder_address, configuration));
+    remote.set_sensitive(url.is_some());
     let feedback = feedback.downgrade();
     let remote_feedback = feedback.clone();
     remote.connect_clicked(move |button| {
-        launch(button, Target::Remote(url.clone()), remote_feedback.clone());
+        if let Some(url) = url.clone() {
+            launch(button, Target::Remote(url), remote_feedback.clone());
+        }
     });
     cards.append(&remote);
     cards.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -222,10 +223,23 @@ fn launch(button: &gtk::Button, target: Target, feedback: glib::WeakRef<gtk::Lab
     });
 }
 
-/// The web address of a remote folder, from its provider's address prefix.
-fn remote_url(prefix: &str, id: &str) -> String {
-    let id = glib::uri_escape_string(id, None::<&str>, false);
-    format!("{prefix}{id}")
+/// The web address of the configured remote folder.
+fn remote_url(address: FolderAddress, configuration: &Configuration) -> String {
+    let escaped = |segment: &str| glib::uri_escape_string(segment, None::<&str>, false);
+    match address {
+        FolderAddress::Identity(prefix) => {
+            format!("{prefix}{}", escaped(&configuration.remote_id))
+        }
+        // The saved path starts at the root. Services addressed by path refuse "/" in names,
+        // so the separator is never part of one.
+        FolderAddress::Path(prefix) => configuration
+            .remote_path
+            .split(" / ")
+            .skip(1)
+            .fold(prefix.to_owned(), |url, name| {
+                format!("{url}/{}", escaped(name))
+            }),
+    }
 }
 
 /// Shortens paths inside the home directory for compact presentation.
@@ -266,10 +280,31 @@ mod tests {
     }
 
     #[test]
-    fn remote_url_keeps_the_drive_folder_identity() {
+    fn remote_folders_open_by_identity_or_by_path() {
+        let mut configuration = Configuration {
+            remote_id: "folder-id".into(),
+            remote_path: "My Drive / Folder".into(),
+            on_demand: false,
+            preferences: Default::default(),
+            account_id: drivesync_engine::AccountId("fixture-account".into()),
+            local_uri: String::new(),
+            local_display_path: String::new(),
+        };
+        let google = FolderAddress::Identity("https://drive.google.com/drive/folders/");
         assert_eq!(
-            remote_url("https://drive.google.com/drive/folders/", "folder-id"),
+            remote_url(google, &configuration),
             "https://drive.google.com/drive/folders/folder-id"
+        );
+        let dropbox = FolderAddress::Path("https://www.dropbox.com/home");
+        configuration.remote_path = "Dropbox / Fotos 100% / ação".into();
+        assert_eq!(
+            remote_url(dropbox, &configuration),
+            "https://www.dropbox.com/home/Fotos%20100%25/a%C3%A7%C3%A3o"
+        );
+        configuration.remote_path = "Dropbox".into();
+        assert_eq!(
+            remote_url(dropbox, &configuration),
+            "https://www.dropbox.com/home"
         );
     }
 }

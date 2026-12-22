@@ -11,6 +11,16 @@ pub enum ConnectionMethod {
     Browser,
 }
 
+/// How the provider's web interface addresses a folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolderAddress {
+    /// This prefix followed by the folder identity, escaped as one URI path segment.
+    Identity(&'static str),
+    /// This prefix followed by the names from below the root to the folder, each escaped as
+    /// one URI path segment.
+    Path(&'static str),
+}
+
 /// Presentation metadata and the available connection capability.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegisteredProvider {
@@ -22,9 +32,8 @@ pub struct RegisteredProvider {
     /// Each account needs its own application credentials, with the service's API enabled
     /// in them. Otherwise browser sign-in uses the application registered for everyone.
     pub personal_credentials: bool,
-    /// Address prefix that opens a remote folder in the provider's web interface when
-    /// followed by the folder identity, escaped as one URI path segment.
-    pub folder_url_prefix: Option<&'static str>,
+    /// Address of a remote folder in the provider's web interface.
+    pub folder_address: FolderAddress,
 }
 
 /// Returns the registered implementations, without network or credential I/O.

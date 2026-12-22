@@ -14,7 +14,7 @@ use super::{
         Authorization, Call, Change, ChangePage, CloudError, CloudErrorKind as E, CloudProvider,
         CloudResult, Fragment, Item, ItemKind, OAuthApp, Person, Sent, Service, Storage, Target,
     },
-    ConnectionMethod, ContentStrategy, NameRules, RegisteredProvider,
+    ConnectionMethod, ContentStrategy, FolderAddress, NameRules, RegisteredProvider,
 };
 use crate::models::{ProviderId, RemoteId};
 use reqwest::{header, Method, RequestBuilder, Url};
@@ -46,8 +46,7 @@ pub(crate) fn catalog() -> RegisteredProvider {
         icon_svg: include_str!("icon.svg"),
         connection_method: ConnectionMethod::Browser,
         personal_credentials: false,
-        // The web interface opens folders by path, not by identity.
-        folder_url_prefix: None,
+        folder_address: FolderAddress::Path("https://www.dropbox.com/home"),
     }
 }
 
