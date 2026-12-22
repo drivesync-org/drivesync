@@ -1,0 +1,27 @@
+# Dropbox and OneDrive
+
+Dropbox HTTP API v2 and Microsoft Graph v1.0, for personal accounts, with OAuth 2.0 and PKCE as public clients. Neither is offered to users yet: only simulated services have validated them.
+
+Each service implements one interface, `Storage`: names, items, changes, transfers and recoverable changes. The shared layer turns it into sign-in, observation, execution and recovery, so the synchronization rules are written once.
+
+## What differs from Google
+
+- Neither service numbers its revisions. A ledger for each account assigns increasing versions to the opaque tags they report, shared by observation and execution. It restarts from the last checkpoint, so an item can receive a later version with the same content; content evidence decides whether it changed.
+- An identity cannot be reserved. Creation by name takes its place, because both services refuse a second item with the same name.
+- An item cannot carry an execution marker. Recovery relies on conditional requests and on the resulting state.
+- Names are compared without letter case. Two local names that the service would take as one are reported and never renamed automatically.
+
+## Limits of the services
+
+- Dropbox cannot restore a folder, only its files. Refusing the deletion of a folder deleted there remains a reported problem.
+- Dropbox cannot change only the letter case of a name.
+- Dropbox creates missing parent folders. Destinations are read again before the request that publishes an item.
+- Dropbox moves and folder deletions accept no condition. They are sent right after the item was read again; deletions stay recoverable.
+- Dropbox compares the whole redirect address, so sign-in uses one of three registered ports.
+- Documents without a file content, such as Paper or OneNote, are not supported.
+
+## Safety
+
+Only recoverable deletion exists; the clients have no permanent deletion request. Credentials reach only the configured addresses: redirects are not followed, and pre-authenticated addresses receive no credentials.
+
+Consult Rustdoc and executable tests for technical contracts.

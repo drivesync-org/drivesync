@@ -36,10 +36,10 @@ in issues.
 | Run tests or add a scenario | [Validation](VALIDATION.md), [Harness guide](ENGINE_TEST_HARNESS.md) | [Harness design](ENGINE_HARNESS_DESIGN.md) for infrastructure changes |
 | Investigate a Harness failure | [Harness diagnostics](ENGINE_HARNESS_DIAGNOSTICS.md) | [Harness design](ENGINE_HARNESS_DESIGN.md) for isolation, ordering and invariants |
 | Diagnose startup after OS reboot | [Reboot acceptance](VALIDATION.md#operating-system-reboot-regression) | [Setup](SETUP_COMPLETION.md), [Inventory](INVENTORY.md) |
-| Change account/authentication APIs | [Accounts](engine/accounts/README.md), [Connection](engine/connection/README.md) | [Google provider](engine/providers/google/README.md) |
+| Change account/authentication APIs | [Accounts](engine/accounts/README.md), [Connection](engine/connection/README.md) | [Google provider](engine/providers/google/README.md), [Dropbox and OneDrive](engine/providers/cloud/README.md) |
 
 ## Boundaries
 
-[Engine overview](engine/README.md) introduces ownership boundaries. Google Drive is the supported provider. Additional providers require explicit evidence, identity, revision, representation and recovery semantics; unsupported providers must not fall back to Google.
+[Engine overview](engine/README.md) introduces ownership boundaries. Google Drive is the supported provider. [Dropbox and OneDrive](engine/providers/cloud/README.md) are implemented against simulated services only and are not offered to users. Additional providers require explicit evidence, identity, revision, representation and recovery semantics; unsupported providers must not fall back to Google.
 
 General repository rules live in [AGENTS.md](../AGENTS.md). Common environment and validation commands live in [Validation](VALIDATION.md); the Harness guide documents scenario selection and runner-specific options. Read large references by heading instead of loading the entire documentation set.

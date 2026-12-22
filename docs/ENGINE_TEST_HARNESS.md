@@ -5,7 +5,7 @@ Read only what the task needs: this guide covers running and authoring scenarios
 ## Purpose and scope
 
 The harness runs the real Engine in controlled, isolated and reproducible integration scenarios. It composes the
-real Accounts, Google client, Detectors, Analyzer, Orchestrator, Operations and Inventory. Only the outside world is
+real Accounts, provider clients, Detectors, Analyzer, Orchestrator, Operations and Inventory. Only the outside world is
 simulated. It does not replace any Engine module and does not implement synchronization decisions.
 
 It needs no GUI, GNOME extension, real account, credential or network. It is compiled for tests only
@@ -111,6 +111,21 @@ async fn local_creation_reaches_the_remote_suite_regular() {
 
 Use `prepare()` plus `start()` to inject faults before work begins, `inject`/`Gate` for interleavings,
 `restart_engine`/`crash_engine` for recovery, and several `.account(..)` calls for multi-account scenarios.
+
+### Services
+
+Every scenario uses the simulated Google Drive unless it names another service with
+`Scenario::service(Service::Dropbox)` or `Service::OneDrive`. Setting `DRIVESYNC_HARNESS_PROVIDER` to
+`dropbox` or `onedrive` runs the same scenarios against that service:
+
+```sh
+DRIVESYNC_HARNESS_PROVIDER=dropbox cargo test -p drivesync-engine --lib --offline scenarios -- --skip native
+```
+
+Scenarios about duplicate names, native documents, reserved identities or a listing for each folder describe Google
+Drive only and fail there, as does a restored folder with Dropbox. `scenarios/clouds.rs` holds what is specific to the
+other two services and always runs. The assumptions their simulation makes are listed in `harness/drive/clouds.rs`;
+confirm them with the real services before offering either one.
 
 ## Coverage and limitations
 

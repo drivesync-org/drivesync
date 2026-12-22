@@ -17,3 +17,4 @@ Authentication, permission, network, rate-limit, timeout, expired-session and un
 ## Submodules
 
 - [Google](google/README.md) — Google Drive API and the associated Google authentication services.
+- [Dropbox and OneDrive](cloud/README.md) — both services and the layer they share.
