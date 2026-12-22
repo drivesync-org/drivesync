@@ -150,6 +150,38 @@ async fn an_expired_cloud_upload_starts_again_after_a_crash_suite_extended() {
     }
 }
 
+/// The upload was committed, its answer was lost and the file left before the Engine came
+/// back. Its session no longer takes parts, and the local file is still to be sent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_committed_cloud_upload_deleted_before_recovery_is_sent_again_suite_extended() {
+    for service in CLOUDS {
+        let mut h = Scenario::new("cloud-upload-committed")
+            .service(service)
+            .account("a", Seed::new().local_file("small.txt", b"small"))
+            .prepare()
+            .await;
+        let gate = Gate::new();
+        h.inject(
+            "a",
+            Endpoint::UploadChunk,
+            Fault::HoldAfterApply(gate.clone()),
+            Some(1),
+        );
+        h.start("a", Mode::Plain).await;
+        h.wait_gate(&gate).await;
+        h.crash_engine().await;
+        let lost = h.remote_id("a", "small.txt");
+        h.remote("a").trash(&lost);
+        gate.release();
+        h.converge("a").await;
+        let sent = h.remote_id("a", "small.txt");
+        assert_ne!(sent, lost);
+        assert_eq!(h.remote("a").read(&sent), b"small");
+        assert_eq!(creates(&h), 2);
+        h.finish().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_folder_renamed_during_a_cloud_upload_is_not_created_again_suite_extended() {
     for service in CLOUDS {

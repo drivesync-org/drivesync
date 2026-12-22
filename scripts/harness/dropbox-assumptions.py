@@ -196,12 +196,16 @@ def committed_session(client, folder):
         "cursor": {"session_id": started["session_id"], "offset": 0},
         "commit": {"path": f"{folder}/sessao.txt", "mode": "add", "autorename": False},
     }
-    client.content("files/upload_session/finish", finish, b"content")
-    summary = refusal(lambda: client.content("files/upload_session/finish", finish, b"content"))
-    if summary is None:
-        return False, "o segundo envio foi ACEITO"
-    unknown = "lookup_failed/not_found" in summary
-    return unknown, f"segundo envio recusado: {summary}"
+    first = client.content("files/upload_session/finish", finish, b"content")
+    again = client.content("files/upload_session/finish", finish, b"content")
+    same = again["id"] == first["id"]
+    more = {"cursor": finish["cursor"], "close": False}
+    summary = refusal(lambda: client.content("files/upload_session/append_v2", more, b""))
+    closed = summary is not None and summary.startswith("closed")
+    return same and closed, (
+        f"repetir a conclusão dá {'o mesmo arquivo' if same else 'OUTRO arquivo'}; "
+        f"nova parte: {f'recusada ({summary})' if summary else 'ACEITA'}"
+    )
 
 
 def changed_case(client, folder):
@@ -221,7 +225,7 @@ CHECKS = (
     ("Mover mantém o id e muda a revisão", moved_revision),
     ("Apagar uma pasta avisa cada caminho interno", deleted_folder),
     ("Acento junto ou separado é o mesmo nome", accented_name),
-    ("Um envio concluído não pode ser concluído de novo", committed_session),
+    ("Um envio concluído pode ser repetido, mas não continuado", committed_session),
     ("Trocar só maiúsculas e minúsculas é recusado", changed_case),
 )
 

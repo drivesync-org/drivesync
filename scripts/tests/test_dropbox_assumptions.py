@@ -24,7 +24,7 @@ class Service:
     def __init__(self, agrees):
         self.agrees = agrees
         self.items, self.deleted, self.log = {}, {}, []
-        self.sessions, self.counter = set(), 0
+        self.counter = 0
 
     def next(self):
         self.counter += 1
@@ -83,13 +83,12 @@ class Service:
             ]
             return {"entries": entries, "cursor": str(len(self.log)), "has_more": False}
         if route == "files/upload_session/start":
-            self.sessions.add("session")
             return {"session_id": "session"}
         if route == "files/upload_session/finish":
-            if self.agrees and not self.sessions:
-                return "lookup_failed/not_found/"
-            self.sessions.clear()
-            return self.write(arguments["commit"]["path"], data)
+            path = arguments["commit"]["path"]
+            return self.write(path if self.agrees else path + self.next(), data)
+        if route == "files/upload_session/append_v2":
+            return "closed/" if self.agrees else None
         raise AssertionError(route)
 
 

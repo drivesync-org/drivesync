@@ -458,7 +458,8 @@ impl Storage for Dropbox {
     }
 
     /// Dropbox has no request for the state of a session. An empty part at the wrong offset
-    /// is refused together with the right one.
+    /// is refused together with the right one. A session closed because its file was already
+    /// committed takes no more parts, so whoever continues it needs another one.
     fn upload_offset<'a>(
         &'a self,
         token: &'a str,
@@ -482,14 +483,11 @@ impl Storage for Dropbox {
                 return Ok(confirmed);
             }
             let error = failure(&answer);
-            if error.kind == E::NotFound {
-                return Err(answer.failure(E::SessionExpired, Some("not_found")));
+            let body = answer.json().unwrap_or_default();
+            if error.kind == E::NotFound || body["error"][".tag"] == "closed" {
+                return Err(answer.failure(E::SessionExpired, tags(&body["error"]).last().copied()));
             }
-            answer
-                .json()
-                .ok()
-                .and_then(|body| wire::correct_offset(&body["error"]))
-                .ok_or(error)
+            wire::correct_offset(&body["error"]).ok_or(error)
         })
     }
 

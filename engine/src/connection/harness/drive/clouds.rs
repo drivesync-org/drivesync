@@ -2,17 +2,25 @@
 //!
 //! Both serve the same `Drive` as the Google front end, so every scenario, fault and
 //! invariant applies to them. They follow the public documentation of each service. What the
-//! documentation leaves open is an assumption, to be confirmed with the real services:
+//! documentation leaves open was confirmed with a real Dropbox account by
+//! `scripts/harness/dropbox-assumptions.py`:
 //!
-//! - restoring an item keeps its identity, also in Dropbox;
-//! - a Dropbox revision changes when the file moves, and restoring creates a new one;
-//! - deleting a Dropbox folder also reports each path that was inside it;
+//! - restoring a file keeps its identity;
+//! - a revision changes when the file moves, and restoring creates a new one;
+//! - deleting a folder also reports each path that was inside it;
+//! - a letter and its accent, written apart or together, are one name;
+//! - changing only the letter case of a name is refused;
+//! - finishing an upload again is accepted.
+//!
+//! The rest is an assumption, to be confirmed with the real services:
+//!
+//! - a finished Dropbox session is closed to new parts, and finishing it again commits the
+//!   same content under the same conditions;
 //! - the Graph feed does not report the contents of a folder that moved or was deleted;
 //! - a Graph session does not compare the replaced state when its last fragment arrives;
-//! - both services take a letter and its accent, written apart or together, as one name;
-//! - an upload is committed at most once, and its session is unknown afterwards.
-//!
-//! `scripts/harness/dropbox-assumptions.py` checks the Dropbox ones with a real account.
+//! - restoring a Graph item keeps its identity, and Graph also takes both forms of an accent
+//!   as one name;
+//! - a Graph session is unknown after its upload is committed.
 use super::*;
 use crate::providers::ContentStrategy;
 use std::collections::BTreeSet;
@@ -106,6 +114,8 @@ struct Session {
     target: Option<Target>,
     total: Option<usize>,
     bytes: Vec<u8>,
+    /// Dropbox keeps a session after its upload was committed.
+    committed: bool,
 }
 
 fn segments(request: &Request) -> Vec<&str> {
@@ -589,6 +599,7 @@ fn dropbox(
                     target: None,
                     total: None,
                     bytes: request.body.clone(),
+                    committed: false,
                 },
             );
             ok(json!({ "session_id": id }))
@@ -613,6 +624,9 @@ fn dropbox(
                 .sessions
                 .get_mut(id)
                 .ok_or_else(|| error("not_found", json!({})))?;
+            if stored.committed && !finish {
+                return Err(error("closed", json!({})));
+            }
             if arguments["cursor"]["offset"].as_u64() != Some(stored.bytes.len() as u64) {
                 return Err(error(
                     "incorrect_offset",
@@ -626,7 +640,7 @@ fn dropbox(
             let mut bytes = stored.bytes.clone();
             bytes.extend_from_slice(&request.body);
             let written = commit(drive, &arguments["commit"], bytes)?;
-            drive.clouds.sessions.remove(id);
+            drive.clouds.sessions.get_mut(id).unwrap().committed = true;
             ok(dropbox_entry(drive, &written, false))
         }
         _ => Err(Reply::error(404)),
@@ -940,6 +954,7 @@ fn graph(
                     target: Some(target),
                     total: None,
                     bytes: Vec::new(),
+                    committed: false,
                 },
             );
             ok(json!({ "uploadUrl": url, "expirationDateTime": timestamp(drive.clock + 86_400) }))
