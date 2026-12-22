@@ -1,5 +1,42 @@
-//! Undo a refused deletion without overwriting either replica or inventing convergence.
+//! Undo a deletion, refused or already confirmed, without overwriting either replica or inventing
+//! convergence.
 use super::*;
+
+/// The local file is back after its deletion was confirmed on both sides.
+pub(super) fn returned(file: &File) -> bool {
+    file.baseline.state == BaselineState::Synced
+        && matches!((&file.baseline.local, &file.baseline.remote), (Some(local), Some(remote))
+            if crate::evidence::returned_after_deletion(&file.local, &file.remote, local, remote))
+}
+
+/// Takes the same item out of the provider trash, once its parent is there to receive it.
+pub(super) fn analyze_returned(
+    file: &File,
+    validation: Validation,
+    changeset: Changeset,
+) -> Decision {
+    if complete(file) && parents_correspond(file) {
+        return metadata_plan(
+            file,
+            &file.local,
+            &file.remote,
+            OperationAction::RestoreRemote,
+            validation,
+            changeset,
+        );
+    }
+    decision(
+        DecisionStatus::Defer,
+        "A file put back after its deletion waits for complete replicas and its parent.",
+        validation,
+        changeset,
+        vec![],
+        ExecutionStatus::NotExecutable,
+        vec![],
+    )
+    .with_cause(Reason::Parent)
+}
+
 pub(super) fn analyze(file: &File, validation: Validation, changeset: Changeset) -> Decision {
     if complete(file) && file.baseline.state == BaselineState::Synced {
         if let (Some(local), Some(remote)) = (&file.baseline.local, &file.baseline.remote) {

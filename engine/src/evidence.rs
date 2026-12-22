@@ -153,6 +153,33 @@ pub(crate) fn trash_local_matches(current: &LocalState, previous: &LocalState) -
     crate::conflicts::local_matches(&comparable, previous)
 }
 
+/// The user put back, unchanged, a local file whose deletion both replicas had confirmed, while
+/// the provider still keeps the same item in its trash.
+pub(crate) fn returned_after_deletion(
+    local: &LocalState,
+    remote: &RemoteState,
+    baseline_local: &LocalState,
+    baseline_remote: &RemoteState,
+) -> bool {
+    if local.state != FileState::Present
+        || baseline_local.state != FileState::Absent
+        || [remote, baseline_remote]
+            .into_iter()
+            .any(|r| r.state != FileState::Absent || r.trashed != Evidence::Known(true))
+    {
+        return false;
+    }
+    let mut deleted = baseline_local.clone();
+    deleted.state = FileState::Present;
+    let [current, previous] = [remote, baseline_remote].map(|trashed| {
+        let mut kept = trashed.clone();
+        kept.state = FileState::Present;
+        kept.trashed = Evidence::Known(false);
+        kept
+    });
+    trash_local_matches(local, &deleted) && trash_source_matches(&current, &previous)
+}
+
 /// Later metadata-only revisions are safe only with the same proven native representation.
 pub(crate) fn trash_source_matches(current: &RemoteState, previous: &RemoteState) -> bool {
     if matches!(current.version, Evidence::Known(version) if crate::providers::valid_revision(version))

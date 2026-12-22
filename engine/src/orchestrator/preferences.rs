@@ -162,6 +162,7 @@ impl Consent {
 }
 
 /// A reviewed undo is an explicit recovery command, independent of automatic sync direction.
+/// A file put back after its deletion is an ordinary local change instead.
 pub(super) fn allowed_operation(policy: SynchronizationPreferences, operation: &Operation) -> bool {
     if operation.deletion_refusal.is_some() {
         return matches!(
@@ -174,7 +175,7 @@ pub(super) fn allowed_operation(policy: SynchronizationPreferences, operation: &
                 | OperationAction::ConfirmBaseline
         );
     }
-    operation.action != OperationAction::RestoreRemote && allowed(policy, operation.action)
+    allowed(policy, operation.action)
 }
 
 pub(super) fn allowed(policy: SynchronizationPreferences, action: OperationAction) -> bool {

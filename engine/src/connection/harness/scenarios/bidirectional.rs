@@ -459,3 +459,43 @@ async fn moved_out_tree_recovers_lost_trash_response_without_replaying_effects_s
     );
     h.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_file_restored_after_its_deletion_was_sent_returns_to_the_provider_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::a_file_restored_after_its_deletion_was_sent_returns_to_the_provider_suite_regular"
+        ),
+        async {
+            for (mode, name) in [
+                (Mode::TrashPropagation, "back.txt"),
+                (Mode::OnDemandTrash, "back.txt.dsync"),
+            ] {
+                let h = Scenario::new("restored-after-deletion")
+                    .account("a", Seed::new().remote_file("back.txt", b"content"))
+                    .launch(mode)
+                    .await;
+                h.converge("a").await;
+                let id = h.remote_id("a", "back.txt");
+                let before = h.local("a").read(name);
+                h.local("a").trash(name);
+                h.converge("a").await;
+                assert!(h.remote("a").is_trashed(&id));
+                h.note("local: restore the file from the desktop trash");
+                let trashed = std::fs::read_dir(super::super::trash_files())
+                    .unwrap()
+                    .next()
+                    .unwrap()
+                    .unwrap();
+                std::fs::rename(trashed.path(), h.local("a").path(name)).unwrap();
+                h.converge("a").await;
+                assert_eq!(h.local("a").read(name), before);
+                assert_eq!(h.remote_id("a", "back.txt"), id);
+                assert!(!h.remote("a").is_trashed(&id));
+                h.finish().await;
+            }
+        },
+    )
+    .await;
+}
