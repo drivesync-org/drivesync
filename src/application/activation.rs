@@ -24,6 +24,10 @@ pub(super) fn install(app: &adw::Application, context: &Context) {
             glib::spawn_future_local(async move {
                 let _hold = app.hold();
                 let result = async {
+                    if let Some(address) = shortcut(&file).await {
+                        gtk::UriLauncher::new(&address?).launch_future(None::<&gtk::Window>).await.map_err(|error| Failure::Open(named(error)))?;
+                        return Ok(());
+                    }
                     let accounts = super::lifecycle::restore_engine(&context).await.map_err(|error| Failure::Open(sanitized(&error)))?;
                     let engine = context.engine.borrow().clone().ok_or_else(|| Failure::Open((gettext("Synchronization is unavailable. Check the account setup and try again."), false)))?;
                     let mut roots = Vec::new();
@@ -59,6 +63,60 @@ pub(super) fn install(app: &adw::Application, context: &Context) {
         }
     });
     app.add_action(&action);
+}
+
+/// Largest part of an Internet shortcut that is read. Real ones take a few lines.
+const SHORTCUT_LIMIT: usize = 64 * 1024;
+
+/// The web address of an Internet shortcut, or None when `file` is not one. Both `.url` and
+/// Dropbox `.web` files are ordinary content for synchronization.
+pub(crate) async fn shortcut(file: &gio::File) -> Option<Result<String, Failure>> {
+    let stream = file.read_future(glib::Priority::DEFAULT).await.ok()?;
+    let mut content = Vec::new();
+    while content.len() < SHORTCUT_LIMIT {
+        let part = stream
+            .read_bytes_future(SHORTCUT_LIMIT - content.len(), glib::Priority::DEFAULT)
+            .await
+            .ok()?;
+        if part.is_empty() {
+            break;
+        }
+        content.extend_from_slice(&part);
+    }
+    shortcut_address(&content).map(|address| {
+        address.ok_or_else(|| {
+            Failure::Open((
+                gettext("This shortcut has no web address that can be opened."),
+                false,
+            ))
+        })
+    })
+}
+
+/// None when `content` is not an Internet shortcut; Some(None) when it leads to no web page.
+/// Files can come from anyone, so nothing but a web address is ever opened.
+fn shortcut_address(content: &[u8]) -> Option<Option<String>> {
+    let text = String::from_utf8_lossy(content);
+    let mut lines = text
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| !line.eq_ignore_ascii_case("[InternetShortcut]"));
+    lines.next()?;
+    Some(
+        lines
+            .take_while(|line| !line.starts_with('['))
+            .filter_map(|line| line.split_once('='))
+            .find(|(key, _)| key.trim().eq_ignore_ascii_case("URL"))
+            .map(|(_, address)| address.trim())
+            .filter(|address| {
+                glib::Uri::parse(address, glib::UriFlags::NONE).is_ok_and(|uri| {
+                    ["http", "https"].contains(&uri.scheme().as_str())
+                        && uri.host().is_some_and(|host| !host.is_empty())
+                })
+            })
+            .map(str::to_owned),
+    )
 }
 
 /// Notifies a failed activation. A suppressed failure must not leave the download
@@ -109,4 +167,41 @@ pub(crate) fn sanitized(error: &drivesync_engine::EngineError) -> Message {
 /// System errors can quote paths.
 pub(crate) fn named(error: glib::Error) -> Message {
     (error.to_string(), true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shortcut_address;
+
+    #[test]
+    fn internet_shortcuts_lead_only_to_web_addresses() {
+        for (content, expected) in [
+            (
+                "[InternetShortcut]\nURL=https://example.com/a?b=c\n",
+                Some(Some("https://example.com/a?b=c")),
+            ),
+            (
+                "\u{feff}[{000214A0-0000-0000-C000-000000000046}]\r\nProp3=19,2\r\n[internetshortcut]\r\nIDList=\r\nurl = http://example.com/\r\n",
+                Some(Some("http://example.com/")),
+            ),
+            ("[InternetShortcut]\nURL=file:///etc/passwd\n", Some(None)),
+            ("[InternetShortcut]\nURL=javascript:alert(1)\n", Some(None)),
+            ("[InternetShortcut]\nURL=https:///path\n", Some(None)),
+            ("[InternetShortcut]\n", Some(None)),
+            (
+                "[InternetShortcut]\n[Other]\nURL=https://example.com/\n",
+                Some(None),
+            ),
+            ("URL=https://example.com/\n", None),
+            ("DriveSync native reference\n{}\n", None),
+            ("", None),
+        ] {
+            assert_eq!(
+                shortcut_address(content.as_bytes()),
+                expected.map(|address| address.map(str::to_owned)),
+                "{content:?}"
+            );
+        }
+        assert_eq!(shortcut_address(b"\xff\xfe\x00"), None);
+    }
 }

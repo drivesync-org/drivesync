@@ -12,6 +12,14 @@ application, which uses the desktop portal inside Flatpak; when the windowed int
 receives file arguments directly, it uses `GtkFileLauncher`. Errors preserve recoverable
 content and produce a native notification. No dedicated progress window is created.
 
+## Internet shortcuts
+
+`.url` files and Dropbox `.web` files hold a web address and are ordinary content for
+synchronization. Without a handler, GNOME opens them in the text editor, so both desktop
+entries declare `application/x-mswinurl`. Activation reads at most 64 KiB, opens only an
+`http` or `https` address and needs no account or Inventory association. It therefore
+also applies to shortcuts outside the synchronized folders.
+
 ## Native Google document references
 
 Docs, Sheets, Slides, Forms and Drawings use `.dsgdoc`, `.dsgsheet`, `.dsgslides`,

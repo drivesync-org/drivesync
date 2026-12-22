@@ -1,6 +1,6 @@
 //! File activation in the service: materializes placeholders and opens them without
 //! a toolkit, through GIO, which uses the desktop portal inside the sandbox.
-use crate::application::activation::{document, named, report, sanitized, Failure};
+use crate::application::activation::{document, named, report, sanitized, shortcut, Failure};
 use crate::services::notifications::{self, Event, Topic};
 use adw::{
     gtk::{gio, glib},
@@ -22,6 +22,14 @@ async fn open_file(
     engine: &Engine,
     file: &gio::File,
 ) -> Result<(), Failure> {
+    if let Some(address) = shortcut(file).await {
+        return gio::AppInfo::launch_default_for_uri_future(
+            &address?,
+            None::<&gio::AppLaunchContext>,
+        )
+        .await
+        .map_err(|error| Failure::Open(named(error)));
+    }
     let accounts = engine
         .list_accounts(ListAccountsRequest { provider: None })
         .await

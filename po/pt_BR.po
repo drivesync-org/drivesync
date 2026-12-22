@@ -2569,6 +2569,9 @@ msgstr[1] "Listando arquivos na nuvem: {total} itens encontrados até agora"
 msgid "The document could not be found in the cloud. Check your connection and the account, then try again."
 msgstr "Não foi possível localizar o documento na nuvem. Verifique sua conexão e a conta e tente novamente."
 
+msgid "This shortcut has no web address that can be opened."
+msgstr "Este atalho não tem um endereço da web que possa ser aberto."
+
 msgid "Which version do you want to keep?"
 msgstr "Qual versão você quer manter?"
 
