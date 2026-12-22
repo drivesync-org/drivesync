@@ -1,0 +1,247 @@
+//! Behavior only the services without revision numbers, reserved identities or
+//! case-sensitive names have. Every other scenario also runs against them, see
+//! `DRIVESYNC_HARNESS_PROVIDER`.
+use super::{super::*, bytes};
+use drive::Mutation;
+
+const CLOUDS: [Service; 2] = [Service::Dropbox, Service::OneDrive];
+
+/// More than one page of any listing of the simulated services.
+const MANY: usize = 120;
+/// Three or more parts of a file in both services.
+const LARGE: usize = 800_000;
+
+fn creates(h: &Harness) -> usize {
+    h.api_mutations("a")
+        .iter()
+        .filter(|mutation| matches!(mutation, Mutation::Create { .. }))
+        .count()
+}
+
+/// Makes the Engine forget what it had observed, as a crash before the next checkpoint does.
+fn forget_observations(h: &Harness) {
+    use sha2::{Digest, Sha256};
+    let path = h.engine.inner.synchronization_directory.join(format!(
+        "{:x}.sqlite3",
+        Sha256::digest(h.acct("a").account.id.0.as_bytes())
+    ));
+    let removed = rusqlite::Connection::open(path)
+        .unwrap()
+        .execute("DELETE FROM inventory_remote_checkpoints", [])
+        .unwrap();
+    assert_eq!(removed, 1, "the established account had a checkpoint");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn cloud_trees_converge_both_ways_across_pages_suite_regular() {
+    for service in CLOUDS {
+        let mut seed = Seed::new().local_file("local/deep/ação.txt", b"from here");
+        for index in 0..MANY {
+            seed = seed.remote_file(&format!("remote/{index:03}.txt"), &[index as u8; 9]);
+        }
+        let h = Scenario::new("cloud-pages")
+            .service(service)
+            .concurrency(4)
+            .account("a", seed)
+            .launch(Mode::Plain)
+            .await;
+        h.converge("a").await;
+        assert_eq!(h.local("a").read("remote/119.txt"), [119; 9]);
+
+        // One folder change stands for all of its contents.
+        let moved = h.remote_id("a", "remote");
+        let inside = h.remote_id("a", "remote/007.txt");
+        let downloads = h.requests("a", Endpoint::Download);
+        h.remote("a").rename(&moved, "renamed");
+        h.remote("a").move_to(&moved, &h.remote_id("a", "local"));
+        h.converge("a").await;
+        assert_eq!(h.local("a").read("local/renamed/007.txt"), [7; 9]);
+        h.local("a").rename("local/renamed", "back");
+        h.converge("a").await;
+        assert_eq!(h.remote_id("a", "back/007.txt"), inside);
+        assert_eq!(h.requests("a", Endpoint::Download), downloads);
+        h.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_expired_cloud_cursor_lists_again_without_repeating_transfers_suite_regular() {
+    for service in CLOUDS {
+        let h = Scenario::new("cloud-cursor")
+            .service(service)
+            .account(
+                "a",
+                Seed::new()
+                    .remote_file("kept.txt", b"kept")
+                    .remote_file("folder/edited.txt", b"one"),
+            )
+            .launch(Mode::Plain)
+            .await;
+        h.converge("a").await;
+        let (lists, downloads) = (
+            h.requests("a", Endpoint::List),
+            h.requests("a", Endpoint::Download),
+        );
+        h.remote("a").expire_cursors();
+        h.remote("a")
+            .modify(&h.remote_id("a", "folder/edited.txt"), b"two");
+        h.converge("a").await;
+        assert_eq!(h.local("a").read("folder/edited.txt"), b"two");
+        assert!(h.requests("a", Endpoint::List) > lists);
+        assert_eq!(h.requests("a", Endpoint::Download), downloads + 1);
+        assert!(h.api_mutations("a").is_empty());
+        h.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn lost_cloud_observations_are_not_mistaken_for_remote_edits_suite_regular() {
+    for service in CLOUDS {
+        let mut h = Scenario::new("cloud-forgotten")
+            .service(service)
+            .account(
+                "a",
+                Seed::new()
+                    .remote_file("edited.txt", b"before")
+                    .remote_file("same.txt", b"same"),
+            )
+            .launch(Mode::Plain)
+            .await;
+        h.converge("a").await;
+        let id = h.remote_id("a", "edited.txt");
+        h.stop("a").await;
+        forget_observations(&h);
+        h.local("a").write("edited.txt", b"after, only here");
+        h.restart_engine().await;
+        h.start("a", Mode::Plain).await;
+        h.converge("a").await;
+        assert!(h.unresolved_conflicts("a").is_empty());
+        assert_eq!(h.remote("a").read(&id), b"after, only here");
+        assert_eq!(h.requests("a", Endpoint::Download), 2);
+        h.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_expired_cloud_upload_starts_again_after_a_crash_suite_extended() {
+    for service in CLOUDS {
+        let content = bytes(31, LARGE);
+        let mut h = Scenario::new("cloud-upload-expired")
+            .service(service)
+            .account("a", Seed::new().local_file("large.bin", &content))
+            .prepare()
+            .await;
+        let gate = Gate::new();
+        h.inject(
+            "a",
+            Endpoint::UploadChunk,
+            Fault::HoldAfterApply(gate.clone()),
+            Some(1),
+        );
+        h.start("a", Mode::Plain).await;
+        h.wait_gate(&gate).await;
+        h.crash_engine().await;
+        h.remote("a").expire_uploads();
+        gate.release();
+        h.converge("a").await;
+        assert_eq!(h.remote("a").read(&h.remote_id("a", "large.bin")), content);
+        assert_eq!(creates(&h), 1);
+        h.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_folder_renamed_during_a_cloud_upload_is_not_created_again_suite_extended() {
+    for service in CLOUDS {
+        let content = bytes(32, LARGE);
+        let h = Scenario::new("cloud-upload-moved")
+            .service(service)
+            .account("a", Seed::new().remote_file("folder/small.txt", b"small"))
+            .launch(Mode::Plain)
+            .await;
+        h.converge("a").await;
+        let folder = h.remote_id("a", "folder");
+        let gate = Gate::new();
+        h.inject(
+            "a",
+            Endpoint::UploadChunk,
+            Fault::Hold(gate.clone()),
+            Some(1),
+        );
+        h.local("a").write("folder/large.bin", &content);
+        h.refresh("a").await;
+        h.wait_gate(&gate).await;
+        h.remote("a").rename(&folder, "renamed");
+        gate.release();
+        h.converge("a").await;
+        assert_eq!(h.remote("a").children(&h.remote_root("a")).len(), 1);
+        assert_eq!(h.remote_id("a", "renamed"), folder);
+        assert_eq!(
+            h.remote("a").read(&h.remote_id("a", "renamed/large.bin")),
+            content
+        );
+        assert_eq!(creates(&h), 1);
+        h.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn local_names_differing_only_in_case_are_reported_and_kept_suite_regular() {
+    for service in CLOUDS {
+        let h = Scenario::new("cloud-letter-case")
+            .service(service)
+            .account(
+                "a",
+                Seed::new()
+                    .remote_file("Report.txt", b"remote")
+                    .local_file("other.txt", b"independent"),
+            )
+            .launch(Mode::Plain)
+            .await;
+        h.converge("a").await;
+        h.local("a").write("report.txt", b"second");
+        h.settle("a").await;
+        assert!(!h.converged("a"));
+        assert!(h.blocker("a").is_some(), "{}", h.dump());
+        // Neither file is renamed, merged or removed, here or in the service.
+        assert_eq!(h.local("a").read("Report.txt"), b"remote");
+        assert_eq!(h.local("a").read("report.txt"), b"second");
+        assert_eq!(
+            h.remote("a").read(&h.remote_id("a", "Report.txt")),
+            b"remote"
+        );
+        assert_eq!(h.remote("a").children(&h.remote_root("a")).len(), 2);
+        // The person settles it by choosing another name.
+        h.local("a").rename("report.txt", "report 2.txt");
+        h.converge("a").await;
+        assert_eq!(
+            h.remote("a").read(&h.remote_id("a", "report 2.txt")),
+            b"second"
+        );
+        h.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_name_only_the_service_takes_as_equal_is_refused_without_insisting_suite_regular() {
+    for service in CLOUDS {
+        let h = Scenario::new("cloud-accents")
+            .service(service)
+            .account("a", Seed::new().remote_file("caf\u{e9}.txt", b"remote"))
+            .launch(Mode::Plain)
+            .await;
+        h.converge("a").await;
+        h.local("a").write("cafe\u{301}.txt", b"local");
+        h.settle("a").await;
+        assert!(!h.converged("a"));
+        assert!(h.blocker("a").is_some(), "{}", h.dump());
+        let requests = h.requests("a", Endpoint::Metadata);
+        h.observe_cycles("a", 3).await;
+        // A requested check asks for the name again at most once.
+        assert!(h.requests("a", Endpoint::Metadata) <= requests + 3);
+        assert!(h.api_mutations("a").is_empty());
+        assert_eq!(h.local("a").read("cafe\u{301}.txt"), b"local");
+        assert_eq!(h.local("a").read("caf\u{e9}.txt"), b"remote");
+        h.finish().await;
+    }
+}

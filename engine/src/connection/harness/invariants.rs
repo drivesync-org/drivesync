@@ -131,7 +131,7 @@ fn stage_disposition(artifact: &PrivateEntry, owners: &[StageOwner]) -> StageDis
             && artifact
                 .checksum
                 .as_ref()
-                .is_some_and(|checksum| checksum.algorithm == "sha256")
+                .is_some_and(crate::providers::valid_checksum)
         {
             return StageDisposition::RetainedPriorVersion;
         }

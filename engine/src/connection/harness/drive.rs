@@ -3,6 +3,9 @@
 //! The simulator models the remote environment only: identities, metadata, content, parents,
 //! a change feed, resumable sessions and strong validators. It never decides what should be
 //! synchronized. The real Google client, Observer and Operator talk to it unchanged.
+//! `clouds` serves the same world through the Dropbox and Microsoft Graph protocols.
+mod clouds;
+pub(crate) use clouds::Service;
 use md5::Md5;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -58,6 +61,9 @@ impl Request {
             .map(|(_, v)| v.as_str())
     }
     fn subject(&self) -> Option<String> {
+        if let Some(subject) = clouds::subject(self) {
+            return Some(subject);
+        }
         self.header("authorization")?
             .strip_prefix("Bearer access-")
             .map(str::to_owned)
@@ -66,6 +72,9 @@ impl Request {
         self.path.split('/').filter(|s| !s.is_empty()).collect()
     }
     pub fn endpoint(&self) -> Endpoint {
+        if clouds::owns(self) {
+            return clouds::endpoint(self);
+        }
         let s = self.segments();
         let m = self.method.as_str();
         match (s.as_slice(), m) {
@@ -97,6 +106,9 @@ impl Request {
     }
     /// Remote item targeted by the request, when it names one.
     pub fn file_id(&self) -> Option<String> {
+        if clouds::owns(self) {
+            return clouds::file_id(self);
+        }
         let s = self.segments();
         match s.as_slice() {
             ["drive", _, "files", id, ..] if *id != "generateIds" => Some((*id).into()),
@@ -217,6 +229,8 @@ struct Node {
     sha256: String,
     omit_sha256: bool,
     md5: String,
+    /// The digest of the account's service, when it is not one of the above.
+    digest: String,
     trashed: bool,
     version: u64,
     content_version: u64,
@@ -256,6 +270,7 @@ struct Drive {
     /// Effects of the request being handled; committed to `by_api` only for API requests.
     scratch: Vec<Mutation>,
     by_api: Vec<Mutation>,
+    clouds: clouds::State,
 }
 /// Mutations that reached provider state, in order. Used to prove absence of redundant work.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -410,7 +425,7 @@ impl DriveSim {
     }
 
     /// Creates the independent remote world of one account, with an empty root folder.
-    pub fn add_account(&self, subject: &str, root_id: &str) {
+    pub fn add_account(&self, service: Service, subject: &str, root_id: &str) {
         let mut inner = self.inner.lock().unwrap();
         let mut drive = Drive {
             nodes: BTreeMap::new(),
@@ -421,11 +436,15 @@ impl DriveSim {
             next_id: 0,
             scratch: Vec::new(),
             by_api: Vec::new(),
+            clouds: clouds::State::new(service),
         };
         drive.insert(
             root_id.into(),
             "Remote root".into(),
-            vec!["sim-my-drive".into()],
+            match service {
+                Service::Google => vec!["sim-my-drive".into()],
+                _ => Vec::new(),
+            },
             FOLDER.into(),
             Vec::new(),
         );
@@ -720,7 +739,19 @@ impl DriveSim {
             return (
                 Reply::json(
                     200,
-                    json!({"sub": subject, "email": format!("{subject}@example.invalid"), "name": subject}),
+                    match identity_service(request) {
+                        Service::Google => {
+                            json!({"sub": subject, "email": format!("{subject}@example.invalid"), "name": subject})
+                        }
+                        Service::Dropbox => {
+                            json!({"account_id": subject, "email": format!("{subject}@example.invalid"),
+                            "email_verified": true, "name": {"display_name": subject}})
+                        }
+                        Service::OneDrive => {
+                            json!({"id": subject, "mail": format!("{subject}@example.invalid"),
+                            "displayName": subject})
+                        }
+                    },
                 ),
                 None,
             );
@@ -734,7 +765,11 @@ impl DriveSim {
             return (Reply::error(401), None);
         };
         let observed_revision = (endpoint == Endpoint::Changes).then_some(drive.seq);
-        let reply = route(drive, request, endpoint, &base, session_id);
+        let reply = if clouds::owns(request) {
+            clouds::route(drive, request, &base, session_id)
+        } else {
+            route(drive, request, endpoint, &base, session_id)
+        };
         let applied = std::mem::take(&mut drive.scratch);
         let effects: Vec<_> = applied.iter().map(|effect| format!("{effect:?}")).collect();
         let revision = drive.seq;
@@ -758,6 +793,20 @@ impl Drive {
         self.seq += 1;
         let seq = self.seq;
         self.changes.push((seq, id.to_owned()));
+        self.track(id, false);
+    }
+    /// Reports an item whose only change is the folder above it.
+    fn touch_below(&mut self, id: &str) {
+        self.seq += 1;
+        let seq = self.seq;
+        self.changes.push((seq, id.to_owned()));
+        self.track(id, true);
+    }
+    fn digest(&self, content: &[u8]) -> String {
+        match self.clouds.service {
+            Service::Google => String::new(),
+            service => service.strategy().digest(content).value,
+        }
     }
     fn insert(
         &mut self,
@@ -768,6 +817,7 @@ impl Drive {
         content: Vec<u8>,
     ) {
         let clock = self.tick();
+        let digest = self.digest(&content);
         self.nodes.insert(
             id.clone(),
             Node {
@@ -778,6 +828,7 @@ impl Drive {
                 sha256: sha256_hex(&content),
                 omit_sha256: false,
                 md5: format!("{:x}", Md5::digest(&content)),
+                digest,
                 content,
                 trashed: false,
                 version: 1,
@@ -966,13 +1017,15 @@ impl Drive {
         self.touch(id);
         if self.nodes.get(id).is_some_and(|n| n.folder()) {
             for child in self.descendants(id) {
-                self.touch(&child);
+                self.touch_below(&child);
             }
         }
     }
     fn set_content(&mut self, id: &str, bytes: Vec<u8>) {
         let clock = self.tick();
+        let digest = self.digest(&bytes);
         if let Some(node) = self.nodes.get_mut(id) {
+            node.digest = digest;
             let size = bytes.len() as u64;
             node.sha256 = sha256_hex(&bytes);
             node.md5 = format!("{:x}", Md5::digest(&bytes));
@@ -989,7 +1042,20 @@ impl Drive {
     }
     fn fresh_id(&mut self) -> String {
         self.next_id += 1;
-        format!("sim-id-{}", self.next_id)
+        let prefix = match self.clouds.service {
+            Service::Dropbox => "id:",
+            _ => "",
+        };
+        format!("{prefix}sim-id-{}", self.next_id)
+    }
+}
+
+/// The service whose identity endpoint was asked.
+fn identity_service(request: &Request) -> Service {
+    match request.segments().first() {
+        Some(&"dropbox") => Service::Dropbox,
+        Some(&"onedrive") => Service::OneDrive,
+        _ => Service::Google,
     }
 }
 

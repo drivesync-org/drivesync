@@ -13,6 +13,8 @@ type DigestCache = HashMap<(PathBuf, u64, i64, u64, i64, u64), String>;
 #[derive(Clone)]
 pub(crate) struct Local {
     pub root: PathBuf,
+    /// How the Engine digests the files of this account.
+    strategy: crate::providers::ContentStrategy,
     digests: std::sync::Arc<std::sync::Mutex<DigestCache>>,
 }
 
@@ -54,9 +56,10 @@ fn private(name: &std::ffi::OsStr) -> bool {
 }
 
 impl Local {
-    pub fn new(root: PathBuf) -> Self {
+    pub fn new(root: PathBuf, strategy: crate::providers::ContentStrategy) -> Self {
         Self {
             root,
+            strategy,
             digests: Default::default(),
         }
     }
@@ -194,7 +197,12 @@ fn collect_private(
             .to_path_buf();
         if private(&entry.file_name()) {
             let metadata = std::fs::symlink_metadata(&path)?;
-            let checksum = if file_type.is_file() && !file_type.is_symlink() {
+            let checksum = if file_type.is_file()
+                && !file_type.is_symlink()
+                && local.strategy != crate::providers::ContentStrategy::Sha256
+            {
+                Some(local.strategy.digest(&std::fs::read(&path)?))
+            } else if file_type.is_file() && !file_type.is_symlink() {
                 let key = (
                     path.clone(),
                     metadata.len(),

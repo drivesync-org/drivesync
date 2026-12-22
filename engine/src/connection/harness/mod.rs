@@ -21,7 +21,7 @@ use crate::{
     StartSynchronizationRequest, SynchronizationState,
 };
 use drive::{DriveSim, Entry, Remote};
-pub(crate) use drive::{Endpoint, Fault, Gate};
+pub(crate) use drive::{Endpoint, Fault, Gate, Service};
 pub(crate) use invariants::Violation;
 pub(crate) use local::Local;
 use std::os::unix::process::CommandExt;
@@ -117,6 +117,7 @@ impl Acct {
 /// Scenario builder: declares accounts and their initial state, then launches the Engine.
 pub(crate) struct Scenario {
     name: &'static str,
+    service: Service,
     max_concurrent_operations: std::num::NonZeroUsize,
     accounts: Vec<(String, Seed)>,
     deadline: tokio::time::Instant,
@@ -128,12 +129,18 @@ impl Scenario {
         let started = tokio::time::Instant::now();
         Self {
             name,
+            service: Service::selected(),
             accounts: Vec::new(),
             max_concurrent_operations: std::num::NonZeroUsize::MIN,
             deadline: started + SCENARIO_TIMEOUT,
             started,
             limit: SCENARIO_TIMEOUT,
         }
+    }
+    /// Service of every account of this scenario.
+    pub fn service(mut self, service: Service) -> Self {
+        self.service = service;
+        self
     }
     pub fn concurrency(mut self, operations: usize) -> Self {
         self.max_concurrent_operations =
@@ -155,6 +162,7 @@ impl Scenario {
     pub async fn launch(self, mode: Mode) -> Harness {
         let mut harness = Harness::new(self.name, self.deadline, self.limit).await;
         harness.max_concurrent_operations = self.max_concurrent_operations;
+        harness.service = self.service;
         for (label, seed) in self.accounts {
             harness.add_account(&label, seed).await;
         }
@@ -167,6 +175,7 @@ impl Scenario {
     pub async fn prepare(self) -> Harness {
         let mut harness = Harness::new(self.name, self.deadline, self.limit).await;
         harness.max_concurrent_operations = self.max_concurrent_operations;
+        harness.service = self.service;
         for (label, seed) in self.accounts {
             harness.add_account(&label, seed).await;
         }
@@ -176,6 +185,8 @@ impl Scenario {
 
 pub(crate) struct Harness {
     name: &'static str,
+    /// Service of the accounts added next.
+    pub service: Service,
     max_concurrent_operations: std::num::NonZeroUsize,
     unique: String,
     pub directory: PathBuf,
@@ -513,6 +524,7 @@ impl Harness {
         let _ = std::fs::remove_dir_all(&bootstrap);
         Self {
             name,
+            service: Service::selected(),
             unique,
             directory,
             sim,
@@ -566,13 +578,37 @@ impl Harness {
         .unwrap()
         .with_oauth_base(&sim.base)
         .unwrap();
-        let mut engine = Engine::open_with_client(
+        let url = |path: &str| reqwest::Url::parse(&format!("{}/{path}", sim.base)).unwrap();
+        // Small fragments let short files span several requests, as with Google.
+        let dropbox = crate::providers::dropbox::with_endpoints(
+            crate::providers::dropbox::Endpoints {
+                api: url("dropbox/2"),
+                content: url("dropbox/2"),
+                consent: url("consent"),
+                token: url("token"),
+            },
+            free_ports()
+                .map(|port| format!("http://localhost:{port}/"))
+                .collect(),
+            256 * 1024,
+        );
+        let onedrive = crate::providers::onedrive::with_endpoints(
+            crate::providers::onedrive::Endpoints {
+                graph: url("onedrive/v1.0"),
+                consent: url("consent"),
+                token: url("token"),
+            },
+            Some("synthetic-client".into()),
+            320 * 1024,
+        );
+        let mut engine = Engine::open_with_providers(
             EngineConfig {
                 data_directory: directory.join("accounts"),
                 application_id: "test.harness".into(),
                 google_oauth_file: Some(oauth),
             },
             Some(client),
+            [dropbox, onedrive],
         )
         .await?;
         let inner = Arc::get_mut(&mut engine.inner).expect("fresh Engine is uniquely owned");
@@ -667,7 +703,7 @@ impl Harness {
         let begin = tokio::time::timeout_at(
             self.deadline,
             self.engine.begin_sign_in(BeginSignInRequest {
-                provider: crate::ProviderId("google".into()),
+                provider: crate::ProviderId(self.service.id().into()),
                 account_id: None,
             }),
         )
@@ -734,8 +770,8 @@ impl Harness {
     pub async fn add_account(&mut self, label: &str, seed: Seed) {
         self.stage(format!("preparing account {label}"));
         let subject = format!("{label}-{}", self.unique);
-        let remote_root = format!("root-{subject}");
-        self.sim.add_account(&subject, &remote_root);
+        let remote_root = self.service.root(&subject);
+        self.sim.add_account(self.service, &subject, &remote_root);
         let remote = self.sim.account(&subject);
         let account = self.sign_in(label, &subject).await;
         // Keep Inventory and reports native while exercising a separately granted mount.
@@ -745,7 +781,7 @@ impl Harness {
             }
             None => self.directory.join(format!("local-{label}")),
         };
-        let local = Local::new(local_root);
+        let local = Local::new(local_root, self.service.strategy());
         local.mkdir("");
         for dir in &seed.local_dirs {
             local.mkdir(dir);
@@ -1567,6 +1603,16 @@ fn ensure_remote_dir(remote: &Remote, root: &str, path: &str) -> String {
             .unwrap_or_else(|| remote.create_folder(&parent, part));
     }
     parent
+}
+
+/// Ports nobody listens on now. Several, because another process may take one before use.
+fn free_ports() -> impl Iterator<Item = u16> {
+    let listeners: Vec<_> = (0..4)
+        .map(|_| std::net::TcpListener::bind("127.0.0.1:0").expect("loopback port"))
+        .collect();
+    listeners
+        .into_iter()
+        .map(|listener| listener.local_addr().unwrap().port())
 }
 
 async fn callback(begin: &BeginSignInResult, subject: &str) {
