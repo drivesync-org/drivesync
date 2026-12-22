@@ -1427,7 +1427,13 @@ fn observed_projection(action: OperationAction, request: &ExecuteOperationReques
         | OperationAction::CreateLocalShortcut
         | OperationAction::CreateLocalDirectory => true,
         // A former descriptor names its remote item, so no destination has to be compared.
-        OperationAction::Adopt => crate::placeholder::descriptor(&request.local).is_some(),
+        // Pairing directories that already exist writes neither replica, like creating the
+        // local one; reading every ancestor again for each would multiply with depth.
+        OperationAction::Adopt => {
+            crate::placeholder::descriptor(&request.local).is_some()
+                || (request.local.kind == Evidence::Known(crate::models::FileKind::Directory)
+                    && matches!(&request.remote.mime_type, Evidence::Known(mime) if mime == FOLDER))
+        }
         OperationAction::RegisterIdentity => {
             request.operation.remote_id.is_some() && request.remote.state == FileState::Present
         }

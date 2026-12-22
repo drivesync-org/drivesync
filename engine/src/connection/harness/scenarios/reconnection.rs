@@ -176,7 +176,12 @@ async fn a_former_reference_that_no_longer_matches_its_item_is_preserved_suite_r
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn adopting_many_references_does_not_read_the_drive_once_per_item_suite_regular() {
     let seed = (0..60).fold(Seed::new(), |seed, index| {
-        seed.remote_file(&format!("docs/{index}.bin"), format!("{index}").as_bytes())
+        // Several levels: reading the ancestors of each folder would multiply with depth.
+        let nested = "deep/".repeat(index % 10);
+        seed.remote_file(
+            &format!("docs/{nested}{index}.bin"),
+            format!("{index}").as_bytes(),
+        )
     });
     let mut h = Scenario::new("reconnect-volume")
         .account("a", seed)
@@ -189,6 +194,11 @@ async fn adopting_many_references_does_not_read_the_drive_once_per_item_suite_re
     h.start("a", Mode::OnDemand).await;
     h.converge("a").await;
     assert_eq!(files(&h.local("a")), before);
+    let metadata = h.sim.log()[requests..]
+        .iter()
+        .filter(|entry| entry.endpoint == Endpoint::Metadata)
+        .count();
+    assert!(metadata < 10, "{metadata} metadata reads for 10 folders");
     let requests = h.sim.log().len() - requests;
     assert!(requests < 60, "{requests} requests for 60 references");
     h.finish().await;
@@ -248,5 +258,77 @@ async fn references_are_not_reported_before_the_drive_is_read_suite_regular() {
     gate.release();
     h.converge("a").await;
     assert_eq!(early, 0, "references reported before the Drive was read");
+    h.finish().await;
+}
+
+/// Reconnection over a large on-demand folder; run one size per process:
+/// `DRIVESYNC_SIM_FILES=1000 cargo test -p drivesync-engine reconnection_scale -- --ignored --nocapture`
+/// Reports the time to project the references and the time to adopt them again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "manual scale measurement"]
+async fn reconnection_scale_measurement() {
+    let count: usize = std::env::var("DRIVESYNC_SIM_FILES")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(100);
+    // Nested folders with few files each: every level waits for its parent.
+    let depth: usize = std::env::var("DRIVESYNC_SIM_DEPTH")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(10);
+    let seed = (0..count).fold(Seed::new(), |seed, index| {
+        let folder = index / 4;
+        let branch = folder / depth;
+        let nested = (0..=folder % depth)
+            .map(|level| format!("level{level}/"))
+            .collect::<String>();
+        seed.remote_file(
+            &format!("branch{branch}/{nested}file{index}.txt"),
+            format!("content {index}").as_bytes(),
+        )
+    });
+    let mut h = Scenario::new("reconnection-scale")
+        .concurrency(4)
+        .account("a", seed)
+        .prepare()
+        .await;
+    let latency = std::env::var("DRIVESYNC_SIM_LATENCY_MS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    if latency > 0 {
+        for endpoint in [Endpoint::Changes, Endpoint::List, Endpoint::Metadata] {
+            h.inject(
+                "a",
+                endpoint,
+                Fault::Delay(std::time::Duration::from_millis(latency)),
+                None,
+            );
+        }
+    }
+    let mut elapsed = Vec::new();
+    for reconnected in [false, true] {
+        if reconnected {
+            h.reconnect("a").await;
+        }
+        let before = h.sim.log().len();
+        let started = std::time::Instant::now();
+        eprintln!("sim-phase files={count} reconnected={reconnected}");
+        h.start("a", Mode::OnDemand).await;
+        while !h.converged("a") {
+            assert!(started.elapsed().as_secs() < 540, "budget exhausted");
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        elapsed.push(started.elapsed().as_secs_f64());
+        let mut requests = BTreeMap::<String, usize>::new();
+        for entry in &h.sim.log()[before..] {
+            *requests.entry(format!("{:?}", entry.endpoint)).or_default() += 1;
+        }
+        eprintln!("sim-requests {requests:?}");
+    }
+    eprintln!(
+        "sim-result files={count} projected={:.1}s adopted={:.1}s",
+        elapsed[0], elapsed[1]
+    );
     h.finish().await;
 }
