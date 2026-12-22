@@ -36,6 +36,7 @@ pub(super) struct SetupDialog {
     next: gtk::Button,
     disconnect: gtk::Button,
     version: gtk::Label,
+    website: gtk::Button,
     feedback: gtk::Label,
     spinner: adw::Spinner,
     provider: ProviderPage,
@@ -154,6 +155,19 @@ impl SetupDialog {
             .build();
         version.set_widget_name("setup-version");
         actions.append(&version);
+        // Beside the actions, since the review page has no height to spare.
+        let website = gtk::Button::builder()
+            .label(gettextrs::gettext("Visit the DriveSync Website"))
+            .tooltip_text(gettextrs::gettext("Open the website in your browser"))
+            .css_classes(["flat"])
+            .build();
+        website.set_widget_name("setup-website");
+        website.connect_clicked(|button| {
+            crate::ui::components::open_uri(button, crate::core::build_info::WEBSITE_URL);
+        });
+        // The step shows the button; the holder hides it where actions are stacked.
+        let website_holder = adw::Bin::builder().child(&website).build();
+        actions.append(&website_holder);
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         actions.append(&spacer);
@@ -174,6 +188,7 @@ impl SetupDialog {
             Some(&gtk::Orientation::Vertical.to_value()),
         );
         narrow.add_setter(&spacer, "visible", Some(&false.to_value()));
+        narrow.add_setter(&website_holder, "visible", Some(&false.to_value()));
         adaptive.add_breakpoint(narrow);
         toolbar.set_content(Some(&adaptive));
         Self {
@@ -187,6 +202,7 @@ impl SetupDialog {
             next,
             disconnect,
             version,
+            website,
             feedback,
             spinner,
             provider,
@@ -258,6 +274,8 @@ impl SetupDialog {
         self.back
             .set_visible(!state.folders_only && state.step != Step::Provider);
         self.version.set_visible(state.step == Step::Provider);
+        self.website
+            .set_visible(!state.folders_only && state.step == Step::Review);
         self.back.set_sensitive(!state.busy);
         self.activation.update(state.busy, &state.feedback);
         self.next.set_label(&if state.busy {

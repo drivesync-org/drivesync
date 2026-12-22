@@ -59,3 +59,14 @@ pub(crate) fn application_icon(size: i32) -> gtk::Image {
     };
     svg_icon(source, size)
 }
+
+/// Opens a public page in the browser, above the window that contains `widget`.
+/// A failure is only logged: these pages are never needed to continue.
+pub(crate) fn open_uri(widget: &impl IsA<gtk::Widget>, uri: &str) {
+    let parent = widget.root().and_downcast::<gtk::Window>();
+    gtk::UriLauncher::new(uri).launch(parent.as_ref(), gtk::gio::Cancellable::NONE, |result| {
+        if let Err(error) = result {
+            gtk::glib::g_warning!("DriveSync", "Cannot open the browser: {error}");
+        }
+    });
+}

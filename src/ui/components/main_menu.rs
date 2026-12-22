@@ -47,7 +47,7 @@ pub(crate) fn install(app: &adw::Application, window: &adw::ApplicationWindow) {
                 .developers(["Rafael Tosta Santos"])
                 .copyright("© 2026 Rafael Tosta Santos")
                 .license_type(gtk::License::Gpl30Only)
-                .website("https://drivesync-org.github.io/")
+                .website(crate::core::build_info::WEBSITE_URL)
                 .issue_url("https://github.com/drivesync-org/drivesync/issues")
                 .comments(gettext("Keep your files synchronized with Google Drive"))
                 .build();
@@ -55,6 +55,7 @@ pub(crate) fn install(app: &adw::Application, window: &adw::ApplicationWindow) {
                 &gettext("Source Code"),
                 "https://github.com/drivesync-org/drivesync",
             );
+            about.add_link(&gettext("Donate"), crate::core::build_info::DONATION_URL);
             about.add_link(
                 &gettext("Privacy Policy"),
                 "https://drivesync-org.github.io/privacidade/",

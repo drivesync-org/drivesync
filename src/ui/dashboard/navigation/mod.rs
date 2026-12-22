@@ -186,14 +186,21 @@ fn build_with_accounts(
     history_bin.set_child(Some(&history_split));
     history_bin.add_breakpoint(history_breakpoint);
     let pages = gtk::Stack::new();
-    let home = super::pages::home::build(context, navigation, activity_data, {
-        let sidebar = sidebar.downgrade();
-        move |id| {
-            if let Some(sidebar) = sidebar.upgrade() {
-                sidebar.select_id(id);
+    let support = super::components::support_banner::SupportBanner::new();
+    let home = super::pages::home::build(
+        context,
+        navigation,
+        activity_data,
+        {
+            let sidebar = sidebar.downgrade();
+            move |id| {
+                if let Some(sidebar) = sidebar.upgrade() {
+                    sidebar.select_id(id);
+                }
             }
-        }
-    });
+        },
+        support.observer(),
+    );
     pages.add_named(&home.widget, Some("home"));
     pages.add_named(&synchronization.widget, Some("account"));
     pages.set_visible_child_name("home");
@@ -225,21 +232,40 @@ fn build_with_accounts(
         .transform_to(|_, name: Option<String>| Some(name.as_deref() == Some("home")))
         .sync_create()
         .build();
+    pages
+        .bind_property("visible-child-name", &support.widget, "visible")
+        .transform_to(|_, name: Option<String>| Some(name.as_deref() == Some("home")))
+        .sync_create()
+        .build();
+    // One suggestion at a time: the donation one takes the place of the extensions.
+    let show_extensions = {
+        let banner = desktop_banner.downgrade();
+        let support = support.widget.downgrade();
+        move |wanted: bool| {
+            if let (Some(banner), Some(support)) = (banner.upgrade(), support.upgrade()) {
+                banner.set_revealed(wanted && !support.reveals_child());
+            }
+        }
+    };
+    let update_extensions = show_extensions.clone();
+    support.widget.connect_reveal_child_notify(move |_| {
+        update_extensions(crate::services::preferences::Preferences::load().show_extensions_banner);
+    });
+    // Home may have revealed the suggestion before the handler above was connected.
+    support.widget.notify("reveal-child");
     // Preferences is pushed over the dashboard; apply its choices on return.
     navigation.connect_visible_page_notify({
-        let banner = desktop_banner.downgrade();
         let history_split = history_split.downgrade();
         move |_| {
             let preferences = crate::services::preferences::Preferences::load();
-            if let Some(banner) = banner.upgrade() {
-                banner.set_revealed(preferences.show_extensions_banner);
-            }
+            show_extensions(preferences.show_extensions_banner);
             if let Some(split) = history_split.upgrade() {
                 split.set_show_sidebar(preferences.activity_sidebar_visible);
             }
         }
     });
     content.add_bottom_bar(&desktop_banner);
+    content.add_bottom_bar(&support.widget);
     history_split.set_content(Some(&content));
     split.set_content(Some(&adw::NavigationPage::new(&history_bin, "DriveSync")));
     let show_account = Rc::new({

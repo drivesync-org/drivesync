@@ -365,6 +365,60 @@ fn synchronization_details_require_consent() {
 }
 
 #[test]
+#[ignore = "requires an isolated display and XDG profile"]
+fn donation_suggestion_replaces_the_extensions_banner() {
+    let profile = std::env::var("XDG_CONFIG_HOME").expect("isolated XDG profile required");
+    assert!(profile.starts_with("/tmp/drivesync-ui-test-"));
+    if let Ok(directory) = std::env::var("DRIVESYNC_UI_LOCALE_DIR") {
+        crate::core::i18n::init();
+        gettextrs::bindtextdomain("drivesync", directory).unwrap();
+    }
+    adw::init().unwrap();
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    let nav = adw::NavigationView::new();
+    let dashboard = crate::ui::dashboard::fixture(&nav, &fixture_account());
+    nav.add(&dashboard);
+    let window = adw::ApplicationWindow::builder()
+        .default_width(960)
+        .default_height(720)
+        .width_request(360)
+        .content(&nav)
+        .build();
+    window.present();
+    let extensions = find(
+        dashboard.upcast_ref(),
+        "dashboard-desktop-integration-banner",
+    )
+    .unwrap()
+    .downcast::<adw::Banner>()
+    .unwrap();
+    let support = find(dashboard.upcast_ref(), "dashboard-support-banner")
+        .unwrap()
+        .downcast::<gtk::Revealer>()
+        .unwrap();
+    assert!(extensions.is_revealed() && !support.reveals_child());
+    support.set_reveal_child(true);
+    assert!(!extensions.is_revealed());
+    if std::env::var_os("DRIVESYNC_UI_PREVIEW_DIR").is_some() {
+        for width in [960, 360] {
+            window.set_default_size(width, 720);
+            capture_dialog(window.upcast_ref(), &format!("support-banner-{width}"));
+            assert!(window.width() <= width);
+        }
+    }
+    find(dashboard.upcast_ref(), "dashboard-support-dismiss")
+        .unwrap()
+        .downcast::<gtk::Button>()
+        .unwrap()
+        .emit_clicked();
+    assert!(extensions.is_revealed() && !support.reveals_child());
+    assert!(crate::services::outreach::Outreach::load().donation_answered);
+    window.destroy();
+}
+
+#[test]
 #[ignore = "requires an isolated display with a frame clock and XDG profile"]
 fn account_switch_fades_out_and_in() {
     let profile = std::env::var("XDG_DATA_HOME").expect("isolated XDG profile required");

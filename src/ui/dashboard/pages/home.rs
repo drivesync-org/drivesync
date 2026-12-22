@@ -30,6 +30,7 @@ pub(in crate::ui::dashboard) fn build(
     navigation: &adw::NavigationView,
     activity_data: Rc<RefCell<ActivitiesTracker>>,
     navigate: impl Fn(&str) + 'static,
+    on_health: impl Fn(SyncHealth) + 'static,
 ) -> Home {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_widget_name("dashboard-home");
@@ -79,6 +80,7 @@ pub(in crate::ui::dashboard) fn build(
         let mut cursor = engine.subscribe_synchronization_view();
         let current = cursor.current();
         card.update(health_adapter::global(&current), current.state.paused);
+        on_health(health_adapter::global(&current));
         let mut overview_tracker = OverviewTracker::default();
         let mut refresh =
             move |view: &EngineView,
@@ -105,9 +107,11 @@ pub(in crate::ui::dashboard) fn build(
         let weak_operations = Rc::downgrade(&operations);
         task.set(gtk::glib::spawn_future_local(async move {
             while let Some(view) = cursor.changed().await {
-                if !update(health_adapter::global(&view), view.state.paused) {
+                let health = health_adapter::global(&view);
+                if !update(health, view.state.paused) {
                     return;
                 }
+                on_health(health);
                 let Some(activities) = weak_activities.upgrade() else {
                     return;
                 };

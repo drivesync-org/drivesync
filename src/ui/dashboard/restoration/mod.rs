@@ -54,6 +54,10 @@ pub(crate) fn build(
             match result {
                 Ok(result) => {
                     crate::ui::components::connection::install_action(&context, &nav, &toasts);
+                    if crate::services::outreach::Outreach::load().take_website(!result.is_empty())
+                    {
+                        crate::ui::components::open_uri(&nav, crate::core::build_info::WEBSITE_URL);
+                    }
                     crate::application::navigation::show_accounts(
                         &context, result, &nav, &toasts, None, false,
                     );

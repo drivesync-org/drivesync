@@ -2523,3 +2523,24 @@ msgstr "Abrir o DriveSync"
 
 msgid "Show Problems"
 msgstr "Mostrar problemas"
+
+msgid "Enjoying DriveSync? Help keep the project going."
+msgstr "Gosta do DriveSync? Ajude a manter o projeto."
+
+msgid "Support"
+msgstr "Apoiar"
+
+msgid "Open the donations page in your browser"
+msgstr "Abrir a página de doações no navegador"
+
+msgid "Don't show again"
+msgstr "Não mostrar novamente"
+
+msgid "Donate"
+msgstr "Doar"
+
+msgid "Visit the DriveSync Website"
+msgstr "Conhecer o site do DriveSync"
+
+msgid "Open the website in your browser"
+msgstr "Abrir o site no navegador"
