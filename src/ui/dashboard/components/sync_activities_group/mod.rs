@@ -165,6 +165,12 @@ impl SyncActivitiesGroup {
         group.update(&Overview::default());
         group
     }
+    /// Names the service of the accounts these activities belong to.
+    pub(in crate::ui::dashboard) fn set_accounts(&self, accounts: &[drivesync_engine::Account]) {
+        self.remote
+            .row
+            .set_title(&crate::services::service_name::remote_files(accounts));
+    }
     /// Activity completion is not evidence of functional convergence.
     pub(in crate::ui::dashboard) fn update(&self, data: &Overview) {
         self.remote.render(&detail(data.remote), data.remote.status);

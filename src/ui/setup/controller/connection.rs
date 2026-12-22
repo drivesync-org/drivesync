@@ -383,7 +383,10 @@ impl Controller {
                 state.feedback.clear();
             }
             Err(error) if state.generation == generation => {
-                state.feedback = crate::core::error_messages::engine_error(&error)
+                state.feedback = crate::services::service_name::sign_in_error(
+                    &error,
+                    state.provider_id().as_ref(),
+                )
             }
             Err(_) => state.feedback = gettext("Sign-in cancelled."),
         }

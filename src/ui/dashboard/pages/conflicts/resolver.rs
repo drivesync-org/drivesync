@@ -1,6 +1,7 @@
 use super::components;
+use crate::services::service_name::named;
 use adw::{gtk, prelude::*};
-use drivesync_engine::conflicts::ConflictVersion;
+use drivesync_engine::{conflicts::ConflictVersion, ProviderId};
 use gettextrs::gettext;
 use std::{cell::RefCell, rc::Rc};
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,7 +61,7 @@ pub(in crate::ui::dashboard) struct ConflictResolver {
     callback: ChoiceCallback,
 }
 impl ConflictResolver {
-    pub(in crate::ui::dashboard) fn new() -> Self {
+    pub(in crate::ui::dashboard) fn new(provider: &ProviderId) -> Self {
         let window = gtk::Window::builder()
             .modal(true)
             .default_width(960)
@@ -108,8 +109,10 @@ impl ConflictResolver {
             .build();
         let (local_card, local_metadata) =
             components::version(&gettext("On this computer"), "computer-symbolic");
-        let (remote_card, remote_metadata) =
-            components::version(&gettext("Google Drive"), "folder-remote-symbolic");
+        let (remote_card, remote_metadata) = components::version(
+            &named(gettext("Google Drive"), provider),
+            "folder-remote-symbolic",
+        );
         for card in [&local_card, &remote_card] {
             card.set_size_request(320, -1);
             comparison.insert(card, -1);
@@ -120,11 +123,11 @@ impl ConflictResolver {
             .build();
         let (local_row, local) = components::option(
             &gettext("Keep the version on this computer"),
-            &gettext("Updates the copy on Google Drive."),
+            &named(gettext("Updates the copy on Google Drive."), provider),
             None,
         );
         let (remote_row, remote) = components::option(
-            &gettext("Keep the Google Drive version"),
+            &named(gettext("Keep the Google Drive version"), provider),
             &gettext("Updates the copy on this computer."),
             Some(&local),
         );
@@ -200,6 +203,7 @@ impl ConflictResolver {
             (&value.local, ConflictChoice::KeepLocal),
             (&value.remote, ConflictChoice::KeepRemote),
         ] {
+            let provider = provider.clone();
             let state = value.state.clone();
             let selected = value.choice.clone();
             let confirm = value.confirm.downgrade();
@@ -214,21 +218,24 @@ impl ConflictResolver {
                     *selected.borrow_mut() = Some(choice);
                     *state.borrow_mut() = ConflictResolverState::Confirming;
                     if let Some(result) = result.upgrade() {
-                        result.set_label(&gettext(match choice {
+                        result.set_label(&named(gettext(match choice {
                             ConflictChoice::KeepLocal => {
                                 "The copy on this computer will replace the copy on Google Drive."
                             }
                             ConflictChoice::KeepRemote => {
                                 "The copy on Google Drive will replace the copy on this computer."
                             }
-                        }));
+                        }), &provider));
                         result.add_css_class("warning");
                     }
                     if let Some(confirm) = confirm.upgrade() {
-                        confirm.set_label(&gettext(match choice {
-                            ConflictChoice::KeepLocal => "Replace Google Drive copy",
-                            ConflictChoice::KeepRemote => "Replace copy on this computer",
-                        }));
+                        confirm.set_label(&named(
+                            gettext(match choice {
+                                ConflictChoice::KeepLocal => "Replace Google Drive copy",
+                                ConflictChoice::KeepRemote => "Replace copy on this computer",
+                            }),
+                            &provider,
+                        ));
                         confirm.set_sensitive(true);
                     }
                 }
@@ -396,7 +403,7 @@ mod tests {
     #[ignore = "Requires an isolated GTK display"]
     fn conflict_choice_requires_confirmation_for_each_revision() {
         adw::init().unwrap();
-        let dialog = ConflictResolver::new();
+        let dialog = ConflictResolver::new(&ProviderId("google".into()));
         let version = |size, modified_at: Option<i64>| ConflictVersion {
             size,
             modified_at: modified_at

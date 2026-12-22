@@ -24,10 +24,12 @@ impl PreferencesPage {
     }
     pub(crate) fn update(
         &self,
+        provider: Option<drivesync_engine::ProviderId>,
         on_demand: bool,
         policy: SynchronizationPreferences,
         enabled: bool,
     ) {
+        self.options.set_provider(provider);
         self.options.set(on_demand, policy);
         self.root.set_sensitive(enabled);
     }

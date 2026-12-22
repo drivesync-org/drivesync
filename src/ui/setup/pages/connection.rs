@@ -163,7 +163,11 @@ impl ConnectionPage {
         } else if signing_in {
             gettext("Cancel sign-in")
         } else if reauthorize {
-            gettext("Authorize Drive access…")
+            let text = gettext("Authorize Drive access…");
+            provider.map_or_else(
+                || text.clone(),
+                |p| crate::services::service_name::named(text.clone(), &p.id),
+            )
         } else if google {
             gettext("Sign in with Google")
         } else {

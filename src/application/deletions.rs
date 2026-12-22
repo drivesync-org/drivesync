@@ -1,11 +1,14 @@
 //! Account-scoped trash review on the GTK context.
 use super::Context;
-use crate::services::notifications::{self, Event, Topic};
+use crate::services::{
+    notifications::{self, Event, Topic},
+    service_name::named,
+};
 use adw::{
     gtk::{self, gio, glib},
     prelude::*,
 };
-use drivesync_engine::{DeletionRequest, DeletionTarget, ListAccountsRequest};
+use drivesync_engine::{DeletionRequest, DeletionTarget, ListAccountsRequest, ProviderId};
 use gettextrs::gettext;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -57,7 +60,7 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
                         .as_deref()
                         .or(account.display_name.as_deref())
                         .unwrap_or("DriveSync");
-                    let dialog = build_dialog(identity, target, &batch);
+                    let dialog = build_dialog(identity, &account.provider, target, &batch);
                     let response = dialog.choose_future(Some(&window)).await;
                     let ids = batch.into_iter().map(|entry| entry.id).collect();
                     match engine
@@ -139,6 +142,7 @@ pub(crate) async fn monitor(app: gio::Application, engine: crate::client::Engine
 
 fn build_dialog(
     identity: &str,
+    provider: &ProviderId,
     target: DeletionTarget,
     batch: &[DeletionRequest],
 ) -> adw::AlertDialog {
@@ -158,7 +162,8 @@ fn build_dialog(
         ),
     };
     let body = format!(
-        "{body}\n\n{}",
+        "{}\n\n{}",
+        named(body, provider),
         gettext("Keeping these items restores the deleted copies and preserves both sides.")
     );
     let dialog = adw::AlertDialog::new(Some(&title), Some(&body));
@@ -167,7 +172,7 @@ fn build_dialog(
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
     let account = adw::ActionRow::builder()
         .title(match target {
-            DeletionTarget::Remote => gettext("Google Drive"),
+            DeletionTarget::Remote => named(gettext("Google Drive"), provider),
             DeletionTarget::Computer => gettext("Local Trash"),
         })
         .subtitle(identity)
@@ -215,6 +220,7 @@ fn build_dialog(
 
 #[cfg(test)]
 pub(super) fn exercise(parent: &gtk::Window, capture: impl Fn(&gtk::Window, &str)) {
+    let google = ProviderId("google".into());
     let requests = vec![DeletionRequest {
         id: "fixture-consent".into(),
         path: "Folder/<literal>&file.txt".into(),
@@ -222,7 +228,12 @@ pub(super) fn exercise(parent: &gtk::Window, capture: impl Fn(&gtk::Window, &str
         display_name: "<literal>&file.txt".into(),
         is_directory: false,
     }];
-    let dialog = build_dialog("fixture@example.invalid", DeletionTarget::Remote, &requests);
+    let dialog = build_dialog(
+        "fixture@example.invalid",
+        &google,
+        DeletionTarget::Remote,
+        &requests,
+    );
     assert_eq!(dialog.default_response().as_deref(), Some("no"));
     assert_eq!(dialog.close_response().as_str(), "no");
     assert_eq!(dialog.response_label("yes"), gettext("Move to trash"));
@@ -241,6 +252,7 @@ pub(super) fn exercise(parent: &gtk::Window, capture: impl Fn(&gtk::Window, &str
         .collect();
     let dialog = build_dialog(
         "fixture@example.invalid",
+        &google,
         DeletionTarget::Computer,
         &requests,
     );
@@ -280,7 +292,12 @@ pub(crate) fn screenshot_dialogs(parent: &gtk::Window, capture: &crate::screensh
         .into(),
         is_directory: false,
     }];
-    let dialog = build_dialog("alex.silva@example.com", target, &batch);
+    let dialog = build_dialog(
+        "alex.silva@example.com",
+        &ProviderId("google".into()),
+        target,
+        &batch,
+    );
     dialog.present(Some(parent));
     capture.window(parent, "09-deletion-confirmation");
     dialog.close();

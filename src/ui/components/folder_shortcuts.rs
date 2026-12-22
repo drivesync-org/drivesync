@@ -1,5 +1,5 @@
 //! Account-bound cards that open the saved local and remote folders.
-use crate::services::{configuration::Configuration, setup::FolderAddress};
+use crate::services::{configuration::Configuration, service_name::named, setup::FolderAddress};
 use adw::{gtk, prelude::*};
 use drivesync_engine::{Account, ProviderId};
 use gettextrs::gettext;
@@ -101,7 +101,7 @@ fn render(
     let remote = card(
         "folder-remote-symbolic",
         "adw-external-link-symbolic",
-        &gettext("Folder in Drive"),
+        &named(gettext("Folder in Drive"), provider),
         &configuration.remote_path,
     );
     remote.set_widget_name("folder-shortcut-remote");

@@ -1,10 +1,14 @@
 //! Shared account policy controls for setup and saved preferences.
+use crate::services::service_name::named;
 use adw::{gtk, prelude::*};
 use drivesync_engine::{
-    SynchronizationDirection as Direction, SynchronizationPreferences as Policy,
+    ProviderId, SynchronizationDirection as Direction, SynchronizationPreferences as Policy,
 };
 use gettextrs::gettext;
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 #[derive(Clone)]
 pub(crate) struct SynchronizationOptions {
     direction: adw::ComboRow,
@@ -12,6 +16,8 @@ pub(crate) struct SynchronizationOptions {
     propagate: adw::SwitchRow,
     confirm: adw::SwitchRow,
     updating: Rc<Cell<bool>>,
+    /// Service named by the texts; None while no provider was chosen.
+    provider: Rc<RefCell<Option<ProviderId>>>,
 }
 impl SynchronizationOptions {
     pub(crate) fn new(group: &adw::PreferencesGroup) -> Self {
@@ -63,7 +69,12 @@ impl SynchronizationOptions {
             propagate,
             confirm,
             updating: Rc::new(Cell::new(false)),
+            provider: Rc::default(),
         }
+    }
+    /// Takes effect the next time the values are set.
+    pub(crate) fn set_provider(&self, provider: Option<ProviderId>) {
+        self.provider.replace(provider);
     }
     pub(crate) fn set(&self, on_demand: bool, policy: Policy) {
         self.updating.set(true);
@@ -72,14 +83,16 @@ impl SynchronizationOptions {
             Direction::DownloadOnly => 1,
             Direction::UploadOnly => 2,
         });
+        let direction = gettext(match policy.direction {
+            Direction::Bidirectional => "Keep changes in sync on this computer and Google Drive.",
+            Direction::DownloadOnly => "Copy changes from Google Drive to this computer.",
+            Direction::UploadOnly => "Copy changes from this computer to Google Drive.",
+        });
         self.direction
-            .set_subtitle(&gettext(match policy.direction {
-                Direction::Bidirectional => {
-                    "Keep changes in sync on this computer and Google Drive."
-                }
-                Direction::DownloadOnly => "Copy changes from Google Drive to this computer.",
-                Direction::UploadOnly => "Copy changes from this computer to Google Drive.",
-            }));
+            .set_subtitle(&match self.provider.borrow().as_ref() {
+                Some(provider) => named(direction, provider),
+                None => direction,
+            });
         self.confirm
             .set_subtitle(&gettext(if policy.confirm_deletions {
                 "Recommended: review deletions before moving files to the trash."
@@ -114,6 +127,7 @@ impl SynchronizationOptions {
         let propagate = self.propagate.downgrade();
         let confirm = self.confirm.downgrade();
         let updating = self.updating.clone();
+        let provider = self.provider.clone();
         Rc::new(move |enabled, policy| {
             let (Some(direction), Some(on_demand), Some(propagate), Some(confirm)) = (
                 direction.upgrade(),
@@ -129,6 +143,7 @@ impl SynchronizationOptions {
                 propagate,
                 confirm,
                 updating: updating.clone(),
+                provider: provider.clone(),
             }
             .set(enabled, policy);
         })
@@ -139,6 +154,7 @@ impl SynchronizationOptions {
         let weak_propagate = self.propagate.downgrade();
         let weak_confirm = self.confirm.downgrade();
         let updating = self.updating.clone();
+        let provider = self.provider.clone();
         let changed: Rc<dyn Fn()> = Rc::new(move || {
             if updating.get() {
                 return;
@@ -157,6 +173,7 @@ impl SynchronizationOptions {
                 propagate,
                 confirm,
                 updating: updating.clone(),
+                provider: provider.clone(),
             };
             let (on_demand, policy) = controls.values();
             callback(on_demand, policy);

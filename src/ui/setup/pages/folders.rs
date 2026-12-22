@@ -28,9 +28,6 @@ impl FolderSelectionPage {
         let account = adw::PreferencesGroup::new();
         let nickname = adw::EntryRow::builder()
             .title(gettext("Account nickname (optional)"))
-            .tooltip_text(gettext(
-                "Used only in DriveSync. Your Google profile will not change.",
-            ))
             .build();
         nickname.set_widget_name("setup-account-nickname");
         account.add(&nickname);
@@ -80,6 +77,13 @@ impl FolderSelectionPage {
     }
     pub(crate) fn widget(&self) -> &impl IsA<gtk::Widget> {
         &self.root
+    }
+    pub(crate) fn set_provider(&self, provider: Option<drivesync_engine::ProviderId>) {
+        let text = gettext("Used only in DriveSync. Your Google profile will not change.");
+        self.nickname.set_tooltip_text(Some(&match provider {
+            Some(provider) => crate::services::service_name::named(text, &provider),
+            None => text,
+        }));
     }
     pub(crate) fn set_folders_only(&self, folders_only: bool) {
         self.account.set_visible(!folders_only);

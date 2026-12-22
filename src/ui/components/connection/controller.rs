@@ -114,6 +114,7 @@ pub(super) fn bind(
                     recovery_url: None,
                 }),
             };
+            let provider = begin.as_ref().ok().cloned();
             let begin = match (begin, file) {
                 (Err(error), _) => Err(error),
                 (Ok(provider), Some(path)) => {
@@ -157,8 +158,10 @@ pub(super) fn bind(
                 presentation.set_waiting(false);
                 if let Err(error) = &result {
                     if !state.cancelled.get() {
-                        presentation
-                            .show_feedback(&crate::core::error_messages::engine_error(error));
+                        presentation.show_feedback(&crate::services::service_name::sign_in_error(
+                            error,
+                            provider.as_ref(),
+                        ));
                     }
                 }
             }

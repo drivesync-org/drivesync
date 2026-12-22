@@ -345,6 +345,7 @@ impl SetupDialog {
         });
         let remote = state.remote_path();
         self.folders.set_folders_only(state.folders_only);
+        self.folders.set_provider(state.provider_id());
         self.folders.set_direct_access(
             state
                 .draft
@@ -364,8 +365,12 @@ impl SetupDialog {
         } else {
             format!("{nickname} · {}", account.unwrap_or(""))
         };
-        self.preferences
-            .update(state.on_demand, state.preferences, !state.busy);
+        self.preferences.update(
+            state.provider_id(),
+            state.on_demand,
+            state.preferences,
+            !state.busy,
+        );
         self.review.update(
             provider,
             &review_account,

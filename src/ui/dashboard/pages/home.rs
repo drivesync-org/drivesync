@@ -50,7 +50,11 @@ pub(in crate::ui::dashboard) fn build(
         let roster = roster.clone();
         let latest = latest.clone();
         let update_list = update_list.clone();
+        let activities = Rc::downgrade(&activities);
         move |accounts| {
+            if let Some(activities) = activities.upgrade() {
+                activities.set_accounts(&accounts);
+            }
             update_list(health_adapter::accounts(
                 &accounts,
                 latest.borrow().as_deref(),

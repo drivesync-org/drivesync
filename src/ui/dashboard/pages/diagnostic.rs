@@ -1,9 +1,10 @@
 //! Account-scoped synchronization problems and revision-bound content-conflict review.
 use super::{conflicts, duplicate_names};
+use crate::services::service_name::named;
 use adw::{gtk, prelude::*};
 use drivesync_engine::{
-    Account, SynchronizationFailureDetail, SynchronizationIssue, SynchronizationIssueKind,
-    SynchronizationItem, SynchronizationState, REMOTE_READ_FAILURE,
+    Account, ProviderId, SynchronizationFailureDetail, SynchronizationIssue,
+    SynchronizationIssueKind, SynchronizationItem, SynchronizationState, REMOTE_READ_FAILURE,
 };
 use gettextrs::gettext;
 
@@ -46,6 +47,13 @@ pub(in crate::ui::dashboard) fn show(
                 && (is_problem(issue.kind) || s.state == SynchronizationState::Failed))
                 .then_some((s, issue))
         });
+    let provider = &account.provider;
+    let status_description = |status: &drivesync_engine::SynchronizationStatus| {
+        named(
+            crate::ui::dashboard::presentation::synchronization::description(status),
+            provider,
+        )
+    };
     let add_issue = |issue: &SynchronizationIssue, name, description: &str, details: &str, item| {
         let disposition = disposition(issue, active);
         let guidance = match issue.kind {
@@ -56,8 +64,9 @@ pub(in crate::ui::dashboard) fn show(
             )),
             SynchronizationIssueKind::Unsupported(Some(
                 drivesync_engine::SynchronizationProjectionIssue::InvalidRemoteName,
-            )) => Some(gettext(
-                "Rename the item on Drive so it can be saved on this computer.",
+            )) => Some(named(
+                gettext("Rename the item on Drive so it can be saved on this computer."),
+                provider,
             )),
             _ => None,
         };
@@ -89,13 +98,11 @@ pub(in crate::ui::dashboard) fn show(
                 current = None;
                 s
             });
-        let description = status.map_or_else(
-            || issue_summary(&entry.issue),
-            crate::ui::dashboard::presentation::synchronization::description,
-        );
+        let description =
+            status.map_or_else(|| issue_summary(&entry.issue, provider), status_description);
         let details = format!(
             "{}\n{}",
-            pending_description(entry),
+            pending_description(entry, provider),
             issue_details(&entry.issue)
         );
         let name = status
@@ -117,7 +124,7 @@ pub(in crate::ui::dashboard) fn show(
             .as_ref()
             .and_then(|op| op.display_name.clone())
             .or_else(|| item.and_then(item_name));
-        let description = crate::ui::dashboard::presentation::synchronization::description(status);
+        let description = status_description(status);
         let details = format!("{description}\n{}", issue_details(issue));
         add_issue(issue, name, &description, &details, item);
     }
@@ -126,11 +133,11 @@ pub(in crate::ui::dashboard) fn show(
     for failure in engine.synchronization_failure_details(&account.id) {
         if failure.code == REMOTE_READ_FAILURE {
             unread = true;
-            add(&automatic, &unread_row(&failure));
+            add(&automatic, &unread_row(&failure, provider));
         } else if view.root.is_none() {
-            add(&needs_attention, &failure_row(&failure, true));
+            add(&needs_attention, &failure_row(&failure, true, provider));
         } else {
-            add(&history, &failure_row(&failure, false));
+            add(&history, &failure_row(&failure, false, provider));
         }
     }
     if !needs_attention.is_visible()
@@ -207,7 +214,10 @@ fn is_problem(kind: SynchronizationIssueKind) -> bool {
     )
 }
 
-fn pending_description(pending: &drivesync_engine::SynchronizationPending) -> String {
+fn pending_description(
+    pending: &drivesync_engine::SynchronizationPending,
+    provider: &ProviderId,
+) -> String {
     use drivesync_engine::{
         SynchronizationAttribute as Attribute, SynchronizationVerificationSource as Source,
     };
@@ -220,13 +230,7 @@ fn pending_description(pending: &drivesync_engine::SynchronizationPending) -> St
         .unwrap_or_else(|| gettext("Unidentified item"));
     let mut description = gettext("Pending verification: {name}").replace("{name}", &name);
     description.push('\n');
-    description.push_str(
-        &crate::ui::dashboard::presentation::synchronization::issue_description(
-            &pending.issue,
-            false,
-            None,
-        ),
-    );
+    description.push_str(&issue_summary(&pending.issue, provider));
     if !pending.missing.is_empty() {
         let missing = pending
             .missing
@@ -246,7 +250,7 @@ fn pending_description(pending: &drivesync_engine::SynchronizationPending) -> St
                     Source::Both => "Computer and Drive",
                     Source::Unspecified => "Unknown source",
                 });
-                format!("{attribute} ({source})")
+                format!("{attribute} ({})", named(source, provider))
             })
             .collect::<Vec<_>>()
             .join(", ");
@@ -313,8 +317,11 @@ fn issue_title(kind: SynchronizationIssueKind) -> String {
     })
 }
 
-fn issue_summary(issue: &SynchronizationIssue) -> String {
-    crate::ui::dashboard::presentation::synchronization::issue_description(issue, false, None)
+fn issue_summary(issue: &SynchronizationIssue, provider: &ProviderId) -> String {
+    named(
+        crate::ui::dashboard::presentation::synchronization::issue_description(issue, false, None),
+        provider,
+    )
 }
 
 fn issue_details(issue: &SynchronizationIssue) -> String {
@@ -339,11 +346,15 @@ fn item_name(item: &SynchronizationItem) -> Option<String> {
         .or_else(|| item.display_name.clone())
 }
 
-fn failure_row(failure: &SynchronizationFailureDetail, startup: bool) -> adw::ExpanderRow {
+fn failure_row(
+    failure: &SynchronizationFailureDetail,
+    startup: bool,
+    provider: &ProviderId,
+) -> adw::ExpanderRow {
     let (title, description, disposition) = if startup {
         (
             gettext("Synchronization could not start"),
-            startup_failure_description(failure),
+            named(startup_failure_description(failure), provider),
             Disposition::Blocked,
         )
     } else {
@@ -363,13 +374,14 @@ fn failure_row(failure: &SynchronizationFailureDetail, startup: bool) -> adw::Ex
     )
 }
 
-/// The remote folder is being read again; the details name what Google reported.
-fn unread_row(failure: &SynchronizationFailureDetail) -> adw::ExpanderRow {
+/// The remote folder is being read again; the details name what the service reported.
+fn unread_row(failure: &SynchronizationFailureDetail, provider: &ProviderId) -> adw::ExpanderRow {
     problem_row(
-        &gettext("Google Drive could not be read"),
+        &named(gettext("Google Drive could not be read"), provider),
         None,
-        &gettext(
-            "DriveSync keeps trying automatically. Open the details to see the reason Google gave.",
+        &named(
+            gettext("DriveSync keeps trying automatically. Open the details to see the reason Google gave."),
+            provider,
         ),
         &failure.message,
         Disposition::Automatic,
@@ -539,16 +551,19 @@ mod tests {
     #[ignore = "Requires an isolated GTK display"]
     fn an_unread_drive_is_explained_without_naming_an_item() {
         adw::init().unwrap();
-        let row = unread_row(&drivesync_engine::SynchronizationFailureDetail {
-            item: drivesync_engine::SynchronizationItem {
-                local_path: None,
-                item_id: None,
-                remote_id: None,
-                display_name: None,
+        let row = unread_row(
+            &drivesync_engine::SynchronizationFailureDetail {
+                item: drivesync_engine::SynchronizationItem {
+                    local_path: None,
+                    item_id: None,
+                    remote_id: None,
+                    display_name: None,
+                },
+                code: REMOTE_READ_FAILURE.into(),
+                message: "PermissionDenied during List, HTTP 403, reason: forbidden".into(),
             },
-            code: REMOTE_READ_FAILURE.into(),
-            message: "PermissionDenied during List, HTTP 403, reason: forbidden".into(),
-        });
+            &ProviderId("google".into()),
+        );
         assert_eq!(row.title(), "Google Drive could not be read");
         assert!(!row.subtitle().contains("403"));
         assert!(!row.subtitle().contains("Unidentified item"));
@@ -570,6 +585,7 @@ mod tests {
                 message: "openat(O_TMPFILE): Operation not supported (os error 95)".into(),
             },
             false,
+            &ProviderId("google".into()),
         );
         assert!(row.subtitle().contains("<literal>&.txt"));
         assert!(!row.subtitle().contains("Unavailable"));

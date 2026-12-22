@@ -236,6 +236,7 @@ pub(in crate::ui::dashboard) fn populate(
                     .email
                     .clone()
                     .unwrap_or_else(|| account.provider_user_id.clone());
+                let provider = account.provider.clone();
                 let account = account.id.clone();
                 let message = message.downgrade();
                 let open = open.downgrade();
@@ -246,7 +247,7 @@ pub(in crate::ui::dashboard) fn populate(
                         let previous: std::rc::Rc<ConflictResolver> = previous;
                         previous.window.close();
                     }
-                    let resolver = std::rc::Rc::new(ConflictResolver::new());
+                    let resolver = std::rc::Rc::new(ConflictResolver::new(&provider));
                     resolver
                         .window
                         .set_transient_for(button.root().and_downcast::<gtk::Window>().as_ref());
@@ -390,7 +391,7 @@ pub(in crate::ui::dashboard) fn screenshot_conflicts(
         checksum: None,
         provider_version: None,
     };
-    let view = ConflictResolver::new();
+    let view = ConflictResolver::new(&drivesync_engine::ProviderId("google".into()));
     view.window.set_transient_for(Some(parent));
     view.set_conflict(ConflictView {
         id: "demo-conflict".into(),

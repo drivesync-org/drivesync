@@ -40,6 +40,7 @@ pub(super) fn editor(
     group.add(&local);
     let options =
         crate::ui::components::synchronization_options::SynchronizationOptions::new(&group);
+    options.set_provider(Some(account.provider.clone()));
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let cancel = gtk::Button::with_label(&gettext("Cancel"));
     let save = gtk::Button::with_label(&gettext("Save"));

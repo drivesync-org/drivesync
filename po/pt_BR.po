@@ -2576,5 +2576,11 @@ msgstr "Entrar com o {provider}"
 msgid "Sign in to {provider} using your web browser."
 msgstr "Entre no {provider} pelo seu navegador."
 
+msgid "Files in the cloud"
+msgstr "Arquivos na nuvem"
+
 msgid "Waiting for the items that need attention"
 msgstr "Aguardando os itens que requerem atenção"
+
+msgid "Authorization was not completed. Sign in again."
+msgstr "A autorização não foi concluída. Entre na conta novamente."

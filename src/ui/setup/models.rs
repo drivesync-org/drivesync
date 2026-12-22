@@ -228,7 +228,11 @@ impl SetupState {
         self.remote_authorization_required = true;
         self.remote_folder = None;
         self.step = Step::Connection;
-        self.feedback = gettextrs::gettext("Authorize Drive access again to browse your folders.");
+        let text = gettextrs::gettext("Authorize Drive access again to browse your folders.");
+        self.feedback = match self.provider_id() {
+            Some(provider) => crate::services::service_name::named(text, &provider),
+            None => text,
+        };
     }
     pub(crate) fn remote_path(&self) -> Option<String> {
         self.remote_folder.as_ref().map(|location| {

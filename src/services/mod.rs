@@ -14,6 +14,8 @@ pub(crate) mod notifications;
 
 pub(crate) mod outreach;
 
+pub(crate) mod service_name;
+
 pub(crate) mod sync_health;
 
 pub(crate) mod sync_presentation;
