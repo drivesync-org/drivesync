@@ -11,6 +11,8 @@
 //! - a Graph session does not compare the replaced state when its last fragment arrives;
 //! - both services take a letter and its accent, written apart or together, as one name;
 //! - an upload is committed at most once, and its session is unknown afterwards.
+//!
+//! `scripts/harness/dropbox-assumptions.py` checks the Dropbox ones with a real account.
 use super::*;
 use crate::providers::ContentStrategy;
 use std::collections::BTreeSet;
