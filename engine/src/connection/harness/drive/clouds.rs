@@ -574,6 +574,24 @@ fn dropbox(
             drive.update(&id, &json!({ "trashed": true }), false, &[], &[]);
             ok(json!({ "metadata": entry }))
         }
+        "files/list_revisions" => {
+            let (parent, name) =
+                destination(drive, arguments["path"].as_str().unwrap_or_default())?;
+            let node = drive
+                .nodes
+                .values()
+                .find(|node| {
+                    !node.folder() && node.parents == [parent.clone()] && node.name == name
+                })
+                .ok_or_else(|| refused("path/not_found"))?;
+            let mut entry = dropbox_entry(drive, &node.id, true);
+            if node.trashed {
+                entry["rev"] = json!(format!("{:09x}", node.version - 1));
+                entry["path_lower"] = json!(arguments["path"]);
+                entry["path_display"] = json!(arguments["path"]);
+            }
+            ok(json!({ "entries": [entry], "is_deleted": node.trashed, "has_more": false }))
+        }
         "files/restore" => {
             let path = arguments["path"].as_str().unwrap_or_default();
             let (parent, name) = destination(drive, path)?;

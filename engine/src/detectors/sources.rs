@@ -783,6 +783,15 @@ async fn remote(
         Some(payload) => observer.restore(payload).await,
         None => false,
     };
+    if observer.forgets_deletions() {
+        // The stored resume point can be missing or older than a recorded deletion.
+        let scoped = detectors.clone();
+        let deletions = tokio::task::spawn_blocking(move || scoped.recorded_deletions()).await;
+        match deletions {
+            Ok(Ok(deletions)) => observer.recall_deletions(deletions),
+            _ => eprintln!("DriveSync: recorded remote deletions could not be read"),
+        }
+    }
     let mut checkpointed = stored.filter(|_| resumed).as_deref().map(digest);
     // The observer revision whose payload is stored; an unchanged revision is not rebuilt.
     let mut checkpointed_revision = if resumed {

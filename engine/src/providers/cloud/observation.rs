@@ -20,6 +20,7 @@ use crate::{
         },
         ObservationCoverage, RemoteObservation,
     },
+    inventory::models::RemoteState,
     models::*,
 };
 use std::{
@@ -316,6 +317,14 @@ impl RemoteObserver for CloudObserver {
 
     fn checkpoint_revision(&self) -> RemoteRevisionFuture<'_> {
         Box::pin(async move { Some(self.state.lock().await.revision) })
+    }
+
+    fn forgets_deletions(&self) -> bool {
+        true
+    }
+
+    fn recall_deletions(&self, deletions: Vec<RemoteState>) {
+        self.ledger.recall(&deletions);
     }
 
     fn restore(&self, payload: String) -> RemoteRestoreFuture<'_> {

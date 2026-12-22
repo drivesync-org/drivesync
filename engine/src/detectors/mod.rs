@@ -234,6 +234,13 @@ impl Detectors {
         self.context.remote_checkpoint()
     }
 
+    /// The last confirmed remote state of every item deleted on both replicas.
+    pub(crate) fn recorded_deletions(
+        &self,
+    ) -> Result<Vec<crate::inventory::models::RemoteState>, ContextError> {
+        self.context.recorded_deletions()
+    }
+
     /// Stores the remote observer's resume point for this scope.
     pub(crate) fn store_remote_checkpoint(&self, payload: &str) -> Result<(), ContextError> {
         self.context.store_remote_checkpoint(payload)

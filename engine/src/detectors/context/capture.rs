@@ -106,6 +106,21 @@ impl Context {
         status
     }
 
+    /// The last confirmed remote state of every item deleted on both replicas.
+    pub(in crate::detectors) fn recorded_deletions(
+        &self,
+    ) -> Result<Vec<crate::inventory::models::RemoteState>, ContextError> {
+        let mut deletions = Vec::new();
+        self.visit_snapshots(Trace::default(), |snapshot| {
+            if snapshot.baseline.state == crate::inventory::models::BaselineState::Synced {
+                deletions.extend(snapshot.baseline.remote.filter(|remote| {
+                    remote.state == FileState::Absent && remote.trashed == Evidence::Known(true)
+                }));
+            }
+        })?;
+        Ok(deletions)
+    }
+
     /// Inputs of one remote observation round, read from a single scope enumeration:
     /// persisted remote IDs (probe candidates, not evidence of current presence) and,
     /// in on-demand mode, the items whose content must be observed.

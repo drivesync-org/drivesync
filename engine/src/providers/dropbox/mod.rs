@@ -207,6 +207,30 @@ impl Dropbox {
             .authorized(Method::POST, address(base, &segments), token)
     }
 
+    /// The latest revision of a deleted item at `path` with the content it is known to have
+    /// had, for an item recorded without its revision.
+    async fn last_revision(&self, token: &str, item: &Item, path: &str) -> CloudResult<String> {
+        let revisions: wire::Revisions = self
+            .call(
+                token,
+                "files/list_revisions",
+                json!({ "path": path, "mode": "path", "limit": 100 }),
+            )
+            .await?;
+        revisions
+            .entries
+            .into_iter()
+            .filter_map(|entry| entry.file().ok())
+            .find(|revision| {
+                revision.id == item.id
+                    && revision.kind == item.kind
+                    && revision.digest == item.digest
+                    && !revision.tag.is_empty()
+            })
+            .map(|revision| revision.tag)
+            .ok_or_else(|| CloudError::new(E::Unsupported))
+    }
+
     async fn call<T: DeserializeOwned>(
         &self,
         token: &str,
@@ -599,14 +623,20 @@ impl Storage for Dropbox {
     /// Only files can be restored, from the revision they had.
     fn restore<'a>(&'a self, token: &'a str, item: &'a Item, parent: &'a Item) -> Call<'a, Item> {
         Box::pin(async move {
-            if item.kind != ItemKind::File || item.tag.is_empty() {
+            if !matches!(item.kind, ItemKind::File | ItemKind::Document) {
                 return Err(CloudError::new(E::Unsupported));
             }
+            let path = inside(parent, &item.name)?;
+            let revision = if item.tag.is_empty() {
+                self.last_revision(token, item, &path).await?
+            } else {
+                item.tag.clone()
+            };
             let entry: Entry = self
                 .call(
                     token,
                     "files/restore",
-                    json!({ "path": inside(parent, &item.name)?, "rev": item.tag }),
+                    json!({ "path": path, "rev": revision }),
                 )
                 .await?;
             Ok(Item {

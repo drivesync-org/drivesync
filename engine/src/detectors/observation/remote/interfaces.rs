@@ -5,6 +5,7 @@ use super::models::{
     RemoteObserveFailure, RemoteObserveRequest, RemoteObserveResult, RemoteObserverConfig,
     RemoteObserverError,
 };
+use crate::inventory::models::RemoteState;
 use crate::models::{AccountId, ProviderId};
 use std::{
     any::Any,
@@ -101,6 +102,16 @@ pub(crate) trait RemoteObserver: Send + Sync {
     fn restore(&self, _payload: String) -> RemoteRestoreFuture<'_> {
         Box::pin(async { false })
     }
+
+    /// Whether the provider keeps no description of deleted items, so that the ones recorded
+    /// by the Engine must be handed to [`RemoteObserver::recall_deletions`] before observing.
+    fn forgets_deletions(&self) -> bool {
+        false
+    }
+
+    /// Receives the last confirmed state of the items recorded as deleted. An item that the
+    /// provider reports as existing remains so.
+    fn recall_deletions(&self, _deletions: Vec<RemoteState>) {}
 }
 
 /// Constructs an observer for one account-derived provider configuration.
@@ -171,6 +182,14 @@ impl RemoteObserver for ScopedRemoteObserver {
 
     fn restore(&self, payload: String) -> RemoteRestoreFuture<'_> {
         self.observer.restore(payload)
+    }
+
+    fn forgets_deletions(&self) -> bool {
+        self.observer.forgets_deletions()
+    }
+
+    fn recall_deletions(&self, deletions: Vec<RemoteState>) {
+        self.observer.recall_deletions(deletions)
     }
 }
 

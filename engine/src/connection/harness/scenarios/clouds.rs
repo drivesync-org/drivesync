@@ -390,3 +390,97 @@ async fn dropbox_paper_reported_as_downloadable_is_still_a_reference_suite_regul
         h.finish().await;
     }
 }
+
+/// Puts back a file that the simulated user moved to the desktop trash.
+fn put_back(h: &Harness, name: &str) {
+    h.note("local: restore the file from the desktop trash");
+    let trashed = std::fs::read_dir(super::super::trash_files())
+        .unwrap()
+        .map(Result::unwrap)
+        .find(|entry| entry.file_name().to_string_lossy().starts_with(name))
+        .unwrap();
+    std::fs::rename(trashed.path(), h.local("a").path(name)).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn deletions_recorded_before_the_observations_were_lost_still_count_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::deletions_recorded_before_the_observations_were_lost_still_count_suite_regular"
+        ),
+        async {
+            for service in CLOUDS {
+                let mut h = Scenario::new("cloud-forgotten-deletions")
+                    .service(service)
+                    .account(
+                        "a",
+                        Seed::new()
+                            .remote_file("back.txt", b"content")
+                            .remote_file("gone.txt", b"gone"),
+                    )
+                    .launch(Mode::TrashPropagation)
+                    .await;
+                h.converge("a").await;
+                let (back, gone) = (h.remote_id("a", "back.txt"), h.remote_id("a", "gone.txt"));
+                h.remote("a").trash(&gone);
+                h.local("a").trash("back.txt");
+                h.converge("a").await;
+                assert!(!h.local("a").exists("gone.txt"));
+                assert!(h.remote("a").is_trashed(&back));
+                h.stop("a").await;
+                forget_observations(&h);
+                put_back(&h, "back.txt");
+                h.start("a", Mode::TrashPropagation).await;
+                h.converge("a").await;
+                assert_eq!(h.local("a").read("back.txt"), b"content");
+                assert_eq!(h.remote_id("a", "back.txt"), back);
+                assert!(!h.remote("a").is_trashed(&back));
+                assert!(h.remote("a").is_trashed(&gone));
+                assert!(!h.local("a").exists("gone.txt"));
+                h.finish().await;
+            }
+        },
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn references_restored_after_their_deletion_return_to_the_provider_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::references_restored_after_their_deletion_return_to_the_provider_suite_regular"
+        ),
+        async {
+            for (service, mime, name, reference) in [
+                (Service::Dropbox, DOCUMENT, "N.paper", "N.paper.dsdbxdoc"),
+                (
+                    Service::Google,
+                    "application/vnd.google-apps.spreadsheet",
+                    "N",
+                    "N.dsgsheet",
+                ),
+            ] {
+                let h = Scenario::new("restored-reference")
+                    .service(service)
+                    .account("a", Seed::new().native_file(name, mime))
+                    .launch(Mode::TrashPropagation)
+                    .await;
+                h.converge("a").await;
+                let id = h.remote_id("a", name);
+                let before = h.local("a").read(reference);
+                h.local("a").trash(reference);
+                h.converge("a").await;
+                assert!(h.remote("a").is_trashed(&id));
+                put_back(&h, reference);
+                h.converge("a").await;
+                assert_eq!(h.local("a").read(reference), before);
+                assert_eq!(h.remote_id("a", name), id);
+                assert!(!h.remote("a").is_trashed(&id));
+                h.finish().await;
+            }
+        },
+    )
+    .await;
+}

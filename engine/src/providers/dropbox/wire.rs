@@ -40,6 +40,11 @@ pub(super) struct Metadata {
     pub metadata: Entry,
 }
 
+#[derive(Deserialize)]
+pub(super) struct Revisions {
+    pub entries: Vec<Entry>,
+}
+
 #[derive(Deserialize, Default)]
 struct Sharing {
     #[serde(default)]

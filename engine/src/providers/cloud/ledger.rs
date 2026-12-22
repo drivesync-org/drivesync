@@ -292,6 +292,15 @@ impl Ledger {
             .map(|entry| entry.seen.clone())
     }
 
+    /// Adds deletions that the Engine recorded, keeping anything already known.
+    pub(crate) fn recall(&self, deletions: &[RemoteState]) {
+        let deleted = deletions
+            .iter()
+            .filter_map(|state| recorded_deletion(state.id.as_ref()?, state))
+            .collect();
+        self.restore(Vec::new(), deleted);
+    }
+
     /// Adds states stored by an earlier run, keeping anything already known. Returns the
     /// existing items under the revision this ledger uses for the same state.
     pub(crate) fn restore(&self, present: Vec<Seen>, deleted: Vec<Seen>) -> Vec<Arc<Seen>> {

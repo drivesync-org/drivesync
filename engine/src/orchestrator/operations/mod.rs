@@ -814,6 +814,7 @@ impl PersistingOperator {
                             | OperationAction::RenameRemote
                             | OperationAction::MoveRemote
                             | OperationAction::TrashRemote
+                            | OperationAction::RestoreRemote
                             | OperationAction::RemoveLocal
                             | OperationAction::ConfirmBaseline
                             | OperationAction::Adopt
