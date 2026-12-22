@@ -18,7 +18,9 @@ Each service implements one interface, `Storage`: names, items, changes, transfe
 - Dropbox creates missing parent folders. Destinations are read again before the request that publishes an item.
 - Dropbox moves and folder deletions accept no condition. They are sent right after the item was read again; deletions stay recoverable.
 - Dropbox compares the whole redirect address, so sign-in uses one of three registered ports.
-- Documents without a file content, such as Paper or OneNote, are not supported.
+- Dropbox documents that cannot be downloaded, such as Paper, are native references that
+  open in the browser. Their address follows the current path, so opening one asks the
+  service. OneNote notebooks and symbolic links are not supported.
 
 ## Safety
 

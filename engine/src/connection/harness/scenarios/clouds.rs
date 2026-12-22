@@ -277,3 +277,78 @@ async fn a_name_only_the_service_takes_as_equal_is_refused_without_insisting_sui
         h.finish().await;
     }
 }
+
+/// Type the Engine gives to Dropbox documents that cannot be downloaded, such as Paper.
+const DOCUMENT: &str = "application/vnd.drivesync.document";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn dropbox_documents_are_references_that_open_in_the_browser_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::dropbox_documents_are_references_that_open_in_the_browser_suite_regular"
+        ),
+        documents(),
+    )
+    .await;
+}
+
+async fn documents() {
+    for mode in [Mode::TrashPropagation, Mode::OnDemandTrash] {
+        let mut h = Scenario::new("dropbox-document")
+            .service(Service::Dropbox)
+            .account(
+                "a",
+                Seed::new()
+                    .remote_dir("Fotos")
+                    .native_file("Notas & ideias.paper", DOCUMENT)
+                    .remote_file("beside.txt", b"content"),
+            )
+            .launch(mode)
+            .await;
+        h.converge("a").await;
+        let id = h.remote_id("a", "Notas & ideias.paper");
+        let open = |h: &Harness, path: &str| {
+            let path = h.local("a").path(path);
+            let engine = h.engine.clone();
+            async move { engine.native_reference_url(path).await }
+        };
+        assert_eq!(
+            open(&h, "Notas & ideias.paper.dsdbxdoc").await.unwrap(),
+            "https://www.dropbox.com/home?preview=Notas%20%26%20ideias.paper"
+        );
+
+        // The address follows the document, wherever it was moved from.
+        h.local("a").rename(
+            "Notas & ideias.paper.dsdbxdoc",
+            "Fotos/Notas.paper.dsdbxdoc",
+        );
+        h.converge("a").await;
+        assert_eq!(h.remote_id("a", "Fotos/Notas.paper"), id);
+        assert_eq!(
+            open(&h, "Fotos/Notas.paper.dsdbxdoc").await.unwrap(),
+            "https://www.dropbox.com/home/Fotos?preview=Notas.paper"
+        );
+        h.remote("a").rename(&id, "Atas.paper");
+        h.converge("a").await;
+        assert!(h.local("a").exists("Fotos/Atas.paper.dsdbxdoc"));
+
+        // The address needs the service.
+        h.set_unavailable("a", true);
+        assert!(open(&h, "Fotos/Atas.paper.dsdbxdoc").await.is_err());
+        h.set_unavailable("a", false);
+        h.restart_engine().await;
+        h.converge("a").await;
+        assert!(open(&h, "Fotos/Atas.paper.dsdbxdoc").await.is_ok());
+
+        if mode == Mode::TrashPropagation {
+            h.remote("a").trash(&id);
+        } else {
+            h.local("a").trash("Fotos/Atas.paper.dsdbxdoc");
+        }
+        h.converge("a").await;
+        assert!(!h.local("a").exists("Fotos/Atas.paper.dsdbxdoc"));
+        assert_eq!(h.remote("a").trashed().len(), 1);
+        h.finish().await;
+    }
+}

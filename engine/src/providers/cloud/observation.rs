@@ -352,7 +352,9 @@ impl RemoteObserver for CloudObserver {
     }
 }
 
-const CHECKPOINT_VERSION: u32 = 1;
+/// Changes when the same answers of the service are described differently, so that everything
+/// is read again. In version 1, documents of the service were unsupported items.
+const CHECKPOINT_VERSION: u32 = 2;
 
 /// A drained view with the feed position it is current at, and the last known metadata of
 /// the deleted items the Engine still tracks, which the service no longer reports.

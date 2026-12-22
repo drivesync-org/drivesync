@@ -36,6 +36,8 @@ impl Operation<'_> {
         fs.check(&r.local)?;
         if r.local.kind == Evidence::Known(FileKind::Directory)
             || crate::placeholder::matches(&r.local, &r.remote)
+            || (crate::projections::workspace(&r.remote)
+                && crate::projections::content_matches(&r.local, remote_id))
         {
             fs.archive_location(id, &r.execution_id, &r.local, &r.remote)?;
             return self.unchanged(r, remote_id, &before).await;

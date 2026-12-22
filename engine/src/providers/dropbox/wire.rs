@@ -60,6 +60,7 @@ pub(super) struct Entry {
     #[serde(default)]
     name: String,
     path_lower: Option<String>,
+    path_display: Option<String>,
     #[serde(default)]
     rev: String,
     size: Option<u64>,
@@ -99,13 +100,24 @@ impl Entry {
     }
 
     pub(super) fn file(self) -> CloudResult<Item> {
-        // Paper documents and symbolic links have no bytes to compare.
-        let content = self.is_downloadable != Some(false) && self.symlink_info.is_none();
-        self.normalize(if content {
-            ItemKind::File
-        } else {
+        // Neither symbolic links nor documents, such as Paper, have bytes to compare.
+        let kind = if self.symlink_info.is_some() {
             ItemKind::Unsupported
-        })
+        } else if self.is_downloadable == Some(false) {
+            ItemKind::Document
+        } else {
+            ItemKind::File
+        };
+        self.normalize(kind)
+    }
+
+    /// The path to show, when this is a document.
+    pub(super) fn document(self) -> CloudResult<String> {
+        let path = self.path_display.clone();
+        if self.item()?.kind != ItemKind::Document {
+            return Err(CloudError::new(CloudErrorKind::InvalidRequest));
+        }
+        path.ok_or_else(invalid)
     }
 
     fn normalize(self, kind: ItemKind) -> CloudResult<Item> {

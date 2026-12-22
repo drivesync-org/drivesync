@@ -44,7 +44,7 @@ mod operations;
 mod preferences;
 pub(crate) use operations::{
     activity as operation_activity, models::OperationResultStatus as DispatchStatus,
-    native_reference_url,
+    native_reference_destination,
 };
 pub(crate) mod pending;
 mod refresh;

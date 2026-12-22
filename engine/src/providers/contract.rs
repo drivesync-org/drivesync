@@ -7,9 +7,10 @@
 use super::cloud::CloudProvider;
 use crate::{
     accounts::{OAuthClient, ProviderSessionHandle, ProviderTokens},
+    connection::remote_folders::remote_error,
     detectors::observation::remote::interfaces::{AuthorizedSession, RemoteObserverProvider},
-    models::{AccountId, ProviderId},
-    EngineErrorKind, EngineResult, RemoteFolder, RemoteFolderPage,
+    models::{AccountId, ProviderId, RemoteId},
+    EngineErrorKind, EngineResult, RemoteFolder, RemoteFolderErrorKind, RemoteFolderPage,
 };
 use std::{
     any::Any, collections::BTreeMap, future::Future, num::NonZeroU64, path::PathBuf, pin::Pin,
@@ -60,6 +61,15 @@ pub(crate) trait Provider: Send + Sync {
         parent: String,
         page_token: Option<String>,
     ) -> ProviderFuture<EngineResult<RemoteFolderPage>>;
+
+    /// The current web address of a native document whose identity gives none.
+    fn document_address(
+        &self,
+        _: &ProviderSessionHandle,
+        _: RemoteId,
+    ) -> ProviderFuture<EngineResult<String>> {
+        Box::pin(async { Err(remote_error(RemoteFolderErrorKind::InvalidRequest)) })
+    }
 
     /// Aggregate transfer rates in bytes per second; `None` is unlimited.
     fn set_transfer_limits(&self, download: Option<NonZeroU64>, upload: Option<NonZeroU64>);

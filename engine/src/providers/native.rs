@@ -18,6 +18,9 @@ pub struct NativeReferenceType {
 
 /// The provider that defines `mime` as a native document, with its reference type.
 fn claim(mime: &str) -> Option<(&'static str, NativeReferenceType)> {
+    if mime == super::cloud::DOCUMENT {
+        return Some((super::dropbox::ID, super::dropbox::documents::REFERENCE));
+    }
     super::google::workspace::reference_type(mime).map(|kind| (super::google::ID, kind))
 }
 
@@ -55,12 +58,23 @@ pub(crate) fn reference(identity: &FileIdentity, mime: &str) -> Option<Placehold
     .ok()
 }
 
-/// The official address that opens a native document of `provider`, built from fixed
-/// origins only; None when `provider` does not define `mime` or the identity is unsafe.
-pub(crate) fn open_url(provider: &ProviderId, id: &RemoteId, mime: &str) -> Option<String> {
-    match claim(mime)? {
-        (super::google::ID, _) if provider.0 == super::google::ID => {
-            super::google::workspace::open_url(id, mime)
+/// Where a native document opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Destination {
+    /// The official address, built from fixed origins only.
+    Address(String),
+    /// The provider must be asked for the current address of this document.
+    Lookup(RemoteId),
+}
+
+/// Where a native document of `provider` opens; None when `provider` does not define `mime`
+/// or the identity is unsafe.
+pub(crate) fn destination(provider: &ProviderId, id: &RemoteId, mime: &str) -> Option<Destination> {
+    match claim(mime)?.0 {
+        owner if provider.0 != owner => None,
+        super::google::ID => super::google::workspace::open_url(id, mime).map(Destination::Address),
+        super::dropbox::ID if super::dropbox::documents::valid_id(id) => {
+            Some(Destination::Lookup(id.clone()))
         }
         _ => None,
     }

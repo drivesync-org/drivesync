@@ -25,7 +25,10 @@ use std::{future::Future, pin::Pin};
 
 /// MIME type of every folder, which neither service declares.
 pub(crate) const FOLDER: &str = "application/vnd.drivesync.folder";
-/// MIME type of items without transferable content, such as Paper or OneNote documents.
+/// MIME type of documents without transferable content that the service's website opens.
+/// Only Dropbox reports them, so `providers::native` attributes the type to it.
+pub(crate) const DOCUMENT: &str = "application/vnd.drivesync.document";
+/// MIME type of other items without transferable content, such as OneNote notebooks.
 pub(crate) const UNSUPPORTED: &str = "application/vnd.drivesync.unsupported";
 /// MIME type of every file. The declared type depends on the name, so it is not evidence.
 pub(crate) const FILE: &str = "application/octet-stream";
@@ -34,6 +37,7 @@ pub(crate) const FILE: &str = "application/octet-stream";
 pub(crate) fn kind(mime: &str) -> Option<super::RemoteKind> {
     match mime {
         FOLDER => Some(super::RemoteKind::Directory),
+        DOCUMENT => Some(super::RemoteKind::NativeDocument),
         UNSUPPORTED => Some(super::RemoteKind::Unsupported),
         _ => None,
     }
@@ -43,6 +47,7 @@ pub(crate) fn kind(mime: &str) -> Option<super::RemoteKind> {
 pub(crate) enum ItemKind {
     File,
     Folder,
+    Document,
     Unsupported,
 }
 
@@ -266,4 +271,8 @@ pub(crate) trait Storage: Send + Sync {
     fn trash<'a>(&'a self, token: &'a str, item: &'a Item) -> Call<'a, ()>;
     /// Returns a trashed item, in its last known state, to its name in `parent`.
     fn restore<'a>(&'a self, token: &'a str, item: &'a Item, parent: &'a Item) -> Call<'a, Item>;
+    /// The current web address of a document, for a service that reports documents.
+    fn document_address<'a>(&'a self, _: &'a str, _: &'a RemoteId) -> Call<'a, String> {
+        Box::pin(async { Err(CloudError::new(CloudErrorKind::Unsupported)) })
+    }
 }

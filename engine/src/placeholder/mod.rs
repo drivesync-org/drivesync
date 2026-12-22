@@ -112,7 +112,7 @@ impl Placeholder {
             return Err(PlaceholderError::InvalidIdentity);
         }
         if let ContentSource::OpenRemote { mime_type } = &self.source {
-            if crate::providers::native::open_url(
+            if crate::providers::native::destination(
                 &self.identity.provider_id,
                 &self.identity.remote_id,
                 mime_type,

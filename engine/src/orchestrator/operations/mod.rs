@@ -1274,11 +1274,11 @@ pub(super) async fn test_response(
     activity::test_response(request, work, persist).await;
 }
 
-/// Resolve an activation only after checking the current descriptor through anchored filesystem I/O.
-pub(crate) fn native_reference_url(
+/// Resolve where an activation leads only after checking the current descriptor through anchored filesystem I/O.
+pub(crate) fn native_reference_destination(
     config: &super::OrchestratorConfig,
     file: &crate::detectors::File,
-) -> Result<String, OperatorError> {
+) -> Result<crate::providers::native::Destination, OperatorError> {
     use crate::placeholder::{ContentSource, LocalRepresentation};
     if file.identity.account_id != config.roots.account_id
         || file.identity.sync_root_id != config.sync_root_id
@@ -1338,6 +1338,6 @@ pub(crate) fn native_reference_url(
         return Err(filesystem::stale());
     }
     let identity = descriptor.identity();
-    crate::providers::native::open_url(&identity.provider_id, &identity.remote_id, mime_type)
+    crate::providers::native::destination(&identity.provider_id, &identity.remote_id, mime_type)
         .ok_or_else(filesystem::invalid)
 }

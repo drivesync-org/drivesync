@@ -265,8 +265,9 @@ impl Operation<'_> {
                 return Err(filesystem::stale());
             }
             if matches!(&state.mime_type, Evidence::Known(mime)
-                if !matches!(crate::providers::kind(mime),
-                    crate::providers::RemoteKind::Binary | crate::providers::RemoteKind::Directory))
+                if matches!(crate::providers::kind(mime),
+                    crate::providers::RemoteKind::RemoteShortcut
+                        | crate::providers::RemoteKind::Unsupported))
             {
                 return Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation));
             }
@@ -571,9 +572,28 @@ impl Operation<'_> {
                 local = Some(fs.install(r, &mut temp, journal)?);
                 before.clone()
             }
-            // Neither service has documents that a local link would represent.
             OperationAction::CreateLocalShortcut => {
-                return Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation))
+                let before = known()?;
+                let (Evidence::Known(remote_name), Evidence::Known(mime)) =
+                    (&before.name, &before.mime_type)
+                else {
+                    return Err(filesystem::stale());
+                };
+                let expected = crate::projections::local_name(remote_name, mime);
+                if !crate::projections::workspace(before)
+                    || before.trashed != Evidence::Known(false)
+                    || op.local_path.as_ref().and_then(|path| path.file_name())
+                        != expected.as_deref().map(std::ffi::OsStr::new)
+                {
+                    return Err(filesystem::stale());
+                }
+                let descriptor = crate::providers::native::reference(&r.identity, mime)
+                    .ok_or_else(filesystem::stale)?;
+                let mut temp = fs.temporary()?;
+                temp.write_all(&descriptor.encode().map_err(|_| filesystem::invalid())?)
+                    .map_err(filesystem::error)?;
+                local = Some(fs.install(r, &mut temp, journal)?);
+                before.clone()
             }
             OperationAction::RestoreRemote => unreachable!("restoration is dispatched separately"),
         };
@@ -582,6 +602,7 @@ impl Operation<'_> {
                 op.action,
                 OperationAction::Download
                     | OperationAction::UpdateLocalContent
+                    | OperationAction::CreateLocalShortcut
                     | OperationAction::CreatePlaceholder
                     | OperationAction::Materialize
             )

@@ -1,15 +1,18 @@
 //! Browser activation is a read-only scoped Engine request, never a materialization demand.
 use super::*;
 use crate::models::{Evidence, Path};
+use crate::providers::native::Destination;
 use crate::synchronization::SynchronizationErrorKind;
 
 impl Engine {
     /// Resolve a native reference through its active root and confirmed Inventory association.
     /// The result contains no credentials. The browser uses its own session and may refuse access.
-    /// Previously confirmed references can be delegated while offline; this promises no web access.
+    /// Previously confirmed references can be delegated while offline, unless the provider must be
+    /// asked for the current address; this promises no web access.
     pub async fn native_reference_url(&self, path: Path) -> EngineResult<String> {
         let inner = self.inner.clone();
-        self.runtime()
+        let (account, destination) = self
+            .runtime()
             .spawn(async move {
                 let invalid =
                     || super::synchronization::error(SynchronizationErrorKind::InvalidObservation);
@@ -50,9 +53,10 @@ impl Engine {
                 let ownership = inner.ownership.account(&account);
                 let _lease = ownership.gate.read().await;
                 let accounts = inner.accounts.clone();
+                let account_id = account.clone();
                 let connected = tokio::task::spawn_blocking(move || {
                     accounts.get(GetAccountRequest {
-                        account_id: account,
+                        account_id: account_id.clone(),
                     })
                 })
                 .await
@@ -81,10 +85,13 @@ impl Engine {
                             // The path selected the account; descriptor account fields cannot redirect it.
                             if matches!(file.local.identity, Evidence::Known(_)) {
                                 return tokio::task::spawn_blocking(move || {
-                                    crate::orchestrator::native_reference_url(&config, &file)
+                                    crate::orchestrator::native_reference_destination(
+                                        &config, &file,
+                                    )
                                 })
                                 .await
                                 .map_err(|_| invalid())?
+                                .map(|destination| (account, destination))
                                 .map_err(|_| invalid());
                             }
                         }
@@ -96,6 +103,15 @@ impl Engine {
                 }
             })
             .await
-            .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
+            .map_err(|_| EngineError::new(EngineErrorKind::Internal))??;
+        match destination {
+            Destination::Address(address) => Ok(address),
+            Destination::Lookup(id) => {
+                self.remote_query(account, move |provider, session| {
+                    provider.document_address(session, id)
+                })
+                .await
+            }
+        }
     }
 }

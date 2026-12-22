@@ -6,6 +6,7 @@
 //!
 //! Dropbox reports parents only through paths and has no identity for the account's root
 //! folder; [`ROOT`] stands for it and never reaches the service.
+pub(crate) mod documents;
 mod wire;
 
 use super::{
@@ -46,7 +47,7 @@ pub(crate) fn catalog() -> RegisteredProvider {
         icon_svg: include_str!("icon.svg"),
         connection_method: ConnectionMethod::Browser,
         personal_credentials: false,
-        folder_address: FolderAddress::Path("https://www.dropbox.com/home"),
+        folder_address: FolderAddress::Path(documents::HOME),
     }
 }
 
@@ -612,6 +613,16 @@ impl Storage for Dropbox {
                 parent: Some(parent.id.clone()),
                 ..entry.file()?
             })
+        })
+    }
+
+    fn document_address<'a>(&'a self, token: &'a str, id: &'a RemoteId) -> Call<'a, String> {
+        Box::pin(async move {
+            let entry: Entry = self
+                .call(token, "files/get_metadata", json!({ "path": id.0 }))
+                .await?;
+            documents::address(&entry.document()?)
+                .ok_or_else(|| CloudError::new(E::InvalidResponse))
         })
     }
 }

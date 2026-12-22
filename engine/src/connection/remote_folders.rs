@@ -49,7 +49,11 @@ impl Engine {
     }
     /// Cancels the remote read when its caller drops it or the account disconnects.
     /// Any credential refresh already underway keeps its lease until completion.
-    async fn remote_query<T, F, Q>(&self, account_id: AccountId, query: F) -> EngineResult<T>
+    pub(super) async fn remote_query<T, F, Q>(
+        &self,
+        account_id: AccountId,
+        query: F,
+    ) -> EngineResult<T>
     where
         T: Send + 'static,
         F: FnOnce(&dyn Provider, &ProviderSessionHandle) -> Q + Send + 'static,

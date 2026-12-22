@@ -82,6 +82,7 @@ impl Operation<'_> {
             OperationAction::RenameLocal
             | OperationAction::MoveLocal
             | OperationAction::CreateLocalDirectory
+            | OperationAction::CreateLocalShortcut
             | OperationAction::CreatePlaceholder
             | OperationAction::Materialize
             | OperationAction::Download

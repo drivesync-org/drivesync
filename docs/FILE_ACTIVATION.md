@@ -1,6 +1,6 @@
 # Desktop file activation
 
-Read this for placeholder materialization, native Google references and installed-desktop acceptance. The D-Bus [Files1 contract](DESKTOP_INTEGRATION.md#files1-managed-synchronization-roots) defines path queries and root actions; [public synchronization views](SYNCHRONIZATION_API.md) define Engine consumer guarantees.
+Read this for placeholder materialization, native document references and installed-desktop acceptance. The D-Bus [Files1 contract](DESKTOP_INTEGRATION.md#files1-managed-synchronization-roots) defines path queries and root actions; [public synchronization views](SYNCHRONIZATION_API.md) define Engine consumer guarantees.
 
 ## File activation and availability
 
@@ -58,6 +58,11 @@ identity/path reservations, dependencies and concurrency limit. Healthy referenc
 remain synchronized with remote-only availability. Local and remote deletions retain
 the ordinary session trash authorization and safety barriers. Copying or editing
 reference bytes cannot create a document or upload the artifact.
+
+Dropbox documents that cannot be downloaded, such as Paper, use the same mechanism with
+the `.dsdbxdoc` extension and the `application/x-drivesync-dropbox-document` type. Their
+website addresses documents by path, not by identity, so activation asks the service for
+the current path and fails while offline.
 
 HTML artifacts are preserved without conversion into native references. Interrupted
 current operations retain their ordinary durable staging and recovery checks.

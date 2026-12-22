@@ -183,6 +183,21 @@ impl Provider for CloudProvider {
         })
     }
 
+    fn document_address(
+        &self,
+        session: &ProviderSessionHandle,
+        id: RemoteId,
+    ) -> ProviderFuture<EngineResult<String>> {
+        let (service, token) = (self.service(), session.access_token.clone());
+        Box::pin(async move {
+            service
+                .storage
+                .document_address(&token, &id)
+                .await
+                .map_err(folder_error)
+        })
+    }
+
     fn set_transfer_limits(&self, download: Option<NonZeroU64>, upload: Option<NonZeroU64>) {
         self.service.http.bandwidth.download.set(download);
         self.service.http.bandwidth.upload.set(upload);
