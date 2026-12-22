@@ -1,5 +1,6 @@
 //! Requests, results, scopes, and errors for provider-specific remote observers.
 
+use super::activity::Step;
 use crate::{
     detectors::observation::models::{ObservationCoverage, RemoteObservation},
     models::{AccountId, ProviderId, RemoteId, SyncRootId},
@@ -115,3 +116,60 @@ impl std::fmt::Display for RemoteObserverError {
 }
 
 impl std::error::Error for RemoteObserverError {}
+
+/// Sanitized provider facts behind a failed request. Never holds credentials, item
+/// identities, response bodies or provider messages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ProviderFailure {
+    /// Stable provider category, such as `PermissionDenied`.
+    pub category: String,
+    /// The step of the round that was refused.
+    pub step: Step,
+    pub http_status: Option<u16>,
+    /// Reason code reported by the provider, already validated as a safe identifier.
+    pub reason: Option<String>,
+    pub retry_after_seconds: Option<u64>,
+}
+
+/// A failed round and, when a provider request caused it, what the provider reported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RemoteObserveFailure {
+    pub kind: RemoteObserverError,
+    pub provider: Option<Box<ProviderFailure>>,
+}
+
+impl RemoteObserveFailure {
+    /// One line for the log and the diagnostic page.
+    pub(crate) fn describe(&self) -> String {
+        use std::fmt::Write;
+        let Some(provider) = &self.provider else {
+            return format!("{:?}", self.kind);
+        };
+        let mut text = format!("{} during {:?}", provider.category, provider.step);
+        if let Some(status) = provider.http_status {
+            let _ = write!(text, ", HTTP {status}");
+            let reason = provider.reason.as_deref().unwrap_or("not reported");
+            let _ = write!(text, ", reason: {reason}");
+        }
+        if let Some(seconds) = provider.retry_after_seconds {
+            let _ = write!(text, ", retry after {seconds} s");
+        }
+        text
+    }
+}
+
+impl From<RemoteObserverError> for RemoteObserveFailure {
+    fn from(kind: RemoteObserverError) -> Self {
+        Self {
+            kind,
+            provider: None,
+        }
+    }
+}
+
+#[cfg(test)]
+impl PartialEq<RemoteObserverError> for RemoteObserveFailure {
+    fn eq(&self, kind: &RemoteObserverError) -> bool {
+        self.kind == *kind
+    }
+}

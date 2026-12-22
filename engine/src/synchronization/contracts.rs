@@ -371,6 +371,10 @@ pub struct SynchronizationAudit {
     pub unresolved_conflicts: usize,
 }
 
+/// Code of the [`SynchronizationFailureDetail`] that explains why reading the remote folder
+/// is being retried. It is present only until a complete reading succeeds.
+pub const REMOTE_READ_FAILURE: &str = "RemoteReadFailed";
+
 /// A session initialization failure or bounded recent execution failure. Execution
 /// history may already be resolved; initialization failure lasts until admission succeeds.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

@@ -288,6 +288,9 @@ service; the [Google credentials guide](GOOGLE_CREDENTIALS.md) explains how user
   1, 2, 4 or 8 operations; limits `null` (unlimited) or 16 KiB/s to 10 GiB/s.
 - `Status` is the account's current work, item and issue. Prefer the
   [views](#views) for presentation.
+- A failure detail with `code` `RemoteReadFailed` explains why reading the Drive folder is
+  being retried; its item is empty and `message` carries only the provider's category,
+  HTTP status and reason code. It disappears after a complete reading.
 - `kind` of recent activity is `Materialize`, `Upload`, `Download`, `Update`, `Rename`,
   `Move`, `Trash`, `CreateFolder` or `ProjectShortcut`.
 

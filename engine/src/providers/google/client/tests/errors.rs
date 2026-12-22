@@ -204,6 +204,21 @@ fn known_reason_code_is_preserved() {
     );
 }
 
+/// Without a reason code, the canonical status or the foreign origin of the answer remains.
+#[test]
+fn a_refusal_without_a_reason_code_is_still_told_apart() {
+    let status = fail(
+        403,
+        None,
+        br#"{"error":{"code":403,"status":"PERMISSION_DENIED"}}"#,
+    );
+    assert_eq!(status.provider_reason.as_deref(), Some("PERMISSION_DENIED"));
+    let page = fail(403, None, b"<html>private text</html>");
+    assert_eq!(page.kind, E::PermissionDenied);
+    assert_eq!(page.provider_reason.as_deref(), Some("nonJsonBody"));
+    assert_eq!(fail(403, None, b"").provider_reason, None);
+}
+
 /// ERR-U10: unexpected statuses keep their status and never look like success.
 #[test]
 fn unexpected_statuses_are_failures_with_status_preserved() {

@@ -2,7 +2,8 @@
 
 use super::activity::RemoteActivity;
 use super::models::{
-    RemoteObserveRequest, RemoteObserveResult, RemoteObserverConfig, RemoteObserverError,
+    RemoteObserveFailure, RemoteObserveRequest, RemoteObserveResult, RemoteObserverConfig,
+    RemoteObserverError,
 };
 use crate::models::{AccountId, ProviderId};
 use std::{
@@ -55,7 +56,7 @@ impl CancellationToken {
 
 /// Future returned by one provider observer.
 pub(crate) type RemoteObserverFuture<'a> =
-    Pin<Box<dyn Future<Output = Result<RemoteObserveResult, RemoteObserverError>> + Send + 'a>>;
+    Pin<Box<dyn Future<Output = Result<RemoteObserveResult, RemoteObserveFailure>> + Send + 'a>>;
 
 /// Future returned for an observer's durable resume point.
 pub(crate) type RemoteCheckpointFuture<'a> =
@@ -151,10 +152,10 @@ impl RemoteObserver for ScopedRemoteObserver {
         activity: RemoteActivity<'a>,
     ) -> RemoteObserverFuture<'a> {
         if cancellation.is_cancelled() {
-            return Box::pin(async { Err(RemoteObserverError::Cancelled) });
+            return Box::pin(async { Err(RemoteObserverError::Cancelled.into()) });
         }
         if !self.accepts(&request, session) {
-            return Box::pin(async { Err(RemoteObserverError::AuthorizationRequired) });
+            return Box::pin(async { Err(RemoteObserverError::AuthorizationRequired.into()) });
         }
         self.observer
             .observe(request, session, cancellation, activity)

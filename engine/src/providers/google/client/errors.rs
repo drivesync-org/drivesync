@@ -47,7 +47,8 @@ impl GoogleApiActivationUrl {
 pub struct GoogleApiFailure {
     pub kind: GoogleApiError,
     pub http_status: Option<u16>,
-    /// Safe provider reason code only (for example `rateLimitExceeded`).
+    /// Safe provider reason code only (for example `rateLimitExceeded`), else the canonical
+    /// status name. `nonJsonBody` marks an answer that did not come from the API itself.
     pub provider_reason: Option<String>,
     pub retry_after_seconds: Option<u64>,
     pub retryable: bool,
@@ -91,7 +92,9 @@ pub(crate) fn failure_from_response(
     now: std::time::SystemTime,
 ) -> GoogleApiFailure {
     use GoogleApiError as E;
-    let json: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    let parsed: Option<serde_json::Value> = serde_json::from_slice(body).ok();
+    let foreign = parsed.is_none() && !body.is_empty();
+    let json = parsed.unwrap_or_default();
     let error = &json["error"];
     let reasons: Vec<&str> = error["errors"]
         .as_array()
@@ -150,12 +153,15 @@ pub(crate) fn failure_from_response(
     failure.provider_reason = reasons
         .first()
         .or_else(|| details.first())
+        .copied()
+        .or_else(|| error["status"].as_str())
+        .or(foreign.then_some("nonJsonBody"))
         .filter(|code| {
             !code.is_empty()
                 && code.len() <= 64
                 && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
         })
-        .map(|code| (*code).to_owned());
+        .map(str::to_owned);
     if kind == E::ApiDisabled {
         let project = error["details"]
             .as_array()

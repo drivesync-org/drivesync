@@ -37,8 +37,10 @@ pub(crate) enum Collection {
     },
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Step {
+    /// Acquiring the account's authorized session, before any observer request.
+    Session,
     ObserverState,
     ValidateAccess,
     Checkpoint,
@@ -53,7 +55,7 @@ pub(crate) enum Step {
     Recover(Recovery),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Recovery {
     InvalidContinuation,
     CaptureRequired,
@@ -158,7 +160,7 @@ impl<'a> RemoteActivity<'a> {
 
     fn begin(self, step: Step, state: State, total: Option<usize>) -> RemoteWork {
         let (phase, unit, reason) = match step {
-            Step::ObserverState => (Phase::Observe, None, None),
+            Step::Session | Step::ObserverState => (Phase::Observe, None, None),
             Step::ValidateAccess => (Phase::ValidateAccess, None, None),
             Step::Checkpoint => (Phase::Checkpoint, None, None),
             Step::List => (Phase::ReadDirectory, None, None),

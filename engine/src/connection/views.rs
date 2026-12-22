@@ -190,7 +190,8 @@ impl Publications {
 }
 
 impl Engine {
-    /// Latest initialization failure, or bounded execution failures from the current
+    /// Latest initialization failure, or the reason the remote folder is being read again
+    /// (see [`crate::REMOTE_READ_FAILURE`]) and bounded execution failures from the current
     /// session. Initialization details clear only after successful admission or removal.
     pub fn synchronization_failure_details(
         &self,
@@ -203,26 +204,38 @@ impl Engine {
         let Some(account) = publications.inputs.accounts.get(id) else {
             return Vec::new();
         };
-        account
+        let unread = account
             .root
-            .results
+            .detectors
+            .value
+            .remote_failure
             .iter()
-            .filter_map(|record| {
-                let dispatch = record.dispatch.as_ref()?;
-                let failure = dispatch.failure.as_ref()?;
-                // A rejected precondition before dispatch is a refresh wait, with no applied effect.
-                if dispatch.outcome == Some(crate::orchestrator::DispatchStatus::Skipped)
-                    && failure.code == "PreconditionFailed"
-                {
-                    return None;
-                }
-                Some(crate::SynchronizationFailureDetail {
-                    item: dispatch.item.clone(),
-                    code: failure.code.clone(),
-                    message: failure.message.clone(),
-                })
+            .map(|reason| crate::SynchronizationFailureDetail {
+                item: crate::SynchronizationItem {
+                    local_path: None,
+                    item_id: None,
+                    remote_id: None,
+                    display_name: None,
+                },
+                code: crate::REMOTE_READ_FAILURE.into(),
+                message: reason.clone(),
+            });
+        let executed = account.root.results.iter().filter_map(|record| {
+            let dispatch = record.dispatch.as_ref()?;
+            let failure = dispatch.failure.as_ref()?;
+            // A rejected precondition before dispatch is a refresh wait, with no applied effect.
+            if dispatch.outcome == Some(crate::orchestrator::DispatchStatus::Skipped)
+                && failure.code == "PreconditionFailed"
+            {
+                return None;
+            }
+            Some(crate::SynchronizationFailureDetail {
+                item: dispatch.item.clone(),
+                code: failure.code.clone(),
+                message: failure.message.clone(),
             })
-            .collect()
+        });
+        unread.chain(executed).collect()
     }
 
     /// Latest Engine-wide state, including accounts without a running scope.

@@ -171,18 +171,18 @@ impl RemoteObserver for GoogleObserver {
                 || session.account_id() != &self.config.account_id
                 || session.provider_id() != &self.config.provider_id
             {
-                return Err(RemoteObserverError::AuthorizationRequired);
+                return Err(RemoteObserverError::AuthorizationRequired.into());
             }
             let session = session
                 .as_any()
                 .downcast_ref::<GoogleObserverSession>()
                 .ok_or(RemoteObserverError::AuthorizationRequired)?;
             if session.session.account_id != self.config.account_id.0 {
-                return Err(RemoteObserverError::AuthorizationRequired);
+                return Err(RemoteObserverError::AuthorizationRequired.into());
             }
             let work = self.round(request, &session.session, activity);
             tokio::pin!(work);
-            tokio::select! {biased;_=cancelled(cancel)=>Err(RemoteObserverError::Cancelled),result=&mut work=>result}
+            tokio::select! {biased;_=cancelled(cancel)=>Err(RemoteObserverError::Cancelled.into()),result=&mut work=>result}
         })
     }
 
@@ -281,7 +281,7 @@ impl GoogleObserver {
         &self,
         session: &GoogleSession,
         activity: RemoteActivity<'_>,
-    ) -> Result<(), RemoteObserverError> {
+    ) -> Result<(), RemoteObserveFailure> {
         let file = activity
             .response(
                 Step::ValidateAccess,
@@ -296,14 +296,14 @@ impl GoogleObserver {
                 ),
             )
             .await
-            .map_err(failure)?;
+            .map_err(|error| failure(Step::ValidateAccess, error))?;
         let validation = activity.verifying(Step::ValidateAccess, None);
         if file.id.as_ref().map(|id| id.0.as_str()) != Some(self.config.remote_root_id.0.as_str())
             || file.mime_type.as_ref().map(|m| m.0.as_str()) != Some(FOLDER)
             || file.trashed != Some(false)
         {
             validation.finish(false);
-            return Err(RemoteObserverError::IncompleteCoverage);
+            return Err(RemoteObserverError::IncompleteCoverage.into());
         }
         if !file
             .capabilities
@@ -311,7 +311,7 @@ impl GoogleObserver {
             .is_some_and(|c| c.can_list_children == Some(true))
         {
             validation.finish(false);
-            return Err(RemoteObserverError::PermissionDenied);
+            return Err(RemoteObserverError::PermissionDenied.into());
         }
         validation.finish(true);
         Ok(())
@@ -320,7 +320,7 @@ impl GoogleObserver {
         &self,
         session: &GoogleSession,
         activity: RemoteActivity<'_>,
-    ) -> Result<Capture, RemoteObserverError> {
+    ) -> Result<Capture, RemoteObserveFailure> {
         let _sample = crate::performance::Sample::begin("google_full_capture_start");
         let started = Instant::now();
         // The checkpoint precedes listing so changes during capture cannot fall into a gap.
@@ -336,10 +336,10 @@ impl GoogleObserver {
                 ),
             )
             .await
-            .map_err(failure)?
+            .map_err(|error| failure(Step::Checkpoint, error))?
             .start_page_token;
         if checkpoint.is_empty() {
-            return Err(RemoteObserverError::InvalidCursor);
+            return Err(RemoteObserverError::InvalidCursor.into());
         }
         self.root(session, activity).await?;
         Ok(Capture {
@@ -359,7 +359,7 @@ impl GoogleObserver {
         request: RemoteObserveRequest,
         session: &GoogleSession,
         activity: RemoteActivity<'_>,
-    ) -> Result<RemoteObserveResult, RemoteObserverError> {
+    ) -> Result<RemoteObserveResult, RemoteObserveFailure> {
         let waiting = activity.state_lock();
         let mut state = self.state.lock().await;
         waiting.finish(true);
@@ -369,12 +369,12 @@ impl GoogleObserver {
                 activity
                     .verifying(Step::Recover(Recovery::Budget), None)
                     .finish(false);
-                return Err(RemoteObserverError::IncompleteCoverage);
+                return Err(RemoteObserverError::IncompleteCoverage.into());
             }
         }
         let budget = request.page_budget.unwrap_or(16).min(64);
         if budget == 0 {
-            return Err(RemoteObserverError::IncompleteCoverage);
+            return Err(RemoteObserverError::IncompleteCoverage.into());
         }
         // On-demand content requirements grow as items are projected. Only the
         // newly required items need checksums: fetch them instead of relisting.
@@ -451,7 +451,7 @@ impl GoogleObserver {
                             state.feed_token = None;
                             state.feed_seen.clear();
                         }
-                        return Err(failure(error));
+                        return Err(failure(Step::Changes, error));
                     }
                 };
                 pages += 1;
@@ -503,7 +503,7 @@ impl GoogleObserver {
                         activity
                             .verifying(Step::Recover(Recovery::InvalidContinuation), None)
                             .finish(false);
-                        return Err(RemoteObserverError::InvalidCursor);
+                        return Err(RemoteObserverError::InvalidCursor.into());
                     }
                     state.feed_token = Some(next);
                 } else {
@@ -711,7 +711,7 @@ impl GoogleObserver {
             };
             last_read_parent = Some(parent.clone());
             if capture.pages_read >= 100_000 {
-                return Err(RemoteObserverError::IncompleteCoverage);
+                return Err(RemoteObserverError::IncompleteCoverage.into());
             }
             capture.pages_requested += 1;
             activity.position(std::mem::take(&mut first_full_page), || {
@@ -738,7 +738,7 @@ impl GoogleObserver {
                     ),
                 )
                 .await
-                .map_err(failure)?;
+                .map_err(|error| failure(Step::List, error))?;
             pages += 1;
             capture.pages_read += 1;
             if response.incomplete_search != Some(false) {
@@ -748,12 +748,12 @@ impl GoogleObserver {
                 state.revision += 1;
                 state.capture = None;
                 state.cursor = None;
-                return Err(RemoteObserverError::IncompleteCoverage);
+                return Err(RemoteObserverError::IncompleteCoverage.into());
             }
             // Validate a page completely before advancing its continuation or staged identities.
             let total = response.files.len();
             let validating = activity.verifying(Step::ValidateItems, Some(total));
-            let validated = (|| {
+            let validated = (|| -> Result<_, RemoteObserverError> {
                 let mut items = Vec::new();
                 let mut ids = BTreeSet::new();
                 for (index, file) in response.files.into_iter().enumerate() {
@@ -799,7 +799,7 @@ impl GoogleObserver {
                 }
                 Err(error) => {
                     validating.finish(false);
-                    return Err(error);
+                    return Err(error.into());
                 }
             };
             // Grow in place: discarding the pages read so far would only repeat them.
@@ -812,7 +812,7 @@ impl GoogleObserver {
                     state.revision += 1;
                     state.capture = None;
                     state.cursor = None;
-                    return Err(RemoteObserverError::IncompleteCoverage);
+                    return Err(RemoteObserverError::IncompleteCoverage.into());
                 }
             }
             if let Some(next) = &response.next_page_token {
@@ -823,7 +823,7 @@ impl GoogleObserver {
                     activity
                         .verifying(Step::Recover(Recovery::InvalidContinuation), None)
                         .finish(false);
-                    return Err(RemoteObserverError::InvalidCursor);
+                    return Err(RemoteObserverError::InvalidCursor.into());
                 }
             }
             let normalizing = activity.verifying(Step::Normalize, Some(total));
@@ -890,7 +890,7 @@ impl GoogleObserver {
                 activity
                     .verifying(Step::Recover(Recovery::Budget), None)
                     .finish(false);
-                return Err(RemoteObserverError::IncompleteCoverage);
+                return Err(RemoteObserverError::IncompleteCoverage.into());
             }
         }
         let mut observations = Vec::new();
@@ -946,7 +946,7 @@ impl GoogleObserver {
         previous: &RemoteObservation,
         request: &RemoteObserveRequest,
         activity: RemoteActivity<'_>,
-    ) -> Result<RemoteObservation, RemoteObserverError> {
+    ) -> Result<RemoteObservation, RemoteObserveFailure> {
         let mut file = activity
             .response(
                 Step::Metadata,
@@ -961,9 +961,9 @@ impl GoogleObserver {
                 ),
             )
             .await
-            .map_err(failure)?;
+            .map_err(|error| failure(Step::Metadata, error))?;
         if file.id.as_ref().is_none_or(|value| value.0 != id.0) {
-            return Err(RemoteObserverError::IncompleteCoverage);
+            return Err(RemoteObserverError::IncompleteCoverage.into());
         }
         self.fill_sha256(
             session,
@@ -1264,8 +1264,8 @@ fn observation_kind(
     }
 }
 
-fn failure(error: GoogleApiFailure) -> RemoteObserverError {
-    match error.kind {
+fn failure(step: Step, error: GoogleApiFailure) -> RemoteObserveFailure {
+    let kind = match error.kind {
         GoogleApiError::AuthenticationRequired
         | GoogleApiError::ReauthorizationRequired
         | GoogleApiError::InvalidGrant
@@ -1274,6 +1274,16 @@ fn failure(error: GoogleApiFailure) -> RemoteObserverError {
         GoogleApiError::NotFoundOrInaccessible => RemoteObserverError::IncompleteCoverage,
         GoogleApiError::ExpiredCursor => RemoteObserverError::InvalidCursor,
         _ => RemoteObserverError::Unavailable,
+    };
+    RemoteObserveFailure {
+        kind,
+        provider: Some(Box::new(ProviderFailure {
+            category: format!("{:?}", error.kind),
+            step,
+            http_status: error.http_status,
+            reason: error.provider_reason,
+            retry_after_seconds: error.retry_after_seconds,
+        })),
     }
 }
 /// The doubled capacity that fits `needed` items, or None beyond [`MAX_ITEMS`].

@@ -723,6 +723,31 @@ async fn content_availability_tracks_download_without_using_filename_suffix_suit
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_refused_listing_is_explained_until_the_remote_folder_is_read_suite_regular() {
+    let mut h = Scenario::new("public-remote-read-failure")
+        .account("a", Seed::new().remote_file("file.bin", b"remote bytes"))
+        .prepare()
+        .await;
+    h.inject("a", Endpoint::List, Fault::Status(403), None);
+    h.start("a", Mode::Plain).await;
+    let a = h.acct("a").account.id.clone();
+    h.wait_until("public remote read failure", |h| {
+        !h.engine.synchronization_failure_details(&a).is_empty()
+    })
+    .await;
+    let failures = h.engine.synchronization_failure_details(&a);
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert_eq!(failures[0].code, crate::REMOTE_READ_FAILURE);
+    assert_eq!(
+        failures[0].message,
+        "PermissionDenied during List, HTTP 403, reason: not reported"
+    );
+    h.sim.clear_faults();
+    h.converge("a").await;
+    assert!(h.engine.synchronization_failure_details(&a).is_empty());
+    h.finish().await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn execution_failure_details_are_scoped_and_cleared_with_session_suite_regular() {
     let mut h = Scenario::new("public-failure-details")
         .account("a", Seed::new().remote_file("file.bin", b"remote bytes"))

@@ -3,7 +3,7 @@ use super::{conflicts, duplicate_names};
 use adw::{gtk, prelude::*};
 use drivesync_engine::{
     Account, SynchronizationFailureDetail, SynchronizationIssue, SynchronizationIssueKind,
-    SynchronizationItem, SynchronizationState,
+    SynchronizationItem, SynchronizationState, REMOTE_READ_FAILURE,
 };
 use gettextrs::gettext;
 
@@ -122,8 +122,12 @@ pub(in crate::ui::dashboard) fn show(
         add_issue(issue, name, &description, &details, item);
     }
 
+    let mut unread = false;
     for failure in engine.synchronization_failure_details(&account.id) {
-        if view.root.is_none() {
+        if failure.code == REMOTE_READ_FAILURE {
+            unread = true;
+            add(&automatic, &unread_row(&failure));
+        } else if view.root.is_none() {
             add(&needs_attention, &failure_row(&failure, true));
         } else {
             add(&history, &failure_row(&failure, false));
@@ -144,7 +148,7 @@ pub(in crate::ui::dashboard) fn show(
                 .build(),
         );
     }
-    if view.root.is_none() || !view.state.available {
+    if !unread && (view.root.is_none() || !view.state.available) {
         let state = adw::StatusPage::builder()
             .icon_name("network-offline-symbolic")
             .css_classes(["compact"])
@@ -359,6 +363,20 @@ fn failure_row(failure: &SynchronizationFailureDetail, startup: bool) -> adw::Ex
     )
 }
 
+/// The remote folder is being read again; the details name what Google reported.
+fn unread_row(failure: &SynchronizationFailureDetail) -> adw::ExpanderRow {
+    problem_row(
+        &gettext("Google Drive could not be read"),
+        None,
+        &gettext(
+            "DriveSync keeps trying automatically. Open the details to see the reason Google gave.",
+        ),
+        &failure.message,
+        Disposition::Automatic,
+        None,
+    )
+}
+
 /// Startup failure codes are the engine's `Debug` rendering of its error kind.
 fn startup_failure_description(failure: &SynchronizationFailureDetail) -> String {
     let root_in_use = format!(
@@ -515,6 +533,25 @@ mod tests {
             retryable: false,
         };
         assert_eq!(disposition(&recovery, true), Disposition::Blocked);
+    }
+
+    #[test]
+    #[ignore = "Requires an isolated GTK display"]
+    fn an_unread_drive_is_explained_without_naming_an_item() {
+        adw::init().unwrap();
+        let row = unread_row(&drivesync_engine::SynchronizationFailureDetail {
+            item: drivesync_engine::SynchronizationItem {
+                local_path: None,
+                item_id: None,
+                remote_id: None,
+                display_name: None,
+            },
+            code: REMOTE_READ_FAILURE.into(),
+            message: "PermissionDenied during List, HTTP 403, reason: forbidden".into(),
+        });
+        assert_eq!(row.title(), "Google Drive could not be read");
+        assert!(!row.subtitle().contains("403"));
+        assert!(!row.subtitle().contains("Unidentified item"));
     }
 
     #[test]

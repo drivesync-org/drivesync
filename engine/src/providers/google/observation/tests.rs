@@ -1033,7 +1033,7 @@ async fn an_outstanding_provider_call_is_visible_and_cancellation_retires_it() {
         activity.phase == Phase::Checkpoint && activity.state == State::Waiting(Wait::Provider)
     }));
     token.cancel();
-    assert_eq!(call.await, Err(RemoteObserverError::Cancelled));
+    assert_eq!(call.await, Err(RemoteObserverError::Cancelled.into()));
     collection.finish(State::Cancelled);
     assert!(channel.inbox().current().is_empty());
     let log = channel.inbox().test_diagnostics();

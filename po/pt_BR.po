@@ -2220,6 +2220,12 @@ msgstr "As pastas estão temporariamente indisponíveis"
 msgid "Folders could not be loaded"
 msgstr "Não foi possível carregar as pastas"
 
+msgid "Google Drive could not be read"
+msgstr "Não foi possível ler o Google Drive"
+
+msgid "DriveSync keeps trying automatically. Open the details to see the reason Google gave."
+msgstr "O DriveSync continua tentando automaticamente. Abra os detalhes para ver o motivo informado pelo Google."
+
 msgid "Diagnostic details are temporarily unavailable"
 msgstr "Os detalhes do diagnóstico estão temporariamente indisponíveis"
 

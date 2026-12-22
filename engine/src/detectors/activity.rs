@@ -8,7 +8,7 @@ mod tests;
 use crate::models::Path;
 use diagnostics::{Diagnostics, Event};
 pub(crate) use models::*;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::activity::{
     ActivityModule, ActivityReference, ActivityReporter, DiagnosticWriter, Recent, Sample,
@@ -63,6 +63,9 @@ pub(super) enum ScanState {
 pub(super) enum ScanUpdate {
     Progress(ScanProgress),
     State(ScanState, Option<u64>),
+    /// Why the source could not be read and how long until the next attempt. The reason is
+    /// kept until a complete reading replaces it.
+    Retry(String, Duration),
 }
 
 const MAX_ACTIVE: usize = 128;
@@ -71,6 +74,7 @@ const MAX_ACTIVE: usize = 128;
 struct Slot {
     generation: Option<ActivityId>,
     scan: Option<SynchronizationScan>,
+    failure: Option<String>,
     dirty: bool,
 }
 
@@ -190,6 +194,7 @@ impl ActivityChannel {
                 let slot = &mut latest.sources[source.index()];
                 slot.generation = Some(generation);
                 cleared = slot.scan.take().is_some();
+                slot.failure = None;
                 slot.dirty |= cleared;
                 latest.revision += 1;
             }
@@ -332,6 +337,8 @@ pub(crate) struct Snapshot {
     pub(crate) current: Vec<Activity>,
     pub(crate) recent: Vec<Activity>,
     pub(crate) scans: [Option<SynchronizationScan>; 2],
+    /// Sanitized reason of the remote reading being retried.
+    pub(crate) remote_failure: Option<String>,
     pub(crate) omitted: u64,
 }
 
@@ -360,6 +367,7 @@ impl ActivityInbox {
                 .collect(),
             recent: latest.recent.snapshot(),
             scans: std::array::from_fn(|index| latest.sources[index].scan.clone()),
+            remote_failure: latest.sources[Source::Remote.index()].failure.clone(),
             omitted: latest.omitted,
         })
     }
@@ -438,7 +446,24 @@ impl ScanChanges {
 
 fn apply_scan(source: Source, slot: &mut Slot, update: ScanUpdate) -> bool {
     use SynchronizationScanState::{Reading, RetryScheduled};
+    let mut failure = slot.failure.clone();
     let next = match update {
+        ScanUpdate::Retry(reason, delay) => {
+            failure = Some(reason);
+            let mut next = slot.scan.clone().unwrap_or(SynchronizationScan {
+                state: RetryScheduled,
+                path: None,
+                items: 0,
+                pages: 0,
+                retry_at: None,
+            });
+            next.state = RetryScheduled;
+            next.retry_at = Some(crate::models::DateTime {
+                unix_millis: crate::orchestrator::timestamp().unix_millis
+                    + delay.as_millis() as i64,
+            });
+            next
+        }
         ScanUpdate::Progress(ScanProgress { path, items, pages }) => SynchronizationScan {
             state: Reading,
             path,
@@ -450,7 +475,10 @@ fn apply_scan(source: Source, slot: &mut Slot, update: ScanUpdate) -> bool {
             let state = match state {
                 ScanState::Reading => Reading,
                 ScanState::RetryScheduled => RetryScheduled,
-                ScanState::Complete => SynchronizationScanState::Complete,
+                ScanState::Complete => {
+                    failure = None;
+                    SynchronizationScanState::Complete
+                }
                 ScanState::Failed => SynchronizationScanState::Failed,
             };
             let mut next = slot.scan.clone().unwrap_or(SynchronizationScan {
@@ -479,9 +507,10 @@ fn apply_scan(source: Source, slot: &mut Slot, update: ScanUpdate) -> bool {
             next
         }
     };
-    if slot.scan.as_ref() == Some(&next) {
+    if slot.scan.as_ref() == Some(&next) && slot.failure == failure {
         return false;
     }
+    slot.failure = failure;
     slot.scan = Some(next);
     slot.dirty = true;
     true

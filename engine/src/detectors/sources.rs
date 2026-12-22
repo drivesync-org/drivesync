@@ -7,7 +7,11 @@ use super::{
     observation::models::{CaptureEntries, ScopeCapture},
     observation::{
         local::LocalObserver,
-        remote::{activity::RemoteActivity, interfaces::*, models::*},
+        remote::{
+            activity::{RemoteActivity, Step},
+            interfaces::*,
+            models::*,
+        },
         scanner::{ScanError, Scanner},
         Observation, ObservationCoverage,
     },
@@ -163,6 +167,16 @@ impl SourceWorker {
             m.scanning = scanning;
             m.problem = problem;
         });
+    }
+
+    /// Publishes why the remote folder could not be read and logs each distinct reason once.
+    fn retrying(&self, failure: &RemoteObserveFailure, logged: &mut String, delay: Duration) {
+        let reason = failure.describe();
+        if *logged != reason {
+            eprintln!("DriveSync: the remote folder could not be read: {reason}");
+            logged.clone_from(&reason);
+        }
+        self.remote.scan(ScanUpdate::Retry(reason, delay));
     }
 
     async fn failed(&self, source: Source) {
@@ -783,6 +797,7 @@ async fn remote(
         RemoteObserveMode::Initial
     };
     let mut invalidated = false;
+    let mut logged = String::new();
     // The observer's quiet view the Context holds: (collection epoch, capture generation,
     // observer revision). It lets an unchanged round skip materializing the whole view.
     let mut held: Option<(u64, u64, u64)> = None;
@@ -830,14 +845,14 @@ async fn remote(
                 .map_err(|_| RemoteObserverError::Unavailable)?
                 .map_err(|_| RemoteObserverError::Unavailable)?;
             observing.transition(State::Waiting(Wait::Ownership), Details::default);
-            let _lease = tokio::select! {biased;_=cancelled(cancel)=>return Err(RemoteObserverError::Cancelled),lease=ownership.clone().read_owned()=>lease};
+            let _lease = tokio::select! {biased;_=cancelled(cancel)=>return Err(RemoteObserverError::Cancelled.into()),lease=ownership.clone().read_owned()=>lease};
             observing.transition(State::Waiting(Wait::Authorization), Details::default);
             let session = accounts
                 .acquire_session(AcquireSessionRequest {
                     account_id: config.roots.account_id.clone(),
                 })
                 .await
-                .map_err(|_| RemoteObserverError::AuthorizationRequired)?;
+                .map_err(session_failure)?;
             let session = provider.observer_session(&config.roots.account_id, &session.session);
             observing.transition(State::Running, Details::default);
             observer
@@ -880,7 +895,7 @@ async fn remote(
         }
         observing.finish(match result {
             Ok(_) => State::Complete,
-            Err(RemoteObserverError::Cancelled) => State::Cancelled,
+            Err(ref failure) if failure.kind == RemoteObserverError::Cancelled => State::Cancelled,
             Err(_) => State::Failed,
         });
         generation += 1;
@@ -952,6 +967,7 @@ async fn remote(
                         }
                     }
                     invalidated = false;
+                    logged.clear();
                     // Sampled before the payload: a change in between only makes the next
                     // round build it again.
                     let revision = observer.checkpoint_revision().await;
@@ -988,9 +1004,9 @@ async fn remote(
                     Duration::from_millis(50)
                 }
             }
-            Err(RemoteObserverError::Cancelled) => break,
-            Err(error) => {
-                crate::performance::event("remote_round_error", error);
+            Err(failure) if failure.kind == RemoteObserverError::Cancelled => break,
+            Err(failure) => {
+                crate::performance::event("remote_round_error", failure.kind);
                 if let Some(collection) = collection.take() {
                     collection.finish(State::Failed);
                 }
@@ -1016,7 +1032,9 @@ async fn remote(
                 }
                 worker.health(Source::Remote, false, true).await;
                 mode = RemoteObserveMode::Recovery;
-                Duration::from_secs(15)
+                let delay = Duration::from_secs(15);
+                worker.retrying(&failure, &mut logged, delay);
+                delay
             }
         };
         let reason = if mode == RemoteObserveMode::Recovery {
@@ -1047,6 +1065,20 @@ async fn remote(
     }
     if !cancel.is_cancelled() && !handle.is_finished() {
         worker.failed(Source::Remote).await;
+    }
+}
+
+/// A session that Accounts could not provide, named by its sanitized category.
+fn session_failure(error: crate::accounts::AccountsFailure) -> RemoteObserveFailure {
+    RemoteObserveFailure {
+        kind: RemoteObserverError::AuthorizationRequired,
+        provider: Some(Box::new(ProviderFailure {
+            category: format!("{:?}", error.kind),
+            step: Step::Session,
+            http_status: None,
+            reason: None,
+            retry_after_seconds: None,
+        })),
     }
 }
 
