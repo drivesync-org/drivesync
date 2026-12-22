@@ -51,6 +51,7 @@ fn sample(container: &gtk::Box, health: SyncHealth, running: bool) {
             count: Some((synchronized, 1248)),
             partial: false,
             status,
+            blocked: false,
         },
         initial: None,
     });

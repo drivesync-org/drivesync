@@ -14,6 +14,7 @@ fn overview(status: ActivityStatus) -> Overview {
             count: Some((3411, 4567)),
             partial: false,
             status,
+            blocked: false,
         },
         initial: None,
     }
@@ -25,12 +26,14 @@ fn synchronized_detail_reads_as_done_of_total() {
         count: Some((3, 5)),
         partial: false,
         status: ActivityStatus::Running,
+        blocked: false,
     });
     assert!(text.contains('3') && text.contains('5'), "{text}");
     let done = synchronized_detail(Synchronized {
         count: Some((5, 5)),
         partial: false,
         status: ActivityStatus::Idle,
+        blocked: false,
     });
     assert!(
         done.starts_with("All up to date") && done.contains('5'),
@@ -41,11 +44,19 @@ fn synchronized_detail_reads_as_done_of_total() {
         count: Some((5, 5)),
         partial: false,
         status: ActivityStatus::Running,
+        blocked: false,
     });
     assert!(!running.starts_with("All up to date"), "{running}");
     assert_eq!(
         synchronized_detail(Synchronized::default()),
         gettext("Waiting for the first check")
+    );
+    assert_eq!(
+        synchronized_detail(Synchronized {
+            blocked: true,
+            ..Default::default()
+        }),
+        gettext("Waiting for the items that need attention")
     );
     assert_eq!(
         detail(ActivityData::default()),

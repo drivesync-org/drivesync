@@ -12,6 +12,8 @@ pub(in crate::ui::dashboard) struct Synchronized {
     pub(in crate::ui::dashboard) count: Option<(u64, u64)>,
     pub(in crate::ui::dashboard) partial: bool,
     pub(in crate::ui::dashboard) status: ActivityStatus,
+    /// No count is known because items that need attention hold back its verification.
+    pub(in crate::ui::dashboard) blocked: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,6 +78,7 @@ impl OverviewTracker {
                 count: Some((progress.assessed, progress.total)),
                 partial: false,
                 status: ActivityStatus::Running,
+                blocked: false,
             }
         } else if let Some(audit) = audit {
             let total = known(audit);
@@ -87,9 +90,16 @@ impl OverviewTracker {
                 } else {
                     ActivityStatus::Unknown
                 },
+                blocked: false,
             }
         } else {
-            Synchronized::default()
+            Synchronized {
+                // The Engine verifies the whole root only once no item is held back.
+                blocked: root(view).is_some_and(|root| {
+                    root.pending.iter().any(|pending| !pending.issue.retryable)
+                }),
+                ..Synchronized::default()
+            }
         };
         // A pass resumed after a restart may not list the items it already knows again.
         if let (None, Some(progress)) = (remote.count, initial) {
@@ -198,6 +208,7 @@ fn merge(overviews: &[Overview]) -> Overview {
         }
     }
     synchronized.partial = !complete && synchronized.count.is_some();
+    synchronized.blocked = overviews.iter().any(|o| o.synchronized.blocked);
     let initial = overviews
         .iter()
         .filter_map(|o| o.initial)
@@ -353,6 +364,39 @@ mod tests {
         let empty = tracker.account(&view("a", 1, None, None), ActivityData::default());
         assert_eq!(empty.synchronized, Synchronized::default());
         assert_eq!(empty.remote.count, None);
+    }
+
+    #[test]
+    fn items_that_need_attention_explain_a_missing_verification() {
+        use drivesync_engine::{
+            models::DateTime, SynchronizationIssue, SynchronizationIssueKind, SynchronizationItem,
+            SynchronizationPending,
+        };
+        let blocked = |retryable| {
+            let mut view = view("a", 1, None, None);
+            Arc::make_mut(view.root.as_mut().unwrap())
+                .pending
+                .push(SynchronizationPending {
+                    item: SynchronizationItem {
+                        item_id: None,
+                        remote_id: None,
+                        local_path: None,
+                        display_name: None,
+                    },
+                    issue: SynchronizationIssue {
+                        kind: SynchronizationIssueKind::Unsupported(None),
+                        retryable,
+                    },
+                    since: DateTime { unix_millis: 0 },
+                    missing: vec![],
+                });
+            OverviewTracker::default()
+                .account(&view, ActivityData::default())
+                .synchronized
+                .blocked
+        };
+        assert!(blocked(false));
+        assert!(!blocked(true));
     }
 
     #[test]

@@ -33,6 +33,9 @@ fn detail(data: ActivityData) -> String {
 
 fn synchronized_detail(data: Synchronized) -> String {
     let Some((done, total)) = data.count else {
+        if data.blocked {
+            return gettext("Waiting for the items that need attention");
+        }
         return gettext("Waiting for the first check");
     };
     let n = u32::try_from(total).unwrap_or(u32::MAX);
