@@ -352,3 +352,41 @@ async fn documents() {
         h.finish().await;
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn dropbox_paper_reported_as_downloadable_is_still_a_reference_suite_regular() {
+    for mode in [Mode::Plain, Mode::OnDemand] {
+        let h = Scenario::new("dropbox-downloadable-paper")
+            .service(Service::Dropbox)
+            .account("a", Seed::new().native_file("Modelo.papert", DOCUMENT))
+            .launch(mode)
+            .await;
+        h.converge("a").await;
+        assert_eq!(h.requests("a", Endpoint::Download), 0);
+        assert_eq!(
+            h.engine
+                .native_reference_url(h.local("a").path("Modelo.papert.dsdbxdoc"))
+                .await
+                .unwrap(),
+            "https://www.dropbox.com/home?preview=Modelo.papert"
+        );
+
+        // A local file with that extension is sent, reported and kept on both sides.
+        if mode == Mode::Plain {
+            h.local("a").write("other.paper", b"local content");
+            h.wait_until("the local file is reported", |h| {
+                matches!(
+                    h.blocker("a"),
+                    Some(crate::SynchronizationIssueKind::Unsupported(_))
+                )
+            })
+            .await;
+            assert_eq!(h.local("a").read("other.paper"), b"local content");
+            assert_eq!(
+                h.remote("a").read(&h.remote_id("a", "other.paper")),
+                b"local content"
+            );
+        }
+        h.finish().await;
+    }
+}

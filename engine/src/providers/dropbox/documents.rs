@@ -12,6 +12,16 @@ pub(crate) const REFERENCE: NativeReferenceType = NativeReferenceType {
     icon: "com.rtosta.DriveSync-document",
 };
 
+/// Whether `name` is a Paper document or template. The service has reported some of them as
+/// downloadable, although they only open in the website.
+pub(super) fn is_paper(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, extension)| {
+        ["paper", "papert"]
+            .iter()
+            .any(|paper| extension.eq_ignore_ascii_case(paper))
+    })
+}
+
 /// Whether `id` can be the opaque identity of a document.
 pub(crate) fn valid_id(id: &RemoteId) -> bool {
     id.0.strip_prefix("id:").is_some_and(|id| {
@@ -56,6 +66,16 @@ mod tests {
         );
         for path in ["", "Notas.paper", "/", "/folder/"] {
             assert_eq!(address(path), None, "{path:?}");
+        }
+    }
+
+    #[test]
+    fn paper_is_recognized_by_its_extension_only() {
+        for name in ["Notas.paper", "Modelo.papert", "A.b.PAPER"] {
+            assert!(is_paper(name), "{name:?}");
+        }
+        for name in ["paper", "Notas.paper.txt", "Notas.papers", "Notas.web", ""] {
+            assert!(!is_paper(name), "{name:?}");
         }
     }
 

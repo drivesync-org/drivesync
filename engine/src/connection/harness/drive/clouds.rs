@@ -394,7 +394,11 @@ fn dropbox_entry(drive: &Drive, id: &str, tagged: bool) -> Value {
             ("content_hash".into(), json!(node.digest)),
             ("client_modified".into(), json!(time)),
             ("server_modified".into(), json!(time)),
-            ("is_downloadable".into(), json!(node.mime == BINARY)),
+            // The real service has reported some Paper files as downloadable.
+            (
+                "is_downloadable".into(),
+                json!(node.mime == BINARY || node.name.ends_with(".papert")),
+            ),
         ]);
     }
     entry
