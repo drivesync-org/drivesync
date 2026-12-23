@@ -166,6 +166,17 @@ fn analyze_item(file: &File) -> Decision {
         .with_dimensions(incompatible);
     }
     if file.baseline.state == BaselineState::NeverSynced {
+        if abandoned(file) {
+            return decision(
+                DecisionStatus::NoOp,
+                "The item left the computer before it was ever synchronized.",
+                validation,
+                changeset,
+                Vec::new(),
+                ExecutionStatus::NotExecutable,
+                Vec::new(),
+            );
+        }
         return analyze_unbased(file, validation, changeset);
     }
     if changeset.status == ComparisonStatus::Blocked {
@@ -839,6 +850,24 @@ fn known_values_differ<T: PartialEq>(left: &Evidence<T>, right: &Evidence<T>) ->
 fn former_descriptor(file: &File) -> bool {
     file.baseline.state == BaselineState::NeverSynced
         && matches!(file.association_candidates.as_slice(), [candidate] if candidate.former)
+}
+
+/// An item that was registered from a local file, was never associated with a remote one and
+/// whose file is gone. Both sides were completely observed, so nothing is left to synchronize.
+fn abandoned(file: &File) -> bool {
+    use crate::detectors::ObservationCoverage::Complete;
+    file.identity.remote_id.is_none()
+        && file.remote.id.is_none()
+        && file.remote.state != FileState::Present
+        && file.local.state == FileState::Absent
+        && file.association_candidates.is_empty()
+        && file.prior_conflict.is_none()
+        && file.observations.local_coverage == Complete
+        && file.observations.remote_coverage == Complete
+        && file
+            .pending_operations
+            .iter()
+            .all(|operation| operation.state == crate::inventory::models::OperationState::Failed)
 }
 
 fn analyze_unbased(file: &File, validation: Validation, changeset: Changeset) -> Decision {
