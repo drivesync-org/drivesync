@@ -3,8 +3,10 @@
 set -eu
 
 usage() {
-    printf 'Uso: %s normal|devel\n' "$0"
+    printf 'Uso: %s normal|devel|plasma|plasma-devel\n' "$0"
     printf 'Verifica e instala as dependências, compila e instala o aplicativo para o usuário atual.\n'
+    printf 'plasma e plasma-devel instalam só a extensão com a interface do KDE Plasma, sobre o\n'
+    printf 'aplicativo já instalado com normal ou devel.\n'
     printf 'A instalação do Flatpak, se ausente, pode solicitar privilégios administrativos.\n'
 }
 
@@ -22,6 +24,14 @@ case "$1" in
         app_id=com.rtosta.DriveSync.Devel
         profile=devel
         ;;
+    plasma)
+        app_id=com.rtosta.DriveSync
+        profile=normal
+        ;;
+    plasma-devel)
+        app_id=com.rtosta.DriveSync.Devel
+        profile=devel
+        ;;
     -h|--help)
         usage
         exit 0
@@ -35,6 +45,9 @@ esac
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 variant=$1
 manifest="$project_dir/flatpak/$app_id.yml"
+case "$variant" in
+    plasma*) manifest="$project_dir/flatpak/com.rtosta.DriveSync.UI.Plasma.yml" ;;
+esac
 build_dir="$project_dir/_build/$variant"
 
 if [ ! -f "$manifest" ]; then
@@ -90,6 +103,37 @@ else
     set -- flatpak run org.flatpak.Builder
 fi
 "$@" --version
+
+install_plasma() {
+    extension=$app_id.UI.Plasma
+    # The application is the runtime of its extension and declares where to mount it.
+    if ! flatpak info --user --show-metadata "$app_id//master" 2>/dev/null | grep -Fqx "[Extension $extension]"; then
+        printf 'Erro: instale antes esta versão do aplicativo com: %s %s\n' "$0" "$profile" >&2
+        exit 1
+    fi
+    sdk=$(sed -n 's/^sdk: //p' "$manifest")
+    locale="${sdk%%//*}.Locale//${sdk##*//}"
+    printf 'Verificando e instalando o SDK do KDE…\n'
+    flatpak install --user --noninteractive --or-update flathub "$sdk"
+    # The extension carries the KDE catalogs of the languages it is translated to.
+    if [ ! -d "$(flatpak info --user --show-location "$locale" 2>/dev/null)/files/pt/share/pt_BR" ]; then
+        flatpak install --user --noninteractive --reinstall --subpath=/en --subpath=/pt flathub "$locale"
+    fi
+    prepared="$project_dir/_build/manifests/$variant-local.json"
+    python3 "$project_dir/scripts/packaging/prepare-flatpak-manifest.py" \
+        --local --profile "$variant" --output "$prepared"
+    printf 'Compilando e instalando %s para o usuário atual…\n' "$extension"
+    cd "$project_dir"
+    "$@" --user --install --force-clean "$build_dir" "$prepared"
+    printf '\nInstalação concluída. Encerre o DriveSync com Sair e abra-o de novo em uma sessão do Plasma.\n'
+}
+
+case "$variant" in
+    plasma*)
+        install_plasma "$@"
+        exit 0
+        ;;
+esac
 
 # Let Builder resolve SDK extension branches from the selected manifest.
 printf 'Verificando e instalando runtime, SDK e extensões do manifesto…\n'

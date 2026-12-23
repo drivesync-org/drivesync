@@ -59,6 +59,7 @@ jobs:
           flatpak run --command=flatpak-cargo-generator org.flatpak.Builder source/Cargo.lock -o "$RUNNER_TEMP/cargo-sources.json"
           diff -u source/flatpak/cargo-sources.json "$RUNNER_TEMP/cargo-sources.json"
           flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest source/flatpak/com.rtosta.DriveSync.yml
+          flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest source/flatpak/com.rtosta.DriveSync.UI.Plasma.yml
 
       - name: Prepare task manifest
         env:
@@ -110,7 +111,7 @@ jobs:
           flatpak run --command=flatpak-builder-lint org.flatpak.Builder repo "$RUNNER_TEMP/flatpak-repo" || status=1
           exit "$status"
 
-      - name: Generate installable bundle and checksum
+      - name: Generate the application bundle
         if: matrix.task == 'package'
         env:
           RELEASE_VERSION: ${{ inputs.version }}
@@ -118,13 +119,57 @@ jobs:
           mkdir -p artifacts
           version="${RELEASE_VERSION:-experimental-${GITHUB_SHA:0:12}}"
           bundle="DriveSync-${version}-x86_64.flatpak"
+          plasma="DriveSync-Plasma-${version}-x86_64.flatpak"
+          printf 'APPLICATION_BUNDLE=%s\nPLASMA_BUNDLE=%s\n' "$bundle" "$plasma" >> "$GITHUB_ENV"
           flatpak build-bundle --arch=x86_64 \
             --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
             "$RUNNER_TEMP/flatpak-repo" "artifacts/$bundle" com.rtosta.DriveSync master
-          cd artifacts
-          sha256sum "$bundle" > "$bundle.sha256"
-          printf 'DriveSync production build\nCommit: %s\nInstall: flatpak install --user ./%s\nRun: flatpak run com.rtosta.DriveSync\nPersonal Google OAuth credentials are required. No automatic updates are provided.\n' \
-            "$GITHUB_SHA" "$bundle" > INSTALL.txt
+
+      # The extension is built on the application, so the packaged one is installed first.
+      - name: Install the packaged application and the KDE SDK
+        if: matrix.task == 'package'
+        run: |
+          flatpak install --user --noninteractive "./artifacts/$APPLICATION_BUNDLE"
+          sdk="$(sed -n 's/^sdk: //p' source/flatpak/com.rtosta.DriveSync.UI.Plasma.yml)"
+          flatpak install --user --noninteractive flathub "$sdk"
+          # KDE catalogs of the languages the interface is translated to.
+          flatpak install --user --noninteractive --reinstall --subpath=/en --subpath=/pt \
+            flathub "${sdk%%//*}.Locale//${sdk##*//}"
+
+      - name: Build and bundle the Plasma extension
+        if: matrix.task == 'package'
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          args=(--local)
+          if [[ -n "$RELEASE_VERSION" ]]; then
+            args=(--tag "v$RELEASE_VERSION" --commit "$GITHUB_SHA")
+          fi
+          python3 source/scripts/packaging/prepare-flatpak-manifest.py "${args[@]}" \
+            --profile plasma --output "$RUNNER_TEMP/plasma-ci.json"
+          flatpak-builder --user --force-clean --disable-rofiles-fuse \
+            --state-dir="$RUNNER_TEMP/flatpak-state" \
+            --repo="$RUNNER_TEMP/plasma-repo" \
+            "$RUNNER_TEMP/plasma-build" "$RUNNER_TEMP/plasma-ci.json"
+          # The extension's branch is the interface contract the application asks for.
+          flatpak build-bundle --runtime --arch=x86_64 \
+            "$RUNNER_TEMP/plasma-repo" "artifacts/$PLASMA_BUNDLE" com.rtosta.DriveSync.UI.Plasma "$(cat source/plasma/compat)"
+
+      - name: Open the installed Plasma interface
+        if: matrix.task == 'package'
+        timeout-minutes: 5
+        run: |
+          flatpak install --user --noninteractive "./artifacts/$PLASMA_BUNDLE"
+          source/scripts/packaging/check-plasma-extension.sh
+
+      - name: Generate checksums and instructions
+        if: matrix.task == 'package'
+        working-directory: artifacts
+        run: |
+          sha256sum "$APPLICATION_BUNDLE" > "$APPLICATION_BUNDLE.sha256"
+          sha256sum "$PLASMA_BUNDLE" > "$PLASMA_BUNDLE.sha256"
+          printf 'DriveSync production build\nCommit: %s\nInstall: flatpak install --user ./%s\nRun: flatpak run com.rtosta.DriveSync\nKDE Plasma interface (optional, after the application): flatpak install --user ./%s\nPersonal Google OAuth credentials are required. No automatic updates are provided.\n' \
+            "$GITHUB_SHA" "$APPLICATION_BUNDLE" "$PLASMA_BUNDLE" > INSTALL.txt
 
       - name: Upload production installer
         if: matrix.task == 'package'
