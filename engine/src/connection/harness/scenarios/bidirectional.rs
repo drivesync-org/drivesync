@@ -499,3 +499,57 @@ async fn a_file_restored_after_its_deletion_was_sent_returns_to_the_provider_sui
     )
     .await;
 }
+
+/// Puts back a file that the simulated user moved to the desktop trash.
+fn put_back(h: &Harness, name: &str) {
+    h.note("local: restore the file from the desktop trash");
+    let trashed = std::fs::read_dir(super::super::trash_files())
+        .unwrap()
+        .map(Result::unwrap)
+        .find(|entry| entry.file_name().to_string_lossy().starts_with(name))
+        .unwrap();
+    std::fs::rename(trashed.path(), h.local("a").path(name)).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_conflict_recorded_meanwhile_does_not_hold_back_a_restored_file_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::a_conflict_recorded_meanwhile_does_not_hold_back_a_restored_file_suite_regular"
+        ),
+        async {
+            let h = Scenario::new("restored-conflict")
+                .account("a", Seed::new().remote_file("back.txt", b"content"))
+                .launch(Mode::TrashPropagation)
+                .await;
+            h.converge("a").await;
+            let id = h.remote_id("a", "back.txt");
+            let path = h.local("a").path("back.txt");
+            let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+            h.local("a").trash("back.txt");
+            h.converge("a").await;
+
+            // Changed content is a conflict; the content that was deleted is not.
+            put_back(&h, "back.txt");
+            std::fs::write(&path, b"changed").unwrap();
+            h.wait_until("the changed file is in conflict", |h| {
+                h.blocker("a") == Some(crate::SynchronizationIssueKind::Conflict)
+            })
+            .await;
+            assert!(h.remote("a").is_trashed(&id));
+            std::fs::write(&path, b"content").unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(modified)
+                .unwrap();
+            h.converge("a").await;
+            assert_eq!(h.remote_id("a", "back.txt"), id);
+            assert!(!h.remote("a").is_trashed(&id));
+            h.finish().await;
+        },
+    )
+    .await;
+}
