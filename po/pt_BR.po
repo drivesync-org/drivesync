@@ -2550,3 +2550,21 @@ msgstr "Abrir a página de download no navegador"
 
 msgid "Open the website in your browser"
 msgstr "Abrir o site no navegador"
+
+msgid "Verification did not finish"
+msgstr "A verificação não terminou"
+
+msgid "DriveSync could not confirm whether your files are up to date."
+msgstr "O DriveSync não conseguiu confirmar se seus arquivos estão atualizados."
+
+msgid "DriveSync read the account again and still could not confirm it. No file was changed because of this."
+msgstr "O DriveSync leu a conta de novo e ainda não conseguiu confirmá-la. Nenhum arquivo foi alterado por causa disso."
+
+msgid "Reading the account again…"
+msgstr "Lendo a conta de novo…"
+
+msgid "The verification stopped and was started again"
+msgstr "A verificação parou e foi reiniciada"
+
+msgid "DriveSync read the account again. The details help to find the cause."
+msgstr "O DriveSync leu a conta de novo. Os detalhes ajudam a encontrar a causa."

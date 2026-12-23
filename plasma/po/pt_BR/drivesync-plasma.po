@@ -1603,3 +1603,63 @@ msgstr "Credenciais JSON (*.json)"
 msgctxt "@title:window"
 msgid "Choose local folder"
 msgstr "Escolher pasta local"
+
+#: qml/ProblemsPage.qml
+#, kde-format
+msgctxt "@info:status"
+msgid "Verification did not finish"
+msgstr "A verificação não terminou"
+
+#: qml/ProblemsPage.qml
+#, kde-format
+msgctxt "@info"
+msgid "DriveSync read the account again and still could not confirm it. No file was changed because of this."
+msgstr "O DriveSync leu a conta de novo e ainda não conseguiu confirmá-la. Nenhum arquivo foi alterado por causa disso."
+
+#: qml/ProblemsPage.qml
+#, kde-format
+msgctxt "@info:status"
+msgid "Reading the account again…"
+msgstr "Lendo a conta de novo…"
+
+#: qml/ProblemsPage.qml
+#, kde-format
+msgctxt "@info:status"
+msgid "The verification stopped and was started again"
+msgstr "A verificação parou e foi reiniciada"
+
+#: qml/ProblemsPage.qml
+#, kde-format
+msgctxt "@info"
+msgid "DriveSync read the account again. The details help to find the cause."
+msgstr "O DriveSync leu a conta de novo. Os detalhes ajudam a encontrar a causa."
+
+#: qml/Presentation.qml
+#, kde-format
+msgctxt "@info"
+msgid "The verification did not finish."
+msgstr "A verificação não terminou."
+
+#: qml/ProblemsPage.qml
+#, kde-format
+msgctxt "@title:group"
+msgid "Verification"
+msgstr "Verificação"
+
+#: qml/ProblemsPage.qml
+#, kde-format
+msgctxt "@action:button"
+msgid "Try Again"
+msgstr "Tentar novamente"
+
+#: qml/ProblemsPage.qml
+#, kde-format
+msgctxt "@action:button"
+msgid "Copy Details"
+msgstr "Copiar detalhes"
+
+#: qml/ProblemsPage.qml
+#, kde-format
+msgctxt "@info"
+msgid "The account could not be verified again."
+msgstr "Não foi possível verificar a conta de novo."

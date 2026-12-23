@@ -82,6 +82,13 @@ pub(crate) fn health(health: SyncHealth) -> StatusPresentation {
             Tone::Neutral,
             false,
         ),
+        SyncHealth::Stalled => StatusPresentation::new(
+            "Verification did not finish",
+            "DriveSync could not confirm whether your files are up to date.",
+            "dialog-warning-symbolic",
+            Tone::Warning,
+            true,
+        ),
         SyncHealth::Pending => StatusPresentation::new(
             "Synchronization pending",
             "There are issues that need to be resolved.",
@@ -151,7 +158,11 @@ mod tests {
             assert_eq!(status.icon, "media-playback-pause-symbolic");
             assert!(!status.actionable);
         }
-        for value in [SyncHealth::Pending, SyncHealth::NeedsAttention] {
+        for value in [
+            SyncHealth::Stalled,
+            SyncHealth::Pending,
+            SyncHealth::NeedsAttention,
+        ] {
             assert_eq!(home(value, paused), health(value));
             assert!(home(value, paused).actionable);
         }

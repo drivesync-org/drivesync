@@ -125,6 +125,23 @@ fn problems_precede_work_and_recovery_clears_them() {
     assert_eq!(account(&view), SyncHealth::NeedsAttention);
     view.state.attention = Attention::default();
     assert_eq!(account(&view), SyncHealth::Healthy);
+    view.state.attention.stalled = true;
+    assert_eq!(account(&view), SyncHealth::Stalled);
+    let healthy = sample("b");
+    assert_eq!(
+        global(&aggregate(vec![view.clone(), healthy])),
+        SyncHealth::Stalled
+    );
+    // It is reported also while no audit was ever completed.
+    let audited = view.root.take();
+    view.root = audited.as_ref().map(|root| {
+        let mut root = root.as_ref().clone();
+        root.audit = None;
+        root.into()
+    });
+    assert_eq!(account(&view), SyncHealth::Stalled);
+    view.root = audited;
+    // A question to the user explains more than an unfinished verification.
     view.state.attention.intervention = true;
     assert_eq!(account(&view), SyncHealth::Pending);
     view.state.available = false;

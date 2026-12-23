@@ -129,7 +129,7 @@ impl Shared {
 fn root_state(view: &drivesync_engine::sync_view::AccountView) -> &'static str {
     use crate::services::sync_health::{self, SyncHealth};
     match sync_health::account(view) {
-        SyncHealth::NeedsAttention => "attention",
+        SyncHealth::NeedsAttention | SyncHealth::Stalled => "attention",
         SyncHealth::Pending => "pending",
         SyncHealth::Healthy | SyncHealth::Checking
             if view.actions().iter().any(|action| {
