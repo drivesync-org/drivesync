@@ -66,6 +66,7 @@ pub(super) struct Entry {
     name: String,
     path_lower: Option<String>,
     path_display: Option<String>,
+    preview_url: Option<String>,
     #[serde(default)]
     rev: String,
     size: Option<u64>,
@@ -118,13 +119,20 @@ impl Entry {
         self.normalize(kind)
     }
 
-    /// The path to show, when this is a document.
-    pub(super) fn document(self) -> CloudResult<String> {
+    /// The address that opens this document in the website. The service may leave out its own,
+    /// and then the document is shown from its folder.
+    pub(super) fn document_address(self) -> CloudResult<String> {
+        let preview = self
+            .preview_url
+            .clone()
+            .filter(|url| super::documents::in_website(url));
         let path = self.path_display.clone();
         if self.item()?.kind != ItemKind::Document {
             return Err(CloudError::new(CloudErrorKind::InvalidRequest));
         }
-        path.ok_or_else(invalid)
+        preview
+            .or_else(|| super::documents::address(&path?))
+            .ok_or_else(invalid)
     }
 
     fn normalize(self, kind: ItemKind) -> CloudResult<Item> {

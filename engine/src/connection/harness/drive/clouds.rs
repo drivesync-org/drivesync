@@ -20,7 +20,8 @@
 //! - a Graph session does not compare the replaced state when its last fragment arrives;
 //! - restoring a Graph item keeps its identity, and Graph also takes both forms of an accent
 //!   as one name;
-//! - a Graph session is unknown after its upload is committed.
+//! - a Graph session is unknown after its upload is committed;
+//! - Dropbox describes a document with the address that opens it, but may leave it out.
 use super::*;
 use crate::providers::ContentStrategy;
 use std::collections::BTreeSet;
@@ -400,6 +401,14 @@ fn dropbox_entry(drive: &Drive, id: &str, tagged: bool) -> Value {
                 json!(node.mime == BINARY || node.name.ends_with(".papert")),
             ),
         ]);
+        // The address of the document itself is optional in the documentation.
+        if node.mime != BINARY && !node.name.ends_with(".papert") {
+            let mut url = reqwest::Url::parse("https://www.dropbox.com/scl/fi?dl=0").unwrap();
+            url.path_segments_mut()
+                .unwrap()
+                .extend([id.trim_start_matches("id:"), &node.name]);
+            fields.insert("preview_url".into(), json!(url.as_str()));
+        }
     }
     entry
 }

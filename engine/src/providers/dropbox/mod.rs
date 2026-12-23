@@ -651,8 +651,7 @@ impl Storage for Dropbox {
             let entry: Entry = self
                 .call(token, "files/get_metadata", json!({ "path": id.0 }))
                 .await?;
-            documents::address(&entry.document()?)
-                .ok_or_else(|| CloudError::new(E::InvalidResponse))
+            entry.document_address()
         })
     }
 }

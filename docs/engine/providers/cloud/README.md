@@ -19,8 +19,8 @@ Each service implements one interface, `Storage`: names, items, changes, transfe
 - Dropbox moves and folder deletions accept no condition. They are sent right after the item was read again; deletions stay recoverable.
 - Dropbox compares the whole redirect address, so sign-in uses one of three registered ports.
 - Dropbox documents that cannot be downloaded, and every `.paper`, `.papert`, `.gdoc`, `.gsheet`
-  and `.gslides` file, are native references that open in the browser. Their address follows the current path, so opening one asks the
-  service. OneNote notebooks and symbolic links are not supported.
+  and `.gslides` file, are native references that open in the browser. Opening one asks the
+  service for its current address, and falls back to its folder when there is none. OneNote notebooks and symbolic links are not supported.
 
 ## Safety
 

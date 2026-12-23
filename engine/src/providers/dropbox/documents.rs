@@ -66,7 +66,17 @@ pub(crate) fn valid_id(id: &RemoteId) -> bool {
     })
 }
 
-/// The address that shows the document at `path`. The website offers none by identity.
+/// Whether `address`, given by the service, stays in its website.
+pub(super) fn in_website(address: &str) -> bool {
+    Url::parse(address).is_ok_and(|url| {
+        url.origin().ascii_serialization() == "https://www.dropbox.com"
+            && url.username().is_empty()
+            && url.password().is_none()
+    })
+}
+
+/// The address that shows the folder of the document at `path` with the document selected. The
+/// website does not open every type from it.
 pub(super) fn address(path: &str) -> Option<String> {
     let (folder, name) = path.strip_prefix('/').map(|_| path.rsplit_once('/'))??;
     if name.is_empty() {
@@ -99,6 +109,24 @@ mod tests {
         );
         for path in ["", "Notas.paper", "/", "/folder/"] {
             assert_eq!(address(path), None, "{path:?}");
+        }
+    }
+
+    #[test]
+    fn addresses_of_the_service_stay_in_its_website() {
+        assert!(in_website(
+            "https://www.dropbox.com/scl/fi/7ruml49/Notas.paper?dl=0"
+        ));
+        for address in [
+            "",
+            "/scl/fi/7ruml49/Notas.paper",
+            "http://www.dropbox.com/scl/fi/7ruml49/Notas.paper",
+            "https://www.dropbox.com.example.org/Notas.paper",
+            "https://www.dropbox.com:8443/Notas.paper",
+            "https://user@www.dropbox.com/Notas.paper",
+            "file:///etc/passwd",
+        ] {
+            assert!(!in_website(address), "{address:?}");
         }
     }
 

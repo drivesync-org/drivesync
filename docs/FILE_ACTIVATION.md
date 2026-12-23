@@ -72,9 +72,9 @@ reference replaces the extension of the document instead of adding one: `.dspape
 `.dspapert`, `.dsweb`, and the `.dsgdoc`, `.dsgsheet` and `.dsgslides` of Google accounts
 for Google documents. The change applies to the local name only, and a reference cannot be
 renamed to another type. Any other name receives `.dsdbxdoc`. All share one provider
-category, so the desktop type and icon come from the extension. The Dropbox website
-addresses documents by path, not by identity, so activation asks the service for the current
-path and fails while offline.
+category, so the desktop type and icon come from the extension. Activation asks
+the service for the current address of the document and fails while offline. When the service
+gives none, the browser shows the folder of the document with it selected.
 
 HTML artifacts are preserved without conversion into native references. Interrupted
 current operations retain their ordinary durable staging and recovery checks.

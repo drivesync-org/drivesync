@@ -308,6 +308,7 @@ async fn documents() {
             .await;
         h.converge("a").await;
         let id = h.remote_id("a", "Notas & ideias.paper");
+        let key = id.trim_start_matches("id:").to_owned();
         let open = |h: &Harness, path: &str| {
             let path = h.local("a").path(path);
             let engine = h.engine.clone();
@@ -315,7 +316,7 @@ async fn documents() {
         };
         assert_eq!(
             open(&h, "Notas & ideias.dspaper").await.unwrap(),
-            "https://www.dropbox.com/home?preview=Notas%20%26%20ideias.paper"
+            format!("https://www.dropbox.com/scl/fi/{key}/Notas%20&%20ideias.paper?dl=0")
         );
 
         // The address follows the document, wherever it was moved from.
@@ -325,7 +326,7 @@ async fn documents() {
         assert_eq!(h.remote_id("a", "Fotos/Notas.paper"), id);
         assert_eq!(
             open(&h, "Fotos/Notas.dspaper").await.unwrap(),
-            "https://www.dropbox.com/home/Fotos?preview=Notas.paper"
+            format!("https://www.dropbox.com/scl/fi/{key}/Notas.paper?dl=0")
         );
         h.remote("a").rename(&id, "Atas.paper");
         h.converge("a").await;
@@ -361,6 +362,7 @@ async fn dropbox_paper_reported_as_downloadable_is_still_a_reference_suite_regul
             .await;
         h.converge("a").await;
         assert_eq!(h.requests("a", Endpoint::Download), 0);
+        // The service gave no address for this one, so its folder is shown.
         assert_eq!(
             h.engine
                 .native_reference_url(h.local("a").path("Modelo.dspapert"))
