@@ -342,6 +342,7 @@ pub(crate) struct AttentionSnapshot {
     pub pending: u32,
     pub intervention: bool,
     pub unconfirmed_effects: bool,
+    pub stalled: bool,
 }
 
 impl AttentionSnapshot {
@@ -352,6 +353,7 @@ impl AttentionSnapshot {
         put(&mut dict, "pending", self.pending);
         put(&mut dict, "intervention", self.intervention);
         put(&mut dict, "unconfirmed_effects", self.unconfirmed_effects);
+        put(&mut dict, "stalled", self.stalled);
         dict
     }
 }

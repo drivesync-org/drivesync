@@ -21,6 +21,7 @@ fn sync_health_card_visual_fixture() {
         let paused = Some(drivesync_engine::PauseReason::Battery);
         for (state, pause, actionable) in [
             (SyncHealth::Healthy, None, false),
+            (SyncHealth::Stalled, None, true),
             (SyncHealth::Pending, None, true),
             (SyncHealth::NeedsAttention, None, true),
             (SyncHealth::Checking, None, false),

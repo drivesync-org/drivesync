@@ -8,7 +8,7 @@ import org.kde.kirigamiaddons.formcard as FormCard
 import com.rtosta.DriveSync.Plasma
 
 /// What keeps an account from being synchronized: conflicts to decide and items
-/// that failed.
+/// that failed, and verifications that stopped without an error.
 FormCard.FormCardPage {
     id: page
 
@@ -16,6 +16,10 @@ FormCard.FormCardPage {
     readonly property string provider: Store.provider(accountId)
     property var conflicts: []
     property var failures: []
+    property string unfinished: ""
+    property string earlier: ""
+    property bool retrying: false
+    property string retryError: ""
     property bool loaded: false
 
     title: KI18n.i18nc("@title:window", "Problems")
@@ -25,12 +29,42 @@ FormCard.FormCardPage {
             page.conflicts = !error && result.Ok ? result.Ok : [];
         });
         Engine.call("SynchronizationFailureDetails", [accountId], (result, error) => {
-            page.failures = !error && Array.isArray(result) ? result : [];
+            const details = !error && Array.isArray(result) ? result : [];
+            const messages = code => details.filter(detail => detail.code === code).map(detail => detail.message).join("\n\n");
+            page.failures = details.filter(detail => !detail.code.startsWith("Verification"));
+            page.unfinished = messages("VerificationUnfinished");
+            page.earlier = messages("VerificationRepeated");
+            if (page.unfinished === "") {
+                page.retrying = false;
+            }
             page.loaded = true;
         });
     }
 
+    function retryVerification() {
+        page.retrying = true;
+        page.retryError = "";
+        Engine.call("RetryVerification", [accountId], (result, error) => {
+            if (error || !result || result.Err !== undefined) {
+                page.retrying = false;
+                page.retryError = KI18n.i18nc("@info", "The account could not be verified again.");
+            }
+        });
+    }
+
+    function copy(text) {
+        clipboard.text = text;
+        clipboard.selectAll();
+        clipboard.copy();
+    }
+
     Component.onCompleted: refresh()
+
+    /// Carries details to the clipboard; never shown.
+    TextEdit {
+        id: clipboard
+        visible: false
+    }
 
     Connections {
         target: Engine
@@ -49,9 +83,41 @@ FormCard.FormCardPage {
     Kirigami.PlaceholderMessage {
         Layout.fillWidth: true
         Layout.topMargin: Kirigami.Units.gridUnit * 4
-        visible: page.loaded && page.conflicts.length === 0 && page.failures.length === 0
+        visible: page.loaded && page.conflicts.length === 0 && page.failures.length === 0 && page.unfinished === "" && page.earlier === ""
         icon.name: "state-ok"
         text: KI18n.i18nc("@info:placeholder", "No Problems")
+    }
+
+    FormCard.FormHeader {
+        visible: page.unfinished !== "" || page.earlier !== ""
+        title: KI18n.i18nc("@title:group", "Verification")
+    }
+    FormCard.FormCard {
+        visible: page.unfinished !== "" || page.earlier !== ""
+        FormCard.FormTextDelegate {
+            visible: page.unfinished !== ""
+            icon.name: "state-warning"
+            text: KI18n.i18nc("@info:status", "Verification did not finish")
+            description: page.retryError || KI18n.i18nc("@info", "DriveSync read the account again and still could not confirm it. No file was changed because of this.")
+        }
+        FormCard.FormButtonDelegate {
+            visible: page.unfinished !== ""
+            enabled: !page.retrying
+            icon.name: "view-refresh"
+            text: page.retrying ? KI18n.i18nc("@info:status", "Reading the account again…") : KI18n.i18nc("@action:button", "Try Again")
+            onClicked: page.retryVerification()
+        }
+        FormCard.FormTextDelegate {
+            visible: page.earlier !== ""
+            icon.name: "state-information"
+            text: KI18n.i18nc("@info:status", "The verification stopped and was started again")
+            description: KI18n.i18nc("@info", "DriveSync read the account again. The details help to find the cause.")
+        }
+        FormCard.FormButtonDelegate {
+            icon.name: "edit-copy"
+            text: KI18n.i18nc("@action:button", "Copy Details")
+            onClicked: page.copy([page.unfinished, page.earlier].filter(text => text !== "").join("\n\n"))
+        }
     }
 
     FormCard.FormHeader {

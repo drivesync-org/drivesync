@@ -56,15 +56,17 @@ impl SyncStatusCard {
         self.row.set_activatable(status.actionable);
     }
 
-    /// Notify the owner only for pending or attention-required health states.
+    /// Notify the owner only for the health states that report a problem.
     pub(in crate::ui::dashboard) fn connect_activated(
         &self,
         callback: impl Fn(SyncHealth) + 'static,
     ) {
         let health = self.health.clone();
         self.row.connect_activated(move |_| {
-            if let Some((value @ (SyncHealth::Pending | SyncHealth::NeedsAttention), _)) =
-                health.get()
+            if let Some((
+                value @ (SyncHealth::Stalled | SyncHealth::Pending | SyncHealth::NeedsAttention),
+                _,
+            )) = health.get()
             {
                 callback(value);
             }

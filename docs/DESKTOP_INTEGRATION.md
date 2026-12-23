@@ -211,6 +211,7 @@ percentage, combines different units or converts a partial measurement into a to
 | `pending` | `u` | Pending item count. |
 | `intervention` | `b` | Whether the Engine requires user intervention. |
 | `unconfirmed_effects` | `b` | Whether an effect could not be confirmed. |
+| `stalled` | `b` | Whether the verification stopped without an error and did not finish. |
 
 ## Stable value names
 
