@@ -12,6 +12,7 @@ For contributions, see [Contributing](../CONTRIBUTING.md).
 | Create the Google credentials an account needs | [Google credentials setup](GOOGLE_CREDENTIALS.md) |
 | Build or package DriveSync; prepare a release | [Development and packaging](DEVELOPMENT.md) |
 | Create a third-party application, extension or widget | [D-Bus API](DBUS_API.md): every interface, calling conventions, methods, signals and privacy |
+| Learn how AI is used to develop DriveSync | [Use of AI](AI_USAGE.md) |
 | Understand or change DriveSync internals | Use the task table below and the [Engine overview](engine/README.md) |
 
 The [D-Bus API](DBUS_API.md) is available to other processes on the user session bus
