@@ -20,6 +20,8 @@ QtObject {
     property var configurations: ({})
     /// Stored preferences; changed only through setPreferences().
     property var preferences: null
+    /// Published version that replaces the running one, or null.
+    property var availableVersion: null
     /// False when the running service serves another interface contract.
     property bool compatible: true
 
@@ -107,6 +109,14 @@ QtObject {
         });
     }
 
+    function refreshAvailableVersion() {
+        Engine.call("AvailableVersion", null, (result, error) => {
+            if (!error) {
+                availableVersion = result;
+            }
+        });
+    }
+
     /// Applies `change` to a copy of the preferences and saves the whole object.
     function setPreferences(change, done) {
         const value = JSON.parse(JSON.stringify(preferences));
@@ -132,6 +142,7 @@ QtObject {
         refreshAccounts();
         refreshEngine();
         refreshPreferences();
+        refreshAvailableVersion();
     }
 
     property var pendingScopes: ({})

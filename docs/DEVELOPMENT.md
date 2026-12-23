@@ -99,6 +99,10 @@ checkout with the same offline dependencies. Pass `--profile devel` to prepare
 the same local build for the separate development identity, and `--profile plasma` or
 `--profile plasma-devel` to prepare the Plasma extension of either one.
 
+Production manifests prepared by that script also set `DRIVESYNC_RELEASE_NOTICE`, which
+makes both interfaces announce newer GitHub releases. The committed manifest leaves it
+out, because a store such as Flathub delivers its own updates.
+
 ## Flathub checks
 
 Strict Flathub package linting is also available on manual workflow runs through

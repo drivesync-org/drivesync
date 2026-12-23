@@ -81,6 +81,9 @@ def prepare(manifest, root, *, local, tag=None, commit=None, validate=False, che
     module = next(m for m in manifest["modules"] if m["name"] == "drivesync")
     revision = pin_source(module, root, local=local, tag=tag, commit=commit)
     module["build-options"]["env"]["DRIVESYNC_BUILD_REVISION"] = revision
+    if not manifest.get("id", manifest.get("app-id", "")).endswith(".Devel"):
+        # No store updates these bundles, so the application announces new releases itself.
+        module["build-options"]["env"]["DRIVESYNC_RELEASE_NOTICE"] = "1"
     if local:
         # The Plasma interface has its own manifest, so editing it keeps the compiled application.
         module["sources"][0]["skip"].append("plasma")

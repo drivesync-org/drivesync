@@ -87,14 +87,15 @@ class PrepareReleaseTests(unittest.TestCase):
                 self.assertEqual(args[1], "--list")
             return real_git(root, *args)
 
-        index_before = (self.root / ".git/index").read_bytes()
+        # Reading the status may refresh file times in the index, so its entries are compared.
+        index_before = self.git("ls-files", "--stage")
         with patch.object(TOOL, "git", side_effect=read_only_git):
             tag = TOOL.prepare(self.root, "0.1.0-alpha.2")
         self.assertEqual(tag, "v0.1.0-alpha.2")
         self.assertEqual(self.git("rev-parse", "HEAD"), self.initial)
         self.assertEqual(self.git("tag", "--list"), "")
         self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
-        self.assertEqual((self.root / ".git/index").read_bytes(), index_before)
+        self.assertEqual(self.git("ls-files", "--stage"), index_before)
         # The interface keeps the numeric version both prereleases lead to.
         self.assertEqual(set(self.git("diff", "--name-only").splitlines()),
                          set(TOOL.FILES) - {"plasma/CMakeLists.txt"})

@@ -228,6 +228,7 @@ same ones.
 | `SaveConfiguration` | `Configuration`, `nickname` or `null` | → `Configuration`. Checks the account, the local folder and the Drive folder, saves, and starts synchronization. The error is a translated message. |
 | `RemoveConfiguration` | `account_id` | → `null`. Call after `DisconnectAccount`. |
 | `PrepareDefaultFolder` | `label` | URI of `~/DriveSync/<label>`, created when missing, or `null`; not wrapped in `Ok`. |
+| `AvailableVersion` | `null` | Published version that replaces the running one, such as `"0.1.2"`, or `null`; not wrapped in `Ok`. Asks GitHub at most once a day, and never in installations that a store updates. |
 
 `Configuration` is `{"account_id", "local_uri", "local_display_path", "remote_id",
 "remote_path", "on_demand", "preferences"}`; `preferences` is the synchronization

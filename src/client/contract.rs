@@ -34,6 +34,8 @@ pub(crate) const SAVED_CONFIGURATION: &str = "SavedConfiguration";
 pub(crate) const SAVE_CONFIGURATION: &str = "SaveConfiguration";
 pub(crate) const REMOVE_CONFIGURATION: &str = "RemoveConfiguration";
 pub(crate) const PREPARE_DEFAULT_FOLDER: &str = "PrepareDefaultFolder";
+/// Published version that replaces the running one, or null.
+pub(crate) const AVAILABLE_VERSION: &str = "AvailableVersion";
 pub(crate) const APPLICATION_METHODS: &[&str] = &[
     CAPABILITIES,
     PREFERENCES,
@@ -42,6 +44,7 @@ pub(crate) const APPLICATION_METHODS: &[&str] = &[
     SAVE_CONFIGURATION,
     REMOVE_CONFIGURATION,
     PREPARE_DEFAULT_FOLDER,
+    AVAILABLE_VERSION,
 ];
 
 /// Methods served by the service, with their D-Bus names.
@@ -57,6 +60,7 @@ pub(crate) const METHODS: &[&str] = &[
     SAVE_CONFIGURATION,
     REMOVE_CONFIGURATION,
     PREPARE_DEFAULT_FOLDER,
+    AVAILABLE_VERSION,
     "ListAccounts",
     "UpdateAccount",
     "DisconnectAccount",

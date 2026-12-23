@@ -1584,6 +1584,16 @@ msgctxt "@title:window"
 msgid "Import personal Google credentials"
 msgstr "Importar credenciais pessoais do Google"
 
+#: qml/Sidebar.qml
+msgctxt "@action:button"
+msgid "New version available"
+msgstr "Nova versão disponível"
+
+#: qml/Sidebar.qml
+msgctxt "@info:tooltip"
+msgid "Open the download page in your browser"
+msgstr "Abrir a página de download no navegador"
+
 #: qml/AddAccountPage.qml
 msgctxt "@item:inlistbox file filter"
 msgid "JSON credentials (*.json)"

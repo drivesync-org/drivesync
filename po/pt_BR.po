@@ -2518,6 +2518,12 @@ msgstr "Doar"
 msgid "Visit the DriveSync Website"
 msgstr "Conhecer o site do DriveSync"
 
+msgid "New version available"
+msgstr "Nova versão disponível"
+
+msgid "Open the download page in your browser"
+msgstr "Abrir a página de download no navegador"
+
 msgid "Open the website in your browser"
 msgstr "Abrir o site no navegador"
 

@@ -831,6 +831,11 @@ impl Demo {
                 "methods": contract::METHODS,
             })),
             contract::PREFERENCES => encode(&Preferences::load()),
+            contract::AVAILABLE_VERSION => encode(
+                &crate::services::updates::available()
+                    .await
+                    .map(|version| version.to_string()),
+            ),
             contract::SET_PREFERENCES => {
                 let (value,) = args!(Preferences);
                 match value.save() {

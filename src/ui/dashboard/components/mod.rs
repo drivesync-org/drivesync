@@ -5,3 +5,4 @@ pub(in crate::ui::dashboard) mod support_banner;
 pub(in crate::ui::dashboard) mod sync_activities_group;
 pub(in crate::ui::dashboard) mod sync_operations_group;
 pub(in crate::ui::dashboard) mod sync_status_card;
+pub(in crate::ui::dashboard) mod update_notice;

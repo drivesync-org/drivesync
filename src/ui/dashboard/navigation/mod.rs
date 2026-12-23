@@ -57,6 +57,9 @@ fn build_with_accounts(
     home_list.append(&home_row);
     home_list.select_row(Some(&home_row));
     home_list.set_widget_name("dashboard-home-navigation");
+    let update = super::components::update_notice::UpdateNotice::new();
+    update.check();
+    body.append(&update.widget);
     body.append(&home_list);
     body.append(&sidebar.heading);
     body.append(&sidebar.list);

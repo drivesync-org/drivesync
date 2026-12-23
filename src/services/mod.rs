@@ -21,3 +21,5 @@ pub(crate) mod sync_health;
 pub(crate) mod sync_presentation;
 
 pub(crate) mod system_conditions;
+
+pub(crate) mod updates;

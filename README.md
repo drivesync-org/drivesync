@@ -14,7 +14,7 @@
 
 DriveSync is a free and open-source desktop application for keeping your local files in sync with the cloud. It supports Google Drive and Dropbox. Connect multiple accounts, choose which folders to synchronize and monitor their status from a single application.
 
-DriveSync follows GNOME design guidelines and can also be used on other Linux desktops with compatible system services.
+DriveSync follows GNOME design guidelines. An optional extension adds a native KDE Plasma interface, and DriveSync can also be used on other Linux desktops with compatible system services.
 
 > **Early release:** DriveSync is young software. Keep backups of important files, as with any synchronization tool.
 
@@ -27,17 +27,39 @@ DriveSync follows GNOME design guidelines and can also be used on other Linux de
 - Monitor synchronization status, transfers and recent activity.
 - Keep synchronization running in the background, subject to desktop permissions.
 - Add optional [GNOME Shell](https://github.com/drivesync-org/gnome-shell) and [Nautilus](https://github.com/drivesync-org/nautilus) extensions. DriveSync works without them.
+- Use a native KDE Plasma interface by adding the optional [Plasma extension](docs/USER_GUIDE.md#kde-plasma-interface).
 
-## Install and get started
+## Install
 
-Download a Flatpak for **x86_64 Linux** from [GitHub Releases](https://github.com/drivesync-org/drivesync/releases) when available.
-Follow the [installation and user guide](docs/USER_GUIDE.md) for installation, updates and account setup.
+DriveSync runs on **x86_64 Linux** with [Flatpak](https://flatpak.org/setup/). It is not on Flathub yet, so download it from [GitHub Releases](https://github.com/drivesync-org/drivesync/releases/latest):
 
-Google accounts need your own Google OAuth credentials; the application guides you through setup, and the [Google credentials guide](docs/GOOGLE_CREDENTIALS.md) explains each step. Dropbox accounts only need a sign-in in the browser. DriveSync is not currently distributed through Flathub.
+- `DriveSync-<version>-x86_64.flatpak`: the application.
+- `DriveSync-Plasma-<version>-x86_64.flatpak`: the optional KDE Plasma interface, in releases that include it.
+
+In the download folder, replace `<version>` with the version you downloaded and install the application:
+
+```sh
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user ./DriveSync-<version>-x86_64.flatpak
+```
+
+On KDE Plasma, install the extension after it:
+
+```sh
+flatpak install --user ./DriveSync-Plasma-<version>-x86_64.flatpak
+```
+
+Then open DriveSync from the application menu. Google accounts need your own Google OAuth credentials; the application guides you through setup, and the [Google credentials guide](docs/GOOGLE_CREDENTIALS.md) explains each step. Dropbox accounts only need a sign-in in the browser.
+
+### Update
+
+These packages do not update by themselves. DriveSync shows a notice in the sidebar when a new version is available. Close it with **Quit**, download the new files and repeat the `flatpak install` commands. If you use the Plasma extension, update both packages to the same version. Your accounts and settings are kept.
+
+The [user guide](docs/USER_GUIDE.md) also covers checksums, removal and synchronization behavior.
 
 ## Current limitations
 
-Google Drive and Dropbox are the supported services. Each account uses one local and remote folder pair. On-demand downloads and Google Workspace documents require internet access. GNOME is the primary desktop target; KDE/Dolphin integration is not included yet.
+Google Drive and Dropbox are the supported services. Each account uses one local and remote folder pair. On-demand downloads and Google Workspace documents require internet access. GNOME is the primary desktop target. KDE Plasma has its own interface, but Dolphin integration is not included yet.
 
 See the [user guide](docs/USER_GUIDE.md) for requirements and synchronization behavior.
 

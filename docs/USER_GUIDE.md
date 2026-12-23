@@ -55,7 +55,7 @@ flatpak uninstall --user com.rtosta.DriveSync.UI.Plasma
 
 ### Update or uninstall
 
-Standalone Flatpak bundles do not update automatically. To update, close DriveSync, download a newer bundle, verify its checksum and repeat the installation command. Update the Plasma extension the same way.
+Standalone Flatpak bundles do not update automatically. When a newer version is published, DriveSync shows it at the top of the sidebar; select it to open the download page. While its window is in use, DriveSync asks GitHub for the latest version at most once a day, without sending account or file information. To update, close DriveSync, download a newer bundle, verify its checksum and repeat the installation command. Update the Plasma extension the same way, always to the version of the application.
 
 To uninstall:
 

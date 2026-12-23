@@ -74,6 +74,24 @@ Kirigami.GlobalDrawer {
                     spacing: 0
 
                     Delegates.RoundedItemDelegate {
+                        id: updateNotice
+                        Layout.fillWidth: true
+                        Layout.topMargin: Kirigami.Units.smallSpacing
+                        visible: Store.availableVersion !== null
+                        icon.name: "system-software-update"
+                        icon.width: Kirigami.Units.iconSizes.smallMedium
+                        icon.height: Kirigami.Units.iconSizes.smallMedium
+                        text: KI18n.i18nc("@action:button", "New version available")
+                        contentItem: Delegates.SubtitleContentItem {
+                            itemDelegate: updateNotice
+                            subtitle: "DriveSync " + (Store.availableVersion ?? "")
+                        }
+                        QQC2.ToolTip.text: KI18n.i18nc("@info:tooltip", "Open the download page in your browser")
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                        onClicked: Qt.openUrlExternally("https://github.com/drivesync-org/drivesync/releases/latest")
+                    }
+                    Delegates.RoundedItemDelegate {
                         Layout.fillWidth: true
                         Layout.topMargin: Kirigami.Units.smallSpacing
                         icon.name: "go-home"
