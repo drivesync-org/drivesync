@@ -477,6 +477,7 @@ fn state(
             "pending": 0,
             "intervention": intervention,
             "unconfirmed_effects": false,
+            "stalled": false,
         },
         "paused": paused,
         "summary": summary,
@@ -1052,6 +1053,10 @@ impl Demo {
                 }
                 self.changed();
                 ok(true)
+            }
+            "RetryVerification" => {
+                self.changed();
+                ok(())
             }
             "MaterializePath" => {
                 let (path,) = args!(PathBuf);

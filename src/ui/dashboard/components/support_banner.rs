@@ -138,6 +138,7 @@ mod tests {
         let observe = banner.observer();
         for health in [
             SyncHealth::Checking,
+            SyncHealth::Stalled,
             SyncHealth::Pending,
             SyncHealth::NeedsAttention,
         ] {

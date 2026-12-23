@@ -178,6 +178,7 @@ fn attention(value: &Attention) -> AttentionSnapshot {
         pending: count(value.pending),
         intervention: value.intervention,
         unconfirmed_effects: value.unconfirmed_effects,
+        stalled: value.stalled,
     }
 }
 
@@ -349,6 +350,6 @@ pub(crate) fn health_key(health: SyncHealth) -> &'static str {
         SyncHealth::Healthy => "healthy",
         SyncHealth::Checking => "checking",
         SyncHealth::Pending => "pending",
-        SyncHealth::NeedsAttention => "needs-attention",
+        SyncHealth::NeedsAttention | SyncHealth::Stalled => "needs-attention",
     }
 }

@@ -79,6 +79,7 @@ pub(crate) const METHODS: &[&str] = &[
     "SynchronizationView",
     "AccountSynchronizationView",
     "SynchronizationFailureDetails",
+    "RetryVerification",
     "RecentSynchronizationActivity",
     "ListConflicts",
     "ConflictResolutionStatus",

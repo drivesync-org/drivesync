@@ -112,6 +112,7 @@ fn sample_content(details: bool) -> Content {
                 pending: 2,
                 intervention: false,
                 unconfirmed_effects: true,
+                stalled: false,
             },
         }],
         active_accounts: 1,
