@@ -177,6 +177,7 @@ struct Transfer {
 
 struct DemoAccount {
     id: String,
+    provider: String,
     email: String,
     name: Option<String>,
     scenario: Scenario,
@@ -207,7 +208,7 @@ impl DemoAccount {
         };
         json!({
             "id": self.id,
-            "provider": "google",
+            "provider": self.provider,
             "provider_user_id": format!("demo-{}", self.id),
             "email": self.email,
             "display_name": self.name,
@@ -489,6 +490,7 @@ fn accounts() -> Vec<DemoAccount> {
     vec![
         DemoAccount {
             id: "demo-work".into(),
+            provider: "google".into(),
             email: "ana.souza@example.com".into(),
             name: Some(text("Work", "Trabalho").into()),
             scenario: Scenario::Synchronizing,
@@ -552,6 +554,7 @@ fn accounts() -> Vec<DemoAccount> {
         },
         DemoAccount {
             id: "demo-personal".into(),
+            provider: "google".into(),
             email: "ana.pessoal@example.com".into(),
             name: Some(text("Personal", "Pessoal").into()),
             scenario: Scenario::Attention,
@@ -611,6 +614,7 @@ fn accounts() -> Vec<DemoAccount> {
         },
         DemoAccount {
             id: "demo-studies".into(),
+            provider: "google".into(),
             email: "ana.estudos@example.com".into(),
             name: Some(text("Studies", "Estudos").into()),
             scenario: Scenario::Synchronized,
@@ -641,6 +645,7 @@ fn accounts() -> Vec<DemoAccount> {
         },
         DemoAccount {
             id: "demo-family".into(),
+            provider: "google".into(),
             email: "familia.souza@example.com".into(),
             name: Some(text("Family", "Família").into()),
             scenario: Scenario::Paused,
@@ -655,6 +660,7 @@ fn accounts() -> Vec<DemoAccount> {
         },
         DemoAccount {
             id: "demo-archive".into(),
+            provider: "google".into(),
             email: "ana.arquivo@example.com".into(),
             name: None,
             scenario: Scenario::Reauthorize,
@@ -688,11 +694,16 @@ fn folders() -> Vec<(&'static str, &'static str, &'static str)> {
     ]
 }
 
-fn remote_folder(id: &str) -> Option<Value> {
+fn root_name(provider: &str) -> &'static str {
+    match provider {
+        "dropbox" => "Dropbox",
+        _ => text("My Drive", "Meu Drive"),
+    }
+}
+
+fn remote_folder(provider: &str, id: &str) -> Option<Value> {
     if id == "root" {
-        return Some(
-            json!({ "id": "root", "name": text("My Drive", "Meu Drive"), "parent_id": null }),
-        );
+        return Some(json!({ "id": "root", "name": root_name(provider), "parent_id": null }));
     }
     folders()
         .into_iter()
@@ -733,12 +744,18 @@ struct State {
     revision: u64,
     sign_ins: u64,
     /// Sign-ins in progress: connection id and the account being reauthorized.
-    pending: Vec<(String, Option<String>)>,
+    /// Connection, provider and, when authorizing again, the account of each sign-in.
+    pending: Vec<(String, String, Option<String>)>,
 }
 
 impl State {
     fn account(&self, id: &str) -> Option<&DemoAccount> {
         self.accounts.iter().find(|account| account.id == id)
+    }
+
+    fn provider(&self, id: &str) -> String {
+        self.account(id)
+            .map_or_else(String::new, |account| account.provider.clone())
     }
 
     fn account_mut(&mut self, id: &str) -> Option<&mut DemoAccount> {
@@ -921,8 +938,11 @@ impl Demo {
                 let mut state = self.state.borrow_mut();
                 state.sign_ins += 1;
                 let connection = format!("demo-sign-in-{}", state.sign_ins);
-                state.pending.push((connection.clone(), id(&request)));
-                // Stands in for Google's page; nothing is signed in there.
+                let provider = request["provider"].as_str()?.to_owned();
+                state
+                    .pending
+                    .push((connection.clone(), provider, id(&request)));
+                // Stands in for the provider's page; nothing is signed in there.
                 ok(json!({
                     "connection_id": connection,
                     "authorization_url": "https://drivesync-org.github.io/",
@@ -942,20 +962,22 @@ impl Demo {
                 let connection = request["connection_id"].as_str()?;
                 let mut state = self.state.borrow_mut();
                 let before = state.pending.len();
-                state.pending.retain(|(known, _)| known != connection);
+                state.pending.retain(|(known, ..)| known != connection);
                 encode(&json!({ "cancelled": state.pending.len() != before }))
             }
             "RemoteFolder" => {
-                let (_, folder) = args!(AccountId, String);
-                match remote_folder(&folder) {
+                let (account, folder) = args!(String, String);
+                let provider = self.state.borrow().provider(&account);
+                match remote_folder(&provider, &folder) {
                     Some(value) => ok(value),
-                    None => error(
-                        "RemoteFolder",
-                        "The folder no longer exists on Google Drive.",
-                    ),
+                    None => error("RemoteFolder", "The remote folder no longer exists."),
                 }
             }
-            "RemoteFolderRoot" => ok(remote_folder("root")),
+            "RemoteFolderRoot" => {
+                let (account,) = args!(String);
+                let provider = self.state.borrow().provider(&account);
+                ok(remote_folder(&provider, "root"))
+            }
             "ListRemoteFolders" => {
                 let (request,) = args!(Value);
                 let parent = request["parent_id"].as_str()?;
@@ -1073,11 +1095,11 @@ impl Demo {
         let Some(position) = state
             .pending
             .iter()
-            .position(|(known, _)| known == connection)
+            .position(|(known, ..)| known == connection)
         else {
             return error("Cancelled", "The sign-in was cancelled.");
         };
-        let (_, reauthorized) = state.pending.remove(position);
+        let (_, provider, reauthorized) = state.pending.remove(position);
         if let Some(account) = reauthorized.and_then(|id| state.account_mut(&id)) {
             account.scenario = Scenario::Synchronized;
             return ok(json!({ "account": account.json(), "created": false }));
@@ -1090,7 +1112,8 @@ impl Demo {
             scenario: Scenario::Synchronized,
             on_demand: false,
             direction: "Bidirectional",
-            remote: ("root", text("My Drive", "Meu Drive").into()),
+            remote: ("root", root_name(&provider).into()),
+            provider,
             transfers: Vec::new(),
             conflicts: Vec::new(),
             failures: Vec::new(),
@@ -1258,7 +1281,7 @@ mod tests {
         let _: ListAccountsResult = read(json!({
             "accounts": state.accounts.iter().map(DemoAccount::json).collect::<Vec<_>>(),
         }));
-        let _: RemoteFolder = result(ok(remote_folder("root")));
+        let _: RemoteFolder = result(ok(remote_folder("google", "root")));
         let _: RemoteFolderPage = read(json!({
             "folders": folders().into_iter()
                 .map(|(id, name, parent)| json!({ "id": id, "name": name, "parent_id": parent }))
