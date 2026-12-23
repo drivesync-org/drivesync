@@ -3,7 +3,7 @@
 //! Counts come from the first synchronization pass while it runs and from the last
 //! convergence audit afterwards, so a restart without changes still shows a known total.
 use super::{ActivityData, ActivityStatus, Count};
-use drivesync_engine::{sync_view::*, AccountId};
+use drivesync_engine::{sync_view::*, AccountId, SynchronizationIssueKind};
 use std::collections::BTreeMap;
 
 /// Items already synchronized out of the items known for the root.
@@ -95,8 +95,17 @@ impl OverviewTracker {
         } else {
             Synchronized {
                 // The Engine verifies the whole root only once no item is held back.
+                // Routine waits are not retryable either, but ask nothing of the user.
                 blocked: root(view).is_some_and(|root| {
-                    root.pending.iter().any(|pending| !pending.issue.retryable)
+                    root.pending.iter().any(|pending| {
+                        !pending.issue.retryable
+                            && !matches!(
+                                pending.issue.kind,
+                                SynchronizationIssueKind::Deferred
+                                    | SynchronizationIssueKind::DeferredFor(_)
+                                    | SynchronizationIssueKind::PreconditionFailed
+                            )
+                    })
                 }),
                 ..Synchronized::default()
             }
@@ -369,10 +378,9 @@ mod tests {
     #[test]
     fn items_that_need_attention_explain_a_missing_verification() {
         use drivesync_engine::{
-            models::DateTime, SynchronizationIssue, SynchronizationIssueKind, SynchronizationItem,
-            SynchronizationPending,
+            models::DateTime, SynchronizationIssue, SynchronizationItem, SynchronizationPending,
         };
-        let blocked = |retryable| {
+        let blocked = |kind, retryable| {
             let mut view = view("a", 1, None, None);
             Arc::make_mut(view.root.as_mut().unwrap())
                 .pending
@@ -383,10 +391,7 @@ mod tests {
                         local_path: None,
                         display_name: None,
                     },
-                    issue: SynchronizationIssue {
-                        kind: SynchronizationIssueKind::Unsupported(None),
-                        retryable,
-                    },
+                    issue: SynchronizationIssue { kind, retryable },
                     since: DateTime { unix_millis: 0 },
                     missing: vec![],
                 });
@@ -395,8 +400,10 @@ mod tests {
                 .synchronized
                 .blocked
         };
-        assert!(blocked(false));
-        assert!(!blocked(true));
+        use SynchronizationIssueKind::{Deferred, Unsupported};
+        assert!(blocked(Unsupported(None), false));
+        assert!(!blocked(Unsupported(None), true));
+        assert!(!blocked(Deferred, false));
     }
 
     #[test]
