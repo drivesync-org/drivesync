@@ -1859,6 +1859,14 @@ impl Orchestrator {
                     );
                     // OCC rejected a metadata intent, not the known conflict.
                     // Derive a fresh record from current evidence without losing attention.
+                    // Without an identity no record can hold it, so it ends with its path: the
+                    // file may already have returned to the name it had.
+                    if item.item_id.is_none()
+                        && item.remote_id.is_none()
+                        && self.pending().contains_key(&key(&item))
+                    {
+                        self.reconciliation.track_unbound_ambiguity(&item);
+                    }
                     self.local_refresh.notify_one();
                     self.remote_refresh.notify_one();
                     self.settle();

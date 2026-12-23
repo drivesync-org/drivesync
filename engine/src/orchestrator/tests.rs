@@ -2481,6 +2481,38 @@ async fn metadata_occ_invalidation_preserves_conflicts_but_real_store_failures_r
             assert_eq!(worker.process(file).await.decision, DecisionStatus::Defer);
         }
     }
+
+    // A file without identity that is gone when its conflict is recorded left no record, so
+    // complete rounds without it end the attention.
+    let (mut worker, _stop) = direct(Box::new(ConflictResult(
+        OperatorErrorKind::ObservationInvalidated,
+    )));
+    let mut file = changed_file();
+    file.association_candidates = vec![crate::detectors::AssociationCandidate {
+        local: file.local.clone(),
+        remote: file.remote.clone(),
+        parents_correspond: Evidence::Known(true),
+        former: false,
+    }];
+    file.identity.item_id = None;
+    file.identity.remote_id = None;
+    file.remote.id = None;
+    file.inventory_lookup = crate::inventory::models::InventoryLookupStatus::Ambiguous;
+    file.baseline = crate::inventory::models::Baseline::unavailable();
+    file.inventory_revision = None;
+    let outcome = worker.process(file).await;
+    assert_eq!(outcome.decision, DecisionStatus::Conflict);
+    assert_eq!(worker.pending().len(), 1);
+    for source in [Source::Local, Source::Remote] {
+        worker.reconciliation.complete(pending::CompletedRound {
+            source,
+            epoch: Some(u64::MAX),
+            retained_paths: Default::default(),
+            retained_items: Default::default(),
+        });
+    }
+    worker.reconcile_pending();
+    assert!(worker.pending().is_empty());
 }
 
 #[tokio::test]
