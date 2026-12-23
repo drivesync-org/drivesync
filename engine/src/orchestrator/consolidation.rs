@@ -259,6 +259,7 @@ impl Coordinator {
             recovery_required: worker.recovery_failed,
             operations: worker.operation_counts,
             paused: worker.pause.borrow().map(|pause| pause.reason),
+            stalls: worker.stall.report(),
             plan: plan.or_else(|| {
                 (!worker.active_items.is_empty())
                     .then(|| self.frame.lock().unwrap().plan.clone())
@@ -458,6 +459,7 @@ pub(crate) struct Functional {
     pub(crate) plan: Option<Plan>,
     pub(crate) operations: OperationCounts,
     pub(crate) paused: Option<PauseReason>,
+    pub(crate) stalls: super::stall::Report,
 }
 
 impl Functional {
@@ -500,6 +502,7 @@ impl Default for Functional {
             plan: None,
             operations: OperationCounts::default(),
             paused: None,
+            stalls: Default::default(),
         }
     }
 }

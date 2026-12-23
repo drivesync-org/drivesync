@@ -219,7 +219,7 @@ fn show_problems(navigation: &adw::NavigationView, engine: &crate::client::Engin
             if view.accounts.get(&account.id).is_none_or(|v| {
                 !matches!(
                     health_adapter::account(v),
-                    SyncHealth::Pending | SyncHealth::NeedsAttention
+                    SyncHealth::Stalled | SyncHealth::Pending | SyncHealth::NeedsAttention
                 )
             }) {
                 continue;

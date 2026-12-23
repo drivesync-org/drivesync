@@ -6,6 +6,8 @@ use drivesync_engine::sync_view::{AccountView, Convergence, EngineView, Lifecycl
 pub(crate) enum SyncHealth {
     Healthy,
     Checking,
+    /// The verification stopped without an error, also after reading everything again.
+    Stalled,
     Pending,
     NeedsAttention,
 }
@@ -30,6 +32,9 @@ pub(crate) fn account(view: &AccountView) -> SyncHealth {
     }
     if state.attention.conflicts > 0 || state.attention.intervention {
         return SyncHealth::Pending;
+    }
+    if state.attention.stalled {
+        return SyncHealth::Stalled;
     }
     if state.lifecycle == Lifecycle::Starting {
         return SyncHealth::Checking;
@@ -66,8 +71,9 @@ pub(crate) fn global(view: &EngineView) -> SyncHealth {
         match account(view) {
             SyncHealth::NeedsAttention => return SyncHealth::NeedsAttention,
             SyncHealth::Pending => health = SyncHealth::Pending,
+            SyncHealth::Stalled if health != SyncHealth::Pending => health = SyncHealth::Stalled,
             SyncHealth::Checking if health == SyncHealth::Healthy => health = SyncHealth::Checking,
-            SyncHealth::Checking | SyncHealth::Healthy => {}
+            SyncHealth::Stalled | SyncHealth::Checking | SyncHealth::Healthy => {}
         }
     }
     health

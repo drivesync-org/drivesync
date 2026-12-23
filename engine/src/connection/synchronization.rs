@@ -646,6 +646,24 @@ impl Engine {
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
     }
 
+    /// Reads both replicas of the account completely and verifies them again. Requests no
+    /// effect of its own: differences follow the ordinary analysis, policy and consent.
+    pub async fn retry_verification(&self, account_id: AccountId) -> EngineResult<()> {
+        let worker = {
+            let sessions = self.inner.synchronizations.lock().await;
+            sessions
+                .get(&account_id)
+                .filter(|s| !s.orchestrator.stopping())
+                .ok_or_else(|| error(SynchronizationErrorKind::NotStarted))?
+                .orchestrator
+                .clone()
+        };
+        self.runtime()
+            .spawn(async move { worker.retry_verification().await.map_err(error) })
+            .await
+            .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
+    }
+
     /// Returns the newest confirmed user-visible effects for the account's configured roots.
     pub async fn recent_synchronization_activity(
         &self,

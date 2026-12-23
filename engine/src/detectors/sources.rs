@@ -500,6 +500,11 @@ async fn local(worker: Arc<SourceWorker>) {
     while !cancel.is_cancelled() && !handle.is_finished() {
         let activity = worker.begin(Source::Local, Phase::Prepare, State::Running);
         let epoch = handle.collection_epoch();
+        if handle.take_reread(Source::Local) {
+            observer = None;
+            initial = true;
+            idle_polls = 0;
+        }
         if observer.is_none() {
             let path = config.roots.local_root.clone();
             let root_id = config.sync_root_id.clone();
@@ -818,6 +823,14 @@ async fn remote(
     let mut collection: Option<ActivityGuard> = None;
     while !cancel.is_cancelled() && !handle.is_finished() {
         let activity = worker.begin(Source::Remote, Phase::Prepare, State::Running);
+        if handle.take_reread(Source::Remote) {
+            mode = RemoteObserveMode::Recovery;
+            held = None;
+            collection_epoch = None;
+            if let Some(collection) = collection.take() {
+                collection.finish(State::Cancelled);
+            }
+        }
         if retrying
             || matches!(
                 mode,

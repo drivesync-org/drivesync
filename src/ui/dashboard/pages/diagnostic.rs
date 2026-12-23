@@ -3,8 +3,9 @@ use super::{conflicts, duplicate_names};
 use crate::services::service_name::named;
 use adw::{gtk, prelude::*};
 use drivesync_engine::{
-    Account, ProviderId, SynchronizationFailureDetail, SynchronizationIssue,
+    Account, AccountId, ProviderId, SynchronizationFailureDetail, SynchronizationIssue,
     SynchronizationIssueKind, SynchronizationItem, SynchronizationState, REMOTE_READ_FAILURE,
+    VERIFICATION_REPEATED, VERIFICATION_UNFINISHED,
 };
 use gettextrs::gettext;
 
@@ -134,6 +135,13 @@ pub(in crate::ui::dashboard) fn show(
         if failure.code == REMOTE_READ_FAILURE {
             unread = true;
             add(&automatic, &unread_row(&failure, provider));
+        } else if failure.code == VERIFICATION_UNFINISHED {
+            add(
+                &needs_attention,
+                &unfinished_row(&failure, engine, &account.id),
+            );
+        } else if failure.code == VERIFICATION_REPEATED {
+            add(&history, &repeated_row(&failure));
         } else if view.root.is_none() {
             add(&needs_attention, &failure_row(&failure, true, provider));
         } else {
@@ -385,6 +393,63 @@ fn unread_row(failure: &SynchronizationFailureDetail, provider: &ProviderId) -> 
         ),
         &failure.message,
         Disposition::Automatic,
+        None,
+    )
+}
+
+/// The verification stopped again after a new reading; only the user starts another one.
+fn unfinished_row(
+    failure: &SynchronizationFailureDetail,
+    engine: &crate::client::EngineClient,
+    account: &AccountId,
+) -> adw::ExpanderRow {
+    let row = problem_row(
+        &gettext("Verification did not finish"),
+        None,
+        &gettext("DriveSync read the account again and still could not confirm it. No file was changed because of this."),
+        &failure.message,
+        Disposition::Review,
+        None,
+    );
+    let retry = gtk::Button::builder()
+        .label(gettext("Try Again"))
+        .valign(gtk::Align::Center)
+        .build();
+    row.add_suffix(&retry);
+    let (engine, account) = (engine.clone(), account.clone());
+    let shown = row.downgrade();
+    retry.connect_clicked(move |retry| {
+        retry.set_sensitive(false);
+        let (engine, account) = (engine.clone(), account.clone());
+        let (retry, shown) = (retry.downgrade(), shown.clone());
+        gtk::glib::spawn_future_local(async move {
+            let result = engine.retry_verification(account).await;
+            let (Some(retry), Some(row)) = (retry.upgrade(), shown.upgrade()) else {
+                return;
+            };
+            match result {
+                Ok(()) => {
+                    retry.set_visible(false);
+                    row.set_subtitle(&gettext("Reading the account again…"));
+                }
+                Err(error) => {
+                    retry.set_sensitive(true);
+                    row.set_subtitle(&crate::core::error_messages::engine_error(&error));
+                }
+            }
+        });
+    });
+    row
+}
+
+/// An earlier stop that was already answered with a new reading.
+fn repeated_row(failure: &SynchronizationFailureDetail) -> adw::ExpanderRow {
+    problem_row(
+        &gettext("The verification stopped and was started again"),
+        None,
+        &gettext("DriveSync read the account again. The details help to find the cause."),
+        &failure.message,
+        Disposition::Recorded,
         None,
     )
 }

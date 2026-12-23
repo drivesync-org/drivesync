@@ -59,6 +59,9 @@ QtObject {
         if (attention.intervention) {
             parts.push(KI18n.i18nc("@info", "An action is required to continue."));
         }
+        if (attention.stalled) {
+            parts.push(KI18n.i18nc("@info", "The verification did not finish."));
+        }
         if (parts.length === 0 && attention.pending > 0) {
             parts.push(KI18n.i18ncp("@info", "%1 change is waiting to be confirmed.", "%1 changes are waiting to be confirmed.", attention.pending));
         }

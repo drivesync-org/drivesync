@@ -381,6 +381,11 @@ impl EngineClient {
             engine.resolve_conflict(request).await)
     }
 
+    pub(crate) async fn retry_verification(&self, account_id: AccountId) -> EngineResult<()> {
+        route!(self, engine_call, "RetryVerification", (account_id), engine =>
+            engine.retry_verification(account_id).await)
+    }
+
     pub(crate) async fn pending_deletions(
         &self,
         account_id: AccountId,

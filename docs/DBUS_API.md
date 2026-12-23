@@ -276,6 +276,7 @@ service; the [Google credentials guide](GOOGLE_CREDENTIALS.md) explains how user
 | `SetPerformance` | `PerformanceSettings` | → `null`. Applies to all accounts immediately. |
 | `RecentSynchronizationActivity` | `account_id`, `limit` | → list of `{"kind", "name", "size", "confirmed_at"}`: the newest confirmed effects, at most `limit`. |
 | `SynchronizationFailureDetails` | `account_id` | List of `{"item", "code", "message"}`, not wrapped in `Ok`. |
+| `RetryVerification` | `account_id` | → `null`. Reads both sides completely and verifies the account again. It approves nothing: deletions and conflicts still wait for their answers. |
 
 - `StartRequest` is `{"account_id", "local_root", "remote_root_id", "on_demand": bool}`.
   `on_demand` keeps new remote files as placeholders until opened.
@@ -291,6 +292,12 @@ service; the [Google credentials guide](GOOGLE_CREDENTIALS.md) explains how user
 - A failure detail with `code` `RemoteReadFailed` explains why reading the Drive folder is
   being retried; its item is empty and `message` carries only the provider's category,
   HTTP status and reason code. It disappears after a complete reading.
+- A failure detail with `code` `VerificationUnfinished` means that the verification stopped
+  advancing without an error, also after DriveSync read everything again by itself. It
+  stays until the verification finishes or `RetryVerification` starts another one. Details
+  with `code` `VerificationRepeated` record earlier stops of the current session that
+  were answered with a new reading. Their item is empty; `message` is a diagnostic text
+  that can name waiting items.
 - `kind` of recent activity is `Materialize`, `Upload`, `Download`, `Update`, `Rename`,
   `Move`, `Trash`, `CreateFolder` or `ProjectShortcut`.
 
@@ -333,7 +340,7 @@ last `audit`.
 | `operational` | `Working`, `Waiting`, `Idle`. |
 | `convergence` | `Unverified`, `Checking`, `Confirmed`, `Stale`, `Pending`, `CannotConfirm`. Only `Confirmed` means verified as synchronized. |
 | `available` | Whether the account can synchronize now. |
-| `attention` | `{"conflicts", "failures", "pending", "intervention", "unconfirmed_effects"}`. |
+| `attention` | `{"conflicts", "failures", "pending", "intervention", "unconfirmed_effects", "stalled"}`. `stalled` means that the verification stopped without an error. |
 | `paused` | `null`, `MeteredNetwork`, `Battery` or `PowerSaver`. A pause is not a problem. |
 
 An action has an opaque `id`, a `kind` (`Download`, `Upload`, `Materialize`,

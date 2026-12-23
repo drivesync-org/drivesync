@@ -633,6 +633,7 @@ pub(crate) fn project_root(root: &c::RootSnapshot, previous: Option<&RootView>) 
                 .count(),
         intervention: work.intervention || work.recovery_required,
         unconfirmed_effects: unconfirmed,
+        stalled: work.stalls.unfinished.is_some(),
     };
     // A conflict decision invalidates convergence before its durable write. Persisting
     // facts is distinct from monitoring and from a material operation on either replica.

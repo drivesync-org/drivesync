@@ -59,6 +59,7 @@ pub(crate) fn compose(
         attention.pending += s.attention.pending;
         attention.unconfirmed_effects |= s.attention.unconfirmed_effects;
         attention.intervention |= s.attention.intervention;
+        attention.stalled |= s.attention.stalled;
         match s.lifecycle {
             Lifecycle::NotStarted => continue,
             Lifecycle::Closed => {
