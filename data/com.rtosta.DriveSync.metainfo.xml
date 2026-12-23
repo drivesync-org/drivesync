@@ -123,6 +123,24 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
+    <release version="0.1.2" date="2026-12-23" type="stable">
+      <description>
+        <p>DriveSync now synchronizes Dropbox accounts next to your Google Drive ones.</p>
+        <p xml:lang="pt_BR">O DriveSync agora sincroniza contas do Dropbox ao lado das suas contas do Google Drive.</p>
+        <ul>
+          <li>Connect Dropbox accounts: sign in with your browser, with no credentials to create.</li>
+          <li xml:lang="pt_BR">Conecte contas do Dropbox: entre pelo navegador, sem precisar criar credenciais.</li>
+          <li>Open Dropbox Paper and other online documents in the browser through shortcuts in your folder.</li>
+          <li xml:lang="pt_BR">Abra documentos do Dropbox Paper e outros documentos on-line no navegador por atalhos na sua pasta.</li>
+          <li>Open Internet shortcuts (.url and .web files) in the browser.</li>
+          <li xml:lang="pt_BR">Abra atalhos da Internet (arquivos .url e .web) no navegador.</li>
+          <li>Resolve conflicts on a clearer screen, where you choose the version on the comparison itself.</li>
+          <li xml:lang="pt_BR">Resolva conflitos em uma tela mais clara, em que você escolhe a versão na própria comparação.</li>
+          <li>See the browser come to the front when signing in or opening an online document.</li>
+          <li xml:lang="pt_BR">Veja o navegador vir para a frente ao entrar em uma conta ou abrir um documento on-line.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-12-23" type="stable">
       <description>
         <p>DriveSync now tells you about new versions, offers a KDE Plasma interface and makes synchronization recover from more situations.</p>
