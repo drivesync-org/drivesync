@@ -117,6 +117,24 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
+    <release version="0.1.1" date="2026-12-23" type="stable">
+      <description>
+        <p>DriveSync now tells you about new versions, offers a KDE Plasma interface and makes synchronization recover from more situations.</p>
+        <p xml:lang="pt_BR">O DriveSync agora avisa sobre novas versões, oferece uma interface para o KDE Plasma e recupera a sincronização em mais situações.</p>
+        <ul>
+          <li>Find out about new versions above Home in the sidebar, with a link to the download page.</li>
+          <li xml:lang="pt_BR">Saiba de novas versões acima de Início, na barra lateral, com um atalho para a página de download.</li>
+          <li>Use the native KDE Plasma interface, now available as an optional extension.</li>
+          <li xml:lang="pt_BR">Use a interface nativa do KDE Plasma, agora disponível como extensão opcional.</li>
+          <li>Recover automatically when the verification of an account stops; when it does not finish, try again or copy the details.</li>
+          <li xml:lang="pt_BR">Recupere automaticamente a conta quando a verificação parar e, se ela não terminar, tente de novo ou copie os detalhes.</li>
+          <li>Fix files restored from the trash, renamed back or deleted before their first upload, which could leave an account in conflict or verifying forever.</li>
+          <li xml:lang="pt_BR">Correção de arquivos restaurados da lixeira, que voltaram ao nome anterior ou foram apagados antes do primeiro envio: eles podiam deixar a conta em conflito ou verificando para sempre.</li>
+          <li>Read how artificial intelligence is used in the development of DriveSync in the project documentation.</li>
+          <li xml:lang="pt_BR">Veja na documentação do projeto como a inteligência artificial é usada no desenvolvimento do DriveSync.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-22" type="stable">
       <description>
         <p>First stable release of DriveSync.</p>
