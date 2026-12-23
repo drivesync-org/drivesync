@@ -392,6 +392,53 @@ async fn dropbox_paper_reported_as_downloadable_is_still_a_reference_suite_regul
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_reported_local_document_gives_way_to_its_reference_once_deleted_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::a_reported_local_document_gives_way_to_its_reference_once_deleted_suite_regular"
+        ),
+        reported_document_deleted(),
+    )
+    .await;
+}
+
+/// The service turned a sent file into a document, so both sides kept what they had. Deleting
+/// the local file settles it: the document stays and its reference appears.
+async fn reported_document_deleted() {
+    for mode in [Mode::Plain, Mode::TrashPropagation, Mode::OnDemandTrash] {
+        let h = Scenario::new("dropbox-local-document-deleted")
+            .service(Service::Dropbox)
+            .account("a", Seed::new().remote_file("beside.txt", b"content"))
+            .launch(mode)
+            .await;
+        h.converge("a").await;
+        h.local("a").write("local.web", b"local content");
+        h.wait_until("the local file is reported", |h| {
+            matches!(
+                h.blocker("a"),
+                Some(crate::SynchronizationIssueKind::Unsupported(_))
+            )
+        })
+        .await;
+        let id = h.remote_id("a", "local.web");
+        h.local("a").trash("local.web");
+        h.converge("a").await;
+        assert_eq!(h.remote_id("a", "local.web"), id);
+        assert_eq!(h.remote("a").read(&id), b"local content");
+        assert!(h.local("a").exists("local.dsweb"));
+
+        // From here on it is an ordinary reference.
+        if mode != Mode::Plain {
+            h.local("a").trash("local.dsweb");
+            h.converge("a").await;
+            assert!(h.remote("a").trashed().iter().any(|entry| entry.0 == id));
+        }
+        h.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn dropbox_references_carry_one_extension_and_keep_the_document_type_suite_regular() {
     let h = Scenario::new("dropbox-reference-names")
         .service(Service::Dropbox)

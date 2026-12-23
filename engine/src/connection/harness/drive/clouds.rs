@@ -701,9 +701,19 @@ fn commit(drive: &mut Drive, commit: &Value, bytes: Vec<u8>) -> Result<String, R
     match drive.occupant(&parent, &name) {
         Some(id) if !drive.nodes[&id].folder() && drive.nodes[&id].content == bytes => Ok(id),
         Some(_) => Err(refused("path/conflict/file")),
-        None => drive
-            .add(&parent, &name, Some(bytes))
-            .ok_or_else(|| refused("path/no_write_permission")),
+        None => {
+            let id = drive
+                .add(&parent, &name, Some(bytes))
+                .ok_or_else(|| refused("path/no_write_permission"))?;
+            // The real service turns such a file into a document as soon as it arrives.
+            if [".web", ".paper", ".gdoc", ".gsheet", ".gslides"]
+                .iter()
+                .any(|extension| name.ends_with(extension))
+            {
+                drive.nodes.get_mut(&id).unwrap().mime = crate::providers::cloud::DOCUMENT.into();
+            }
+            Ok(id)
+        }
     }
 }
 

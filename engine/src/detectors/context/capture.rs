@@ -912,7 +912,11 @@ impl Context {
                             && (file.identity.item_id.is_none()
                                 || (file.baseline.state
                                     == crate::inventory::models::BaselineState::NeverSynced
-                                    && !matches!(file.identity.local_identity, Evidence::Known(_))))
+                                    && (!matches!(file.identity.local_identity, Evidence::Known(_))
+                                        // The file that was sent became a document of the
+                                        // service and is gone, so its reference takes over.
+                                        || (file.local.state == FileState::Absent
+                                            && crate::projections::workspace(&file.remote)))))
                         {
                             file.local.state = FileState::Absent;
                             file.local.path = Some(destination.clone());
