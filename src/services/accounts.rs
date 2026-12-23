@@ -80,13 +80,12 @@ pub(crate) fn cancel(engine: &crate::client::EngineClient, connection_id: SignIn
         .cancel_sign_in(CancelSignInRequest { connection_id })
         .cancelled
 }
-/// Opens the public authorization URL without retaining it in persistent storage.
+/// Opens the public authorization URL without retaining it in persistent storage. The context
+/// of the display lets the browser come to the front.
 pub(crate) async fn open_authorization_url(url: &str) -> Result<(), adw::gtk::glib::Error> {
-    adw::gtk::gio::AppInfo::launch_default_for_uri_future(
-        url,
-        None::<&adw::gtk::gio::AppLaunchContext>,
-    )
-    .await
+    use adw::gtk::{gdk, gio, prelude::DisplayExt};
+    let context = gdk::Display::default().map(|display| display.app_launch_context());
+    gio::AppInfo::launch_default_for_uri_future(url, context.as_ref()).await
 }
 /// Opens Google's personal provisioning page; consent and download remain manual.
 pub(crate) async fn open_personal_credentials() -> Result<(), adw::gtk::glib::Error> {
