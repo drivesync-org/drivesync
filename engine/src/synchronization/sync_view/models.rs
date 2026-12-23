@@ -305,11 +305,14 @@ pub struct Attention {
     pub pending: usize,
     pub intervention: bool,
     pub unconfirmed_effects: bool,
+    /// The verification stopped without an error, also after a new complete reading.
+    pub stalled: bool,
 }
 impl Attention {
-    /// Reported conflicts, failures, or intervention that warrant a problem indicator.
+    /// Reported conflicts, failures, intervention or an unfinished verification, which
+    /// warrant a problem indicator.
     pub fn has_problem(&self) -> bool {
-        self.conflicts > 0 || self.failures > 0 || self.intervention
+        self.conflicts > 0 || self.failures > 0 || self.intervention || self.stalled
     }
 
     pub fn required(&self) -> bool {
