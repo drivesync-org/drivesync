@@ -143,6 +143,14 @@ impl PersistingOperator {
         {
             return Ok(());
         }
+        // Admission proved that the file put back is the one whose deletion was confirmed, so
+        // a conflict recorded meanwhile has nothing left to choose.
+        if r.operation.action == OperationAction::RestoreRemote
+            && r.operation.deletion_refusal.is_none()
+            && r.operation.conflict_id.is_none()
+        {
+            return Ok(());
+        }
         let resolution = conflict.resolution.as_ref().ok_or_else(filesystem::stale)?;
         if r.operation.conflict_id.as_ref() != Some(&conflict.id)
             || !conflicts::local_matches(&resolution.expected_local, &r.local)
