@@ -446,6 +446,7 @@ fn apply_effect(snapshot: &mut InventorySnapshot, request: &InventoryWrite) -> b
                     if !matches!(
                         record.command.action,
                         super::models::OperationAction::RemoveLocal
+                            | super::models::OperationAction::Upload
                     ) || record.local_trash.is_some()
                         || !reference.destination.is_absolute()
                     {

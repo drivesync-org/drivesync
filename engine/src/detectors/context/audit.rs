@@ -141,7 +141,14 @@ impl Context {
                         .is_none_or(|path| !local.contains_key(path)),
                     crate::SynchronizationDirection::Bidirectional => false,
                 };
-                if destination_only {
+                // Never associated and gone from the computer: it stands for no replica. Every
+                // observed file still needs another owner.
+                let abandoned = snapshot.identity.remote_id.is_none()
+                    && snapshot
+                        .local_path
+                        .as_ref()
+                        .is_some_and(|path| !local.contains_key(path));
+                if destination_only || abandoned {
                     audit.ignored_items += 1;
                     if let Some(path) = &snapshot.local_path {
                         if local.contains_key(path) {

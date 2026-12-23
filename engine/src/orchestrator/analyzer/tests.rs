@@ -270,6 +270,26 @@ pub(super) fn initial_pair(directory: bool) -> File {
     file
 }
 #[test]
+fn a_file_gone_before_it_was_ever_associated_leaves_nothing_to_wait_for() {
+    let mut file = fixture();
+    file.baseline = Baseline::never_synced();
+    file.identity.remote_id = None;
+    file.remote.state = FileState::Unknown;
+    file.remote.id = None;
+    file.local.state = FileState::Absent;
+    let decision = analyze(&file);
+    assert_eq!(decision.status, DecisionStatus::NoOp);
+    assert!(decision.operations.is_empty());
+
+    let mut incomplete = file.clone();
+    incomplete.observations.remote_coverage = ObservationCoverage::Partial;
+    assert_eq!(analyze(&incomplete).status, DecisionStatus::Defer);
+    let mut present = file.clone();
+    present.local.state = FileState::Present;
+    assert_ne!(analyze(&present).status, DecisionStatus::NoOp);
+}
+
+#[test]
 fn directories_adopt_without_binary_metadata_but_not_without_authorization_or_parent_evidence() {
     let mut file = initial_pair(true);
     let result = analyze(&file);

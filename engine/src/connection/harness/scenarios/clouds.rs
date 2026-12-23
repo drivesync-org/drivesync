@@ -371,25 +371,130 @@ async fn dropbox_paper_reported_as_downloadable_is_still_a_reference_suite_regul
                 .unwrap(),
             "https://www.dropbox.com/home?preview=Modelo.papert"
         );
-
-        // A local file with that extension is sent, reported and kept on both sides.
-        if mode == Mode::Plain {
-            h.local("a").write("other.paper", b"local content");
-            h.wait_until("the local file is reported", |h| {
-                matches!(
-                    h.blocker("a"),
-                    Some(crate::SynchronizationIssueKind::Unsupported(_))
-                )
-            })
-            .await;
-            assert_eq!(h.local("a").read("other.paper"), b"local content");
-            assert_eq!(
-                h.remote("a").read(&h.remote_id("a", "other.paper")),
-                b"local content"
-            );
-        }
         h.finish().await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_sent_document_is_replaced_by_its_reference_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::a_sent_document_is_replaced_by_its_reference_suite_regular"
+        ),
+        sent_document(),
+    )
+    .await;
+}
+
+/// The service turns a sent file into a document. Once it confirms the same content, the file
+/// goes to the trash and the reference takes its place.
+async fn sent_document() {
+    for (mode, name, reference) in [
+        (Mode::Plain, "local.web", "local.dsweb"),
+        (Mode::TrashPropagation, "local.paper", "local.dspaper"),
+        (Mode::OnDemandTrash, "local.gsheet", "local.dsgsheet"),
+    ] {
+        let mut h = Scenario::new("dropbox-sent-document")
+            .service(Service::Dropbox)
+            .account("a", Seed::new().remote_file("beside.txt", b"content"))
+            .launch(mode)
+            .await;
+        h.converge("a").await;
+        h.local("a").write(name, name.as_bytes());
+        h.wait_until("the reference takes the place of the file", |h| {
+            h.local("a").exists(reference)
+        })
+        .await;
+        h.converge("a").await;
+        assert!(!h.local("a").exists(name));
+        let id = h.remote_id("a", name);
+        assert_eq!(h.remote("a").read(&id), name.as_bytes());
+        assert!(!h.remote("a").is_trashed(&id));
+        assert_eq!(creates(&h), 1);
+        let retained: Vec<_> = std::fs::read_dir(super::super::trash_files())
+            .unwrap()
+            .map(|entry| std::fs::read(entry.unwrap().path()).unwrap())
+            .collect();
+        assert!(retained.contains(&name.as_bytes().to_vec()));
+
+        // The file that left is not taken for a deletion by the user.
+        h.restart_engine().await;
+        h.converge("a").await;
+        assert_eq!(h.remote_id("a", name), id);
+        assert!(h.local("a").exists(reference));
+        assert_eq!(creates(&h), 1);
+        h.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_sent_document_stays_when_references_cannot_replace_it_suite_regular() {
+    let h = Scenario::new("dropbox-sent-document-upload-only")
+        .service(Service::Dropbox)
+        .account("a", Seed::new())
+        .launch(Mode::Policy(crate::SynchronizationPreferences {
+            direction: crate::SynchronizationDirection::UploadOnly,
+            ..Default::default()
+        }))
+        .await;
+    h.converge("a").await;
+    h.local("a").write("local.web", b"local content");
+    h.wait_until("the document arrived", |h| h.remote_has("a", "local.web"))
+        .await;
+    h.observe_cycles("a", 2).await;
+    assert_eq!(h.local("a").read("local.web"), b"local content");
+    assert_eq!(creates(&h), 1);
+    h.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_sent_document_whose_answer_was_lost_keeps_both_sides_suite_extended() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::a_sent_document_whose_answer_was_lost_keeps_both_sides_suite_extended"
+        ),
+        lost_document_answer(),
+    )
+    .await;
+}
+
+/// Without the answer nothing tells which content arrived, so the file stays and is reported.
+async fn lost_document_answer() {
+    let mut h = Scenario::new("dropbox-sent-document-crash")
+        .service(Service::Dropbox)
+        .account("a", Seed::new().local_file("local.web", b"local content"))
+        .prepare()
+        .await;
+    let gate = Gate::new();
+    h.inject(
+        "a",
+        Endpoint::UploadChunk,
+        Fault::HoldAfterApply(gate.clone()),
+        Some(1),
+    );
+    h.start("a", Mode::Plain).await;
+    h.wait_gate(&gate).await;
+    h.crash_engine().await;
+    gate.release();
+    h.wait_until("the local file is reported", |h| {
+        matches!(
+            h.blocker("a"),
+            Some(crate::SynchronizationIssueKind::Unsupported(_))
+        )
+    })
+    .await;
+    assert_eq!(h.local("a").read("local.web"), b"local content");
+    assert_eq!(
+        h.remote("a").read(&h.remote_id("a", "local.web")),
+        b"local content"
+    );
+    h.local("a").trash("local.web");
+    h.converge("a").await;
+    assert!(h.local("a").exists("local.dsweb"));
+    assert_eq!(creates(&h), 1);
+    h.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -404,8 +509,9 @@ async fn a_reported_local_document_gives_way_to_its_reference_once_deleted_suite
     .await;
 }
 
-/// The service turned a sent file into a document, so both sides kept what they had. Deleting
-/// the local file settles it: the document stays and its reference appears.
+/// The service turned a sent file into a document without confirming its content, so both
+/// sides kept what they had. Deleting the local file settles it: the document stays and its
+/// reference appears.
 async fn reported_document_deleted() {
     for mode in [Mode::Plain, Mode::TrashPropagation, Mode::OnDemandTrash] {
         let h = Scenario::new("dropbox-local-document-deleted")
@@ -414,6 +520,7 @@ async fn reported_document_deleted() {
             .launch(mode)
             .await;
         h.converge("a").await;
+        h.remote("a").alter_received_documents();
         h.local("a").write("local.web", b"local content");
         h.wait_until("the local file is reported", |h| {
             matches!(
@@ -422,6 +529,7 @@ async fn reported_document_deleted() {
             )
         })
         .await;
+        assert_eq!(h.local("a").read("local.web"), b"local content");
         let id = h.remote_id("a", "local.web");
         h.local("a").trash("local.web");
         h.converge("a").await;

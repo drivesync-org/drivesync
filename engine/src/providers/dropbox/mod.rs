@@ -574,7 +574,7 @@ impl Storage for Dropbox {
             };
             Ok(Sent::Done(Box::new(Item {
                 parent,
-                ..decode::<Entry>(&answer)?.file()?
+                ..decode::<Entry>(&answer)?.sent()?
             })))
         })
     }
