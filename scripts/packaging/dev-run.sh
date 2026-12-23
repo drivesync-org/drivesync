@@ -1,21 +1,23 @@
 #!/bin/sh
 # Development shortcuts used by the VS Code launch configurations: install a build,
 # preview the checkout without installing it, or run the installed application,
-# optionally with the demonstration.
+# choosing the interface and the demonstration.
 set -eu
 
 usage() {
     printf 'Uso:\n'
-    printf '  %s install normal|devel\n' "$0"
-    printf '  %s preview normal|devel [demo|no-demo]\n' "$0"
-    printf '  %s run normal|devel [demo|no-demo]\n' "$0"
-    printf 'preview compila a cópia local sem instalar. O modo de demonstração existe só na Devel.\n'
+    printf '  %s install normal|devel|plasma|plasma-devel\n' "$0"
+    printf '  %s preview normal|devel [auto|gtk|plasma] [demo|no-demo]\n' "$0"
+    printf '  %s run normal|devel [auto|gtk|plasma] [demo|no-demo]\n' "$0"
+    printf 'preview compila a cópia local sem instalar e usa a interface do Plasma já\n'
+    printf 'instalada. O modo de demonstração existe só na Devel.\n'
 }
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 action=${1:-}
 profile=${2:-}
-demo=${3:-no-demo}
+interface=${3:-auto}
+demo=${4:-no-demo}
 
 case "$action" in
     install)
@@ -31,15 +33,24 @@ case "$profile" in
     devel) app_id=com.rtosta.DriveSync.Devel ;;
     *) usage >&2; exit 2 ;;
 esac
+case "$interface" in auto|gtk|plasma) ;; *) usage >&2; exit 2 ;; esac
 case "$demo" in demo|no-demo) ;; *) usage >&2; exit 2 ;; esac
 
+# The Devel profile chooses the interface and the demonstration itself; production
+# only follows the desktop, so its interface is chosen through the desktop name.
 set --
-if [ "$demo" = demo ]; then
-    if [ "$profile" != devel ]; then
+if [ "$profile" = devel ]; then
+    set -- "--interface=$interface"
+    [ "$demo" = no-demo ] || set -- "$@" --demo
+else
+    if [ "$demo" = demo ]; then
         printf 'Erro: o modo de demonstração existe só na Devel.\n' >&2
         exit 2
     fi
-    set -- --demo
+    case "$interface" in
+        gtk) export XDG_CURRENT_DESKTOP=GNOME ;;
+        plasma) export XDG_CURRENT_DESKTOP=KDE ;;
+    esac
 fi
 
 if [ "$action" = run ]; then

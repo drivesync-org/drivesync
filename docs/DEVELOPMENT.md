@@ -19,17 +19,37 @@ Build and install from a local checkout:
 ./scripts/packaging/install-user.sh devel
 ```
 
-The script prepares the required Flatpak build environment. Production and development variants share the same behavior, permissions, offline dependencies and personal credential setup. Application identity isolates account storage, Secret Service entries, D-Bus names and activation schemes. The Devel icon uses construction stripes to distinguish the installations visually.
+The script prepares the required Flatpak build environment. Production and development variants share the same behavior (except the interface choice below), permissions, offline dependencies and personal credential setup. Application identity isolates account storage, Secret Service entries, D-Bus names and activation schemes. The Devel icon uses construction stripes to distinguish the installations visually.
 
 ### Plasma interface
 
-The sources of a native KDE Plasma interface are in `plasma/`. The application manifests
-do not build it yet, so every desktop opens the GTK interface. The service would open
-an extension mounted at `/app/ui/Plasma` in Plasma sessions.
+The KDE Plasma interface in `plasma/` is packaged as `<app id>.UI.Plasma`, an optional
+extension with its own manifest, `flatpak/com.rtosta.DriveSync.UI.Plasma.yml`. The
+application manifests only declare where it is mounted (`/app/ui/Plasma`). It is built
+on the installed application, so install that first:
+
+```sh
+./scripts/packaging/install-user.sh plasma        # extension of the normal installation
+./scripts/packaging/install-user.sh plasma-devel  # extension of the Devel installation
+```
+
+Only the interface is compiled. The parts of Qt and KDE Frameworks that it loads are
+copied from the KDE SDK by `plasma/flatpak/stage-runtime.py`, because the application's
+GNOME runtime has neither. The Freedesktop base of that SDK must not be newer than the
+one of the GNOME runtime. `scripts/packaging/check-plasma-extension.sh` checks an
+installed extension without a display.
+
+The service opens it in Plasma sessions and the GTK interface elsewhere. The Devel
+installation can fix the interface for testing; the choice applies to the next window
+and stays until changed, while production always follows the desktop:
+
+```sh
+flatpak run com.rtosta.DriveSync.Devel --interface=plasma   # or gtk, or auto
+```
 
 ### Demonstration
 
-To explore the interface without an account, the Devel build has a demonstration:
+To explore the interfaces without an account, the Devel build has a demonstration:
 
 ```sh
 flatpak run com.rtosta.DriveSync.Devel --demo
@@ -47,9 +67,10 @@ the terminal until DriveSync quits.
 
 `.vscode/launch.json` offers three configurations in Run and Debug, started with
 F5: install a build, preview the checkout without installing it, or run the
-installed application. Preview and run ask for the build and the demonstration,
-through `scripts/packaging/dev-run.sh`. A preview stops the running service of the
-same build and starts its own until the terminal is stopped.
+installed application. Preview and run ask for the build, the interface and the
+demonstration, through `scripts/packaging/dev-run.sh`. A preview stops the running
+service of the same build and starts its own until the terminal is stopped; its
+Plasma interface is the installed extension.
 
 ## Production Flatpak dependencies
 
@@ -75,7 +96,8 @@ that tag before building the manifest directly for Flathub. The release workflow
 pins its source to the event's tag and commit. Local production installation uses
 `scripts/packaging/prepare-flatpak-manifest.py --local` internally to build the current
 checkout with the same offline dependencies. Pass `--profile devel` to prepare
-the same local build for the separate development identity.
+the same local build for the separate development identity, and `--profile plasma` or
+`--profile plasma-devel` to prepare the Plasma extension of either one.
 
 ## Flathub checks
 
@@ -139,18 +161,19 @@ the validation, staging, commit, tag and push commands printed by the script:
 
 ```sh
 python3 .github/scripts/release_metadata.py v0.1.1
-git add -- Cargo.toml Cargo.lock data/com.rtosta.DriveSync.metainfo.xml data/com.rtosta.DriveSync.Devel.metainfo.xml flatpak/com.rtosta.DriveSync.yml flatpak/com.rtosta.DriveSync.Devel.yml plasma/CMakeLists.txt
+git add -- Cargo.toml Cargo.lock data/com.rtosta.DriveSync.metainfo.xml data/com.rtosta.DriveSync.Devel.metainfo.xml flatpak/com.rtosta.DriveSync.yml flatpak/com.rtosta.DriveSync.Devel.yml flatpak/com.rtosta.DriveSync.UI.Plasma.yml plasma/CMakeLists.txt
 git commit -m "chore(release): prepare 0.1.1"
 git tag -a v0.1.1 -m "DriveSync 0.1.1"
 git push --atomic origin main v0.1.1
 ```
 
 The workflow validates workspace inheritance, the lockfile, the matching newest
-AppStream entries, the source tag and the Plasma interface version. No notes file is required.
+AppStream entries, the source tags and the Plasma interface version. No notes file is required.
 
 After validation, the release workflow runs the production Flatpak build,
 formatting checks, Clippy, workspace tests and documentation checks in the SDK.
-It publishes `DriveSync-{version}-x86_64.flatpak` and its `.sha256` file, with
-release notes generated by GitHub. Alpha, Beta and RC versions
+It then builds the Plasma extension on the packaged application and publishes
+`DriveSync-{version}-x86_64.flatpak`, `DriveSync-Plasma-{version}-x86_64.flatpak` and
+their `.sha256` files, with release notes generated by GitHub. Alpha, Beta and RC versions
 are GitHub pre-releases; stable versions are regular releases. Validation on
 `main`, pull requests to `main` and manual validation runs never publish a release.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive local/CI manifests for either application identity without editing the Flathub manifests."""
+"""Derive local/CI manifests for the application or its Plasma extension without editing the originals."""
 
 import argparse
 import json
@@ -11,7 +11,12 @@ import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[2]
-MANIFESTS = {"normal": "com.rtosta.DriveSync.yml", "devel": "com.rtosta.DriveSync.Devel.yml"}
+MANIFESTS = {
+    "normal": "com.rtosta.DriveSync.yml",
+    "devel": "com.rtosta.DriveSync.Devel.yml",
+    "plasma": "com.rtosta.DriveSync.UI.Plasma.yml",
+    "plasma-devel": "com.rtosta.DriveSync.UI.Plasma.yml",
+}
 CHECKS = [
     "cargo fmt --all --check",
     "cargo clippy --locked --offline --workspace --all-targets -- -D warnings",
@@ -69,16 +74,36 @@ def pin_source(module, root, *, local, tag, commit):
 def prepare(manifest, root, *, local, tag=None, commit=None, validate=False, checks_only=False):
     # Standalone bundles do not distribute the separate Locale extension.
     manifest["separate-locales"] = False
+    for extension in manifest.get("add-extensions", {}).values():
+        # flatpak-builder --show-manifest reports "autodelete" as "subdirectories" too,
+        # which would make Flatpak look for extensions below this one.
+        extension.pop("subdirectories", None)
     module = next(m for m in manifest["modules"] if m["name"] == "drivesync")
     revision = pin_source(module, root, local=local, tag=tag, commit=commit)
     module["build-options"]["env"]["DRIVESYNC_BUILD_REVISION"] = revision
     if local:
-        # The Plasma interface is not packaged, so editing it keeps the compiled application.
+        # The Plasma interface has its own manifest, so editing it keeps the compiled application.
         module["sources"][0]["skip"].append("plasma")
     if checks_only:
         module["build-commands"] = CHECKS.copy()
     elif validate:
         module["build-commands"] = CHECKS + module["build-commands"]
+    return manifest
+
+
+def prepare_extension(manifest, root, *, local, tag=None, commit=None, devel=False):
+    """The Plasma interface, built for the installed application of either identity."""
+    module = next(m for m in manifest["modules"] if m["name"] == "drivesync-plasma")
+    pin_source(module, root, local=local, tag=tag, commit=commit)
+    if devel:
+        application = manifest["runtime"]
+        manifest["runtime"] = application + ".Devel"
+        manifest["id"] = manifest["id"].replace(application, manifest["runtime"], 1)
+        option = "-DDRIVESYNC_APP_ID="
+        module["config-opts"] = [
+            option + manifest["runtime"] if value.startswith(option) else value
+            for value in module["config-opts"]
+        ]
     return manifest
 
 
@@ -96,13 +121,19 @@ def main():
     args = parser.parse_args()
     if args.local and args.commit:
         parser.error("--commit is only valid with --tag")
+    extension = args.profile.startswith("plasma")
+    if extension and (args.validate or args.checks_only):
+        parser.error("SDK checks only apply to the application")
     try:
         check_cargo_sources(ROOT)
         builder = ["flatpak-builder"] if shutil.which("flatpak-builder") else ["flatpak", "run", "org.flatpak.Builder"]
         manifest = json.loads(subprocess.check_output(
             builder + ["--show-manifest", str(ROOT / "flatpak" / MANIFESTS[args.profile])], text=True
         ))
-        manifest = prepare(manifest, ROOT, local=args.local, tag=args.tag, commit=args.commit, validate=args.validate, checks_only=args.checks_only)
+        if extension:
+            manifest = prepare_extension(manifest, ROOT, local=args.local, tag=args.tag, commit=args.commit, devel=args.profile == "plasma-devel")
+        else:
+            manifest = prepare(manifest, ROOT, local=args.local, tag=args.tag, commit=args.commit, validate=args.validate, checks_only=args.checks_only)
     except (ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Manifest preparation failed: {error}\n")
     args.output.parent.mkdir(parents=True, exist_ok=True)
