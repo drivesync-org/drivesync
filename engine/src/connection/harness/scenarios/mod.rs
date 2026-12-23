@@ -14,6 +14,7 @@ mod public_contract;
 mod reconnection;
 mod recovery;
 mod reference;
+mod stalled;
 
 /// Deterministic pseudo-random content, distinct per `seed`, so a mix-up of files is detectable.
 pub(super) fn bytes(seed: u8, len: usize) -> Vec<u8> {

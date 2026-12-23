@@ -191,7 +191,8 @@ impl Publications {
 
 impl Engine {
     /// Latest initialization failure, or the reason the remote folder is being read again
-    /// (see [`crate::REMOTE_READ_FAILURE`]) and bounded execution failures from the current
+    /// (see [`crate::REMOTE_READ_FAILURE`]), verifications that stopped (see
+    /// [`crate::VERIFICATION_UNFINISHED`]) and bounded execution failures from the current
     /// session. Initialization details clear only after successful admission or removal.
     pub fn synchronization_failure_details(
         &self,
@@ -235,7 +236,28 @@ impl Engine {
                 message: failure.message.clone(),
             })
         });
-        unread.chain(executed).collect()
+        let stalls = &account.root.work.stalls;
+        let stopped = stalls
+            .unfinished
+            .iter()
+            .map(|details| (crate::VERIFICATION_UNFINISHED, details))
+            .chain(
+                stalls
+                    .repeated
+                    .iter()
+                    .map(|details| (crate::VERIFICATION_REPEATED, details)),
+            )
+            .map(|(code, details)| crate::SynchronizationFailureDetail {
+                item: crate::SynchronizationItem {
+                    local_path: None,
+                    item_id: None,
+                    remote_id: None,
+                    display_name: None,
+                },
+                code: code.into(),
+                message: details.to_string(),
+            });
+        unread.chain(stopped).chain(executed).collect()
     }
 
     /// Latest Engine-wide state, including accounts without a running scope.

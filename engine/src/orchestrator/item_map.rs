@@ -244,6 +244,12 @@ impl<V: ItemEntry> ItemMap<V> {
             .flatten()
             .map(move |key| (key, &self.entries[key]))
     }
+    /// Whether every entry has one of `kinds`' categories.
+    pub(crate) fn only_kinds(&self, kinds: &[SynchronizationIssueKind]) -> bool {
+        self.kinds
+            .keys()
+            .all(|entry| kinds.iter().any(|kind| tag(*kind) == *entry))
+    }
     /// Whether any entry has one of `kinds`' categories.
     pub(crate) fn any_kind(&self, kinds: &[SynchronizationIssueKind]) -> bool {
         kinds

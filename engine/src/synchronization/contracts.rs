@@ -71,7 +71,9 @@ pub enum SynchronizationActivity {
     TrashingRemote,
 }
 /// Display-safe identity; paths retain platform-native bytes.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize, Hash,
+)]
 pub struct SynchronizationItem {
     pub item_id: Option<ItemId>,
     pub local_path: Option<Path>,
@@ -374,6 +376,15 @@ pub struct SynchronizationAudit {
 /// Code of the [`SynchronizationFailureDetail`] that explains why reading the remote folder
 /// is being retried. It is present only until a complete reading succeeds.
 pub const REMOTE_READ_FAILURE: &str = "RemoteReadFailed";
+
+/// Code of the [`SynchronizationFailureDetail`] of a verification that stopped without an
+/// error, also after reading everything again. It is present until the verification finishes
+/// or [`crate::Engine::retry_verification`] starts another one.
+pub const VERIFICATION_UNFINISHED: &str = "VerificationUnfinished";
+
+/// Code of the [`SynchronizationFailureDetail`] that records a verification which stopped
+/// earlier in this session and was started again automatically.
+pub const VERIFICATION_REPEATED: &str = "VerificationRepeated";
 
 /// A session initialization failure or bounded recent execution failure. Execution
 /// history may already be resolved; initialization failure lasts until admission succeeds.

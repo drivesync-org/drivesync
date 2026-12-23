@@ -3,7 +3,7 @@ use super::*;
 use crate::{EngineError, EngineErrorKind, EngineResult};
 use std::time::Instant;
 
-type Key = (u64, u64);
+pub(super) type Key = (u64, u64);
 pub(super) struct Last {
     key: Key,
     finished: Instant,
@@ -21,6 +21,40 @@ pub(super) struct Audits {
     )>,
 }
 
+impl Audits {
+    /// Whether the last audit confirmed the scope at `key`.
+    pub(super) fn confirms(&self, key: Key) -> bool {
+        self.last.as_ref().is_some_and(|last| {
+            last.key == key
+                && last
+                    .result
+                    .as_ref()
+                    .is_ok_and(|audit| audit.initial_complete)
+        })
+    }
+
+    /// Confirmed and known items of the last audit.
+    pub(super) fn items(&self) -> Option<(usize, usize)> {
+        let audit = self.last.as_ref()?.result.as_ref().ok()?;
+        Some((audit.converged_items, audit.inventory_items))
+    }
+
+    /// The last audit in a few words, without names.
+    pub(super) fn describe(&self) -> String {
+        match self.last.as_ref().map(|last| &last.result) {
+            None => "not done".into(),
+            Some(Err(error)) => format!("{:?}", error.kind),
+            Some(Ok(audit)) => format!(
+                "{} of {} items confirmed, coverage complete: {}, unconfirmed operations: {}",
+                audit.converged_items,
+                audit.inventory_items,
+                audit.coverage_complete,
+                audit.unconfirmed_operations
+            ),
+        }
+    }
+}
+
 pub(super) fn stopped() -> EngineError {
     error(SynchronizationErrorKind::Stopped)
 }
@@ -33,7 +67,7 @@ impl Orchestrator {
         super::epochs::remote_required(&self.remote_epoch, epoch)
     }
 
-    fn audit_key(&self) -> Key {
+    pub(super) fn audit_key(&self) -> Key {
         (
             self.coordinator.capture_revision(),
             self.capture_epoch.load(std::sync::atomic::Ordering::SeqCst),
