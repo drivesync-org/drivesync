@@ -49,6 +49,7 @@ pub(crate) use operations::{
 pub(crate) mod pending;
 mod refresh;
 mod scheduler;
+pub(crate) mod stall;
 pub(crate) use crate::detectors::activity::Source;
 use crate::{
     accounts::Accounts,
@@ -143,6 +144,10 @@ pub(crate) struct OrchestratorHandle {
     remote_epoch: Arc<std::sync::atomic::AtomicU64>,
     local_refresh: Arc<tokio::sync::Notify>,
     remote_refresh: Arc<tokio::sync::Notify>,
+    /// Sources asked for a complete new reading, local then remote.
+    reread: [Arc<std::sync::atomic::AtomicBool>; 2],
+    #[cfg(test)]
+    stall_limit: Arc<std::sync::atomic::AtomicU64>,
 }
 impl Drop for OrchestratorHandle {
     fn drop(&mut self) {
@@ -207,6 +212,29 @@ impl OrchestratorHandle {
         file.observations.remote_epoch.map(|collected| {
             epochs::remote_current_through(&self.capture_epoch, &self.remote_epoch, collected)
         })
+    }
+    /// Takes a pending request to discard what `source` had read and read everything again.
+    pub(crate) fn take_reread(&self, source: Source) -> bool {
+        self.reread[source as usize].swap(false, std::sync::atomic::Ordering::SeqCst)
+    }
+    /// Verifies the account again from complete new readings.
+    pub(crate) async fn retry_verification(&self) -> Result<(), SynchronizationErrorKind> {
+        self.files
+            .send(Command::RetryVerification)
+            .await
+            .map_err(|_| SynchronizationErrorKind::Stopped)
+    }
+    /// Outdates every reading without asking for the ones that would replace it.
+    #[cfg(test)]
+    pub(crate) fn outdate_readings(&self) {
+        epochs::advance(&self.capture_epoch, &self.remote_epoch, true);
+    }
+    #[cfg(test)]
+    pub(crate) fn set_stall_limit(&self, limit: std::time::Duration) {
+        self.stall_limit.store(
+            limit.as_millis() as u64,
+            std::sync::atomic::Ordering::SeqCst,
+        );
     }
     /// Await a coalesced request to collect current local evidence.
     pub(crate) async fn local_refresh(&self) {
@@ -534,6 +562,10 @@ fn start_guarded(
     let remote_epoch = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let local_refresh = Arc::new(tokio::sync::Notify::new());
     let remote_refresh = Arc::new(tokio::sync::Notify::new());
+    let reread: [Arc<std::sync::atomic::AtomicBool>; 2] = Default::default();
+    let stall_limit = Arc::new(std::sync::atomic::AtomicU64::new(
+        stall::LIMIT.as_millis() as u64
+    ));
     let operation_activities = OperationsInbox::new(OperationsScope {
         account: config.roots.account_id.clone(),
         root: config.sync_root_id.clone(),
@@ -564,6 +596,9 @@ fn start_guarded(
         remote_epoch: remote_epoch.clone(),
         local_refresh: local_refresh.clone(),
         remote_refresh: remote_refresh.clone(),
+        reread: reread.clone(),
+        stall_limit: stall_limit.clone(),
+        stall: Default::default(),
         config: config.clone(),
         operator: Arc::from(operator),
         queued: Default::default(),
@@ -634,6 +669,9 @@ fn start_guarded(
         remote_epoch,
         local_refresh,
         remote_refresh,
+        reread,
+        #[cfg(test)]
+        stall_limit,
         performance,
         pause,
     }
@@ -648,6 +686,7 @@ enum Command {
     Source(Source, bool, Option<SynchronizationIssue>),
     Capture(Source, Option<u64>),
     RoundCompleted(pending::CompletedRound),
+    RetryVerification,
 }
 struct Orchestrator {
     consent: Arc<preferences::Consent>,
@@ -666,6 +705,10 @@ struct Orchestrator {
     remote_epoch: Arc<std::sync::atomic::AtomicU64>,
     local_refresh: Arc<tokio::sync::Notify>,
     remote_refresh: Arc<tokio::sync::Notify>,
+    reread: [Arc<std::sync::atomic::AtomicBool>; 2],
+    /// Milliseconds; tests shorten it.
+    stall_limit: Arc<std::sync::atomic::AtomicU64>,
+    stall: stall::Watch,
     config: OrchestratorConfig,
     operator: Arc<dyn Operator>,
     queued: std::collections::VecDeque<scheduler::ExecutionPlan>,
@@ -788,6 +831,7 @@ impl Orchestrator {
                 .retries
                 .deadline()
                 .filter(|_| self.pause.borrow().is_none());
+            let stall = self.stall_deadline();
             let file = tokio::select! {biased;
                 _=self.stop.changed()=>break,
                 result=tasks.join_next(), if !tasks.is_empty() => {
@@ -815,6 +859,10 @@ impl Orchestrator {
                 changed=self.pause.changed(), if self.pause_live => {
                     self.pause_live = changed.is_ok();
                     self.coordinator.update(self, None);
+                    continue;
+                },
+                _=async { tokio::time::sleep_until(stall.unwrap().into()).await }, if stall.is_some() && !automatic => {
+                    self.sample_stall();
                     continue;
                 },
                 _=std::future::ready(()), if automatic => {
@@ -901,6 +949,7 @@ impl Orchestrator {
                     let _update = self.coordinator.begin(Phase::SourceUpdate, None);
                     self.record_capture(source, epoch);
                 }
+                Command::RetryVerification => self.retry_verification(),
                 Command::RoundCompleted(round) => {
                     self.initial_sync.seal(round.source, round.epoch.is_some());
                     let complete = round.epoch.is_some();
@@ -1887,6 +1936,15 @@ impl Orchestrator {
                 }),
             };
             if let Some(blocker) = blocker {
+                // Without permission to propagate it, a deletion waits for as long as it lasts.
+                if pending::transient(blocker)
+                    && !self.config.trash_propagation_authorized
+                    && file.baseline.state == crate::inventory::models::BaselineState::Synced
+                    && [file.local.state, file.remote.state]
+                        .contains(&crate::models::FileState::Absent)
+                {
+                    self.stall.deliberate(key(&item));
+                }
                 self.block(item.clone(), issue(blocker, false));
                 let missing = missing_evidence(&decision.changeset);
                 self.pending()
