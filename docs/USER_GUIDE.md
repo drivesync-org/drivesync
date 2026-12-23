@@ -65,12 +65,17 @@ flatpak uninstall --user com.rtosta.DriveSync
 
 ## Getting started
 
-DriveSync needs one extra step after installation: each Google account uses its
-own personal OAuth credentials, created once for free in Google Cloud. The
+Open DriveSync, start adding an account and choose Google Drive or Dropbox. The
+in-app setup guides you through the steps of each one.
+
+### Google Drive
+
+Google needs one extra step: each account uses its own personal OAuth
+credentials, created once for free in Google Cloud. The
 [Google credentials guide](GOOGLE_CREDENTIALS.md) explains every step, and the
 in-app setup guide follows the same order:
 
-1. Open DriveSync and start adding a Google account.
+1. Start adding a Google Drive account.
 2. Create personal Desktop app credentials in Google Cloud and download their JSON.
 3. Import the JSON in DriveSync and authorize access in your browser.
 4. Enable the Google Drive API in the same project and verify it in DriveSync.
@@ -82,11 +87,25 @@ for the account that created the client; it is not public certification of
 DriveSync by Google. Google API quotas and institutional account restrictions
 may apply.
 
+### Dropbox
+
+Dropbox needs no credentials of your own:
+
+1. Start adding a Dropbox account.
+2. Sign in to Dropbox in your browser, authorize access and return to DriveSync.
+3. Choose the remote folder, keep the suggested local folder in `~/DriveSync` or
+   choose another one, review synchronization preferences and complete setup.
+
+The suggested local folder ends in `(Dropbox)`, so it never mixes with a Google
+account of the same address.
+
 ### On-demand files
 
 Enable on-demand synchronization in the account preferences to keep supported remote files as local `.dsync` placeholders. Open a placeholder to download the file and launch it with your default application.
 
 Native Google Workspace documents are represented by local DriveSync references and open in your browser. They are not offline copies or exported Office documents.
+
+Dropbox documents that cannot be downloaded, such as Paper, are represented the same way. A `.web`, `.paper`, `.gdoc`, `.gsheet` or `.gslides` file created on this computer in a Dropbox folder becomes a document in Dropbox. With synchronization in both directions, DriveSync then moves the local file to the trash and leaves its reference in its place.
 
 ### Performance
 
@@ -94,7 +113,8 @@ Native Google Workspace documents are represented by local DriveSync references 
 
 ### Local folder and change detection
 
-New accounts start with `~/DriveSync/<account>` as their local folder. DriveSync
+New accounts start with `~/DriveSync/<account>` as their local folder, or
+`~/DriveSync/<account> (Dropbox)` for Dropbox. DriveSync
 has direct access to `~/DriveSync` only, so it is notified of changes there as
 they happen and reads only the affected items.
 
@@ -137,7 +157,7 @@ Follow the installation instructions in each integration repository. GNOME Shell
 - A Linux desktop with Flatpak support on x86_64.
 - GNOME 51 Flatpak runtime, installed automatically as needed.
 - A working desktop Secret Service and XDG Desktop Portal for credential storage, folder access and desktop integration.
-- A Google account, internet access and a web browser for authorization and online documents.
+- A Google or Dropbox account, internet access and a web browser for authorization and online documents.
 
 GNOME is the primary desktop target. Compatibility with other desktop environments depends on their system services and has not been comprehensively validated.
 
@@ -147,6 +167,6 @@ DriveSync only synchronizes configured folders. Each account supports one local 
 
 Deletion propagation is enabled by default, with explicit confirmation for each proposed deletion. Missing folder access is not treated as evidence of deletion. Unsupported operations and uncertain changes may require user attention. Do not modify the reserved `.drivesync` directory inside a synchronization root.
 
-On-demand files require a connection to download their contents, and native Google documents require online access for editing. Some Google file types and shortcuts are unsupported. Google Drive is the only supported cloud provider; other providers are not included.
+On-demand files require a connection to download their contents, and native Google documents require online access for editing. Some Google file types and shortcuts are unsupported. Dropbox does not restore deleted folders, only files, so refusing the deletion of a folder deleted there is reported as a problem instead of bringing it back. Google Drive and Dropbox are the supported cloud providers; other providers are not included.
 
 See [validation and known limitations](VALIDATION.md) for technical acceptance requirements and remaining validation gaps.
