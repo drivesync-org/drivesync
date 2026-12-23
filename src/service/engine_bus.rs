@@ -231,6 +231,11 @@ async fn application_duty(
                 &label,
             ))
         }
+        contract::AVAILABLE_VERSION => encode(
+            &crate::services::updates::available()
+                .await
+                .map(|version| version.to_string()),
+        ),
         contract::REMOVE_CONFIGURATION => {
             let (account,): (AccountId,) = decode(arguments)?;
             let removed = configuration::remove(&account)

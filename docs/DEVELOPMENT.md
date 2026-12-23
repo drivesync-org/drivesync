@@ -78,7 +78,7 @@ checkout with the same offline dependencies. Pass `--profile devel` to prepare
 the same local build for the separate development identity.
 
 Production manifests prepared by that script also set `DRIVESYNC_RELEASE_NOTICE`, which
-makes the GTK interface announce newer GitHub releases. The committed manifest leaves it
+makes both interfaces announce newer GitHub releases. The committed manifest leaves it
 out, because a store such as Flathub delivers its own updates.
 
 ## Flathub checks
