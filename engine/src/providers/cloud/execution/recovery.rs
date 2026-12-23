@@ -333,6 +333,17 @@ impl Operation<'_> {
                 RecoveryIssue::SourceChanged,
             )
         };
+        // The sent file had already given way to the document it became.
+        if record.local_trash.is_some() {
+            if let Ok(Some(absent)) = self.fs.trashed(record) {
+                return match self.created(record).await? {
+                    Some(remote) if crate::projections::workspace(&remote) => {
+                        Ok(applied(Some(absent), remote))
+                    }
+                    _ => Err(unknown(RecoveryIssue::RemoteInconclusive)),
+                };
+            }
+        }
         let local = source()?;
         match self.created(record).await? {
             Some(remote) if crate::evidence::equivalent(&local, &remote) => {

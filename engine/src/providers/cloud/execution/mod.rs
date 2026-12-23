@@ -433,6 +433,14 @@ impl Operation<'_> {
                 {
                     return Err(filesystem::stale().uncertain());
                 }
+                if let Some(absent) = self.give_way(r, &created, &after, journal) {
+                    return Ok(AppliedEffect {
+                        remote_id: after.id.clone(),
+                        local: Some(absent),
+                        remote: Some(after),
+                        verified: true,
+                    });
+                }
                 after
             }
             OperationAction::RenameRemote | OperationAction::MoveRemote => {
@@ -638,6 +646,25 @@ impl Operation<'_> {
             remote: Some(remote),
             verified,
         })
+    }
+
+    /// Moves the sent file to the trash when the service turned it into a document, whose
+    /// reference then takes its place. The service must have received the same content, and
+    /// the file stays, reported, whenever it cannot be replaced.
+    fn give_way(
+        &self,
+        r: &ExecuteOperationRequest,
+        sent: &Item,
+        remote: &RemoteState,
+        journal: Option<&dyn ExecutionJournal>,
+    ) -> Option<crate::inventory::models::LocalState> {
+        let received = sent.digest.as_ref()?;
+        (crate::projections::workspace(remote)
+            && self.config.preferences.direction == crate::SynchronizationDirection::Bidirectional
+            && Some(&sent.id) == remote.id.as_ref()
+            && matches!(&r.local.checksum, Evidence::Known(local) if local == received))
+        .then(|| self.fs.remove_to_trash(r, journal).ok())
+        .flatten()
     }
 
     /// Returns a deleted item to its place after the user refused its deletion.

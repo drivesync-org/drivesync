@@ -91,6 +91,11 @@ impl Remote {
         });
     }
 
+    /// Makes the service report another content for the documents it receives from now on.
+    pub fn alter_received_documents(&self) {
+        self.with(|drive| drive.clouds.alters_documents = true);
+    }
+
     /// Makes the service forget every upload in progress.
     pub fn expire_uploads(&self) {
         self.with(|drive| drive.clouds.sessions.clear());
@@ -109,6 +114,8 @@ pub(super) struct State {
     sessions: HashMap<String, Session>,
     /// Cursors older than this are refused.
     oldest_cursor: u64,
+    /// Documents arrive with a digest that is not the one of the bytes sent.
+    alters_documents: bool,
 }
 
 struct Session {
@@ -710,7 +717,12 @@ fn commit(drive: &mut Drive, commit: &Value, bytes: Vec<u8>) -> Result<String, R
                 .iter()
                 .any(|extension| name.ends_with(extension))
             {
-                drive.nodes.get_mut(&id).unwrap().mime = crate::providers::cloud::DOCUMENT.into();
+                let altered = drive.clouds.alters_documents;
+                let node = drive.nodes.get_mut(&id).unwrap();
+                node.mime = crate::providers::cloud::DOCUMENT.into();
+                if altered {
+                    node.digest = "0".repeat(64);
+                }
             }
             Ok(id)
         }

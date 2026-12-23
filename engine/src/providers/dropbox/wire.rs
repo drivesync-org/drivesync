@@ -119,6 +119,19 @@ impl Entry {
         self.normalize(kind)
     }
 
+    /// The file just sent. Even when it became a document, the digest of what arrived is kept,
+    /// to compare with the file on the computer.
+    pub(super) fn sent(self) -> CloudResult<Item> {
+        let digest = self.content_hash.clone();
+        let item = self.file()?;
+        Ok(Item {
+            digest: digest
+                .map(|hash| super::CONTENT_STRATEGY.checksum(&hash).ok_or_else(invalid))
+                .transpose()?,
+            ..item
+        })
+    }
+
     /// The address that opens this document in the website. The service may leave out its own,
     /// and then the document is shown from its folder.
     pub(super) fn document_address(self) -> CloudResult<String> {
