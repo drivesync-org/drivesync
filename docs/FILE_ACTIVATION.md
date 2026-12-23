@@ -12,6 +12,10 @@ application, which uses the desktop portal inside Flatpak; when the windowed int
 receives file arguments directly, it uses `GtkFileLauncher`. Errors preserve recoverable
 content and produce a native notification. No dedicated progress window is created.
 
+The service passes the activation token of the request on to the opened application, so the
+desktop can bring that application to the front. Without a valid token, for example after a
+long download, the desktop may only announce that the application is ready.
+
 ## Internet shortcuts
 
 `.url` files and Dropbox `.web` files hold a web address and are ordinary content for

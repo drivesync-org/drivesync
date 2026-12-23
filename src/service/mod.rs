@@ -7,6 +7,7 @@
 //! renderer or GPU library is loaded.
 mod demo;
 pub(crate) mod engine_bus;
+mod focus;
 pub(crate) mod interface;
 mod open;
 mod tray;
@@ -37,7 +38,7 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 struct Running {
     engine: Option<Engine>,
     /// Files activated before the Engine opened.
-    waiting: Vec<gio::File>,
+    waiting: Vec<(gio::File, gio::AppLaunchContext)>,
     bus: Option<EngineBus>,
     demo: Option<demo::DemoBus>,
     desktop: desktop_integration::Slot,
@@ -60,10 +61,11 @@ pub(crate) fn run_demo() -> glib::ExitCode {
 
 fn run_with(demonstration: bool) -> glib::ExitCode {
     i18n::init();
-    let app = gio::Application::builder()
-        .application_id(APP_ID)
-        .flags(gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::HANDLES_COMMAND_LINE)
-        .build();
+    let app = focus::ServiceApplication::new(
+        APP_ID,
+        gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::HANDLES_COMMAND_LINE,
+    )
+    .upcast::<gio::Application>();
     // Options of other launches forwarded here, so they parse instead of failing.
     for (name, description) in [
         ("service", "Run the synchronization service"),
@@ -140,12 +142,13 @@ fn open_activated(app: &gio::Application, running: &Rc<RefCell<Running>>, file: 
         interface::launch(&[uri.to_string()]);
         return;
     }
+    let context = focus::context(app);
     let engine = running.borrow().engine.clone();
     match engine {
         Some(engine) => {
-            glib::spawn_future_local(open::open(app.clone(), engine, file));
+            glib::spawn_future_local(open::open(app.clone(), engine, file, context));
         }
-        None => running.borrow_mut().waiting.push(file),
+        None => running.borrow_mut().waiting.push((file, context)),
     }
 }
 
@@ -208,8 +211,8 @@ async fn start(app: gio::Application, running: Rc<RefCell<Running>>) {
     };
     running.borrow_mut().engine = Some(engine.clone());
     let waiting = std::mem::take(&mut running.borrow_mut().waiting);
-    for file in waiting {
-        glib::spawn_future_local(open::open(app.clone(), engine.clone(), file));
+    for (file, context) in waiting {
+        glib::spawn_future_local(open::open(app.clone(), engine.clone(), file, context));
     }
     let desktop = running.borrow().desktop.clone();
     desktop_integration::attach(&desktop, &engine, &accounts, APP_ID);

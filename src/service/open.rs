@@ -10,9 +10,15 @@ use drivesync_engine::{Engine, ListAccountsRequest};
 use gettextrs::gettext;
 
 /// Opens one activated file, reporting failures as the interface does.
-pub(super) async fn open(app: gio::Application, engine: Engine, file: gio::File) {
+/// `context` carries the focus of the application that asked for it.
+pub(super) async fn open(
+    app: gio::Application,
+    engine: Engine,
+    file: gio::File,
+    context: gio::AppLaunchContext,
+) {
     let _hold = app.hold();
-    if let Err(failure) = open_file(&app, &engine, &file).await {
+    if let Err(failure) = open_file(&app, &engine, &file, &context).await {
         report(&app, failure);
     }
 }
@@ -21,14 +27,12 @@ async fn open_file(
     app: &gio::Application,
     engine: &Engine,
     file: &gio::File,
+    context: &gio::AppLaunchContext,
 ) -> Result<(), Failure> {
     if let Some(address) = shortcut(file).await {
-        return gio::AppInfo::launch_default_for_uri_future(
-            &address?,
-            None::<&gio::AppLaunchContext>,
-        )
-        .await
-        .map_err(|error| Failure::Open(named(error)));
+        return gio::AppInfo::launch_default_for_uri_future(&address?, Some(context))
+            .await
+            .map_err(|error| Failure::Open(named(error)));
     }
     let accounts = engine
         .list_accounts(ListAccountsRequest { provider: None })
@@ -49,7 +53,7 @@ async fn open_file(
             .native_reference_url(path)
             .await
             .map_err(|error| Failure::Open(document(&error)))?;
-        return gio::AppInfo::launch_default_for_uri_future(&url, None::<&gio::AppLaunchContext>)
+        return gio::AppInfo::launch_default_for_uri_future(&url, Some(context))
             .await
             .map_err(|error| Failure::Open(named(error)));
     }
@@ -64,16 +68,21 @@ async fn open_file(
     // The reserved suffix has DriveSync as its default handler. Conventional content
     // with that original suffix needs a chooser to avoid reactivation.
     if target.extension().is_some_and(|suffix| suffix == "dsync") {
-        return choose_application(&target).await.map_err(Failure::Open);
+        return choose_application(&target, context)
+            .await
+            .map_err(Failure::Open);
     }
     let uri = gio::File::for_path(&target).uri();
-    gio::AppInfo::launch_default_for_uri_future(&uri, None::<&gio::AppLaunchContext>)
+    gio::AppInfo::launch_default_for_uri_future(&uri, Some(context))
         .await
         .map_err(|error| Failure::Open(named(error)))
 }
 
 /// Asks the desktop portal to open `target` with an application the user chooses.
-async fn choose_application(target: &std::path::Path) -> Result<(), (String, bool)> {
+async fn choose_application(
+    target: &std::path::Path,
+    context: &gio::AppLaunchContext,
+) -> Result<(), (String, bool)> {
     let unavailable = || {
         (
             gettext("No application chooser is available to open this file."),
@@ -88,6 +97,9 @@ async fn choose_application(target: &std::path::Path) -> Result<(), (String, boo
     let index = descriptors.append(&file).map_err(|_| unavailable())?;
     let options = glib::VariantDict::new(None);
     options.insert("ask", true);
+    if let Some(token) = context.startup_notify_id(gio::AppInfo::NONE, &[]) {
+        options.insert("activation_token", token.as_str());
+    }
     let parameters = glib::Variant::tuple_from_iter([
         "".to_variant(),
         glib::variant::Handle(index).to_variant(),
