@@ -31,6 +31,8 @@
       <li xml:lang="pt_BR">Mantenha seus arquivos sincronizados em segundo plano quando as permissões do ambiente de trabalho permitirem.</li>
       <li>Extend desktop integration with optional GNOME Shell and Nautilus extensions.</li>
       <li xml:lang="pt_BR">Amplie a integração com o ambiente de trabalho usando extensões opcionais para o GNOME Shell e o Nautilus.</li>
+      <li>Use a native KDE Plasma interface with the optional Plasma extension.</li>
+      <li xml:lang="pt_BR">Use uma interface nativa do KDE Plasma com a extensão opcional para o Plasma.</li>
     </ul>
     <p>Setup required after installation: DriveSync does not include a shared Google sign-in. Each Google account needs its own personal OAuth credentials, created once for free in Google Cloud. The setup assistant guides you through every step, and a step-by-step guide is linked in the Help section of this page.</p>
     <p xml:lang="pt_BR">Configuração necessária após a instalação: o DriveSync não inclui um login compartilhado do Google. Cada conta do Google precisa de credenciais pessoais do OAuth, criadas uma única vez e gratuitamente no Google Cloud. O assistente de configuração guia você em cada etapa, e um guia passo a passo está no link de Ajuda desta página.</p>
@@ -86,6 +88,31 @@
       <caption xml:lang="pt_BR">Resolução de conflitos de arquivos</caption>
       <image type="source" width="1200" height="1000">https://raw.githubusercontent.com/drivesync-org/drivesync/b6c815ac9ac99beeb512816ebb2c652707ed649a/data/screenshots/en_US/06-conflict-resolution.png</image>
       <image type="source" xml:lang="pt_BR" width="1200" height="1000">https://raw.githubusercontent.com/drivesync-org/drivesync/b6c815ac9ac99beeb512816ebb2c652707ed649a/data/screenshots/pt_BR/06-conflict-resolution.png</image>
+    </screenshot>
+    <!-- Optional Plasma extension. -->
+    <screenshot environment="plasma">
+      <caption>Overview of all accounts on KDE Plasma</caption>
+      <caption xml:lang="pt_BR">Visão geral das contas no KDE Plasma</caption>
+      <image type="source" width="2000" height="1400">https://raw.githubusercontent.com/drivesync-org/drivesync/a0bd940af70be7dbe87cc546c7752d9364924099/data/screenshots/plasma/en_US/01-overview.png</image>
+      <image type="source" xml:lang="pt_BR" width="2000" height="1400">https://raw.githubusercontent.com/drivesync-org/drivesync/a0bd940af70be7dbe87cc546c7752d9364924099/data/screenshots/plasma/pt_BR/01-overview.png</image>
+    </screenshot>
+    <screenshot environment="plasma">
+      <caption>Account synchronization on KDE Plasma</caption>
+      <caption xml:lang="pt_BR">Sincronização de uma conta no KDE Plasma</caption>
+      <image type="source" width="2000" height="1400">https://raw.githubusercontent.com/drivesync-org/drivesync/a0bd940af70be7dbe87cc546c7752d9364924099/data/screenshots/plasma/en_US/02-account-syncing.png</image>
+      <image type="source" xml:lang="pt_BR" width="2000" height="1400">https://raw.githubusercontent.com/drivesync-org/drivesync/a0bd940af70be7dbe87cc546c7752d9364924099/data/screenshots/plasma/pt_BR/02-account-syncing.png</image>
+    </screenshot>
+    <screenshot environment="plasma">
+      <caption>File conflict resolution on KDE Plasma</caption>
+      <caption xml:lang="pt_BR">Resolução de conflitos de arquivos no KDE Plasma</caption>
+      <image type="source" width="2000" height="1400">https://raw.githubusercontent.com/drivesync-org/drivesync/a0bd940af70be7dbe87cc546c7752d9364924099/data/screenshots/plasma/en_US/05-conflict-resolution.png</image>
+      <image type="source" xml:lang="pt_BR" width="2000" height="1400">https://raw.githubusercontent.com/drivesync-org/drivesync/a0bd940af70be7dbe87cc546c7752d9364924099/data/screenshots/plasma/pt_BR/05-conflict-resolution.png</image>
+    </screenshot>
+    <screenshot environment="plasma">
+      <caption>Folders and synchronization options on KDE Plasma</caption>
+      <caption xml:lang="pt_BR">Pastas e opções de sincronização no KDE Plasma</caption>
+      <image type="source" width="2000" height="1400">https://raw.githubusercontent.com/drivesync-org/drivesync/a0bd940af70be7dbe87cc546c7752d9364924099/data/screenshots/plasma/en_US/06-folders-and-options.png</image>
+      <image type="source" xml:lang="pt_BR" width="2000" height="1400">https://raw.githubusercontent.com/drivesync-org/drivesync/a0bd940af70be7dbe87cc546c7752d9364924099/data/screenshots/plasma/pt_BR/06-folders-and-options.png</image>
     </screenshot>
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->

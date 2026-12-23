@@ -403,7 +403,8 @@ Neither consumer is a service dependency or a progress capability acknowledgemen
 The production GNOME Shell extension renders the Indicator1 API 0 cards without
 interpreting status keys; Nautilus consumes
 Files1 using the native Nautilus 4 ABI. Devel has an isolated bus and is not consumed.
-KDE/Dolphin integration is not included yet.
+KDE Plasma has its own interface as an optional Flatpak extension, but Dolphin
+integration is not included yet.
 
 Outside GNOME, the service publishes the Home status as a StatusNotifierItem when the
 panel hosts one (`org.kde.StatusNotifierWatcher`, as in Plasma). The icon follows the
