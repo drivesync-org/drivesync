@@ -20,7 +20,7 @@ FormCard.FormCardPage {
         visible: Store.accountsLoaded && Store.accounts.length === 0
         icon.name: "folder-cloud"
         text: KI18n.i18nc("@info:placeholder", "No Accounts")
-        explanation: KI18n.i18nc("@info:placeholder", "Add a Google account to synchronize a Drive folder with a folder on this computer.")
+        explanation: KI18n.i18nc("@info:placeholder", "Add an account to synchronize one of its folders with a folder on this computer.")
         helpfulAction: Kirigami.Action {
             text: KI18n.i18nc("@action:button", "Add Account…")
             icon.name: "list-add"

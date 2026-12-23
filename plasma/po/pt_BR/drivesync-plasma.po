@@ -482,9 +482,9 @@ msgstr "Nenhuma conta"
 #: qml/HomePage.qml:23
 msgctxt "@info:placeholder"
 msgid ""
-"Add a Google account to synchronize a Drive folder with a folder on this "
+"Add an account to synchronize one of its folders with a folder on this "
 "computer."
-msgstr "Adicione uma conta Google para sincronizar uma pasta do Drive com uma pasta deste computador."
+msgstr "Adicione uma conta para sincronizar uma das pastas dela com uma pasta deste computador."
 
 #: qml/HomePage.qml:25 qml/Sidebar.qml:52
 msgctxt "@action:button"
@@ -1693,3 +1693,57 @@ msgstr "Copiar detalhes"
 msgctxt "@info"
 msgid "The account could not be verified again."
 msgstr "Não foi possível verificar a conta de novo."
+
+#: qml/AddAccountPage.qml
+#, kde-format
+msgctxt "@title:window"
+msgid "1 of 5 · Choose provider"
+msgstr "1 de 5 · Escolher provedor"
+
+#: qml/AddAccountPage.qml
+#, kde-format
+msgctxt "@title:window"
+msgid "2 of 5 · Sign in"
+msgstr "2 de 5 · Entrar na conta"
+
+#: qml/AddAccountPage.qml
+#, kde-format
+msgctxt "@title:window"
+msgid "3 of 5 · Choose folders"
+msgstr "3 de 5 · Escolher pastas"
+
+#: qml/AddAccountPage.qml
+#, kde-format
+msgctxt "@title:window"
+msgid "4 of 5 · Account preferences"
+msgstr "4 de 5 · Preferências da conta"
+
+#: qml/AddAccountPage.qml
+#, kde-format
+msgctxt "@title:window"
+msgid "5 of 5 · Review configuration"
+msgstr "5 de 5 · Revisar configuração"
+
+#: qml/AddAccountPage.qml
+#, kde-format
+msgctxt "@title %1 is a provider name"
+msgid "Connect your %1 account"
+msgstr "Conecte sua conta do %1"
+
+#: qml/AddAccountPage.qml
+#, kde-format
+msgctxt "@action:button %1 is a provider name"
+msgid "Sign in with %1"
+msgstr "Entrar com o %1"
+
+#: qml/AddAccountPage.qml
+#, kde-format
+msgctxt "@info %1 is a provider name"
+msgid ""
+"You will be redirected to %1 to authorize access.\n"
+"DriveSync does not have access to your password. Tokens are stored on your "
+"device."
+msgstr ""
+"Você será redirecionado ao %1 para autorizar o acesso.\n"
+"O DriveSync não tem acesso à sua senha. Os tokens ficam armazenados no seu "
+"dispositivo."

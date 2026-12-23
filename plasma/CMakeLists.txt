@@ -63,6 +63,7 @@ qt_add_resources(drivesync-plasma "artwork"
         ../data/icons/source/com.rtosta.DriveSync.svg
         ../data/icons/google-sign-in.svg
         ../engine/src/providers/google/assets/drive.svg
+        ../engine/src/providers/dropbox/icon.svg
 )
 set_source_files_properties(qml/Store.qml qml/Presentation.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 ecm_target_qml_sources(drivesync-plasma SOURCES qml/Store.qml qml/Presentation.qml)

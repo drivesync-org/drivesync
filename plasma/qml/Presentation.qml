@@ -26,6 +26,14 @@ QtObject {
         return name ? text.replace(/Google Workspace|Google Drive|Google|\bDrive\b/g, name) : text;
     }
 
+    /// Name of the folder proposed for an account under ~/DriveSync. The same address can
+    /// have an account in another service, whose folder must never be proposed here.
+    function folderLabel(account) {
+        const label = account?.email ?? account?.display_name ?? account?.provider_user_id ?? "";
+        const name = otherServices[account?.provider];
+        return name ? label + " (" + name + ")" : label;
+    }
+
     /// The web address of the folder an account synchronizes.
     function remoteFolderUrl(configuration, provider) {
         if (provider === "dropbox") {

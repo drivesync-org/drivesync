@@ -29,7 +29,7 @@ FormCard.FormCardPage {
     property string error: ""
     property bool saving: false
 
-    readonly property string defaultLabel: account?.email ?? ""
+    readonly property string defaultLabel: Presentation.folderLabel(account)
     readonly property bool ready: remoteId.length > 0 && !saving
 
     title: editing

@@ -9,11 +9,12 @@ import org.kde.ki18n
 import org.kde.kirigamiaddons.formcard as FormCard
 import com.rtosta.DriveSync.Plasma
 
-/// Assistant that sets up an account in the same seven steps as the GTK interface:
-/// provider, personal credentials, sign-in, Google Drive API, folders, preferences
-/// and review. Each step says what to do instead of pointing to a guide. Nothing is
-/// saved before the last step; authorizing an existing account again stops after
-/// the sign-in.
+/// Assistant that sets up an account in the same steps as the GTK interface: provider,
+/// personal credentials, sign-in, Google Drive API, folders, preferences and review.
+/// Only Google needs the credentials and the API; the other providers just sign in in
+/// the browser. Each step says what to do instead of pointing to a guide. Nothing is
+/// saved before the last step; authorizing an existing account again stops after the
+/// sign-in.
 FormCard.FormCardPage {
     id: page
 
@@ -21,11 +22,22 @@ FormCard.FormCardPage {
     property string reauthorizeAccount: ""
 
     enum Step { Provider = 1, Credentials, Connection, Activation, Folders, Preferences, Review }
-    property int step: reauthorizeAccount ? AddAccountPage.Step.Credentials : AddAccountPage.Step.Provider
+    property int step: reauthorizeAccount ? authorizationStep : AddAccountPage.Step.Provider
 
-    property bool providerChosen: false
-    /// Provider of the account this page signs in; Google Drive is the only one offered.
-    readonly property string provider: "google"
+    readonly property var providers: [
+        { id: "google", name: KI18n.i18nc("@option:radio provider name", "Google Drive"), icon: "qrc:/artwork/engine/src/providers/google/assets/drive.svg" },
+        { id: "dropbox", name: "Dropbox", icon: "qrc:/artwork/engine/src/providers/dropbox/icon.svg" }
+    ]
+    /// Provider of the account this page signs in, or "" until one is chosen.
+    property string provider: reauthorizeAccount ? Store.provider(reauthorizeAccount) : ""
+    readonly property string providerName: providers.find(known => known.id === provider)?.name ?? ""
+    readonly property string providerIcon: providers.find(known => known.id === provider)?.icon ?? ""
+    /// Whether signing in in the browser is all the provider needs.
+    readonly property bool browserOnly: provider !== "" && provider !== "google"
+    readonly property int authorizationStep: browserOnly ? AddAccountPage.Step.Connection : AddAccountPage.Step.Credentials
+    readonly property var steps: browserOnly
+        ? [AddAccountPage.Step.Provider, AddAccountPage.Step.Connection, AddAccountPage.Step.Folders, AddAccountPage.Step.Preferences, AddAccountPage.Step.Review]
+        : [AddAccountPage.Step.Provider, AddAccountPage.Step.Credentials, AddAccountPage.Step.Connection, AddAccountPage.Step.Activation, AddAccountPage.Step.Folders, AddAccountPage.Step.Preferences, AddAccountPage.Step.Review]
     property string credentialFile: ""
     /// Opaque handle of a sign-in waiting for the browser.
     property string connection: ""
@@ -42,9 +54,27 @@ FormCard.FormCardPage {
 
     readonly property string personalCredentialsUrl: "https://console.cloud.google.com/auth/overview/personal?clientType=desktop&apis=drive.googleapis.com&projectName=DriveSync&clientName=DriveSync&isAgent=false"
     readonly property string driveApiUrl: "https://console.cloud.google.com/apis/library/drive.googleapis.com"
-    readonly property string defaultLabel: account?.email ?? ""
+    readonly property string accountName: account?.email ?? account?.display_name ?? ""
+    readonly property string defaultLabel: Presentation.folderLabel(account)
 
-    title: {
+    title: browserOnly ? browserTitle() : credentialsTitle()
+
+    function browserTitle() {
+        switch (step) {
+        case AddAccountPage.Step.Provider:
+            return KI18n.i18nc("@title:window", "1 of 5 · Choose provider");
+        case AddAccountPage.Step.Connection:
+            return KI18n.i18nc("@title:window", "2 of 5 · Sign in");
+        case AddAccountPage.Step.Folders:
+            return KI18n.i18nc("@title:window", "3 of 5 · Choose folders");
+        case AddAccountPage.Step.Preferences:
+            return KI18n.i18nc("@title:window", "4 of 5 · Account preferences");
+        default:
+            return KI18n.i18nc("@title:window", "5 of 5 · Review configuration");
+        }
+    }
+
+    function credentialsTitle() {
         switch (step) {
         case AddAccountPage.Step.Provider:
             return KI18n.i18nc("@title:window", "1 of 7 · Choose provider");
@@ -81,13 +111,33 @@ FormCard.FormCardPage {
         if (connection) {
             cancelSignIn();
         }
-        goTo(step - 1);
+        goTo(steps[steps.indexOf(step) - 1]);
+    }
+
+    function goForward() {
+        goTo(steps[steps.indexOf(step) + 1]);
+    }
+
+    /// Choices made for one provider never reach an account of another.
+    function chooseProvider(id) {
+        if (provider === id) {
+            return;
+        }
+        provider = id;
+        credentialFile = "";
+        activationUrl = "";
+        account = null;
+        remoteId = "";
+        remotePath = "";
+        localUri = "";
+        nickname.text = "";
+        say("");
     }
 
     function canContinue() {
         switch (step) {
         case AddAccountPage.Step.Provider:
-            return providerChosen;
+            return provider.length > 0;
         case AddAccountPage.Step.Credentials:
             return credentialFile.length > 0;
         case AddAccountPage.Step.Connection:
@@ -108,7 +158,7 @@ FormCard.FormCardPage {
             finish();
             break;
         default:
-            goTo(step + 1);
+            goForward();
         }
     }
 
@@ -135,10 +185,12 @@ FormCard.FormCardPage {
     function signIn() {
         busy = true;
         say(KI18n.i18nc("@info:status", "Preparing secure sign-in…"));
-        Engine.call("BeginSignInWithCredentials", [{ provider: provider, account_id: reauthorizeAccount || null }, credentialFile], (begun, failure) => {
+        const request = { provider: provider, account_id: reauthorizeAccount || null };
+        const method = browserOnly ? "BeginSignIn" : "BeginSignInWithCredentials";
+        Engine.call(method, browserOnly ? [request] : [request, credentialFile], (begun, failure) => {
             if (failure || begun.Err !== undefined) {
                 busy = false;
-                say(Presentation.errorText(begun?.Err ?? { kind: "Internal" }), true);
+                say(Presentation.errorText(begun?.Err ?? { kind: "Internal" }, provider), true);
                 return;
             }
             connection = begun.Ok.connection_id;
@@ -159,7 +211,7 @@ FormCard.FormCardPage {
                     const error = finished?.Err ?? { kind: "Internal" };
                     say(error.kind === "Cancelled"
                         ? KI18n.i18nc("@info", "Sign-in cancelled.")
-                        : Presentation.errorText(error), error.kind !== "Cancelled");
+                        : Presentation.errorText(error, provider), error.kind !== "Cancelled");
                     return;
                 }
                 Store.refreshAccounts();
@@ -171,7 +223,7 @@ FormCard.FormCardPage {
                     return;
                 }
                 account = finished.Ok.account;
-                goTo(AddAccountPage.Step.Activation);
+                goForward();
             });
         });
     }
@@ -227,7 +279,7 @@ FormCard.FormCardPage {
             }
             say(error.kind?.RemoteFolder === "ApiDisabled"
                 ? KI18n.i18nc("@info", "Google Drive API is not active yet. Click Enable in Google Cloud, wait a few minutes, then try again.")
-                : Presentation.errorText(error), true);
+                : Presentation.errorText(error, provider), true);
         });
     }
 
@@ -346,7 +398,7 @@ FormCard.FormCardPage {
             QQC2.Button {
                 icon.name: "go-previous"
                 text: KI18n.i18nc("@action:button", "Back")
-                visible: page.step > (page.reauthorizeAccount ? AddAccountPage.Step.Credentials : AddAccountPage.Step.Provider)
+                visible: page.step > (page.reauthorizeAccount ? page.authorizationStep : AddAccountPage.Step.Provider)
                 enabled: !page.busy || page.connection.length > 0
                 onClicked: page.back()
             }
@@ -394,11 +446,15 @@ FormCard.FormCardPage {
             title: KI18n.i18nc("@title:group", "Choose a provider to get started:")
         }
         FormCard.FormCard {
-            FormCard.FormRadioDelegate {
-                icon.source: "qrc:/artwork/engine/src/providers/google/assets/drive.svg"
-                text: KI18n.i18nc("@option:radio provider name", "Google Drive")
-                checked: page.providerChosen
-                onToggled: page.providerChosen = checked
+            Repeater {
+                model: page.providers
+                delegate: FormCard.FormRadioDelegate {
+                    required property var modelData
+                    icon.source: modelData.icon
+                    text: modelData.name
+                    checked: page.provider === modelData.id
+                    onClicked: page.chooseProvider(modelData.id)
+                }
             }
         }
     }
@@ -455,25 +511,29 @@ FormCard.FormCardPage {
         spacing: Kirigami.Units.largeSpacing
 
         StepHeader {
-            source: "qrc:/artwork/engine/src/providers/google/assets/drive.svg"
+            source: page.providerIcon
             heading: page.reauthorizeAccount
-                ? KI18n.i18nc("@title", "Authorize Drive access…")
-                : KI18n.i18nc("@title", "Authenticate your Google account")
+                ? Presentation.named(KI18n.i18nc("@title", "Authorize Drive access…"), page.provider)
+                : page.browserOnly
+                    ? KI18n.i18nc("@title %1 is a provider name", "Connect your %1 account", page.providerName)
+                    : KI18n.i18nc("@title", "Authenticate your Google account")
             description: KI18n.i18nc("@info", "Sign in in your browser, then return to DriveSync to continue.")
         }
         QQC2.Label {
             Layout.alignment: Qt.AlignHCenter
             visible: page.account !== null
-            text: page.account?.email ?? ""
+            text: page.accountName
         }
         QQC2.Button {
             Layout.alignment: Qt.AlignHCenter
-            icon.source: page.connection ? "" : "qrc:/artwork/data/icons/google-sign-in.svg"
+            icon.source: page.connection || page.browserOnly ? "" : "qrc:/artwork/data/icons/google-sign-in.svg"
             icon.color: "transparent"
             icon.name: page.connection ? "dialog-cancel" : ""
             text: page.connection
                 ? KI18n.i18nc("@action:button", "Cancel sign-in")
-                : KI18n.i18nc("@action:button", "Sign in with Google")
+                : page.browserOnly
+                    ? KI18n.i18nc("@action:button %1 is a provider name", "Sign in with %1", page.providerName)
+                    : KI18n.i18nc("@action:button", "Sign in with Google")
             visible: page.account === null || page.reauthorizeAccount
             enabled: page.connection.length > 0 || !page.busy
             highlighted: !page.connection
@@ -501,7 +561,9 @@ FormCard.FormCardPage {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 font: Kirigami.Theme.smallFont
-                text: KI18n.i18nc("@info", "You will be redirected to Google to authorize access.\nDriveSync does not have access to your Google password. Credentials and tokens are stored on your device.")
+                text: page.browserOnly
+                    ? KI18n.i18nc("@info %1 is a provider name", "You will be redirected to %1 to authorize access.\nDriveSync does not have access to your password. Tokens are stored on your device.", page.providerName)
+                    : KI18n.i18nc("@info", "You will be redirected to Google to authorize access.\nDriveSync does not have access to your Google password. Credentials and tokens are stored on your device.")
             }
         }
     }
@@ -595,8 +657,8 @@ FormCard.FormCardPage {
             FormCard.FormTextFieldDelegate {
                 id: nickname
                 label: KI18n.i18nc("@label:textbox", "Account nickname (optional)")
-                placeholderText: page.account?.email ?? ""
-                QQC2.ToolTip.text: KI18n.i18nc("@info:tooltip", "Used only in DriveSync. Your Google profile will not change.")
+                placeholderText: page.accountName
+                QQC2.ToolTip.text: Presentation.named(KI18n.i18nc("@info:tooltip", "Used only in DriveSync. Your Google profile will not change."), page.provider)
                 QQC2.ToolTip.visible: hovered
             }
         }
@@ -648,6 +710,7 @@ FormCard.FormCardPage {
         }
         SynchronizationOptions {
             id: options
+            provider: page.provider
         }
     }
 
@@ -668,8 +731,8 @@ FormCard.FormCardPage {
                 icon.name: "user-identity"
                 text: KI18n.i18nc("@label", "Connected account")
                 description: nickname.text.trim()
-                    ? KI18n.i18nc("@info %1 nickname, %2 email", "%1 (%2)", nickname.text.trim(), page.account?.email ?? "")
-                    : page.account?.email ?? ""
+                    ? KI18n.i18nc("@info %1 nickname, %2 email", "%1 (%2)", nickname.text.trim(), page.accountName)
+                    : page.accountName
             }
             FormCard.FormDelegateSeparator {}
             FormCard.FormTextDelegate {

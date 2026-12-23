@@ -78,7 +78,7 @@ FormCard.FormCardPage {
             position: Kirigami.InlineMessage.Position.Header
             type: Kirigami.MessageType.Error
             visible: page.account?.state === "ReauthorizationRequired"
-            text: KI18n.i18nc("@info", "Google no longer authorizes DriveSync for this account. Synchronization is paused until it is authorized again.")
+            text: Presentation.named(KI18n.i18nc("@info", "Google no longer authorizes DriveSync for this account. Synchronization is paused until it is authorized again."), page.provider)
             actions: Kirigami.Action {
                 text: KI18n.i18nc("@action:button", "Authorize Again…")
                 icon.name: "dialog-password"
