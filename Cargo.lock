@@ -407,8 +407,10 @@ dependencies = [
  "gettext-rs",
  "gtk4",
  "libadwaita",
+ "reqwest",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

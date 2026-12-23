@@ -91,6 +91,7 @@ fn home_and_account_navigation() {
         assert_eq!(
             names,
             [
+                "dashboard-update-notice",
                 "dashboard-home-navigation",
                 "dashboard-accounts-heading",
                 "dashboard-accounts",

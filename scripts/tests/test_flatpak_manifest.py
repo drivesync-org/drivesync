@@ -88,6 +88,17 @@ class FlatpakManifestTests(unittest.TestCase):
                          (ROOT / f"data/{devel}.desktop").read_text()
                          .replace(devel, normal).replace("drivesync-devel;", "drivesync;"))
 
+    def test_only_standalone_production_bundles_announce_new_releases(self):
+        variable = "DRIVESYNC_RELEASE_NOTICE"
+        for app_id, announced in (("com.rtosta.DriveSync", True), ("com.rtosta.DriveSync.Devel", False)):
+            for key in ("id", "app-id"):
+                with self.subTest(app_id=app_id, key=key):
+                    manifest = {key: app_id, **copy.deepcopy(self.manifest)}
+                    result = TOOL.prepare(manifest, ROOT, local=False, tag="v1.2.3", commit="a" * 40)
+                    self.assertEqual(variable in result["modules"][0]["build-options"]["env"], announced)
+            # A store builds the committed manifest and delivers its own updates.
+            self.assertNotIn(variable, (ROOT / f"flatpak/{app_id}.yml").read_text())
+
     def test_current_generated_sources_match_lockfile(self):
         TOOL.check_cargo_sources(ROOT)
 

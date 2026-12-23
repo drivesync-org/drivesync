@@ -77,6 +77,10 @@ pins its source to the event's tag and commit. Local production installation use
 checkout with the same offline dependencies. Pass `--profile devel` to prepare
 the same local build for the separate development identity.
 
+Production manifests prepared by that script also set `DRIVESYNC_RELEASE_NOTICE`, which
+makes the GTK interface announce newer GitHub releases. The committed manifest leaves it
+out, because a store such as Flathub delivers its own updates.
+
 ## Flathub checks
 
 Strict Flathub package linting is also available on manual workflow runs through
