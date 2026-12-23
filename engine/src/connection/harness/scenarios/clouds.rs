@@ -169,9 +169,10 @@ async fn a_committed_cloud_upload_deleted_before_recovery_is_sent_again_suite_ex
         );
         h.start("a", Mode::Plain).await;
         h.wait_gate(&gate).await;
-        h.crash_engine().await;
+        // It leaves before the restart, which could otherwise confirm the upload first.
         let lost = h.remote_id("a", "small.txt");
         h.remote("a").trash(&lost);
+        h.crash_engine().await;
         gate.release();
         h.converge("a").await;
         let sent = h.remote_id("a", "small.txt");
