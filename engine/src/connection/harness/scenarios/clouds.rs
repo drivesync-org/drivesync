@@ -525,3 +525,49 @@ async fn references_restored_after_their_deletion_return_to_the_provider_suite_r
     )
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_conflict_recorded_meanwhile_does_not_hold_back_a_restored_file_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::a_conflict_recorded_meanwhile_does_not_hold_back_a_restored_file_suite_regular"
+        ),
+        async {
+            for service in [Service::Google, Service::Dropbox, Service::OneDrive] {
+                let h = Scenario::new("restored-conflict")
+                    .service(service)
+                    .account("a", Seed::new().remote_file("back.txt", b"content"))
+                    .launch(Mode::TrashPropagation)
+                    .await;
+                h.converge("a").await;
+                let id = h.remote_id("a", "back.txt");
+                let path = h.local("a").path("back.txt");
+                let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+                h.local("a").trash("back.txt");
+                h.converge("a").await;
+
+                // Changed content is a conflict; the content that was deleted is not.
+                put_back(&h, "back.txt");
+                std::fs::write(&path, b"changed").unwrap();
+                h.wait_until("the changed file is in conflict", |h| {
+                    h.blocker("a") == Some(crate::SynchronizationIssueKind::Conflict)
+                })
+                .await;
+                assert!(h.remote("a").is_trashed(&id));
+                std::fs::write(&path, b"content").unwrap();
+                std::fs::File::options()
+                    .write(true)
+                    .open(&path)
+                    .unwrap()
+                    .set_modified(modified)
+                    .unwrap();
+                h.converge("a").await;
+                assert_eq!(h.remote_id("a", "back.txt"), id);
+                assert!(!h.remote("a").is_trashed(&id));
+                h.finish().await;
+            }
+        },
+    )
+    .await;
+}
