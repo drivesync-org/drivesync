@@ -23,7 +23,7 @@ QtObject {
     /// for Google accounts nothing changes. Never pass a text that already contains user data.
     function named(text, provider) {
         const name = otherServices[provider];
-        return name ? text.replace(/Google Drive|Google|\bDrive\b/g, name) : text;
+        return name ? text.replace(/Google Workspace|Google Drive|Google|\bDrive\b/g, name) : text;
     }
 
     /// The web address of the folder an account synchronizes.

@@ -9,7 +9,7 @@ use gettextrs::gettext;
 /// The service those messages were written for.
 const WRITTEN_FOR: &str = "google";
 /// Longest first, so that a longer name is never replaced in parts.
-const WRITTEN: [&str; 3] = ["Google Drive", "Google", "Drive"];
+const WRITTEN: [&str; 4] = ["Google Workspace", "Google Drive", "Google", "Drive"];
 
 /// The catalog entry of `provider`, unless the messages were written for it.
 fn other(provider: &ProviderId) -> Option<RegisteredProvider> {
@@ -109,6 +109,10 @@ mod tests {
         assert_eq!(
             replace("Google could not be reached.", "Dropbox"),
             "Dropbox could not be reached."
+        );
+        assert_eq!(
+            replace("atalho do Google Workspace.", "Dropbox"),
+            "atalho do Dropbox."
         );
         assert_eq!(
             replace("DriveSync, OneDrive", "Dropbox"),
