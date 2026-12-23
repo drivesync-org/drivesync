@@ -170,6 +170,7 @@ impl SynchronizationView {
         let history_active = active.clone();
         let generations = self.generation.clone();
         let weak = self.widget.downgrade();
+        let history_source = (engine.clone(), account.id.clone());
         self.history_task
             .set(gtk::glib::spawn_future_local(async move {
                 let mut rendered = None;
@@ -192,6 +193,16 @@ impl SynchronizationView {
                         rendered = None;
                     }
                     gtk::glib::timeout_future_seconds(1).await;
+                    // The account may still have been starting when its history was read, and
+                    // nothing else reads it again until a new result is published.
+                    if history_visible.get() && history_cache.borrow().is_none() {
+                        let (engine, account) = &history_source;
+                        let entries = recent_entries(engine, account).await;
+                        let mut cache = history_cache.borrow_mut();
+                        if cache.is_none() {
+                            *cache = entries;
+                        }
+                    }
                 }
             }));
         self.handler
@@ -268,16 +279,7 @@ impl SynchronizationView {
                 });
                 if previous_recent.as_ref() != Some(&recent) {
                     previous_recent = Some(recent);
-                    let entries = engine
-                        .recent_synchronization_activity(account.id.clone(), 50)
-                        .await
-                        .ok()
-                        .map(|entries| {
-                            entries
-                                .into_iter()
-                                .map(RecentActivityEntry::account)
-                                .collect()
-                        });
+                    let entries = recent_entries(&engine, &account.id).await;
                     if generation != generations.get() || widget.upgrade().is_none() {
                         break;
                     }
@@ -320,6 +322,24 @@ impl SynchronizationView {
         }));
     }
 }
+
+/// Confirmed results of `account`, or nothing while the service cannot read them.
+async fn recent_entries(
+    engine: &crate::client::EngineClient,
+    account: &AccountId,
+) -> Option<Vec<RecentActivityEntry>> {
+    let entries = engine
+        .recent_synchronization_activity(account.clone(), 50)
+        .await
+        .ok()?;
+    Some(
+        entries
+            .into_iter()
+            .map(RecentActivityEntry::account)
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 mod tests;
 

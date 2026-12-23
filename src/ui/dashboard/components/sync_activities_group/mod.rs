@@ -5,9 +5,18 @@ use drivesync_engine::sync_view::Unit;
 use gettextrs::{gettext, ngettext};
 use std::{cell::Cell, rc::Rc};
 
-fn detail(data: ActivityData) -> String {
+/// Explains a missing count: items that need attention hold back the check of the whole root.
+fn unknown(blocked: bool) -> String {
+    if blocked {
+        gettext("Waiting for the items that need attention")
+    } else {
+        gettext("Waiting for the first check")
+    }
+}
+
+fn detail(data: ActivityData, blocked: bool) -> String {
     let Some(count) = data.count else {
-        return gettext("Waiting for the first check");
+        return unknown(blocked);
     };
     let n = u32::try_from(count.value).unwrap_or(u32::MAX);
     let text = match count.unit {
@@ -33,10 +42,7 @@ fn detail(data: ActivityData) -> String {
 
 fn synchronized_detail(data: Synchronized) -> String {
     let Some((done, total)) = data.count else {
-        if data.blocked {
-            return gettext("Waiting for the items that need attention");
-        }
-        return gettext("Waiting for the first check");
+        return unknown(data.blocked);
     };
     let n = u32::try_from(total).unwrap_or(u32::MAX);
     if total > 0 && done >= total && !data.partial && data.status == ActivityStatus::Idle {
@@ -177,7 +183,10 @@ impl SyncActivitiesGroup {
     }
     /// Activity completion is not evidence of functional convergence.
     pub(in crate::ui::dashboard) fn update(&self, data: &Overview) {
-        self.remote.render(&detail(data.remote), data.remote.status);
+        self.remote.render(
+            &detail(data.remote, data.synchronized.blocked),
+            data.remote.status,
+        );
         self.synchronized.render(
             &synchronized_detail(data.synchronized),
             data.synchronized.status,

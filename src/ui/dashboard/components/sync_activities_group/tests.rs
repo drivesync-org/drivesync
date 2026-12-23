@@ -59,8 +59,12 @@ fn synchronized_detail_reads_as_done_of_total() {
         gettext("Waiting for the items that need attention")
     );
     assert_eq!(
-        detail(ActivityData::default()),
+        detail(ActivityData::default(), false),
         gettext("Waiting for the first check")
+    );
+    assert_eq!(
+        detail(ActivityData::default(), true),
+        gettext("Waiting for the items that need attention")
     );
 }
 
