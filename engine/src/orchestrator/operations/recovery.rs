@@ -4,7 +4,8 @@
 //! A provider may authorize conditional metadata resumption only under the original
 //! revision, execution identity and journal. The ordinary executor must revalidate
 //! source, scope, policy and ancestry; a failed resumption remains uncertain because
-//! an earlier request may still apply. Confirmation additionally checks the source
+//! an earlier request may still apply. A folder with a reserved identity is created again
+//! under that identity, which the provider accepts once. Confirmation additionally checks the source
 //! after the effect. This relies on the provider atomically enforcing If-Match,
 //! rather than on internal locks preventing external changes (RFC 9110, §13.1.1).
 //! See <https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1>.
@@ -409,8 +410,9 @@ impl PersistingOperator {
                                 | OperationAction::TrashRemote
                                 | OperationAction::RestoreRemote
                         ))
+                    || (metadata_resume && creates_reserved_folder(r))
             }) {
-                let parent_valid = if upload_resume {
+                let parent_valid = if upload_resume || creates_reserved_folder(record) {
                     match &record.local.parent {
                         Evidence::Known(parent) => self
                             .confirmed_parent_with_context(
@@ -469,7 +471,10 @@ impl PersistingOperator {
                                                 )
                                                 .map(|()| record.local.clone())
                                         } else {
-                                            self.filesystem.check(&record.local)
+                                            self.filesystem.check_remote_source(
+                                                record.command.action,
+                                                &record.local,
+                                            )
                                         };
                                     match source {
                                         Ok(local) => {
@@ -574,6 +579,13 @@ impl PersistingOperator {
         attempt.receipt(receipt.status);
         Ok((assessment, receipt))
     }
+}
+
+/// The provider holds an identity for this folder before it exists, so repeating its creation
+/// can never make a second one.
+fn creates_reserved_folder(record: &RecoveryRecord) -> bool {
+    record.command.action == OperationAction::CreateRemoteDirectory
+        && record.reserved_remote_id.is_some()
 }
 
 fn recoverable(state: OperationState) -> bool {

@@ -403,10 +403,7 @@ impl GoogleOperator {
                         _ => {}
                     }
                 }
-                if record.command.action == OperationAction::Upload
-                    && record.transfer.is_none()
-                    && record.reserved_remote_id.is_some()
-                {
+                if record.transfer.is_none() && record.reserved_remote_id.is_some() {
                     // A 404 is absence OR lost access, never proof of NotApplied. It only
                     // admits an initial-create continuation under the same reserved ID;
                     // that identity, source checks and destination checks prevent duplicates
@@ -426,7 +423,13 @@ impl GoogleOperator {
                     .await;
                     if matches!(probe, Err(error) if error.kind == GoogleApiError::NotFoundOrInaccessible)
                     {
-                        return RecoveryAssessment::unknown(RecoveryIssue::TransferIncomplete);
+                        return RecoveryAssessment::unknown(
+                            if record.command.action == OperationAction::Upload {
+                                RecoveryIssue::TransferIncomplete
+                            } else {
+                                RecoveryIssue::ConditionalWritePending
+                            },
+                        );
                     }
                 }
                 RecoveryAssessment::unknown(RecoveryIssue::RemoteInconclusive)

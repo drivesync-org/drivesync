@@ -334,6 +334,40 @@ async fn a_changed_source_after_a_lost_upload_start_remains_protected_suite_exte
     h.finish().await;
 }
 
+/// A lost request to create a folder must not hold back the folder or its content.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_lost_folder_creation_is_repeated_once_suite_regular() {
+    for service in [Service::Google, Service::Dropbox, Service::OneDrive] {
+        for (fault, restart) in [
+            (Fault::Drop, false),
+            (Fault::Drop, true),
+            (Fault::DropAfterApply, false),
+            (Fault::DropAfterApply, true),
+        ] {
+            let mut h = Scenario::new("lost-folder-creation")
+                .service(service)
+                .account(
+                    "a",
+                    Seed::new().local_file("folder/inner/f.txt", b"content"),
+                )
+                .prepare()
+                .await;
+            h.inject("a", Endpoint::Create, fault, Some(1));
+            h.start("a", Mode::Configured).await;
+            h.wait_until("the lost request", |h| h.faults_hit("a") == 1)
+                .await;
+            if restart {
+                h.crash_engine().await;
+            }
+            h.converge("a").await;
+            assert_eq!(named(&h, "a", "folder"), 1, "{service:?}");
+            assert!(h.remote_has("a", "folder/inner/f.txt"));
+            assert_eq!(creates(&h, "a"), 3, "{service:?}: two folders and one file");
+            h.finish().await;
+        }
+    }
+}
+
 /// What happens to the file here while the replacement of its remote content is uncertain.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Meanwhile {
