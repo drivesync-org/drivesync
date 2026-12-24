@@ -107,7 +107,7 @@ fi
 install_plasma() {
     extension=$app_id.UI.Plasma
     # The application is the runtime of its extension and declares where to mount it.
-    if ! flatpak info --user --show-metadata "$app_id//master" 2>/dev/null | grep -Fqx "[Extension $extension]"; then
+    if ! flatpak info --user --show-metadata "$app_id//stable" 2>/dev/null | grep -Fqx "[Extension $extension]"; then
         printf 'Erro: instale antes esta versão do aplicativo com: %s %s\n' "$0" "$profile" >&2
         exit 1
     fi

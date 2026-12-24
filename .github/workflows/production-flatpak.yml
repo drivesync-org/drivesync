@@ -50,7 +50,7 @@ jobs:
       - name: Install Flatpak tools and runtimes
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder
+          sudo apt-get install -y flatpak flatpak-builder ostree
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --noninteractive flathub org.gnome.Platform//51 org.gnome.Sdk//51 org.freedesktop.Sdk.Extension.rust-stable//26.08 org.flatpak.Builder
 
@@ -101,6 +101,7 @@ jobs:
           test ! -e "$RUNNER_TEMP/flatpak-build/files/share/drivesync/oauth.json"
           python3 source/scripts/packaging/check-oauth-build.py "$RUNNER_TEMP/flatpak-build/files"
           grep -Fx 'name=com.rtosta.DriveSync' "$RUNNER_TEMP/flatpak-build/metadata"
+          ostree --repo="$RUNNER_TEMP/flatpak-repo" refs | grep -Fx 'app/com.rtosta.DriveSync/x86_64/stable'
           grep -Fx 'runtime=org.gnome.Platform/x86_64/51' "$RUNNER_TEMP/flatpak-build/metadata"
 
       - name: Check Flathub package readiness
@@ -123,7 +124,7 @@ jobs:
           printf 'APPLICATION_BUNDLE=%s\nPLASMA_DOWNLOAD=%s\n' "$bundle" "$plasma" >> "$GITHUB_ENV"
           flatpak build-bundle --arch=x86_64 \
             --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
-            "$RUNNER_TEMP/flatpak-repo" "artifacts/$bundle" com.rtosta.DriveSync master
+            "$RUNNER_TEMP/flatpak-repo" "artifacts/$bundle" com.rtosta.DriveSync stable
 
       # The extension is built on the application, so the packaged one is installed first.
       - name: Install the packaged application and the KDE SDK

@@ -43,6 +43,12 @@ class FlatpakManifestTests(unittest.TestCase):
         self.assertEqual(result["add-extensions"], {"com.rtosta.DriveSync.UI.Plasma": {
             "directory": "ui/Plasma", "autodelete": True}})
 
+    def test_the_application_has_the_flathub_branch_and_its_extension_uses_it(self):
+        result = TOOL.prepare(self.manifest, ROOT, local=True)
+        self.assertEqual(result["default-branch"], "stable")
+        self.assertIn("\nruntime-version: stable\n",
+                      (ROOT / "flatpak/com.rtosta.DriveSync.UI.Plasma.yml").read_text())
+
     def extension(self):
         return {"id": "com.rtosta.DriveSync.UI.Plasma", "runtime": "com.rtosta.DriveSync",
                 "modules": [{

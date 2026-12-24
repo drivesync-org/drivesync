@@ -74,6 +74,8 @@ def pin_source(module, root, *, local, tag, commit):
 def prepare(manifest, root, *, local, tag=None, commit=None, validate=False, checks_only=False):
     # Standalone bundles do not distribute the separate Locale extension.
     manifest["separate-locales"] = False
+    # The branch that Flathub gives to applications; flatpak-builder defaults to "master".
+    manifest["default-branch"] = "stable"
     for extension in manifest.get("add-extensions", {}).values():
         # flatpak-builder --show-manifest reports "autodelete" as "subdirectories" too,
         # which would make Flatpak look for extensions below this one.

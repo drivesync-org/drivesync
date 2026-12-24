@@ -7,7 +7,7 @@ id: com.rtosta.DriveSync.UI.Plasma
 branch: '1'
 # The application itself; its manifest declares where the extension is mounted.
 runtime: com.rtosta.DriveSync
-runtime-version: master
+runtime-version: stable
 sdk: org.kde.Sdk//6.11
 build-extension: true
 separate-locales: false
