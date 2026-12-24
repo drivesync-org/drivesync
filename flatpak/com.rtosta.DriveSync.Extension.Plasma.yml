@@ -2,7 +2,7 @@
 # mounted at /app/ui/Plasma. The application runs on the GNOME runtime, so the
 # extension carries the parts of Qt and KDE Frameworks that the interface loads,
 # copied already compiled from the KDE SDK.
-id: com.rtosta.DriveSync.UI.Plasma
+id: com.rtosta.DriveSync.Extension.Plasma
 # Interface contract version; matches the application's add-extensions and plasma/compat.
 branch: '1'
 # The application itself; its manifest declares where the extension is mounted.
@@ -30,6 +30,8 @@ modules:
       - install -m755 /run/build/drivesync-plasma/plasma/flatpak/drivesync-plasma.sh /app/ui/Plasma/bin/drivesync-plasma
       - install -m644 /run/build/drivesync-plasma/plasma/flatpak/qt.conf /app/ui/Plasma/libexec/qt.conf
       - python3 /run/build/drivesync-plasma/plasma/flatpak/stage-runtime.py /app/ui/Plasma
+      # flatpak-builder only composes the catalog entry of applications.
+      - appstreamcli compose --prefix=/ --origin=${FLATPAK_ID} --components=${FLATPAK_ID} --result-root=/app/ui/Plasma --data-dir=/app/ui/Plasma/share/app-info/xmls /app/ui/Plasma
     sources:
       # Release preparation updates this tag.
       - type: git

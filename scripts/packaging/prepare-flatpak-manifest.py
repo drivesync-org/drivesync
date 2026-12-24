@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFESTS = {
     "normal": "com.rtosta.DriveSync.yml",
     "devel": "com.rtosta.DriveSync.Devel.yml",
-    "plasma": "com.rtosta.DriveSync.UI.Plasma.yml",
-    "plasma-devel": "com.rtosta.DriveSync.UI.Plasma.yml",
+    "plasma": "com.rtosta.DriveSync.Extension.Plasma.yml",
+    "plasma-devel": "com.rtosta.DriveSync.Extension.Plasma.yml",
 }
 CHECKS = [
     "cargo fmt --all --check",

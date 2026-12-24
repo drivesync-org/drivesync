@@ -59,7 +59,7 @@ jobs:
           flatpak run --command=flatpak-cargo-generator org.flatpak.Builder source/Cargo.lock -o "$RUNNER_TEMP/cargo-sources.json"
           diff -u source/flatpak/cargo-sources.json "$RUNNER_TEMP/cargo-sources.json"
           flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest source/flatpak/com.rtosta.DriveSync.yml
-          flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest source/flatpak/com.rtosta.DriveSync.UI.Plasma.yml
+          flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest source/flatpak/com.rtosta.DriveSync.Extension.Plasma.yml
 
       - name: Prepare task manifest
         env:
@@ -131,7 +131,7 @@ jobs:
         if: matrix.task == 'package'
         run: |
           flatpak install --user --noninteractive "./artifacts/$APPLICATION_BUNDLE"
-          sdk="$(sed -n 's/^sdk: //p' source/flatpak/com.rtosta.DriveSync.UI.Plasma.yml)"
+          sdk="$(sed -n 's/^sdk: //p' source/flatpak/com.rtosta.DriveSync.Extension.Plasma.yml)"
           flatpak install --user --noninteractive flathub "$sdk"
           # KDE catalogs of the languages the interface is translated to.
           flatpak install --user --noninteractive --reinstall --subpath=/en --subpath=/pt \
@@ -154,7 +154,7 @@ jobs:
             "$RUNNER_TEMP/plasma-build" "$RUNNER_TEMP/plasma-ci.json"
           # The extension's branch is the interface contract the application asks for.
           flatpak build-bundle --runtime --arch=x86_64 \
-            "$RUNNER_TEMP/plasma-repo" "$RUNNER_TEMP/plasma.flatpak" com.rtosta.DriveSync.UI.Plasma "$(cat source/plasma/compat)"
+            "$RUNNER_TEMP/plasma-repo" "$RUNNER_TEMP/plasma.flatpak" com.rtosta.DriveSync.Extension.Plasma "$(cat source/plasma/compat)"
           # The extension is useless alone, so it is only published with the application.
           source/scripts/packaging/bundle-plasma-download.sh \
             "artifacts/$APPLICATION_BUNDLE" "$RUNNER_TEMP/plasma.flatpak" "artifacts/$PLASMA_DOWNLOAD"

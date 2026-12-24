@@ -57,10 +57,11 @@ flatpak remote-add --user --if-not-exists flathub "$flathub" || fail \
     "Não foi possível adicionar o Flathub, que fornece os componentes compartilhados. Verifique a sua conexão."
 # The interface is an extension: it only works on the installed application.
 install ./DriveSync.flatpak
-# Releases before 0.1.2 used another Flatpak branch, which would stay beside this one.
-# Accounts and settings belong to the application ID, and the interface is kept.
+# Releases before 0.1.2 used another Flatpak branch and extension ID, which would stay
+# beside these. Removing the application removes its extension; accounts and settings
+# belong to the application ID and are kept.
 if flatpak info --user "$application//master" >/dev/null 2>&1; then
-    flatpak uninstall --user --noninteractive --no-related "$application//master" >/dev/null || fail \
+    flatpak uninstall --user --noninteractive "$application//master" >/dev/null || fail \
         "The previous version could not be removed. Close DriveSync with Quit and open this installer again." \
         "Não foi possível remover a versão anterior. Feche o DriveSync com Sair e abra este instalador de novo."
 fi

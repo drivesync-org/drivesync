@@ -46,7 +46,7 @@ project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 variant=$1
 manifest="$project_dir/flatpak/$app_id.yml"
 case "$variant" in
-    plasma*) manifest="$project_dir/flatpak/com.rtosta.DriveSync.UI.Plasma.yml" ;;
+    plasma*) manifest="$project_dir/flatpak/com.rtosta.DriveSync.Extension.Plasma.yml" ;;
 esac
 build_dir="$project_dir/_build/$variant"
 
@@ -105,7 +105,7 @@ fi
 "$@" --version
 
 install_plasma() {
-    extension=$app_id.UI.Plasma
+    extension=$app_id.Extension.Plasma
     # The application is the runtime of its extension and declares where to mount it.
     if ! flatpak info --user --show-metadata "$app_id//stable" 2>/dev/null | grep -Fqx "[Extension $extension]"; then
         printf 'Erro: instale antes esta versão do aplicativo com: %s %s\n' "$0" "$profile" >&2

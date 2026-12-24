@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FILES = (
     "Cargo.toml", "Cargo.lock", "data/com.rtosta.DriveSync.metainfo.xml",
     "data/com.rtosta.DriveSync.Devel.metainfo.xml", "flatpak/com.rtosta.DriveSync.yml",
-    "flatpak/com.rtosta.DriveSync.Devel.yml", "flatpak/com.rtosta.DriveSync.UI.Plasma.yml",
+    "flatpak/com.rtosta.DriveSync.Devel.yml", "flatpak/com.rtosta.DriveSync.Extension.Plasma.yml",
     "plasma/CMakeLists.txt",
 )
 

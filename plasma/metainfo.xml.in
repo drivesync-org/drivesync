@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 Rafael Tosta Santos -->
+<component type="addon">
+  <id>@DRIVESYNC_APP_ID@.Extension.Plasma</id>
+  <extends>@DRIVESYNC_APP_ID@</extends>
+  <name>KDE Plasma add-on</name>
+  <name xml:lang="pt_BR">Complemento para KDE Plasma</name>
+  <summary>Native KDE Plasma interface for DriveSync</summary>
+  <summary xml:lang="pt_BR">Interface nativa do KDE Plasma para o DriveSync</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <url type="homepage">https://drivesync-org.github.io/</url>
+  <url type="bugtracker">https://github.com/drivesync-org/drivesync/issues</url>
+  <developer id="com.rtosta">
+    <name translate="no">Rafael Tosta Santos</name>
+  </developer>
+</component>

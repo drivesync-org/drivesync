@@ -37,20 +37,20 @@ class FlatpakManifestTests(unittest.TestCase):
 
     def test_the_extension_itself_is_mounted(self):
         # flatpak-builder adds "subdirectories" to the manifest it prints.
-        self.manifest["add-extensions"] = {"com.rtosta.DriveSync.UI.Plasma": {
+        self.manifest["add-extensions"] = {"com.rtosta.DriveSync.Extension.Plasma": {
             "directory": "ui/Plasma", "autodelete": True, "subdirectories": True}}
         result = TOOL.prepare(self.manifest, ROOT, local=True)
-        self.assertEqual(result["add-extensions"], {"com.rtosta.DriveSync.UI.Plasma": {
+        self.assertEqual(result["add-extensions"], {"com.rtosta.DriveSync.Extension.Plasma": {
             "directory": "ui/Plasma", "autodelete": True}})
 
     def test_the_application_has_the_flathub_branch_and_its_extension_uses_it(self):
         result = TOOL.prepare(self.manifest, ROOT, local=True)
         self.assertEqual(result["default-branch"], "stable")
         self.assertIn("\nruntime-version: stable\n",
-                      (ROOT / "flatpak/com.rtosta.DriveSync.UI.Plasma.yml").read_text())
+                      (ROOT / "flatpak/com.rtosta.DriveSync.Extension.Plasma.yml").read_text())
 
     def extension(self):
-        return {"id": "com.rtosta.DriveSync.UI.Plasma", "runtime": "com.rtosta.DriveSync",
+        return {"id": "com.rtosta.DriveSync.Extension.Plasma", "runtime": "com.rtosta.DriveSync",
                 "modules": [{
                     "name": "drivesync-plasma",
                     "config-opts": ["-DCMAKE_BUILD_TYPE=Release", "-DDRIVESYNC_APP_ID=com.rtosta.DriveSync"],
@@ -61,14 +61,14 @@ class FlatpakManifestTests(unittest.TestCase):
         result = TOOL.prepare_extension(self.extension(), ROOT, local=False, tag="v1.2.3", commit="a" * 40)
         source = result["modules"][0]["sources"][0]
         self.assertEqual((source["tag"], source["commit"]), ("v1.2.3", "a" * 40))
-        self.assertEqual(result["id"], "com.rtosta.DriveSync.UI.Plasma")
+        self.assertEqual(result["id"], "com.rtosta.DriveSync.Extension.Plasma")
         with self.assertRaises(ValueError):
             TOOL.prepare_extension(self.extension(), ROOT, local=False, tag="v1.2.3", commit=None)
 
     def test_devel_plasma_extension_belongs_to_the_devel_application(self):
         result = TOOL.prepare_extension(self.extension(), ROOT, local=True, devel=True)
         module = result["modules"][0]
-        self.assertEqual(result["id"], "com.rtosta.DriveSync.Devel.UI.Plasma")
+        self.assertEqual(result["id"], "com.rtosta.DriveSync.Devel.Extension.Plasma")
         self.assertEqual(result["runtime"], "com.rtosta.DriveSync.Devel")
         self.assertIn("-DDRIVESYNC_APP_ID=com.rtosta.DriveSync.Devel", module["config-opts"])
         self.assertEqual(module["sources"][0]["path"], str(ROOT))
@@ -80,7 +80,7 @@ class FlatpakManifestTests(unittest.TestCase):
         for name in ("com.rtosta.DriveSync.yml", "com.rtosta.DriveSync.Devel.yml"):
             self.assertIn(f"    version: '{contract}'\n", (ROOT / "flatpak" / name).read_text())
         self.assertIn(f"\nbranch: '{contract}'\n",
-                      (ROOT / "flatpak/com.rtosta.DriveSync.UI.Plasma.yml").read_text())
+                      (ROOT / "flatpak/com.rtosta.DriveSync.Extension.Plasma.yml").read_text())
 
     def test_unnumbered_alpha_tag_can_be_packaged(self):
         result = TOOL.prepare(self.manifest, ROOT, local=False, tag="v0.1.1-alpha", commit="a" * 40)

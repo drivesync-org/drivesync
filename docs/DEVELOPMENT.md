@@ -23,8 +23,8 @@ The script prepares the required Flatpak build environment. Production and devel
 
 ### Plasma interface
 
-The KDE Plasma interface in `plasma/` is packaged as `<app id>.UI.Plasma`, an optional
-extension with its own manifest, `flatpak/com.rtosta.DriveSync.UI.Plasma.yml`. The
+The KDE Plasma interface in `plasma/` is packaged as `<app id>.Extension.Plasma`, an optional
+extension with its own manifest, `flatpak/com.rtosta.DriveSync.Extension.Plasma.yml`. The
 application manifests only declare where it is mounted (`/app/ui/Plasma`). It is built
 on the installed application, so install that first:
 
@@ -165,7 +165,7 @@ the validation, staging, commit, tag and push commands printed by the script:
 
 ```sh
 python3 .github/scripts/release_metadata.py v0.1.1
-git add -- Cargo.toml Cargo.lock data/com.rtosta.DriveSync.metainfo.xml data/com.rtosta.DriveSync.Devel.metainfo.xml flatpak/com.rtosta.DriveSync.yml flatpak/com.rtosta.DriveSync.Devel.yml flatpak/com.rtosta.DriveSync.UI.Plasma.yml plasma/CMakeLists.txt
+git add -- Cargo.toml Cargo.lock data/com.rtosta.DriveSync.metainfo.xml data/com.rtosta.DriveSync.Devel.metainfo.xml flatpak/com.rtosta.DriveSync.yml flatpak/com.rtosta.DriveSync.Devel.yml flatpak/com.rtosta.DriveSync.Extension.Plasma.yml plasma/CMakeLists.txt
 git commit -m "chore(release): prepare 0.1.1"
 git tag -a v0.1.1 -m "DriveSync 0.1.1"
 git push --atomic origin main v0.1.1

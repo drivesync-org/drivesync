@@ -29,7 +29,7 @@ finish-args:
 # built from its own manifest. The service starts one only in its desktop and falls
 # back to GTK otherwise.
 add-extensions:
-  com.rtosta.DriveSync.Devel.UI.Plasma:
+  com.rtosta.DriveSync.Devel.Extension.Plasma:
     # Interface contract version (service::interface::INTERFACE_CONTRACT).
     version: '1'
     directory: ui/Plasma

@@ -21,7 +21,7 @@ use std::{
 /// How long an action waits for a starting interface to own its name.
 const START_WAIT: Duration = Duration::from_secs(15);
 
-/// Mount point of the interface extensions (`com.rtosta.DriveSync.UI.*`).
+/// Mount point of the interface extensions (`com.rtosta.DriveSync.Extension.*`).
 const EXTENSIONS: &str = "/app/ui";
 
 /// Version of the contract between the service and its interfaces: the `Engine1`
@@ -144,7 +144,7 @@ fn plasma_chosen(choice: Choice, extensions: &Path, desktop: Option<&str>) -> Op
     if !wanted {
         return None;
     }
-    // Flatpak mounts the extension com.rtosta.DriveSync.UI.Plasma at /app/ui/Plasma.
+    // Flatpak mounts the extension com.rtosta.DriveSync.Extension.Plasma at /app/ui/Plasma.
     let root = extensions.join("Plasma");
     let executable = root.join("bin/drivesync-plasma");
     let declared = std::fs::read_to_string(root.join("compat")).ok();

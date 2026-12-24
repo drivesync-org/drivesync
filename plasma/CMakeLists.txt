@@ -1,4 +1,4 @@
-# DriveSync interface for KDE Plasma, installed as the com.rtosta.DriveSync.UI.Plasma
+# DriveSync interface for KDE Plasma, installed as the com.rtosta.DriveSync.Extension.Plasma
 # Flatpak extension. It reaches synchronization only through the service's Engine1
 # D-Bus interface.
 cmake_minimum_required(VERSION 3.22)
@@ -99,4 +99,8 @@ target_link_libraries(drivesync-plasma PRIVATE
 
 install(TARGETS drivesync-plasma ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 install(FILES compat DESTINATION ${CMAKE_INSTALL_PREFIX})
+# Application stores list the extension by this name, below the application.
+configure_file(metainfo.xml.in ${DRIVESYNC_APP_ID}.Extension.Plasma.metainfo.xml @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${DRIVESYNC_APP_ID}.Extension.Plasma.metainfo.xml
+        DESTINATION ${KDE_INSTALL_METAINFODIR})
 ki18n_install(po)
