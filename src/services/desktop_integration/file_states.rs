@@ -3,14 +3,15 @@
 //! A consumer queries the paths it displays. Those paths become observed; after an Engine
 //! view change the adapter samples them again and emits `FileStatesChanged` with only the
 //! entries whose presented value differs from the last one delivered. Queries and samples run
-//! one at a time, so a reply never overtakes a newer change on the same connection.
+//! one at a time, so a reply never overtakes a newer change on the same connection. When the
+//! last consumer leaves the bus, nothing is observed any more.
 use super::files;
 use adw::gtk::{gio, glib};
 use adw::prelude::*;
 use drivesync_engine::Engine;
 use std::{
     cell::RefCell,
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     path::Path,
     time::Duration,
 };
@@ -78,6 +79,17 @@ impl Observed {
     }
 }
 
+/// Watches one consumer's unique bus name until dropped.
+struct Consumer(Option<Box<dyn FnOnce()>>);
+
+impl Drop for Consumer {
+    fn drop(&mut self) {
+        if let Some(unwatch) = self.0.take() {
+            unwatch();
+        }
+    }
+}
+
 enum Job {
     Request(Vec<String>, gio::DBusMethodInvocation),
     Sample,
@@ -87,6 +99,8 @@ enum Job {
 struct Worker {
     engine: Option<Engine>,
     observed: Observed,
+    /// Processes that asked about files and are still on the bus, by unique name.
+    consumers: HashMap<String, Consumer>,
     requests: VecDeque<(Vec<String>, gio::DBusMethodInvocation)>,
     /// An Engine view changed since the last sample of the observed paths.
     dirty: bool,
@@ -102,15 +116,73 @@ pub(super) fn attach_engine(engine: Engine) {
 }
 
 pub(super) fn detach_engine() {
-    WORKER.with(|worker| {
+    let consumers = WORKER.with(|worker| {
         let mut worker = worker.borrow_mut();
         worker.engine = None;
         worker.observed = Observed::default();
         worker.dirty = false;
+        std::mem::take(&mut worker.consumers)
+    });
+    drop(consumers);
+}
+
+/// Follows the caller until it leaves the bus; a caller already followed is left as is.
+fn follow(invocation: &gio::DBusMethodInvocation) {
+    let Some(name) = invocation.sender().map(|name| name.to_string()) else {
+        return;
+    };
+    let new = WORKER.with(|worker| {
+        let mut worker = worker.borrow_mut();
+        let new = !worker.consumers.contains_key(&name);
+        if new {
+            worker.consumers.insert(name.clone(), Consumer(None));
+        }
+        new
+    });
+    if !new {
+        return;
+    }
+    let watcher = gio::bus_watch_name_on_connection(
+        &invocation.connection(),
+        &name,
+        gio::BusNameWatcherFlags::NONE,
+        |_, _, _| {},
+        |_, name| forget(name),
+    );
+    WORKER.with(|worker| {
+        if let Some(consumer) = worker.borrow_mut().consumers.get_mut(&name) {
+            consumer.0 = Some(Box::new(move || gio::bus_unwatch_name(watcher)));
+        }
     });
 }
 
-/// Forgets observed paths after a root or privacy change; consumers ask again.
+/// Stops observing once no consumer is left to receive changes.
+fn forget(name: &str) {
+    let (consumer, unused) = WORKER.with(|worker| {
+        let mut worker = worker.borrow_mut();
+        let consumer = worker.consumers.remove(name);
+        (consumer, worker.consumers.is_empty())
+    });
+    drop(consumer);
+    if unused {
+        reset();
+    }
+}
+
+fn followed(invocation: &gio::DBusMethodInvocation) -> bool {
+    invocation.sender().is_some_and(|name| {
+        WORKER.with(|worker| worker.borrow().consumers.contains_key(name.as_str()))
+    })
+}
+
+/// Number of paths sampled after each Engine view change.
+#[cfg(test)]
+pub(super) fn observed_count() -> usize {
+    WORKER.with(|worker| worker.borrow().observed.order.len())
+}
+
+/// Forgets observed paths after a root or privacy change, when consumers ask again, or
+/// once no consumer is left.
 pub(super) fn reset() {
     WORKER.with(|worker| {
         let mut worker = worker.borrow_mut();
@@ -158,6 +230,7 @@ pub(super) fn file_states(parameters: &glib::Variant, invocation: gio::DBusMetho
         invocation.return_dbus_error("com.rtosta.DriveSync.Unavailable", "Engine unavailable");
         return;
     }
+    follow(&invocation);
     let start = WORKER.with(|worker| {
         let mut worker = worker.borrow_mut();
         worker.requests.push_back((paths, invocation));
@@ -202,7 +275,12 @@ async fn run() {
                 };
                 let requested: HashSet<String> = paths.iter().cloned().collect();
                 let states = collect(&engine, &requested).await;
+                // A caller that left while its answer was collected has nothing to follow.
+                let followed = followed(&invocation);
                 WORKER.with(|worker| {
+                    if !followed {
+                        return;
+                    }
                     let observed = &mut worker.borrow_mut().observed;
                     let by_path: HashMap<&str, &FileState> = states
                         .iter()
@@ -261,13 +339,18 @@ async fn collect(engine: &Engine, requested: &HashSet<String>) -> Vec<FileState>
             let Some(configured) = files::configured_root(&account.id) else {
                 continue;
             };
-            if !requested
+            let relative: BTreeSet<_> = requested
                 .iter()
-                .any(|path| Path::new(path).starts_with(&configured))
-            {
+                .filter_map(|path| Path::new(path).strip_prefix(&configured).ok())
+                .filter(|path| !path.as_os_str().is_empty())
+                .map(Path::to_path_buf)
+                .collect();
+            if relative.is_empty() {
                 continue;
             }
-            let Ok(Some(catalog)) = engine.item_synchronization_states(account.id.clone()).await
+            let Ok(Some(catalog)) = engine
+                .path_synchronization_states(account.id.clone(), relative)
+                .await
             else {
                 continue;
             };

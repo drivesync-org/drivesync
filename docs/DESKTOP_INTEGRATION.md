@@ -377,7 +377,8 @@ presented value differs from the last one delivered. An empty state and availabi
 the path no longer has details. Nothing is sampled or emitted while no path is observed or
 nothing changed, so consumers must not poll. Queries and samples are processed one at a
 time, so a reply never overtakes a newer change. A root or privacy change clears the
-observed set; consumers query displayed items again after `SyncRootsChanged`. Installed or
+observed set; consumers query displayed items again after `SyncRootsChanged`. The set is
+also cleared when the last process that queried files leaves the bus. Installed or
 running extensions do not prove that a progress surface is visible. No current consumer
 acknowledges that capability, so activation retains native transfer notifications.
 
