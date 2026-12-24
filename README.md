@@ -51,7 +51,7 @@ Then open DriveSync from the application menu. Google accounts need your own Goo
 
 ### Update
 
-These packages do not update by themselves. DriveSync shows a notice in the sidebar when a new version is available. Close it with **Quit**, download the new file and install it the same way. Your accounts and settings are kept.
+These packages do not update by themselves. DriveSync shows a notice in the sidebar when a new version is available. Close it with **Quit**, download the new file and install it the same way. Your accounts and settings are kept. After updating from 0.1.0 or 0.1.1 without the KDE Plasma installer, [remove the previous version](docs/USER_GUIDE.md#update-or-uninstall) once.
 
 The [user guide](docs/USER_GUIDE.md) also covers checksums, removal and synchronization behavior.
 

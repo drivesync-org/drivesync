@@ -60,6 +60,12 @@ flatpak uninstall --user com.rtosta.DriveSync.UI.Plasma
 
 Standalone Flatpak bundles do not update automatically. When a newer version is published, DriveSync shows it at the top of the sidebar; select it to open the download page. While its window is in use, DriveSync asks GitHub for the latest version at most once a day, without sending account or file information. To update, close DriveSync, download a newer bundle, verify its checksum and repeat the installation command. On KDE Plasma, open the installer of the newer ZIP file, which updates the application and its interface together.
 
+Versions 0.1.0 and 0.1.1 used another Flatpak branch and stay installed beside newer ones. The KDE Plasma installer removes them; elsewhere, remove them once after installing the new version. Accounts and settings are kept:
+
+```sh
+flatpak uninstall --user --no-related com.rtosta.DriveSync//master
+```
+
 To uninstall:
 
 ```sh
