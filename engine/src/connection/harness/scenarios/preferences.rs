@@ -4,7 +4,7 @@ use crate::{
     DeletionRequest, SynchronizationDirection as Direction, SynchronizationPreferences as Policy,
 };
 
-async fn proposals(h: &Harness, label: &str, count: usize) -> Vec<DeletionRequest> {
+pub(super) async fn proposals(h: &Harness, label: &str, count: usize) -> Vec<DeletionRequest> {
     tokio::time::timeout(Duration::from_secs(15).min(h.remaining()), async {
         loop {
             let entries = h
@@ -353,7 +353,7 @@ async fn declining_remote_tree_deletion_restores_parent_and_explicitly_trashed_c
         .unwrap());
     h.converge("a").await;
     assert!(!h.remote("a").is_trashed(&id));
-    assert!(!h.remote("a").is_trashed(&parent));
+    assert!(h.remote_has("a", "tree"));
     assert_eq!(h.local("a").read("tree/nested/file.txt"), b"retained local");
     h.finish().await;
 }

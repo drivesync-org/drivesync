@@ -176,6 +176,6 @@ DriveSync only synchronizes configured folders. Each account supports one local 
 
 Deletion propagation is enabled by default, with explicit confirmation for each proposed deletion. Missing folder access is not treated as evidence of deletion. Unsupported operations and uncertain changes may require user attention. Do not modify the reserved `.drivesync` directory inside a synchronization root.
 
-On-demand files require a connection to download their contents, and native Google documents require online access for editing. Some Google file types and shortcuts are unsupported. Dropbox does not restore deleted folders, only files, so refusing the deletion of a folder deleted there is reported as a problem instead of bringing it back. Google Drive and Dropbox are the supported cloud providers; other providers are not included.
+On-demand files require a connection to download their contents, and native Google documents require online access for editing. Some Google file types and shortcuts are unsupported. Dropbox does not restore deleted folders, only files, so refusing the deletion of a folder deleted there creates the folder again and returns its files to it. Sharing settings of the old folder do not come back. Google Drive and Dropbox are the supported cloud providers; other providers are not included.
 
 See [validation and known limitations](VALIDATION.md) for technical acceptance requirements and remaining validation gaps.

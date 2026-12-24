@@ -1029,6 +1029,7 @@ impl Context {
         // Destination evidence is rebuilt from this pair of rounds, never carried across failure.
         file.environment.destination_local_parent = Evidence::NotCollected;
         file.environment.destination_remote_parent_id = Evidence::NotCollected;
+        file.environment.remote_parent_recreated = false;
         file.environment.remote_move_cycle = Evidence::NotCollected;
         file.environment.destination_remote_matches = Evidence::NotCollected;
         file.environment.destination_remote_names = Evidence::NotCollected;
@@ -1266,6 +1267,41 @@ impl Context {
                             file.environment.destination_remote_parent_id = Evidence::Known(parents[0].clone());
                         }
                     }
+                }
+            }
+        }
+        // A provider that cannot restore folders gave the folder of this deleted item another
+        // identity. No record holds the old one, and the local folder answers for the new one.
+        if file.remote.state == FileState::Absent
+            && file.remote.trashed == Evidence::Known(true)
+            && file.local.state == FileState::Present
+            && local_complete
+            && remote_complete
+            && file.environment.destination_local_parent == Evidence::NotCollected
+            && !crate::providers::restores_folders(&self.config.provider_id)
+        {
+            if let (Evidence::Known(parent), Evidence::Known(parents), Evidence::Known(current)) = (
+                &file.local.parent,
+                &file.remote.parents,
+                &file.environment.destination_remote_parent_id,
+            ) {
+                if parents.len() == 1
+                    && !parent.as_os_str().is_empty()
+                    && !view.registered.contains(&parents[0])
+                    && view.associated.get(current) == Some(parent)
+                    && file
+                        .baseline
+                        .remote
+                        .as_ref()
+                        .is_some_and(|b| b.parents == file.remote.parents)
+                    && file
+                        .baseline
+                        .local
+                        .as_ref()
+                        .is_some_and(|b| b.parent == file.local.parent)
+                {
+                    file.environment.destination_local_parent = Evidence::Known(parent.clone());
+                    file.environment.remote_parent_recreated = true;
                 }
             }
         }

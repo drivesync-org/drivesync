@@ -1223,9 +1223,12 @@ impl PersistingOperator {
                     recorded.identity.local_identity = local.identity.clone();
                 }
             }
+            if recorded.identity.remote_id.is_some() {
+                recorded.identity.remote_id.clone_from(&effect.remote_id);
+            }
         }
-        // Replacement can change the inode; subsequent confirmation must not restore the
-        // pre-execution identity over the verified effect's identity.
+        // Replacement can change the inode, and a recreated remote folder its identity; subsequent
+        // confirmation must not restore the pre-execution identity over the verified effect's.
         span.phase(Phase::PersistEffect, State::Running);
         let mut receipt = self.write(&recorded, journal.revision(), persisted);
         span.effect(

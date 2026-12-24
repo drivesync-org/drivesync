@@ -109,7 +109,10 @@ impl Operation<'_> {
             self.within(
                 id,
                 Some(&record.remote),
-                record.command.action == OperationAction::RemoveLocal,
+                or(
+                    removed_from(&record.command, &record.remote),
+                    RecoveryIssue::MissingCommand,
+                )?,
             )
             .await,
             RecoveryIssue::RemoteInconclusive,
@@ -290,11 +293,27 @@ impl Operation<'_> {
             self.retained_local(&record.local),
             RecoveryIssue::SourceChanged,
         )?;
-        let remote = self.recorded(record).await?;
-        if checks::restored_from(&remote, &record.remote) {
+        let (Some(id), Some(parent)) = (&record.command.remote_id, &record.command.parent_id)
+        else {
+            return Err(unknown(RecoveryIssue::MissingCommand));
+        };
+        let inconclusive = RecoveryIssue::RemoteInconclusive;
+        let mut remote = or(self.read(id, Some(&record.remote)).await, inconclusive)?.state;
+        if crate::conflicts::remote_matches(&remote, &record.remote) {
+            if crate::providers::restores_folders(&self.config.provider_id)
+                || !checks::is_folder(&record.remote)
+            {
+                return Ok(pending(record));
+            }
+            // The folder that takes its place has another identity, so only its name tells.
+            match self.created(record).await? {
+                Some(folder) => remote = folder,
+                None => return Ok(pending(record)),
+            }
+        }
+        or(self.within(parent, None, None).await, inconclusive)?;
+        if checks::restored_from(&remote, &record.remote, parent) {
             Ok(applied(Some(local), remote))
-        } else if crate::conflicts::remote_matches(&remote, &record.remote) {
-            Ok(pending(record))
         } else {
             Err(unknown(RecoveryIssue::SourceChanged))
         }
@@ -306,7 +325,7 @@ impl Operation<'_> {
             return Err(unknown(RecoveryIssue::MissingCommand));
         };
         let (folder, _) = or(
-            self.within(parent, None, false).await,
+            self.within(parent, None, None).await,
             RecoveryIssue::RemoteInconclusive,
         )?;
         if folder.state.trashed != Evidence::Known(false) {

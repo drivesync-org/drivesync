@@ -14,6 +14,8 @@
 //!
 //! The rest is an assumption, to be confirmed with the real services:
 //!
+//! - a file deleted with its Dropbox folder keeps its revisions and identity when it is restored
+//!   into another folder with the same path;
 //! - a finished Dropbox session is closed to new parts, and finishing it again commits the
 //!   same content under the same conditions;
 //! - the Graph feed does not report the contents of a folder that moved or was deleted;
@@ -294,6 +296,21 @@ impl Drive {
         Some(id)
     }
 
+    /// The path of an item, deleted or not. Dropbox keeps the revisions of a file by path.
+    fn last_path(&self, id: &str) -> String {
+        let node = &self.nodes[id];
+        match node.parents.first() {
+            None => String::new(),
+            Some(parent) => format!("{}/{}", self.last_path(parent), compared(&node.name)),
+        }
+    }
+
+    fn was_in(&self, node: &Node, parent: &str) -> bool {
+        node.parents
+            .first()
+            .is_some_and(|old| self.last_path(old) == self.last_path(parent))
+    }
+
     fn live_children(&self, id: &str) -> impl Iterator<Item = &Node> {
         let id = id.to_owned();
         self.nodes
@@ -378,6 +395,12 @@ fn located(drive: &Drive, path: &Value) -> Option<String> {
 
 fn rev(node: &Node) -> String {
     format!("{:09x}", node.version)
+}
+
+/// The revision a deleted file had. The simulated deletion also counts as a change of the file
+/// itself, unless a folder took it along.
+fn last_rev(node: &Node) -> String {
+    format!("{:09x}", node.version - u64::from(node.trashed))
 }
 
 fn dropbox_entry(drive: &Drive, id: &str, tagged: bool) -> Value {
@@ -596,17 +619,16 @@ fn dropbox(
             let node = drive
                 .nodes
                 .values()
-                .find(|node| {
-                    !node.folder() && node.parents == [parent.clone()] && node.name == name
-                })
+                .find(|node| !node.folder() && node.name == name && drive.was_in(node, &parent))
                 .ok_or_else(|| refused("path/not_found"))?;
             let mut entry = dropbox_entry(drive, &node.id, true);
-            if node.trashed {
-                entry["rev"] = json!(format!("{:09x}", node.version - 1));
+            let deleted = drive.effectively_trashed(&node.id);
+            if deleted {
+                entry["rev"] = json!(last_rev(node));
                 entry["path_lower"] = json!(arguments["path"]);
                 entry["path_display"] = json!(arguments["path"]);
             }
-            ok(json!({ "entries": [entry], "is_deleted": node.trashed, "has_more": false }))
+            ok(json!({ "entries": [entry], "is_deleted": deleted, "has_more": false }))
         }
         "files/restore" => {
             let path = arguments["path"].as_str().unwrap_or_default();
@@ -615,18 +637,24 @@ fn dropbox(
                 .nodes
                 .values()
                 .find(|node| {
-                    node.trashed
+                    drive.effectively_trashed(&node.id)
                         && !node.folder()
-                        && node.parents == [parent.clone()]
                         && node.name == name
-                        && arguments["rev"] == json!(format!("{:09x}", node.version - 1))
+                        && drive.was_in(node, &parent)
+                        && arguments["rev"] == json!(last_rev(node))
                 })
                 .map(|node| node.id.clone())
                 .ok_or_else(|| refused("invalid_revision"))?;
             if drive.occupant(&parent, &name).is_some() {
                 return Err(refused("path_write/conflict/file"));
             }
-            drive.update(&id, &json!({ "trashed": false }), false, &[], &[]);
+            let old = drive.nodes[&id].parents.clone();
+            let (add, remove) = if old == [parent.clone()] {
+                (Vec::new(), Vec::new())
+            } else {
+                (vec![parent], old)
+            };
+            drive.update(&id, &json!({ "trashed": false }), false, &add, &remove);
             ok(dropbox_entry(drive, &id, false))
         }
         "files/upload_session/start" => {

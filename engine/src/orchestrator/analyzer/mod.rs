@@ -1170,7 +1170,8 @@ fn complete(file: &File) -> bool {
 }
 fn parents_correspond(file: &File) -> bool {
     matches!((&file.local.parent,&file.environment.destination_local_parent),(Evidence::Known(a),Evidence::Known(b)) if a == b)
-        && matches!((&file.remote.parents,&file.environment.destination_remote_parent_id),(Evidence::Known(parents),Evidence::Known(parent)) if parents == &vec![parent.clone()])
+        && (matches!((&file.remote.parents,&file.environment.destination_remote_parent_id),(Evidence::Known(parents),Evidence::Known(parent)) if parents == &vec![parent.clone()])
+            || file.environment.remote_parent_recreated)
 }
 fn metadata_plan(
     file: &File,
@@ -1231,7 +1232,11 @@ fn metadata_plan(
             _ => None,
         },
         parent_id: match &remote.parents {
-            Evidence::Known(parents) if parents.len() == 1 => parents.first().cloned(),
+            Evidence::Known(parents)
+                if parents.len() == 1 && !file.environment.remote_parent_recreated =>
+            {
+                parents.first().cloned()
+            }
             _ => match &file.environment.destination_remote_parent_id {
                 Evidence::Known(parent) => Some(parent.clone()),
                 _ => None,

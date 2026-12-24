@@ -620,11 +620,14 @@ impl Storage for Dropbox {
         })
     }
 
-    /// Only files can be restored, from the revision they had.
+    /// Files are restored from the revision they had. A folder has no revision: the service only
+    /// offers to create another one with its name.
     fn restore<'a>(&'a self, token: &'a str, item: &'a Item, parent: &'a Item) -> Call<'a, Item> {
         Box::pin(async move {
-            if !matches!(item.kind, ItemKind::File | ItemKind::Document) {
-                return Err(CloudError::new(E::Unsupported));
+            match item.kind {
+                ItemKind::File | ItemKind::Document => {}
+                ItemKind::Folder => return self.create_folder(token, parent, &item.name).await,
+                ItemKind::Unsupported => return Err(CloudError::new(E::Unsupported)),
             }
             let path = inside(parent, &item.name)?;
             let revision = if item.tag.is_empty() {

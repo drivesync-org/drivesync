@@ -107,6 +107,9 @@ impl PersistingOperator {
         {
             return Some(parent);
         }
+        if let Some(parent) = self.recreated_parent(local_parent, remote_parents, context) {
+            return Some(Some(parent));
+        }
         if action != OperationAction::TrashRemote
             || local_parent.as_os_str().is_empty()
             || remote_parents.len() != 1

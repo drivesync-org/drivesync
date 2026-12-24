@@ -180,6 +180,26 @@ def deleted_folder(client, folder):
     return reported == expected, f"caminhos avisados: {', '.join(sorted(reported)) or 'nenhum'}"
 
 
+def recreated_folder(client, folder):
+    root = f"{folder}/recriada"
+    path = f"{root}/arquivo.txt"
+    old = client.call("files/create_folder_v2", {"path": root, "autorename": False})
+    before = client.upload(path, b"content")
+    client.call("files/delete_v2", {"path": root})
+    new = client.call("files/create_folder_v2", {"path": root, "autorename": False})
+    arguments = {"path": path, "mode": "path", "limit": 100}
+    entries = client.call("files/list_revisions", arguments)["entries"]
+    listed = before["rev"] in [entry["rev"] for entry in entries]
+    after = client.call("files/restore", {"path": path, "rev": before["rev"]})
+    same = after["id"] == before["id"]
+    other = new["metadata"]["id"] != old["metadata"]["id"]
+    return listed and same and other, (
+        f"revisão {'encontrada' if listed else 'NÃO encontrada'}, "
+        f"id do arquivo {'igual' if same else 'DIFERENTE'}, "
+        f"id da pasta {'novo' if other else 'IGUAL'}"
+    )
+
+
 def accented_name(client, folder):
     created = client.upload(f"{folder}/{COMPOSED}", b"content")
     try:
@@ -224,6 +244,7 @@ CHECKS = (
     ("Restaurar cria uma revisão nova", restored_revision),
     ("Mover mantém o id e muda a revisão", moved_revision),
     ("Apagar uma pasta avisa cada caminho interno", deleted_folder),
+    ("Um arquivo volta para a pasta recriada com o mesmo id", recreated_folder),
     ("Acento junto ou separado é o mesmo nome", accented_name),
     ("Um envio concluído pode ser repetido, mas não continuado", committed_session),
     ("Trocar só maiúsculas e minúsculas é recusado", changed_case),

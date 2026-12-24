@@ -269,7 +269,8 @@ pub(crate) trait Storage: Send + Sync {
     ) -> Call<'a, Item>;
     /// Moves an item to the recoverable trash of the service.
     fn trash<'a>(&'a self, token: &'a str, item: &'a Item) -> Call<'a, ()>;
-    /// Returns a trashed item, in its last known state, to its name in `parent`.
+    /// Returns a trashed item, in its last known state, to its name in `parent`. Only a folder
+    /// of a service that does not restore folders comes back with another identity.
     fn restore<'a>(&'a self, token: &'a str, item: &'a Item, parent: &'a Item) -> Call<'a, Item>;
     /// The current web address of a document, for a service that reports documents.
     fn document_address<'a>(&'a self, _: &'a str, _: &'a RemoteId) -> Call<'a, String> {

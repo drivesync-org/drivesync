@@ -1,6 +1,6 @@
 //! Current evidence that an effect is still allowed, read from the service.
 use super::*;
-use crate::{inventory::models::LocalState, providers::cloud::Superseded};
+use crate::inventory::models::LocalState;
 use std::collections::BTreeSet;
 
 /// An item as read now. A deleted item keeps its last known metadata.
@@ -29,12 +29,25 @@ pub(super) fn deleted_from(current: &RemoteState, before: &RemoteState) -> bool 
     later(current, before) && crate::conflicts::remote_matches(current, &expected)
 }
 
-/// Whether `current` is the deleted item `before` after its return.
-pub(super) fn restored_from(current: &RemoteState, before: &RemoteState) -> bool {
+/// Whether `current` is the deleted item `before` after its return to `parent`, or the folder
+/// that took the place of a deleted one the service cannot restore.
+pub(super) fn restored_from(
+    current: &RemoteState,
+    before: &RemoteState,
+    parent: &RemoteId,
+) -> bool {
+    if current.id != before.id {
+        return is_folder(before)
+            && is_folder(current)
+            && current.trashed == Evidence::Known(false)
+            && current.name == before.name
+            && current.parents == Evidence::Known(vec![parent.clone()]);
+    }
     let expected = RemoteState {
         state: FileState::Present,
         trashed: Evidence::Known(false),
         version: current.version.clone(),
+        parents: Evidence::Known(vec![parent.clone()]),
         ..before.clone()
     };
     later(current, before) && crate::conflicts::remote_matches(current, &expected)
@@ -59,6 +72,15 @@ impl Operation<'_> {
         id: &RemoteId,
         recorded: Option<&RemoteState>,
     ) -> Result<Current, OperatorError> {
+        self.find(id, recorded).await?.ok_or_else(filesystem::stale)
+    }
+
+    /// Like [`Self::read`]; None when the service has no such item and nothing is known about it.
+    async fn find(
+        &self,
+        id: &RemoteId,
+        recorded: Option<&RemoteState>,
+    ) -> Result<Option<Current>, OperatorError> {
         // Another operation or the observer may read the same item meanwhile.
         for _ in 0..4 {
             let ticket = self.ledger.ticket();
@@ -74,18 +96,27 @@ impl Operation<'_> {
                 }
                 Err(error) => return Err(read_error(error)),
             };
-            match seen {
-                Ok(Some(seen)) => {
-                    return Ok(Current {
-                        state: seen.state(present),
-                        item: seen.item.clone(),
-                    })
-                }
-                Ok(None) => return Err(filesystem::stale()),
-                Err(Superseded) => {}
+            // Superseded by a newer state: read again.
+            if let Ok(seen) = seen {
+                return Ok(seen.map(|seen| Current {
+                    state: seen.state(present),
+                    item: seen.item.clone(),
+                }));
             }
         }
         Err(filesystem::stale())
+    }
+
+    /// Reads the folder `id` above an item. None ends the chain of a deleted item at a folder that
+    /// another one replaced: no record keeps it, and it was inside the scope when it had one.
+    async fn above(&self, id: &RemoteId, removal: bool) -> Result<Option<Current>, OperatorError> {
+        let folder = self.find(id, None).await?;
+        if folder.is_none()
+            && !(removal && !crate::providers::restores_folders(&self.config.provider_id))
+        {
+            return Err(filesystem::stale());
+        }
+        Ok(folder)
     }
 
     pub(super) async fn verify(&self, id: &RemoteId) -> Result<Current, OperatorError> {
@@ -95,13 +126,14 @@ impl Operation<'_> {
     /// Reads an item and every folder up to the synchronized one, following identities. An
     /// ancestor that is deleted, or a chain that never reaches the scope, is stale.
     ///
-    /// `removal` accepts deleted ancestors of an item that is itself deleted. The service deletes
-    /// a folder together with its content, so the local copies must be removable in that state.
+    /// `removal` is the folder a deleted item counts as being in, and accepts deleted ancestors
+    /// of it. The service deletes a folder together with its content, so the local copies must be
+    /// removable in that state.
     pub(super) async fn within(
         &self,
         id: &RemoteId,
         recorded: Option<&RemoteState>,
-        removal: bool,
+        removal: Option<&RemoteId>,
     ) -> Result<(Current, BTreeMap<RemoteId, RemoteState>), OperatorError> {
         let mut span = Span::start(Phase::ResolveAncestors, State::Running);
         let mut ancestors = BTreeMap::new();
@@ -111,15 +143,20 @@ impl Operation<'_> {
                 if *id == self.config.remote_root_id {
                     return Ok(item);
                 }
-                let mut next = only_parent(&item.state)?.clone();
+                let removal = removal.filter(|_| item.state.trashed == Evidence::Known(true));
+                let mut next = match removal {
+                    Some(parent) => parent.clone(),
+                    None => only_parent(&item.state)?.clone(),
+                };
                 while next != self.config.remote_root_id {
                     if next == *id || ancestors.contains_key(&next) {
                         return Err(filesystem::stale());
                     }
-                    let folder = self.read(&next, None).await?.state;
-                    let removed = removal
-                        && item.state.trashed == Evidence::Known(true)
-                        && folder.trashed == Evidence::Known(true);
+                    let Some(folder) = self.above(&next, removal.is_some()).await? else {
+                        break;
+                    };
+                    let folder = folder.state;
+                    let removed = removal.is_some() && folder.trashed == Evidence::Known(true);
                     if folder.trashed != Evidence::Known(false) && !removed {
                         return Err(filesystem::stale());
                     }
@@ -148,7 +185,7 @@ impl Operation<'_> {
         except: Option<&RemoteId>,
         writes: bool,
     ) -> Result<Item, OperatorError> {
-        let (folder, _) = self.within(parent, None, false).await?;
+        let (folder, _) = self.within(parent, None, None).await?;
         if folder.item.kind != ItemKind::Folder
             || folder.state.trashed != Evidence::Known(false)
             || (writes && folder.item.read_only)
@@ -197,12 +234,19 @@ impl Operation<'_> {
         let removal = op.action == OperationAction::RemoveLocal;
         let mut seen = BTreeSet::new();
         let mut ancestors = Vec::new();
-        for start in parents.iter().chain(&op.parent_id) {
+        // The folder a deleted item was in may have been replaced since by the one in `op`.
+        let recorded = parents
+            .iter()
+            .filter(|_| !removal || op.parent_id.is_none());
+        for start in recorded.chain(&op.parent_id) {
             let mut next = start.clone();
             while next != self.config.remote_root_id && seen.insert(next.clone()) {
                 let state = match read.get(&next) {
                     Some(state) => state.clone(),
-                    None => self.read(&next, None).await?.state,
+                    None => match self.above(&next, removal).await? {
+                        Some(folder) => folder.state,
+                        None => break,
+                    },
                 };
                 // Two chains may share folders, but a chain cannot contain the moved item.
                 let removed = removal && state.trashed == Evidence::Known(true);

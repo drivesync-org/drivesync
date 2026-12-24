@@ -64,6 +64,7 @@ pub(in crate::orchestrator) fn fixture() -> File {
             remote_available: true,
             destination_local_parent: Evidence::NotCollected,
             destination_remote_parent_id: Evidence::NotCollected,
+            remote_parent_recreated: false,
             remote_move_cycle: Evidence::Known(false),
             destination_remote_matches: Evidence::NotCollected,
             destination_remote_names: Evidence::NotCollected,

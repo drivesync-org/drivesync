@@ -62,6 +62,7 @@ impl ContextConfig {
             remote_available: self.remote_available,
             destination_local_parent: Evidence::NotCollected,
             destination_remote_parent_id: Evidence::NotCollected,
+            remote_parent_recreated: false,
             remote_move_cycle: Evidence::NotCollected,
             destination_remote_matches: Evidence::NotCollected,
             destination_remote_names: Evidence::NotCollected,
@@ -104,6 +105,9 @@ pub(crate) struct Environment {
     pub destination_local_parent: Evidence<Path>,
     /// Resolved remote destination parent, when known.
     pub destination_remote_parent_id: Evidence<RemoteId>,
+    /// The deleted folder recorded for this deleted item was replaced by the resolved remote
+    /// destination parent, because the provider does not restore folders.
+    pub remote_parent_recreated: bool,
     /// Whether attaching this directory to the resolved remote destination would
     /// create a cycle. This is a captured graph fact, not move authorization.
     pub remote_move_cycle: Evidence<bool>,

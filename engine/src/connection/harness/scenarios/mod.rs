@@ -154,6 +154,7 @@ async fn unreadable_inventory_is_unavailable_until_a_real_snapshot_can_be_read_s
 }
 
 mod preferences;
+mod restored_folders;
 
 #[tokio::test]
 async fn condition_cannot_succeed_after_its_individual_deadline_suite_regular() {

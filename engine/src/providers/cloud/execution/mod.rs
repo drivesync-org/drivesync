@@ -220,6 +220,20 @@ fn only_parent(state: &RemoteState) -> Result<&RemoteId, OperatorError> {
     }
 }
 
+/// The folder that an operation removing a deleted item locally places it in.
+fn removed_from<'a>(
+    op: &'a crate::models::Operation,
+    remote: &'a RemoteState,
+) -> Result<Option<&'a RemoteId>, OperatorError> {
+    if op.action != OperationAction::RemoveLocal {
+        return Ok(None);
+    }
+    match &op.parent_id {
+        Some(parent) => Ok(Some(parent)),
+        None => only_parent(remote).map(Some),
+    }
+}
+
 fn name(state: &RemoteState) -> Result<&str, OperatorError> {
     match &state.name {
         Evidence::Known(name) => Ok(name),
@@ -252,7 +266,7 @@ impl Operation<'_> {
             None => None,
             Some(id) if observed => Some(r.remote.clone()).filter(|s| s.id.as_ref() == Some(id)),
             Some(id) => {
-                let removal = op.action == OperationAction::RemoveLocal;
+                let removal = removed_from(op, &r.remote)?;
                 let (current, read) = self.within(id, Some(&r.remote), removal).await?;
                 ancestors = read;
                 item = Some(current.item);
@@ -686,7 +700,7 @@ impl Operation<'_> {
             return Err(filesystem::stale());
         }
         self.retained_local(&r.local)?;
-        let (before, _) = self.within(id, Some(&r.remote), false).await?;
+        let before = self.read(id, Some(&r.remote)).await?;
         self.scope_folder().await?;
         if !crate::conflicts::remote_matches(&before.state, &r.remote)
             || r.operation
@@ -699,13 +713,13 @@ impl Operation<'_> {
         {
             return Err(filesystem::stale());
         }
+        let parent = r
+            .operation
+            .parent_id
+            .as_ref()
+            .ok_or_else(filesystem::stale)?;
         let folder = self
-            .destination(
-                only_parent(&before.state)?,
-                name(&before.state)?,
-                None,
-                true,
-            )
+            .destination(parent, name(&before.state)?, None, true)
             .await?;
         let journal = journal.ok_or_else(filesystem::stale)?;
         journal.check_current()?;
@@ -716,17 +730,17 @@ impl Operation<'_> {
             return Err(filesystem::stale());
         }
         self.retained_local(&r.local)?;
-        activity::mutation(
+        let restored = activity::mutation(
             Phase::Dispatch,
             self.storage.restore(&self.token, &before.item, &folder),
         )
         .await
         .map_err(mutation_error)?;
         let (after, _) = self
-            .within(id, None, false)
+            .within(&restored.id, None, None)
             .await
             .map_err(OperatorError::uncertain)?;
-        if !checks::restored_from(&after.state, &before.state) {
+        if !checks::restored_from(&after.state, &before.state, parent) {
             return Err(filesystem::stale().uncertain());
         }
         let local = self
@@ -734,8 +748,8 @@ impl Operation<'_> {
             .map_err(OperatorError::uncertain)?;
         Ok(AppliedEffect {
             local: Some(local),
+            remote_id: after.state.id.clone(),
             remote: Some(after.state),
-            remote_id: Some(id.clone()),
             verified: true,
         })
     }

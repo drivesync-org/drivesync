@@ -23,6 +23,14 @@ mod digest;
 pub(crate) use digest::ContentStrategy;
 mod names;
 pub(crate) use names::NameRules;
+
+/// Whether a deleted folder comes back from the trash of the provider `id` as the same item.
+/// Otherwise its return is a new folder in the same place, and the items recorded in the old
+/// one return to the new one.
+pub(crate) fn restores_folders(id: &crate::ProviderId) -> bool {
+    id.0 != dropbox::ID
+}
+
 mod semantics;
 pub(crate) use semantics::{
     kind, revision_order, supported_checksum, valid_checksum, valid_revision, RemoteKind,

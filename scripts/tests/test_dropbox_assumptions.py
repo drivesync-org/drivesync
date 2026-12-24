@@ -51,8 +51,9 @@ class Service:
         if route == "files/upload":
             return self.write(arguments["path"], data)
         if route == "files/create_folder_v2":
-            self.items[self.key(arguments["path"])] = {"id": "id:" + self.next()}
-            return {}
+            item = {"id": "id:" + self.next()}
+            self.items[self.key(arguments["path"])] = item
+            return {"metadata": item}
         if route == "files/get_metadata":
             return self.items.get(self.key(arguments["path"]), "path/not_found/")
         if route == "files/delete_v2":
@@ -67,6 +68,9 @@ class Service:
             item = dict(old, rev=self.next()) if self.agrees else dict(old, id="id:new")
             self.items[self.key(arguments["path"])] = item
             return item
+        if route == "files/list_revisions":
+            old = self.deleted[self.key(arguments["path"])]
+            return {"entries": [old] if self.agrees else []}
         if route == "files/move_v2":
             source, target = self.key(arguments["from_path"]), self.key(arguments["to_path"])
             if source == target:

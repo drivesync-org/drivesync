@@ -22,4 +22,6 @@ Operations revalidate scoped absence and the pinned root before provider trash a
 
 Refusing a deletion requests recovery of both replicas. Restore missing local ancestors before children, preserve each item’s confirmed local representation, and conditionally untrash the original provider identity. A refused descendant protects its ancestors. Recovery must never overwrite a newly occupied path, silently recreate a different remote identity, or suppress genuine concurrent changes. Explicit recovery is independent of the direction selected for automatic synchronization.
 
+Dropbox restores files but not folders. There, and only for folders, recovery creates a folder at the confirmed place, only while its name is free, and records the new identity for the same local folder. Items deleted with the old folder still record it; they belong to the new one while no record holds the old identity and their local folder is the one confirmed with the new one. Files keep their original identity.
+
 A local item put back unchanged after both replicas confirmed its deletion is an ordinary local change: the same provider identity leaves the provider trash, subject to the selected direction. If the item came back modified, or the provider no longer keeps it, the difference remains a conflict.
