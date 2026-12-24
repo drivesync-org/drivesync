@@ -363,26 +363,29 @@ impl Operation<'_> {
         }
     }
 
+    /// Decides whether an interrupted content replacement reached the service. Every request of a
+    /// replacement is conditional, so a new plan from current evidence is always safe.
     async fn assess_replacement(&self, record: &RecoveryRecord) -> Found<RecoveryAssessment> {
-        let source = || {
-            or(
-                self.fs.reconcile_source(&record.local),
-                RecoveryIssue::SourceChanged,
-            )
-        };
-        let local = source()?;
         let remote = self.recorded(record).await?;
         if crate::conflicts::remote_matches(&remote, &record.remote) {
             return Ok(not_applied());
         }
-        if !later(&remote, &record.remote)
-            || remote.parents != record.remote.parents
-            || !crate::evidence::equivalent(&local, &remote)
-        {
+        if !later(&remote, &record.remote) {
             return Err(unknown(RecoveryIssue::RemoteInconclusive));
         }
+        if remote.parents != record.remote.parents
+            || !crate::evidence::equivalent(&record.local, &remote)
+        {
+            // Another change came first, or followed. Current evidence decides what is left.
+            return Ok(not_applied());
+        }
         self.settled(record, &remote).await?;
-        Ok(applied(Some(source()?), remote))
+        // The file may have been edited here since; the edit is then a change after this one.
+        let local = self
+            .fs
+            .reconcile_source(&record.local)
+            .unwrap_or_else(|_| record.local.clone());
+        Ok(applied(Some(local), remote))
     }
 
     /// Continues an interrupted creation from what its session already stored.

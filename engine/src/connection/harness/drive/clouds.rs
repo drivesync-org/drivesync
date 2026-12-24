@@ -980,6 +980,7 @@ fn graph(
                     Target::Update {
                         id: (*id).into(),
                         if_match: None,
+                        meta: Value::Null,
                     }
                 }
                 [parent, name] => {

@@ -334,6 +334,90 @@ async fn a_changed_source_after_a_lost_upload_start_remains_protected_suite_exte
     h.finish().await;
 }
 
+/// What happens to the file here while the replacement of its remote content is uncertain.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Meanwhile {
+    Nothing,
+    Edited,
+    Deleted,
+}
+
+/// A replacement never stays uncertain once the service answers, whatever happened to the file.
+async fn interrupted_replacement(service: Service, landed: bool, meanwhile: Meanwhile) {
+    let mut h = Scenario::new("interrupted-replacement")
+        .service(service)
+        .account("a", Seed::new().remote_file("f.bin", b"first"))
+        .launch(Mode::TrashPropagation)
+        .await;
+    h.converge("a").await;
+    let id = h.remote_id("a", "f.bin");
+    // Without answers, only content sent in a single part can reach the service.
+    let sent = bytes(21, if landed { 90_000 } else { 400_000 });
+    let gate = Gate::new();
+    if landed {
+        h.inject("a", Endpoint::UploadChunk, Fault::DropAfterApply, None);
+    } else {
+        h.inject(
+            "a",
+            Endpoint::UploadChunk,
+            Fault::Hold(gate.clone()),
+            Some(1),
+        );
+    }
+    h.local("a").write("f.bin", &sent);
+    if landed {
+        h.wait_until("the content to land without an answer", |h| {
+            h.remote("a").read(&id) == sent
+        })
+        .await;
+    } else {
+        h.wait_gate(&gate).await;
+    }
+    match meanwhile {
+        Meanwhile::Nothing => {}
+        Meanwhile::Edited => h.local("a").write_atomic("f.bin", b"edited again"),
+        Meanwhile::Deleted => h.local("a").remove("f.bin"),
+    }
+    h.clear_faults();
+    h.crash_engine().await;
+    gate.release();
+    h.converge("a").await;
+    match meanwhile {
+        Meanwhile::Nothing => {
+            assert_eq!(h.remote("a").read(&id), sent);
+            assert_eq!(h.local("a").read("f.bin"), sent);
+        }
+        Meanwhile::Edited => {
+            assert_eq!(h.remote("a").read(&id), b"edited again");
+            assert_eq!(h.local("a").read("f.bin"), b"edited again");
+        }
+        Meanwhile::Deleted => {
+            assert!(h.remote("a").is_trashed(&id));
+            assert!(!h.local("a").exists("f.bin"));
+        }
+    }
+    assert!(h.unresolved_conflicts("a").is_empty());
+    h.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_interrupted_replacement_is_planned_again_suite_regular() {
+    for service in [Service::Google, Service::Dropbox, Service::OneDrive] {
+        for meanwhile in [Meanwhile::Nothing, Meanwhile::Edited, Meanwhile::Deleted] {
+            interrupted_replacement(service, false, meanwhile).await;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_replacement_whose_answer_was_lost_is_not_sent_again_suite_regular() {
+    for service in [Service::Google, Service::Dropbox, Service::OneDrive] {
+        for meanwhile in [Meanwhile::Nothing, Meanwhile::Edited, Meanwhile::Deleted] {
+            interrupted_replacement(service, true, meanwhile).await;
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn unrecorded_upload_sessions_recover_with_the_reserved_identity_suite_extended() {
     for (fault, restart, size, expired_replacement) in [

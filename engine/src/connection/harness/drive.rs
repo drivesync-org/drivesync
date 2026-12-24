@@ -252,6 +252,7 @@ enum Target {
     Update {
         id: String,
         if_match: Option<String>,
+        meta: Value,
     },
 }
 struct Upload {
@@ -1113,7 +1114,7 @@ fn route(
     session_id: u64,
 ) -> Reply {
     let s = request.segments();
-    let v2 = s.get(1) == Some(&"v2");
+    let v2 = s.iter().take(3).any(|part| *part == "v2");
     let list_parents = |name: &str| -> Vec<String> {
         request
             .param(name)
@@ -1237,6 +1238,7 @@ fn route(
                 Target::Update {
                     id: (*id).into(),
                     if_match: request.header("if-match").map(str::to_owned),
+                    meta: meta.clone(),
                 }
             } else {
                 Target::Create {
@@ -1248,9 +1250,6 @@ fn route(
                     meta: meta.clone(),
                 }
             };
-            if let Target::Update { id, .. } = &target {
-                drive.apply_meta(id, &meta, v2);
-            }
             let upload_id = format!("up-{session_id}");
             drive.uploads.insert(
                 upload_id.clone(),
@@ -1375,14 +1374,14 @@ fn upload_chunk(drive: &mut Drive, request: &Request, v2: bool) -> Reply {
                 drive.set_content(id, bytes);
                 id.clone()
             }
-            Target::Update { id, if_match } => {
+            Target::Update { id, if_match, meta } => {
                 if if_match
                     .as_ref()
                     .is_some_and(|m| Some(m.clone()) != drive.etag(id))
                 {
-                    // The session-start metadata already advanced the version only for pure metadata; keep strict.
                     return Reply::error(412);
                 }
+                drive.apply_meta(id, meta, v2);
                 drive.set_content(id, bytes);
                 id.clone()
             }

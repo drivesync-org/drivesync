@@ -317,9 +317,10 @@ impl GoogleOperator {
                     _ => RecoveryAssessment::unknown(RecoveryIssue::DestinationChanged),
                 }
             }
-            OperationAction::CreateRemoteDirectory
-            | OperationAction::Upload
-            | OperationAction::UpdateRemoteContent => {
+            OperationAction::UpdateRemoteContent => {
+                Box::pin(self.recover_replacement(config, record, fs, session)).await
+            }
+            OperationAction::CreateRemoteDirectory | OperationAction::Upload => {
                 let Some(id) = record
                     .reserved_remote_id
                     .as_ref()
@@ -327,13 +328,7 @@ impl GoogleOperator {
                 else {
                     return RecoveryAssessment::unknown(RecoveryIssue::MissingCommand);
                 };
-                let source = || {
-                    if record.command.action == OperationAction::UpdateRemoteContent {
-                        fs.reconcile_source(&record.local)
-                    } else {
-                        fs.check_remote_source(record.command.action, &record.local)
-                    }
-                };
+                let source = || fs.check_remote_source(record.command.action, &record.local);
                 let local = match source() {
                     Ok(local) => local,
                     Err(_) => return RecoveryAssessment::unknown(RecoveryIssue::SourceChanged),
@@ -348,13 +343,7 @@ impl GoogleOperator {
                     if marker == Some(&record.execution_id.0)
                         && file.name == record.command.name
                         && remote.parents
-                            == if record.command.action == OperationAction::UpdateRemoteContent {
-                                record.remote.parents.clone()
-                            } else {
-                                Evidence::Known(record.command.parent_id.iter().cloned().collect())
-                            }
-                        && (record.command.action != OperationAction::UpdateRemoteContent
-                            || matches!((&remote.version,&record.remote.version),(Evidence::Known(after),Evidence::Known(before)) if after > before))
+                            == Evidence::Known(record.command.parent_id.iter().cloned().collect())
                         && matches!(remote.version,Evidence::Known(version) if version > 0)
                         && crate::evidence::equivalent(&local, &remote)
                         && self
@@ -385,12 +374,6 @@ impl GoogleOperator {
                             }
                         }
                     }
-                }
-                if record.command.action == OperationAction::UpdateRemoteContent
-                    && record.transfer.is_some()
-                {
-                    // Keep the conditional replacement session private; uncertain updates never resume without a fresh write policy.
-                    return RecoveryAssessment::unknown(RecoveryIssue::TransferIncomplete);
                 }
                 if let Some(transfer) = &record.transfer {
                     if transfer.total_bytes
@@ -449,6 +432,101 @@ impl GoogleOperator {
                 RecoveryAssessment::unknown(RecoveryIssue::RemoteInconclusive)
             }
             _ => RecoveryAssessment::unknown(RecoveryIssue::UnsupportedAction),
+        }
+    }
+
+    /// Decides whether an interrupted content replacement reached the service.
+    ///
+    /// The session of a replacement is never resumed: a new plan takes current evidence and
+    /// writes under a fresh precondition. Every part of the old session carries the entity tag
+    /// it started with, so a request still in transit can only change a remote file that no
+    /// later write has changed, and is then observed like any other remote change.
+    async fn recover_replacement(
+        &self,
+        config: &OperatorConfig,
+        record: &RecoveryRecord,
+        fs: &Filesystem,
+        session: &GoogleSession,
+    ) -> RecoveryAssessment {
+        let unknown = RecoveryAssessment::unknown;
+        let not_applied = || RecoveryAssessment {
+            outcome: ExecutionEffect::NotApplied,
+            issue: Some(RecoveryIssue::NotDispatched),
+            effect: None,
+        };
+        let Some(id) = &record.command.remote_id else {
+            return unknown(RecoveryIssue::MissingCommand);
+        };
+        let Ok(snapshot) = self.snapshot(session, id).await else {
+            return unknown(RecoveryIssue::RemoteInconclusive);
+        };
+        let remote = normalize(&snapshot.file);
+        let (Evidence::Known(after), Evidence::Known(before)) =
+            (&remote.version, &record.remote.version)
+        else {
+            return unknown(RecoveryIssue::RemoteInconclusive);
+        };
+        if after < before {
+            return unknown(RecoveryIssue::RemoteInconclusive);
+        }
+        if after == before {
+            let Some(transfer) = &record.transfer else {
+                return not_applied();
+            };
+            let upload = GoogleUploadSession {
+                session_uri: transfer.session_uri.clone(),
+                total_bytes: Some(transfer.total_bytes),
+            };
+            let progress = activity::request(
+                Phase::Resume,
+                self.client.query_upload_progress(session, &upload),
+            )
+            .await;
+            return match progress {
+                Ok(GoogleUploadProgress::Incomplete { .. }) => not_applied(),
+                Err(error) if error.kind == GoogleApiError::ExpiredUploadSession => not_applied(),
+                // A finished session shows its new revision in a later read.
+                _ => unknown(RecoveryIssue::RemoteInconclusive),
+            };
+        }
+        let marker = snapshot
+            .file
+            .app_properties
+            .as_ref()
+            .and_then(|values| values.get("drivesyncExecution"));
+        // The file may have been edited here since. What the service holds is still the content
+        // recorded for this execution, and the edit is then a change after it.
+        if marker != Some(&record.execution_id.0)
+            || remote.name != record.remote.name
+            || remote.parents != record.remote.parents
+            || !crate::evidence::equivalent(&record.local, &remote)
+        {
+            // Another change came first, or followed. Current evidence decides what is left to do.
+            return not_applied();
+        }
+        if self
+            .within(session, id, &config.remote_root_id)
+            .await
+            .is_err()
+        {
+            return unknown(RecoveryIssue::RemoteInconclusive);
+        }
+        match self.snapshot(session, id).await {
+            Ok(settled) if normalize(&settled.file).version == remote.version => {}
+            _ => return unknown(RecoveryIssue::RemoteInconclusive),
+        }
+        let local = fs
+            .reconcile_source(&record.local)
+            .unwrap_or_else(|_| record.local.clone());
+        RecoveryAssessment {
+            outcome: ExecutionEffect::Applied,
+            issue: None,
+            effect: Some(AppliedEffect {
+                local: Some(local),
+                remote: Some(remote),
+                remote_id: Some(id.clone()),
+                verified: true,
+            }),
         }
     }
 }
