@@ -4,99 +4,97 @@
 
 <h1 align="center">DriveSync</h1>
 
-<p align="center"><strong>Cloud file synchronization for Linux.</strong></p>
+<p align="center"><strong>Your Google Drive and Dropbox files on your Linux computer.</strong></p>
 
 <p align="center">
   <a href="https://drivesync-org.github.io/">Website</a> ·
-  <a href="https://github.com/drivesync-org/drivesync/releases">Releases</a> ·
-  <a href="https://github.com/drivesync-org/drivesync/issues">Feedback</a>
+  <a href="https://github.com/drivesync-org/drivesync/releases/latest">Download</a> ·
+  <a href="docs/USER_GUIDE.md">User guide</a> ·
+  <a href="#report-a-problem">Report a problem</a>
 </p>
 
-DriveSync is a free and open-source desktop application for keeping your local files in sync with the cloud. It supports Google Drive and Dropbox. Connect multiple accounts, choose which folders to synchronize and monitor their status from a single application.
+DriveSync keeps folders on your computer and in the cloud up to date with each other. Change a file in one place and it changes in the other. It is free and open source.
 
-DriveSync follows GNOME design guidelines. An optional extension adds a native KDE Plasma interface, and DriveSync can also be used on other Linux desktops with compatible system services.
+<p align="center">
+  <img src="data/screenshots/en_US/01-dashboard-synchronized.png" width="45%" alt="DriveSync on GNOME, showing four synchronized accounts">
+  <img src="data/screenshots/plasma/en_US/01-overview.png" width="53%" alt="DriveSync on KDE Plasma, showing two file transfers and five accounts">
+</p>
 
-> **Early release:** DriveSync is young software. Keep backups of important files, as with any synchronization tool.
+## What you can do
 
-## Features
+- Use several Google Drive and Dropbox accounts at the same time.
+- Choose which folder to synchronize in each account.
+- Save disk space by downloading files only when you open them.
+- Open Google Docs, Sheets and Slides in your browser, straight from your folder.
+- Choose which version to keep when a file changes in two places.
+- Leave it running in the background and check what is happening at any time.
 
-- Synchronize multiple accounts independently.
-- Choose local and remote folders, with bidirectional, download-only or upload-only synchronization.
-- Save disk space with on-demand files and open Google Workspace documents in your browser.
-- Review conflicts and send supported deletions to the trash.
-- Monitor synchronization status, transfers and recent activity.
-- Keep synchronization running in the background, subject to desktop permissions.
-- Add optional [GNOME Shell](https://github.com/drivesync-org/gnome-shell) and [Nautilus](https://github.com/drivesync-org/nautilus) extensions. DriveSync works without them.
-- Use a [native interface on KDE Plasma](docs/USER_GUIDE.md#kde-plasma-interface).
+> DriveSync is new. Keep a backup of your important files.
 
 ## Install
 
-DriveSync runs on **x86_64 Linux** with [Flatpak](https://flatpak.org/setup/). It is not on Flathub yet, so download the file for your desktop from [GitHub Releases](https://github.com/drivesync-org/drivesync/releases/latest):
+You need a 64-bit Intel or AMD computer with [Flatpak](https://flatpak.org/setup/).
 
-| Your desktop | File |
-| --- | --- |
-| KDE Plasma | `DriveSync-KDE-Plasma-<version>-x86_64.zip` |
-| GNOME and others | `DriveSync-<version>-x86_64.flatpak` |
+### KDE Plasma
 
-**KDE Plasma:** extract the whole ZIP file and open `install.sh`. If your file manager asks, choose to execute it. It installs DriveSync and its Plasma interface.
+1. Open the [download page](https://github.com/drivesync-org/drivesync/releases/latest) and get the file that starts with **DriveSync-KDE-Plasma** and ends with **.zip**.
+2. Extract the whole ZIP file.
+3. Open **install.sh** in the extracted folder. If you are asked, choose to execute it.
 
-**GNOME and others:** in the download folder, replace `<version>` with the version you downloaded and run:
+### GNOME and other desktops
 
-```sh
-flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install --user ./DriveSync-<version>-x86_64.flatpak
-```
+1. Open the [download page](https://github.com/drivesync-org/drivesync/releases/latest) and get the file that ends with **.flatpak**.
+2. Open a terminal in the folder where you saved it.
+3. Run these two commands, replacing `VERSION` with the number in the file name:
 
-Then open DriveSync from the application menu. Google accounts need your own Google OAuth credentials; the application guides you through setup, and the [Google credentials guide](docs/GOOGLE_CREDENTIALS.md) explains each step. Dropbox accounts only need a sign-in in the browser.
+   ```sh
+   flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+   flatpak install --user ./DriveSync-VERSION-x86_64.flatpak
+   ```
 
-### Update
+## Add your account
 
-These packages do not update by themselves. DriveSync shows a notice in the sidebar when a new version is available. Close it with **Quit**, download the new file and install it the same way. Your accounts and settings are kept. After updating from 0.1.0 or 0.1.1 without the KDE Plasma installer, [remove the previous version](docs/USER_GUIDE.md#update-or-uninstall) once.
+Open DriveSync from the application menu, add an account and follow the steps on the screen.
 
-The [user guide](docs/USER_GUIDE.md) also covers checksums, removal and synchronization behavior.
+- **Dropbox:** just sign in with your browser.
+- **Google Drive:** the first time, you also create a free personal access key on Google's website. It takes about five minutes, and the [step-by-step guide](docs/GOOGLE_CREDENTIALS.md) shows how.
 
-## Current limitations
+## Update
 
-Google Drive and Dropbox are the supported services. Each account uses one local and remote folder pair. On-demand downloads and Google Workspace documents require internet access. GNOME is the primary desktop target. KDE Plasma has its own interface, but Dolphin integration is not included yet.
+DriveSync tells you when there is a new version. Choose **Quit** in DriveSync, download the new file and install it the same way. Your accounts and settings are kept.
 
-See the [user guide](docs/USER_GUIDE.md) for requirements and synchronization behavior.
+If you have version 0.1.0 or 0.1.1, see [how to remove the old version](docs/USER_GUIDE.md#update-or-uninstall) after updating.
 
-## Build on DriveSync
+## Extras for GNOME
 
-DriveSync keeps synchronizing in the background, and other programs on your computer can talk to it. Developers can use this to create their own tools around DriveSync, for example:
+These are optional. DriveSync works without them.
 
-- a desktop widget or panel indicator that shows whether your files are up to date;
-- a file-manager extension that marks synchronized folders and files;
-- a different window for managing accounts, folders, conflicts and deletions.
+- [GNOME Shell extension](https://github.com/drivesync-org/gnome-shell): shows the synchronization status in the top bar.
+- [Files (Nautilus) extension](https://github.com/drivesync-org/nautilus): shows the status of your files and folders in the file manager.
 
-These tools do not need to know how DriveSync works inside. The [DriveSync API guide](docs/DBUS_API.md) describes everything they can use. Nothing is shared outside your computer. Simple status tools only see folder and file names when you enable **Share Synchronization Details** in Preferences, while a full management tool can act on your accounts like DriveSync itself, so install only tools you trust.
+## Need help?
 
-## Contributing
+The [user guide](docs/USER_GUIDE.md) explains each feature, the current limitations and how to uninstall.
 
-For builds, see [Development](docs/DEVELOPMENT.md). To contribute feedback, translations, documentation or code, see [Contributing](CONTRIBUTING.md) and the [documentation index](docs/README.md).
+## Report a problem
 
-## Feedback
+1. Open the [problem reports page](https://github.com/drivesync-org/drivesync/issues) and choose **New issue**. You need a free GitHub account.
+2. Tell us what you did, what you expected and what happened instead. A screenshot helps.
+3. Include your Linux distribution, your desktop (such as GNOME or KDE Plasma) and the DriveSync version, shown in **About DriveSync**.
 
-[Report a problem or suggest an improvement](https://github.com/drivesync-org/drivesync/issues). Include your DriveSync version and reproduction steps; do not share credentials or private files.
+Do not include passwords, access keys or private files. You can suggest improvements on the same page.
 
-## Support development
+## Support DriveSync
 
-DriveSync is free and open source, developed and maintained in my spare time. You can support its development through:
-
-| Method | Link |
-| --- | --- |
-| GitHub Sponsors | [Sponsor on GitHub](https://github.com/sponsors/rafatosta) |
-| Ko-fi | [Support on Ko-fi](https://ko-fi.com/rafaeltosta) |
-| PayPal | [Donate with PayPal](https://www.paypal.com/donate/?business=E7R4BVR45GRC2) |
-| Wise | [Donate with Wise](https://wise.com/pay/me/rafaelt2487) |
-| Pix (Brazil) | [Donate with Pix](https://nubank.com.br/pagar/3c3r2/LS2hiJJKzv) |
-
-All contributions are voluntary.
+I develop DriveSync in my spare time. If it is useful to you, you can support it through
+[GitHub Sponsors](https://github.com/sponsors/rafatosta),
+[Ko-fi](https://ko-fi.com/rafaeltosta),
+[PayPal](https://www.paypal.com/donate/?business=E7R4BVR45GRC2),
+[Wise](https://wise.com/pay/me/rafaelt2487) or
+[Pix (Brazil)](https://nubank.com.br/pagar/3c3r2/LS2hiJJKzv).
 
 ## License
 
-Copyright (C) 2026 Rafael Tosta Santos.
+Copyright (C) 2026 Rafael Tosta Santos. DriveSync is distributed under the [GNU General Public License, version 3.0 only](LICENSE).
 
-DriveSync is distributed under the [GNU General Public License, version 3.0 only (GPL-3.0-only)](LICENSE).
-
-DriveSync is an independent project and is not affiliated with Google.
+DriveSync is an independent project and is not affiliated with Google or Dropbox.
