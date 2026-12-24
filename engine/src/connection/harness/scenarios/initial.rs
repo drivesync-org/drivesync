@@ -417,3 +417,49 @@ async fn filesystem_initial_modes_publish_and_reopen_safely_suite_regular() {
         h.finish().await;
     }
 }
+
+/// Matching items created on both sides become one item without a transfer. Only different
+/// content needs a decision.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn matching_items_created_on_both_sides_become_one_suite_regular() {
+    for service in [Service::Google, Service::Dropbox, Service::OneDrive] {
+        let mut h = Scenario::new("matching-both-sides")
+            .service(service)
+            .account(
+                "a",
+                Seed::new()
+                    .local_file("before/same.txt", b"same before")
+                    .remote_file("before/same.txt", b"same before"),
+            )
+            .launch(Mode::Configured)
+            .await;
+        h.converge("a").await;
+        h.stop("a").await;
+        let root = h.remote_root("a");
+        h.local("a").write("same.txt", b"same");
+        let same = h.remote("a").create_file(&root, "same.txt", b"same");
+        h.local("a").write("folder/here.txt", b"here");
+        h.local("a").write("folder/other.txt", b"other here");
+        let folder = h.remote("a").create_folder(&root, "folder");
+        h.remote("a").create_file(&folder, "there.txt", b"there");
+        let other = h
+            .remote("a")
+            .create_file(&folder, "other.txt", b"other there");
+        let uploads = h.requests("a", Endpoint::UploadChunk);
+        h.start("a", Mode::Configured).await;
+        h.wait_until("both sides of the folder to meet", |h| {
+            h.remote_has("a", "folder/here.txt")
+                && h.local("a").exists("folder/there.txt")
+                && !h.unresolved_conflicts("a").is_empty()
+                && h.blocker("a") == Some(crate::SynchronizationIssueKind::Conflict)
+        })
+        .await;
+        assert_eq!(h.remote_id("a", "folder"), folder, "{service:?}");
+        assert_eq!(h.remote_id("a", "same.txt"), same, "{service:?}");
+        assert_eq!(h.unresolved_conflicts("a"), ["folder/other.txt"]);
+        assert_eq!(h.local("a").read("folder/other.txt"), b"other here");
+        assert_eq!(h.remote("a").read(&other), b"other there");
+        assert!(h.requests("a", Endpoint::UploadChunk) <= uploads + 1);
+        h.finish().await;
+    }
+}

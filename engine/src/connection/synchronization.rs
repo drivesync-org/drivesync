@@ -277,7 +277,7 @@ impl Engine {
     }
 
     /// Starts an exact scope with explicit permission to associate equivalent preexisting replicas.
-    /// Permission lasts only for this worker session. Applying saved roots does not grant it.
+    /// Permission lasts only for this worker session.
     pub async fn start_synchronization_with_initial_association(
         &self,
         request: StartSynchronizationRequest,
@@ -315,6 +315,10 @@ impl Engine {
     }
 
     /// Configures one account with explicit direction and recoverable deletion policy.
+    ///
+    /// Choosing the two folders of an account also associates the replicas that already match in
+    /// them: the same folder, or a file with the same content, at the same place. Nothing is
+    /// transferred or replaced; different content remains a conflict.
     pub async fn configure_synchronization_with_preferences(
         &self,
         request: StartSynchronizationRequest,
@@ -322,7 +326,7 @@ impl Engine {
     ) -> EngineResult<SynchronizationStatus> {
         self.start_scope(
             request,
-            false,
+            true,
             preferences.propagate_deletions,
             true,
             preferences,
