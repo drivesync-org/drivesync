@@ -575,7 +575,7 @@ async fn local(worker: Arc<SourceWorker>) {
             let mut observer = current.lock().unwrap();
             observing.transition(State::Running, Details::default);
             match observer.poll(&token, Some(&observing)) {
-                Ok((_, coverage)) => {
+                Ok(coverage) => {
                     let snapshot = observer.snapshot(&observing);
                     observing.transition(State::Running, || {
                         Details::count(Progress::new(
@@ -588,13 +588,12 @@ async fn local(worker: Arc<SourceWorker>) {
                     Ok((snapshot, coverage, observer.retrying(), observer.progress()))
                 }
                 Err(error) => {
-                    let unavailable = observer.unavailable(Some(&observing));
                     observing.finish(if matches!(error, ScanError::Cancelled) {
                         State::Cancelled
                     } else {
                         State::Failed
                     });
-                    Err((error, unavailable))
+                    Err(error)
                 }
             }
         })
@@ -654,8 +653,8 @@ async fn local(worker: Arc<SourceWorker>) {
                 }
                 initial = false;
             }
-            Ok(Err((ScanError::Cancelled, _))) => break,
-            Ok(Err((_, _))) => {
+            Ok(Err(ScanError::Cancelled)) => break,
+            Ok(Err(_)) => {
                 idle_polls = 0;
                 observer = None;
                 initial = true;
@@ -1245,9 +1244,6 @@ mod tests {
         let first = crate::detectors::context::tests::local_observation();
         let mut later = first.clone();
         later.observed_at = crate::detectors::observation::scanner::now();
-        if let Some(event) = later.event.as_mut() {
-            event.observed_at = later.observed_at;
-        }
         assert!(first.same_evidence(&later));
         let mut grown = later.clone();
         grown.size = crate::models::Evidence::Known(42);

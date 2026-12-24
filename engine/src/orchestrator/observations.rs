@@ -21,11 +21,11 @@ use tokio::sync::watch;
 /// Positions refer to the same immutable capture held by Context and the mailbox.
 /// Compare by key and value so producer ordering does not invalidate a guard.
 struct Indexed<K, T> {
-    entries: Arc<Vec<T>>,
+    entries: Arc<Vec<Arc<T>>>,
     positions: BTreeMap<K, usize>,
 }
 impl<K: Ord, T> Indexed<K, T> {
-    fn new(entries: Arc<Vec<T>>, key: impl Fn(&T) -> Option<K>) -> Self {
+    fn new(entries: Arc<Vec<Arc<T>>>, key: impl Fn(&T) -> Option<K>) -> Self {
         let positions = entries
             .iter()
             .enumerate()
@@ -37,10 +37,10 @@ impl<K: Ord, T> Indexed<K, T> {
     where
         K: std::borrow::Borrow<Q>,
     {
-        self.positions.get(key).map(|i| &self.entries[*i])
+        self.positions.get(key).map(|i| &*self.entries[*i])
     }
     fn values(&self) -> impl Iterator<Item = &T> {
-        self.positions.values().map(|i| &self.entries[*i])
+        self.positions.values().map(|i| &*self.entries[*i])
     }
 }
 impl<K: Ord, T: PartialEq> PartialEq for Indexed<K, T> {
@@ -116,11 +116,15 @@ impl Observations {
     }
     #[cfg(test)]
     pub(crate) fn local(&self, entries: &[LocalObservation], coverage: ObservationCoverage) {
-        self.publish_local(&Arc::new(entries.to_vec()), coverage, None);
+        self.publish_local(
+            &Arc::new(entries.iter().cloned().map(Arc::new).collect()),
+            coverage,
+            None,
+        );
     }
     fn publish_local(
         &self,
-        entries: &Arc<Vec<LocalObservation>>,
+        entries: &Arc<Vec<Arc<LocalObservation>>>,
         coverage: ObservationCoverage,
         generation: Option<u64>,
     ) {
@@ -145,11 +149,15 @@ impl Observations {
     }
     #[cfg(test)]
     pub(crate) fn remote(&self, entries: &[RemoteObservation], coverage: ObservationCoverage) {
-        self.publish_remote(&Arc::new(entries.to_vec()), coverage, None);
+        self.publish_remote(
+            &Arc::new(entries.iter().cloned().map(Arc::new).collect()),
+            coverage,
+            None,
+        );
     }
     fn publish_remote(
         &self,
-        entries: &Arc<Vec<RemoteObservation>>,
+        entries: &Arc<Vec<Arc<RemoteObservation>>>,
         coverage: ObservationCoverage,
         generation: Option<u64>,
     ) {
@@ -384,7 +392,7 @@ fn changed<T: PartialEq>(before: &Evidence<T>, now: &Evidence<T>, tolerate_unkno
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::detectors::observation::models::{CaptureEntries, ScopeCapture};
+    use crate::detectors::observation::models::{CaptureEntries, ObservationScope, ScopeCapture};
     #[test]
     fn a_trashed_item_does_not_need_its_former_parent() {
         let mut file = crate::orchestrator::analyzer::tests::fixture();
@@ -402,9 +410,11 @@ mod tests {
         let file = crate::orchestrator::analyzer::tests::fixture();
         let observations = Arc::new(Observations::default());
         let mut entry = RemoteObservation {
-            account_id: file.identity.account_id.clone(),
-            provider_id: crate::ProviderId("google".into()),
-            sync_root_id: file.identity.sync_root_id.clone(),
+            scope: Arc::new(ObservationScope {
+                account_id: file.identity.account_id.clone(),
+                provider_id: crate::ProviderId("google".into()),
+                sync_root_id: file.identity.sync_root_id.clone(),
+            }),
             state: file.remote.state,
             remote_id: file.remote.id.clone(),
             name: file.remote.name.clone(),
@@ -418,14 +428,12 @@ mod tests {
             capabilities: file.remote.capabilities.clone(),
             observed_at: file.observations.observed_at,
             coverage: ObservationCoverage::Partial,
-            page_token: None,
-            event: None,
         };
         let guard = observations.guard(&file);
-        let entries = Arc::new(vec![entry.clone()]);
+        let entries = Arc::new(vec![Arc::new(entry.clone())]);
         observations.publish_remote(&entries, ObservationCoverage::Partial, Some(1));
         let revision = *observations.revision.borrow();
-        let newer = Arc::new(vec![entry.clone()]);
+        let newer = Arc::new(vec![Arc::new(entry.clone())]);
         observations.publish_remote(&newer, ObservationCoverage::Partial, Some(2));
         assert_eq!(*observations.revision.borrow(), revision);
         assert!(Arc::ptr_eq(

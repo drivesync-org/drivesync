@@ -366,7 +366,7 @@ impl Context {
     pub(crate) fn holds_local_capture(
         &self,
         epoch: u64,
-        observations: &[crate::detectors::observation::models::LocalObservation],
+        observations: &[Arc<crate::detectors::observation::models::LocalObservation>],
     ) -> bool {
         let Ok(captures) = self.captures.lock() else {
             return false;
@@ -397,7 +397,7 @@ impl Context {
     pub(crate) fn holds_remote_capture(
         &self,
         epoch: u64,
-        observations: &[crate::detectors::observation::RemoteObservation],
+        observations: &[Arc<crate::detectors::observation::RemoteObservation>],
     ) -> bool {
         let Ok(captures) = self.captures.lock() else {
             return false;
@@ -663,8 +663,8 @@ impl Context {
             let file = File {
                 identity: snapshot.identity,
                 registration_id: None,
-                local: local_state(local_entry.clone()),
-                remote: remote_state(entry.clone()),
+                local: local_state(LocalObservation::clone(local_entry)),
+                remote: remote_state(RemoteObservation::clone(entry)),
                 baseline: snapshot.baseline,
                 pending_operations: analysis_operations(snapshot.pending_operations),
                 prior_conflict: snapshot.prior_conflict,
@@ -677,12 +677,10 @@ impl Context {
                     local_epoch: Some(local.collect_epoch),
                     remote_epoch: Some(remote.collect_epoch),
                     remote_generation: Some(remote.generation),
-                    events: Vec::new(),
                     latest_origin: ObservationOrigin::Remote,
                     local_coverage: local.coverage,
                     remote_coverage: remote.coverage,
                     local_generation: Some(local.generation),
-                    remote_page_token: None,
                     observed_at: local.observed_at,
                 },
             };
@@ -768,12 +766,10 @@ impl Context {
                     local_epoch: None,
                     remote_epoch: None,
                     remote_generation: None,
-                    events: Vec::new(),
                     latest_origin: ObservationOrigin::Remote,
                     local_coverage: ObservationCoverage::Unavailable,
                     remote_coverage: ObservationCoverage::Unavailable,
                     local_generation: None,
-                    remote_page_token: None,
                     observed_at: crate::detectors::observation::scanner::now(),
                 },
             };
@@ -2027,11 +2023,9 @@ fn same_evidence(previous: &ScopeCapture, incoming: &ScopeCapture, trace: Trace<
 }
 
 impl Captures {
-    /// Stamps the current captures' generations, epochs and events on `files`. A File
+    /// Stamps the current captures' generations and epochs on `files`. A File
     /// still shared with a reader is copied first, so readers never see it change.
     fn republish(&self, files: &mut [Arc<File>], trace: Trace<'_>) {
-        let locals = self.locals(trace);
-        let remotes = self.remotes(trace);
         let mut reuse = trace.batch(Work::Reuse, files.len());
         let local = self.local.as_ref().unwrap();
         let remote = self.remote.as_ref().unwrap();
@@ -2043,26 +2037,6 @@ impl Captures {
             observations.local_epoch = Some(local.collect_epoch);
             observations.remote_epoch = Some(remote.collect_epoch);
             observations.observed_at = local.observed_at;
-            for event in &mut observations.events {
-                let current = if let Some(id) = &event.remote_id {
-                    remotes.get(id).and_then(|entry| entry.event.as_ref())
-                } else {
-                    event
-                        .new_path
-                        .as_ref()
-                        .or(event.old_path.as_ref())
-                        .and_then(|path| locals.get(path))
-                        .and_then(|entry| entry.event.as_ref())
-                };
-                if let Some(current) = current {
-                    *event = current.clone();
-                }
-            }
-            if observations.latest_origin == ObservationOrigin::Remote {
-                if let Some(entry) = file.remote.id.as_ref().and_then(|id| remotes.get(id)) {
-                    observations.remote_page_token = entry.page_token.clone();
-                }
-            }
             reuse.advance();
         }
         reuse.finish();
@@ -2075,7 +2049,7 @@ impl Captures {
                 let index = entries
                     .iter()
                     .inspect(|_| batch.advance())
-                    .filter_map(|e| e.path.clone().map(|p| (p, e)))
+                    .filter_map(|e| e.path.clone().map(|p| (p, &**e)))
                     .collect();
                 batch.finish();
                 index
@@ -2090,7 +2064,7 @@ impl Captures {
                 let index = entries
                     .iter()
                     .inspect(|_| batch.advance())
-                    .filter_map(|e| e.remote_id.clone().map(|id| (id, e)))
+                    .filter_map(|e| e.remote_id.clone().map(|id| (id, &**e)))
                     .collect();
                 batch.finish();
                 index
@@ -2108,21 +2082,23 @@ impl Captures {
             Some(CaptureEntries::Remote(entries)) => entries.as_slice(),
             _ => &[],
         };
-        let local = locals.iter().cloned().map(|data| Observation::Local {
-            source: if data
-                .event
-                .as_ref()
-                .is_some_and(|e| e.origin == ObservationOrigin::Local)
-            {
-                LocalObservationSource::Watcher
-            } else {
-                LocalObservationSource::Scanner
-            },
-            data,
+        // The first capture is the initial scan; the ones that follow observe changes to it.
+        let source = if self.local.as_ref().is_some_and(|c| c.generation > 1) {
+            LocalObservationSource::Watcher
+        } else {
+            LocalObservationSource::Scanner
+        };
+        let local = locals.iter().map(move |data| Observation::Local {
+            source,
+            data: LocalObservation::clone(data),
         });
         (
             locals.len() + remotes.len(),
-            local.chain(remotes.iter().cloned().map(Observation::Remote)),
+            local.chain(
+                remotes
+                    .iter()
+                    .map(|data| Observation::Remote(RemoteObservation::clone(data))),
+            ),
         )
     }
 }

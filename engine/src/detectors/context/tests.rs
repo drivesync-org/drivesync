@@ -1,11 +1,8 @@
 use super::*;
 use crate::{
-    detectors::observation::{LocalObservation, RemoteObservation},
+    detectors::observation::{models::ObservationScope, LocalObservation, RemoteObservation},
     inventory::models::BaselineState,
-    models::{
-        AccountId, Checksum, DateTime, FileKind, ObservationEvent, ObservationKind, Path,
-        ProviderId, RemoteId,
-    },
+    models::{AccountId, Checksum, DateTime, FileKind, Path, ProviderId, RemoteId},
 };
 use std::{
     fs,
@@ -42,15 +39,23 @@ pub(super) fn context() -> (Context, PathBuf) {
     (context, directory)
 }
 
+/// The scope that `context` is bound to.
+pub(super) fn scope() -> std::sync::Arc<ObservationScope> {
+    std::sync::Arc::new(ObservationScope {
+        account_id: AccountId("account-a".into()),
+        provider_id: ProviderId("google-drive".into()),
+        sync_root_id: SyncRootId("root-a".into()),
+    })
+}
+
 pub(crate) fn local_observation() -> LocalObservation {
     LocalObservation {
         representation: crate::models::Evidence::Known(
             crate::placeholder::LocalRepresentation::Content,
         ),
-        sync_root_id: SyncRootId("root-a".into()),
+        sync_root_id: std::sync::Arc::new(SyncRootId("root-a".into())),
         state: FileState::Present,
         path: Some(PathBuf::from("folder/file.txt")),
-        previous_path: None,
         name: Evidence::Known("file.txt".into()),
         parent: Evidence::Known(PathBuf::from("folder")),
         kind: Evidence::Known(FileKind::Regular),
@@ -65,12 +70,11 @@ pub(crate) fn local_observation() -> LocalObservation {
         capabilities: Evidence::NotCollected,
         observed_at: DateTime { unix_millis: 6 },
         coverage: ObservationCoverage::Complete,
-        event: None,
     }
 }
 
 #[test]
-fn local_scanner_builds_file_without_fabricating_events_or_remote_facts() {
+fn local_scanner_builds_file_without_fabricating_remote_facts() {
     let (context, directory) = context();
     let file = context
         .build(Observation::Local {
@@ -83,7 +87,6 @@ fn local_scanner_builds_file_without_fabricating_events_or_remote_facts() {
     assert_eq!(file.local.state, FileState::Present);
     assert_eq!(file.remote.state, FileState::Unknown);
     assert_eq!(file.observations.latest_origin, ObservationOrigin::Scanner);
-    assert!(file.observations.events.is_empty());
     assert_eq!(
         file.observations.local_coverage,
         ObservationCoverage::Complete
@@ -97,12 +100,10 @@ fn local_scanner_builds_file_without_fabricating_events_or_remote_facts() {
 }
 
 #[test]
-fn remote_observation_preserves_event_and_pagination_evidence() {
+fn remote_observation_builds_file_within_its_own_scope_only() {
     let (context, directory) = context();
     let mut remote = RemoteObservation {
-        account_id: AccountId("account-a".into()),
-        provider_id: ProviderId("google-drive".into()),
-        sync_root_id: SyncRootId("root-a".into()),
+        scope: scope(),
         state: FileState::Present,
         remote_id: Some(RemoteId("remote-a".into())),
         name: Evidence::Known("file.txt".into()),
@@ -116,16 +117,6 @@ fn remote_observation_preserves_event_and_pagination_evidence() {
         capabilities: Evidence::NotCollected,
         observed_at: DateTime { unix_millis: 9 },
         coverage: ObservationCoverage::Partial,
-        page_token: Some("page-2".into()),
-        event: Some(ObservationEvent {
-            origin: ObservationOrigin::Remote,
-            kind: ObservationKind::Modified,
-            observed_at: DateTime { unix_millis: 8 },
-            old_path: None,
-            new_path: None,
-            remote_id: Some(RemoteId("remote-a".into())),
-            move_cookie: None,
-        }),
     };
     let file = context.build(Observation::Remote(remote.clone())).unwrap();
     assert_eq!(file.inventory_lookup, InventoryLookupStatus::NotFound);
@@ -135,13 +126,8 @@ fn remote_observation_preserves_event_and_pagination_evidence() {
         file.observations.remote_coverage,
         ObservationCoverage::Partial
     );
-    assert_eq!(
-        file.observations.remote_page_token.as_deref(),
-        Some("page-2")
-    );
-    assert_eq!(file.observations.events, vec![remote.event.take().unwrap()]);
 
-    remote.account_id = AccountId("account-b".into());
+    std::sync::Arc::make_mut(&mut remote.scope).account_id = AccountId("account-b".into());
     assert_eq!(
         context.build(Observation::Remote(remote)),
         Err(ContextError::ScopeMismatch)
@@ -177,9 +163,7 @@ fn current_sides_join_only_through_persisted_identity_and_never_update_baseline(
         birth_ns: None,
     });
     let remote = RemoteObservation {
-        account_id: AccountId("account-a".into()),
-        provider_id: ProviderId("google-drive".into()),
-        sync_root_id: SyncRootId("root-a".into()),
+        scope: scope(),
         state: FileState::Present,
         remote_id: Some(RemoteId("remote-a".into())),
         name: Evidence::Known("file.txt".into()),
@@ -193,8 +177,6 @@ fn current_sides_join_only_through_persisted_identity_and_never_update_baseline(
         capabilities: Evidence::NotCollected,
         observed_at: DateTime { unix_millis: 10 },
         coverage: ObservationCoverage::Complete,
-        page_token: None,
-        event: None,
     };
     let identity = FileIdentity {
         account_id: AccountId("account-a".into()),

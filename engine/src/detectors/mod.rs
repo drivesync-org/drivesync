@@ -45,7 +45,7 @@ impl Detectors {
     pub(crate) fn holds_local_capture(
         &self,
         epoch: u64,
-        observations: &[observation::models::LocalObservation],
+        observations: &[std::sync::Arc<observation::models::LocalObservation>],
     ) -> bool {
         self.context.holds_local_capture(epoch, observations)
     }
@@ -55,7 +55,7 @@ impl Detectors {
     pub(crate) fn holds_remote_capture(
         &self,
         epoch: u64,
-        observations: &[observation::RemoteObservation],
+        observations: &[std::sync::Arc<observation::RemoteObservation>],
     ) -> bool {
         self.context.holds_remote_capture(epoch, observations)
     }
@@ -204,7 +204,10 @@ pub(crate) fn verify_local_scope(
     scope: crate::models::SyncRootId,
     provider: &crate::ProviderId,
     verification: LocalVerification,
-) -> Result<std::collections::BTreeMap<crate::models::Path, observation::LocalObservation>, ()> {
+) -> Result<
+    std::collections::BTreeMap<crate::models::Path, std::sync::Arc<observation::LocalObservation>>,
+    (),
+> {
     use observation::{
         remote::interfaces::CancellationToken,
         scanner::{ScanIssueKind, Scanner},

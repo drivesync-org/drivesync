@@ -24,7 +24,7 @@ fn checksum(value: Option<String>) -> Evidence<Checksum> {
 }
 pub(super) fn observation(
     file: GoogleFile,
-    config: &RemoteObserverConfig,
+    scope: &Arc<ObservationScope>,
     coverage: ObservationCoverage,
 ) -> Result<RemoteObservation, RemoteObserverError> {
     let id = file
@@ -32,16 +32,13 @@ pub(super) fn observation(
         .map(|id| RemoteId(id.0))
         .filter(|id| !id.0.is_empty())
         .ok_or(RemoteObserverError::IncompleteCoverage)?;
-    let observed_at = crate::detectors::observation::scanner::now();
     let nonbinary = file.mime_type.as_ref().is_some_and(|mime| {
         crate::providers::kind(&mime.0) != crate::providers::RemoteKind::Binary
     });
     Ok(RemoteObservation {
-        account_id: config.account_id.clone(),
-        provider_id: config.provider_id.clone(),
-        sync_root_id: config.sync_root_id.clone(),
+        scope: scope.clone(),
         state: FileState::Present,
-        remote_id: Some(id.clone()),
+        remote_id: Some(id),
         name: evidence(file.name),
         parents: evidence(
             file.parents
@@ -67,26 +64,14 @@ pub(super) fn observation(
         },
         trashed: evidence(file.trashed),
         capabilities: crate::providers::google::semantics::capabilities(file.capabilities.as_ref()),
-        observed_at,
+        observed_at: crate::detectors::observation::scanner::now(),
         coverage,
-        page_token: None,
-        event: Some(ObservationEvent {
-            origin: ObservationOrigin::Remote,
-            kind: ObservationKind::Snapshot,
-            observed_at,
-            old_path: None,
-            new_path: None,
-            remote_id: Some(id),
-            move_cookie: None,
-        }),
     })
 }
 /// Identity-only evidence after an inconclusive specific lookup.
-pub(super) fn missing(id: RemoteId, config: &RemoteObserverConfig) -> RemoteObservation {
+pub(super) fn missing(id: RemoteId, scope: &Arc<ObservationScope>) -> RemoteObservation {
     RemoteObservation {
-        account_id: config.account_id.clone(),
-        provider_id: config.provider_id.clone(),
-        sync_root_id: config.sync_root_id.clone(),
+        scope: scope.clone(),
         state: FileState::Unknown,
         remote_id: Some(id),
         name: Evidence::NotCollected,
@@ -100,7 +85,5 @@ pub(super) fn missing(id: RemoteId, config: &RemoteObserverConfig) -> RemoteObse
         capabilities: Evidence::Unavailable,
         observed_at: crate::detectors::observation::scanner::now(),
         coverage: ObservationCoverage::Complete,
-        page_token: None,
-        event: None,
     }
 }

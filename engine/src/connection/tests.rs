@@ -945,9 +945,11 @@ async fn observation_ingress_uses_context_and_defers_without_inventing_the_other
         sessions[&account.id].orchestrator.config().clone()
     };
     let observed = RemoteObservation {
-        account_id: account.id.clone(),
-        provider_id: account.provider.clone(),
-        sync_root_id: scope.sync_root_id,
+        scope: Arc::new(crate::detectors::observation::models::ObservationScope {
+            account_id: account.id.clone(),
+            provider_id: account.provider.clone(),
+            sync_root_id: scope.sync_root_id,
+        }),
         state: FileState::Present,
         remote_id: Some(RemoteId("observed".into())),
         name: Evidence::Known("file".into()),
@@ -961,8 +963,6 @@ async fn observation_ingress_uses_context_and_defers_without_inventing_the_other
         capabilities: Evidence::NotCollected,
         observed_at: Timestamp { unix_millis: 1 },
         coverage: ObservationCoverage::Complete,
-        page_token: None,
-        event: None,
     };
     let mut subscription = fixture
         .engine
@@ -970,7 +970,7 @@ async fn observation_ingress_uses_context_and_defers_without_inventing_the_other
         .await
         .unwrap();
     let mut wrong = observed.clone();
-    wrong.account_id = AccountId("wrong".into());
+    Arc::make_mut(&mut wrong.scope).account_id = AccountId("wrong".into());
     assert_eq!(
         fixture
             .engine

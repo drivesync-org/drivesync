@@ -299,7 +299,6 @@ impl Retries {
                     | OperationState::AppliedUnconfirmed
             )
         });
-        failure.input.observations.events.clear();
         self.failures.insert(k, failure);
     }
     pub(super) fn resolved(&mut self, item: &SynchronizationItem) {

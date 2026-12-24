@@ -13,6 +13,7 @@ use super::{
 };
 use crate::{
     detectors::observation::{
+        models::ObservationScope,
         remote::{
             activity::{Collection, Position, Recovery, RemoteActivity, Step},
             interfaces::*,
@@ -71,6 +72,7 @@ impl RemoteObserverProvider for CloudObserverProvider {
         Ok(Box::new(CloudObserver {
             ledger: self.ledgers.account(&config.account_id),
             service: self.service.clone(),
+            scope: config.observation_scope(),
             config,
             state: Mutex::default(),
         }))
@@ -79,6 +81,7 @@ impl RemoteObserverProvider for CloudObserverProvider {
 
 struct CloudObserver {
     config: RemoteObserverConfig,
+    scope: Arc<ObservationScope>,
     service: Arc<Service>,
     ledger: Arc<Ledger>,
     state: Mutex<State>,
@@ -529,14 +532,14 @@ impl CloudObserver {
             .await
     }
 
-    /// Replaces the view with the result of a drained feed. Returns the changed identities
-    /// with the kind of change, or None after a complete reading of a scope never seen.
+    /// Replaces the view with the result of a drained feed. Returns whether any item
+    /// of the previous view changed.
     fn publish(
         &self,
         state: &mut State,
         feed: Feed,
         activity: RemoteActivity<'_>,
-    ) -> Result<BTreeMap<RemoteId, ObservationKind>, Recovery> {
+    ) -> Result<bool, Recovery> {
         let Feed {
             root,
             complete,
@@ -563,7 +566,7 @@ impl CloudObserver {
                     view.cursor = cursor;
                     state.revision += 1;
                 }
-                return Ok(BTreeMap::new());
+                return Ok(false);
             }
             let mut tree = view.tree();
             changes.into_iter().for_each(|change| tree.apply(change));
@@ -580,7 +583,7 @@ impl CloudObserver {
         let total = items.len();
         let normalizing = activity.verifying(Step::Normalize, Some(total));
         let previous = state.view.take();
-        let mut changed = BTreeMap::new();
+        let mut changed = false;
         let mut seen = BTreeMap::new();
         for (index, (id, item)) in items.into_iter().enumerate() {
             let old = previous.as_ref().and_then(|view| view.seen.get(&id));
@@ -596,7 +599,7 @@ impl CloudObserver {
                         },
                     };
                     if old.is_none_or(|old| old.version != current.version) && previous.is_some() {
-                        changed.insert(id.clone(), observation_kind(old, &current));
+                        changed = true;
                     }
                     current
                 }
@@ -615,7 +618,7 @@ impl CloudObserver {
         &self,
         state: &mut State,
         request: RemoteObserveRequest,
-        changed: BTreeMap<RemoteId, ObservationKind>,
+        changed: bool,
         token: &str,
         activity: RemoteActivity<'_>,
     ) -> Result<RemoteObserveResult, RemoteObserveFailure> {
@@ -633,8 +636,7 @@ impl CloudObserver {
             .filter(|id| self.ledger.deleted(id).is_some())
             .map(|id| (*id).clone())
             .collect();
-        let quiet =
-            changed.is_empty() && deleted.len() == missing.len() && deleted == state.deleted;
+        let quiet = !changed && deleted.len() == missing.len() && deleted == state.deleted;
         if quiet && request.held_revision == Some(state.revision) {
             let mut result = self.result(Vec::new(), ObservationCoverage::Complete, false);
             result.quiet_revision = Some(state.revision);
@@ -643,17 +645,8 @@ impl CloudObserver {
         }
         let mut observations: Vec<_> = view
             .seen
-            .iter()
-            .map(|(id, seen)| {
-                self.observation(
-                    seen,
-                    FileState::Present,
-                    changed
-                        .get(id)
-                        .copied()
-                        .unwrap_or(ObservationKind::Snapshot),
-                )
-            })
+            .values()
+            .map(|seen| Arc::new(self.observation(seen, FileState::Present)))
             .collect();
         let verifying = activity.verifying(Step::VerifyKnown, Some(missing.len()));
         let mut answered = BTreeSet::new();
@@ -662,7 +655,7 @@ impl CloudObserver {
             if observation.state == FileState::Absent {
                 answered.insert((*id).clone());
             }
-            observations.push(observation);
+            observations.push(Arc::new(observation));
             verifying.advance(index + 1);
         }
         verifying.complete(missing.len());
@@ -684,7 +677,7 @@ impl CloudObserver {
         activity: RemoteActivity<'_>,
     ) -> RemoteObservation {
         if let Some(seen) = self.ledger.deleted(id) {
-            return self.observation(&seen, FileState::Absent, ObservationKind::Removed);
+            return self.observation(&seen, FileState::Absent);
         }
         let read = |id: RemoteId| async move {
             activity
@@ -696,9 +689,7 @@ impl CloudObserver {
             Ok(item) => item,
             Err(error) if error.kind == CloudErrorKind::NotFound => {
                 return match self.ledger.remove(id, None, ticket) {
-                    Ok(Some(seen)) => {
-                        self.observation(&seen, FileState::Absent, ObservationKind::Removed)
-                    }
+                    Ok(Some(seen)) => self.observation(&seen, FileState::Absent),
                     // The service keeps no metadata of deleted items to describe this one.
                     Ok(None) => self.unidentified(id, FileState::Absent),
                     Err(Superseded) => self.unidentified(id, FileState::Unknown),
@@ -718,11 +709,11 @@ impl CloudObserver {
         let mut parent = seen.item.parent.clone();
         for _ in 0..MAX_DEPTH {
             let Some(next) = parent else {
-                return self.observation(&seen, FileState::OutsideScope, ObservationKind::Moved);
+                return self.observation(&seen, FileState::OutsideScope);
             };
             // Created or restored after the feed was read, which reports it next.
             if next == self.config.remote_root_id || view.seen.contains_key(&next) {
-                return self.observation(&seen, FileState::Present, ObservationKind::Snapshot);
+                return self.observation(&seen, FileState::Present);
             }
             match read(next).await {
                 Ok(folder) => parent = folder.parent,
@@ -732,20 +723,12 @@ impl CloudObserver {
         self.unidentified(id, FileState::Unknown)
     }
 
-    fn observation(
-        &self,
-        seen: &Seen,
-        state: FileState,
-        kind: ObservationKind,
-    ) -> RemoteObservation {
-        let observed_at = crate::detectors::observation::scanner::now();
+    fn observation(&self, seen: &Seen, state: FileState) -> RemoteObservation {
         let evidence = seen.state(state != FileState::Absent);
         RemoteObservation {
-            account_id: self.config.account_id.clone(),
-            provider_id: self.config.provider_id.clone(),
-            sync_root_id: self.config.sync_root_id.clone(),
+            scope: self.scope.clone(),
             state,
-            remote_id: evidence.id.clone(),
+            remote_id: evidence.id,
             name: evidence.name,
             parents: evidence.parents,
             mime_type: evidence.mime_type,
@@ -758,26 +741,14 @@ impl CloudObserver {
                 .map_or(Evidence::NotCollected, Evidence::Known),
             trashed: evidence.trashed,
             capabilities: evidence.capabilities,
-            observed_at,
+            observed_at: crate::detectors::observation::scanner::now(),
             coverage: ObservationCoverage::Complete,
-            page_token: None,
-            event: Some(ObservationEvent {
-                origin: ObservationOrigin::Remote,
-                kind,
-                observed_at,
-                old_path: None,
-                new_path: None,
-                remote_id: evidence.id,
-                move_cookie: None,
-            }),
         }
     }
 
     fn unidentified(&self, id: &RemoteId, state: FileState) -> RemoteObservation {
         RemoteObservation {
-            account_id: self.config.account_id.clone(),
-            provider_id: self.config.provider_id.clone(),
-            sync_root_id: self.config.sync_root_id.clone(),
+            scope: self.scope.clone(),
             state,
             remote_id: Some(id.clone()),
             name: Evidence::NotCollected,
@@ -791,14 +762,12 @@ impl CloudObserver {
             capabilities: Evidence::Unavailable,
             observed_at: crate::detectors::observation::scanner::now(),
             coverage: ObservationCoverage::Complete,
-            page_token: None,
-            event: None,
         }
     }
 
     fn result(
         &self,
-        mut observations: Vec<RemoteObservation>,
+        mut observations: Vec<Arc<RemoteObservation>>,
         coverage: ObservationCoverage,
         has_more: bool,
     ) -> RemoteObserveResult {
@@ -855,22 +824,6 @@ impl Feed {
                 }
             },
         }
-    }
-}
-
-fn observation_kind(previous: Option<&Arc<Seen>>, current: &Seen) -> ObservationKind {
-    let Some(old) = previous.map(|seen| &seen.item) else {
-        return ObservationKind::Created;
-    };
-    let new = &current.item;
-    if old.parent != new.parent {
-        ObservationKind::Moved
-    } else if old.name != new.name {
-        ObservationKind::Renamed
-    } else if old.digest != new.digest || old.size != new.size {
-        ObservationKind::Modified
-    } else {
-        ObservationKind::MetadataChanged
     }
 }
 

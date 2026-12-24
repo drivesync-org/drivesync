@@ -2,9 +2,10 @@
 
 use crate::models::{
     AccountId, Checksum, DateTime, Evidence, FileKind, FileState, LocalCapabilities, LocalIdentity,
-    ObservationEvent, Path, ProviderId, RemoteCapabilities, RemoteId, SyncRootId,
+    Path, ProviderId, RemoteCapabilities, RemoteId, SyncRootId,
 };
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// One observation emitted to the Context, preserving local source provenance.
 ///
@@ -48,18 +49,16 @@ pub(crate) enum ObservationCoverage {
 /// Local filesystem evidence for one item within a sync root.
 ///
 /// This model contains no baseline, remote state, or synchronization decision. Paths are
-/// relative to sync_root_id; previous_path is evidence of a prior location, not an action.
+/// relative to sync_root_id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct LocalObservation {
     pub representation: Evidence<crate::placeholder::LocalRepresentation>,
     /// Synchronization root that scopes this local item.
-    pub sync_root_id: SyncRootId,
+    pub sync_root_id: Arc<SyncRootId>,
     /// Current observability state; only confirmed absence uses Absent.
     pub state: FileState,
     /// Current path relative to the synchronization root, when known.
     pub path: Option<Path>,
-    /// Previous path relative to the synchronization root, when known.
-    pub previous_path: Option<Path>,
     /// Current item name evidence.
     pub name: Evidence<String>,
     /// Parent path relative to the synchronization root.
@@ -82,22 +81,40 @@ pub(crate) struct LocalObservation {
     pub observed_at: DateTime,
     /// Coverage of the local scope examined for this observation.
     pub coverage: ObservationCoverage,
-    /// Optional normalized signal associated with the read.
-    pub event: Option<ObservationEvent>,
+}
+
+/// Isolation boundary that every item of one remote observer belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ObservationScope {
+    /// Account that owns the remote synchronization.
+    pub account_id: AccountId,
+    /// Provider identity selected from the account configuration.
+    pub provider_id: ProviderId,
+    /// Synchronization root that scopes the remote items.
+    pub sync_root_id: SyncRootId,
+}
+
+impl ObservationScope {
+    /// Matches no configured scope: a stored observation carries none until the observer
+    /// that owns the store assigns its own.
+    fn unassigned() -> Arc<Self> {
+        Arc::new(Self {
+            account_id: AccountId(String::new()),
+            provider_id: ProviderId(String::new()),
+            sync_root_id: SyncRootId(String::new()),
+        })
+    }
 }
 
 /// Provider-neutral remote evidence for one item within an account and sync root.
 ///
 /// Provider-specific API models do not cross this boundary. A missing remote identifier stays
-/// explicit, and pagination tokens never prove that an item is absent.
+/// explicit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct RemoteObservation {
-    /// Account that owns the remote synchronization.
-    pub account_id: AccountId,
-    /// Provider identity selected from the account configuration.
-    pub provider_id: ProviderId,
-    /// Synchronization root that scopes this remote item.
-    pub sync_root_id: SyncRootId,
+    /// Scope shared by every item of the observer.
+    #[serde(skip, default = "ObservationScope::unassigned")]
+    pub scope: Arc<ObservationScope>,
     /// Remote item observability state.
     pub state: FileState,
     /// Provider item identifier when supplied.
@@ -124,10 +141,6 @@ pub(crate) struct RemoteObservation {
     pub observed_at: DateTime,
     /// Coverage of the remote scope relevant to this observation.
     pub coverage: ObservationCoverage,
-    /// Opaque provider pagination token associated with this read, if any.
-    pub page_token: Option<String>,
-    /// Optional normalized signal associated with this read.
-    pub event: Option<ObservationEvent>,
 }
 
 impl LocalObservation {
@@ -139,7 +152,6 @@ impl LocalObservation {
             sync_root_id,
             state,
             path,
-            previous_path,
             name,
             parent,
             kind,
@@ -151,13 +163,11 @@ impl LocalObservation {
             capabilities,
             observed_at: _,
             coverage,
-            event,
         } = self;
         *representation == other.representation
             && *sync_root_id == other.sync_root_id
             && *state == other.state
             && *path == other.path
-            && *previous_path == other.previous_path
             && *name == other.name
             && *parent == other.parent
             && *kind == other.kind
@@ -168,18 +178,15 @@ impl LocalObservation {
             && *checksum == other.checksum
             && *capabilities == other.capabilities
             && *coverage == other.coverage
-            && same_event(event, &other.event)
     }
 }
 
 impl RemoteObservation {
-    /// Whether two reads carry the same evidence. Collection times and the feed position
-    /// that confirmed them are not evidence of the item. Compares by reference, without allocating.
+    /// Whether two reads carry the same evidence. Collection times are not evidence:
+    /// they change on every read. Compares by reference, without allocating.
     pub(crate) fn same_evidence(&self, other: &Self) -> bool {
         let Self {
-            account_id,
-            provider_id,
-            sync_root_id,
+            scope,
             state,
             remote_id,
             name,
@@ -193,12 +200,8 @@ impl RemoteObservation {
             capabilities,
             observed_at: _,
             coverage,
-            page_token: _,
-            event,
         } = self;
-        *account_id == other.account_id
-            && *provider_id == other.provider_id
-            && *sync_root_id == other.sync_root_id
+        *scope == other.scope
             && *state == other.state
             && *remote_id == other.remote_id
             && *name == other.name
@@ -211,32 +214,6 @@ impl RemoteObservation {
             && *trashed == other.trashed
             && *capabilities == other.capabilities
             && *coverage == other.coverage
-            && same_event(event, &other.event)
-    }
-}
-
-/// Two signals are the same when they differ at most in when they were observed.
-fn same_event(a: &Option<ObservationEvent>, b: &Option<ObservationEvent>) -> bool {
-    match (a, b) {
-        (Some(a), Some(b)) => {
-            let ObservationEvent {
-                origin,
-                kind,
-                observed_at: _,
-                old_path,
-                new_path,
-                remote_id,
-                move_cookie,
-            } = a;
-            *origin == b.origin
-                && *kind == b.kind
-                && *old_path == b.old_path
-                && *new_path == b.new_path
-                && *remote_id == b.remote_id
-                && *move_cookie == b.move_cookie
-        }
-        (None, None) => true,
-        _ => false,
     }
 }
 
@@ -261,9 +238,20 @@ pub(crate) struct ScopeCapture {
     pub entries: CaptureEntries,
 }
 
-/// Source-specific snapshots; remote departures are explicit per-item probe results.
+/// Source-specific snapshots; remote departures are explicit per-item probe results. The
+/// observer that read an item keeps the same allocation as the base of its next round.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum CaptureEntries {
-    Local(std::sync::Arc<Vec<LocalObservation>>),
-    Remote(std::sync::Arc<Vec<RemoteObservation>>),
+    Local(Arc<Vec<Arc<LocalObservation>>>),
+    Remote(Arc<Vec<Arc<RemoteObservation>>>),
+}
+
+#[cfg(test)]
+impl CaptureEntries {
+    pub(crate) fn local(entries: Vec<LocalObservation>) -> Self {
+        Self::Local(Arc::new(entries.into_iter().map(Arc::new).collect()))
+    }
+    pub(crate) fn remote(entries: Vec<RemoteObservation>) -> Self {
+        Self::Remote(Arc::new(entries.into_iter().map(Arc::new).collect()))
+    }
 }

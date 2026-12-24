@@ -21,6 +21,7 @@ fn observer(server: &Server) -> GoogleObserver {
             format!("{}/upload/drive/v3", server.base),
         )
         .unwrap(),
+        scope: config().observation_scope(),
         config: config(),
         state: Mutex::new(State::default()),
     }
@@ -552,6 +553,7 @@ async fn a_soft_item_limit_grows_during_a_listing_without_reading_it_again() {
         root(),
     ]);
     let observer = GoogleObserver {
+        scope: config().observation_scope(),
         config: config(),
         client: GoogleDriveClient::with_base_urls(
             format!("{}/drive/v3", server.base),
@@ -778,10 +780,6 @@ async fn a_leaf_change_publishes_its_revision_without_resetting_the_cursor() {
     assert_eq!(updated.coverage, ObservationCoverage::Complete);
     assert_eq!(updated.continuation.unwrap().value, "continued");
     assert_eq!(updated.observations[0].version, Evidence::Known(2));
-    assert_eq!(
-        updated.observations[0].event.as_ref().unwrap().kind,
-        ObservationKind::Renamed,
-    );
     let requests = server.requests.lock().unwrap();
     assert_eq!(requests.len(), 6);
     assert!(requests[5].target.contains("pageToken=initial"));
@@ -850,13 +848,14 @@ fn changes_that_touch_the_scope_are_never_outside_it() {
             "http://127.0.0.1:9/upload/drive/v3",
         )
         .unwrap(),
+        scope: config().observation_scope(),
         config: config(),
         state: Mutex::new(State::default()),
     };
     let folder = |id: &str| {
-        let mut value = normalize::missing(RemoteId(id.into()), &config());
+        let mut value = normalize::missing(RemoteId(id.into()), &config().observation_scope());
         value.mime_type = Evidence::Known(FOLDER.into());
-        (RemoteId(id.into()), value)
+        (RemoteId(id.into()), Arc::new(value))
     };
     let known = BTreeMap::from([folder("inside"), folder("moved")]);
     let change = |json: &str| serde_json::from_str::<GoogleChange>(json).unwrap();
@@ -1349,6 +1348,11 @@ async fn a_checkpoint_resumes_from_the_change_feed_without_relisting() {
         .unwrap();
     assert_eq!(result.coverage, ObservationCoverage::Complete);
     assert_eq!(result.observations.len(), 2);
+    // Stored items carry no scope of their own; the observer that owns them assigns it.
+    assert!(result
+        .observations
+        .iter()
+        .all(|item| item.scope == config().observation_scope()));
     assert_eq!(result.continuation.unwrap().value, "latest");
     let targets: Vec<String> = feed
         .requests
@@ -1479,4 +1483,45 @@ async fn a_held_quiet_view_is_not_materialized_again_until_something_changes() {
     assert!(!changed.unchanged);
     assert_eq!(changed.observations.len(), 1);
     assert_eq!(changed.quiet_revision, None);
+}
+
+#[tokio::test]
+async fn items_listed_again_without_a_change_stay_shared_with_the_delivered_view() {
+    let page = |version: &str| {
+        Reply::json(
+            200,
+            &format!(
+                r#"{{"files":[{{"id":"changed","name":"a","mimeType":"text/plain","parents":["root"],"version":"{version}","trashed":false}},{{"id":"kept","name":"b","mimeType":"text/plain","parents":["root"],"version":"1","trashed":false}}],"incompleteSearch":false}}"#
+            ),
+        )
+    };
+    let start = || Reply::json(200, r#"{"startPageToken":"start"}"#);
+    let server = Server::start(vec![
+        start(),
+        root(),
+        page("1"),
+        root(),
+        start(),
+        root(),
+        page("2"),
+        root(),
+    ]);
+    let observer = observer(&server);
+    let token = CancellationToken::new();
+    let auth = session();
+    let mut rounds = Vec::new();
+    for mode in [RemoteObserveMode::Initial, RemoteObserveMode::Recovery] {
+        let result = observer
+            .observe(request(mode, 16), &auth, &token, RemoteActivity::default())
+            .await
+            .unwrap();
+        assert_eq!(result.coverage, ObservationCoverage::Complete);
+        rounds.push(result.observations);
+    }
+    let state = observer.state.lock().await;
+    let held = |id: &str| &state.known[&RemoteId(id.into())];
+    assert_eq!(held("changed").version, Evidence::Known(2));
+    assert!(Arc::ptr_eq(held("changed"), &rounds[1][0]));
+    assert!(Arc::ptr_eq(held("kept"), &rounds[0][1]));
+    assert!(Arc::ptr_eq(held("kept"), &rounds[1][1]));
 }

@@ -4,11 +4,14 @@ use crate::detectors::observation::remote::activity::{
     Collection, Position, Recovery, RemoteActivity, Step,
 };
 use crate::detectors::observation::remote::{interfaces::*, models::*};
-use crate::detectors::observation::{ObservationCoverage, RemoteObservation};
+use crate::detectors::observation::{
+    models::ObservationScope, ObservationCoverage, RemoteObservation,
+};
 use crate::{models::*, providers::google::*};
 use std::{
     any::Any,
     collections::{BTreeMap, BTreeSet, VecDeque},
+    sync::Arc,
     time::{Duration, Instant, SystemTime},
 };
 use tokio::sync::Mutex;
@@ -54,6 +57,7 @@ impl RemoteObserverProvider for GoogleObserverProvider {
             return Err(RemoteObserverError::UnsupportedProvider);
         }
         Ok(Box::new(GoogleObserver {
+            scope: config.observation_scope(),
             config,
             client: self.client.clone(),
             state: Mutex::new(State::default()),
@@ -62,6 +66,7 @@ impl RemoteObserverProvider for GoogleObserverProvider {
 }
 struct GoogleObserver {
     config: RemoteObserverConfig,
+    scope: Arc<ObservationScope>,
     client: GoogleDriveClient,
     state: Mutex<State>,
 }
@@ -74,7 +79,9 @@ struct State {
     /// Wall-clock time of the last full listing, kept in checkpoints across restarts.
     listed_at: Option<SystemTime>,
     audit_interval: Duration,
-    known: BTreeMap<RemoteId, RemoteObservation>,
+    /// Shared with the rounds delivered from it, so the caller that retains the last one
+    /// adds no copy of its items.
+    known: BTreeMap<RemoteId, Arc<RemoteObservation>>,
     cursor: Option<String>,
     capture: Option<Capture>,
     feed_token: Option<String>,
@@ -138,7 +145,7 @@ struct Capture {
     page: Option<String>,
     pages: BTreeSet<(RemoteId, String)>,
     visited: BTreeSet<RemoteId>,
-    items: BTreeMap<RemoteId, RemoteObservation>,
+    items: BTreeMap<RemoteId, Arc<RemoteObservation>>,
 }
 impl Capture {
     fn position(&self, parent: Option<&RemoteId>, root: &RemoteId) -> Position {
@@ -247,7 +254,15 @@ impl RemoteObserver for GoogleObserver {
             // a restart resumes from it. The periodic listing audit, a safety net against
             // incomplete feed evidence, is scheduled one interval after the resume.
             crate::performance::event("google_checkpoint_restored", checkpoint.known.len());
-            state.known = checkpoint.known.into_iter().collect();
+            state.known = checkpoint
+                .known
+                .into_iter()
+                .map(|(id, mut value)| {
+                    // Checkpoints are stored under this scope and do not repeat it per item.
+                    Arc::make_mut(&mut value).scope = self.scope.clone();
+                    (id, value)
+                })
+                .collect();
             state.cursor = Some(checkpoint.cursor);
             state.content_required = checkpoint.content_required;
             state.content_pending = checkpoint.content_pending;
@@ -270,7 +285,7 @@ struct Checkpoint {
     version: u32,
     remote_root_id: RemoteId,
     cursor: String,
-    known: Vec<(RemoteId, RemoteObservation)>,
+    known: Vec<(RemoteId, Arc<RemoteObservation>)>,
     content_required: Option<BTreeSet<RemoteId>>,
     content_pending: BTreeSet<RemoteId>,
     listed_at: u64,
@@ -556,7 +571,7 @@ impl GoogleObserver {
                         let total = files.len();
                         let normalizing = activity.verifying(Step::Normalize, Some(total));
                         for (index, (id, mut file)) in files.into_iter().enumerate() {
-                            let previous = state.known.get(&id);
+                            let previous = state.known.get(&id).map(|value| &**value);
                             self.fill_sha256(
                                 session,
                                 &mut file,
@@ -565,13 +580,12 @@ impl GoogleObserver {
                                 activity,
                             )
                             .await;
-                            let mut value = normalize::observation(
+                            let value = normalize::observation(
                                 file,
-                                &self.config,
+                                &self.scope,
                                 ObservationCoverage::Complete,
                             )?;
-                            value.event.as_mut().unwrap().kind = observation_kind(previous, &value);
-                            state.known.insert(id.clone(), value);
+                            state.known.insert(id.clone(), Arc::new(value));
                             updated.insert(id);
                             normalizing.advance(index + 1);
                         }
@@ -613,7 +627,7 @@ impl GoogleObserver {
                             return Err(error);
                         }
                     };
-                    state.known.insert(id.clone(), value);
+                    state.known.insert(id.clone(), Arc::new(value));
                     updated.insert(id.clone());
                 }
             }
@@ -642,7 +656,7 @@ impl GoogleObserver {
                     result.unchanged = true;
                     return Ok(result);
                 }
-                let mut observations: Vec<RemoteObservation> = if state.feed_token.is_none() {
+                let mut observations: Vec<Arc<RemoteObservation>> = if state.feed_token.is_none() {
                     let total = state.known.len();
                     let materializing = activity.verifying(Step::Normalize, Some(total));
                     let observations = state
@@ -650,18 +664,7 @@ impl GoogleObserver {
                         .values()
                         .cloned()
                         .enumerate()
-                        .map(|(index, mut value)| {
-                            // A drained change feed proves unchanged known metadata up to this checkpoint.
-                            value.observed_at = crate::detectors::observation::scanner::now();
-                            value.page_token = state.cursor.clone();
-                            value.event.as_mut().unwrap().observed_at = value.observed_at;
-                            if value
-                                .remote_id
-                                .as_ref()
-                                .is_none_or(|id| !updated.contains(id))
-                            {
-                                value.event.as_mut().unwrap().kind = ObservationKind::Snapshot;
-                            }
+                        .map(|(index, value)| {
                             materializing.advance(index + 1);
                             value
                         })
@@ -676,10 +679,10 @@ impl GoogleObserver {
                     let verifying = activity.verifying(Step::VerifyKnown, Some(total));
                     for (index, id) in request.known_remote_ids.iter().enumerate() {
                         if !state.known.contains_key(id) && id != &self.config.remote_root_id {
-                            observations.push(
+                            observations.push(Arc::new(
                                 self.probe(session, id.clone(), &state.known, activity)
                                     .await,
-                            );
+                            ));
                         }
                         verifying.advance(index + 1);
                     }
@@ -837,7 +840,7 @@ impl GoogleObserver {
                 self.fill_sha256(
                     session,
                     &mut file,
-                    known.get(&id),
+                    known.get(&id).map(|value| &**value),
                     request.content_required.as_ref(),
                     activity,
                 )
@@ -848,7 +851,11 @@ impl GoogleObserver {
                 }
                 capture.items.insert(
                     id,
-                    normalize::observation(file, &self.config, ObservationCoverage::Partial)?,
+                    Arc::new(normalize::observation(
+                        file,
+                        &self.scope,
+                        ObservationCoverage::Partial,
+                    )?),
                 );
                 normalizing.advance(index + 1);
             }
@@ -904,7 +911,9 @@ impl GoogleObserver {
         let verifying = activity.verifying(Step::VerifyKnown, Some(total));
         for (index, id) in ids.into_iter().enumerate() {
             if !capture.items.contains_key(&id) && id != self.config.remote_root_id {
-                observations.push(self.probe(session, id, &capture.items, activity).await);
+                observations.push(Arc::new(
+                    self.probe(session, id, &capture.items, activity).await,
+                ));
             }
             verifying.advance(index + 1);
         }
@@ -913,13 +922,11 @@ impl GoogleObserver {
         let total = next.len();
         let building = activity.verifying(Step::Normalize, Some(total.saturating_mul(2)));
         for (index, (id, value)) in next.iter_mut().enumerate() {
-            value.coverage = ObservationCoverage::Complete;
-            value.page_token = Some(capture.checkpoint.clone());
-            value.event.as_mut().unwrap().kind = if !state.has_snapshot {
-                ObservationKind::Snapshot
-            } else {
-                observation_kind(state.known.get(id), value)
-            };
+            Arc::make_mut(value).coverage = ObservationCoverage::Complete;
+            // An item listed again without a change stays shared with the retained round.
+            if let Some(held) = state.known.get(id).filter(|held| held.same_evidence(value)) {
+                *value = held.clone();
+            }
             building.advance(index + 1);
         }
         // Publish a complete initial/recovery view, so every item receives the final coverage.
@@ -979,9 +986,11 @@ impl GoogleObserver {
             activity,
         )
         .await;
-        let mut value = normalize::observation(file, &self.config, ObservationCoverage::Complete)?;
-        value.event.as_mut().unwrap().kind = observation_kind(Some(previous), &value);
-        Ok(value)
+        Ok(normalize::observation(
+            file,
+            &self.scope,
+            ObservationCoverage::Complete,
+        )?)
     }
 
     /// An item never observed in scope whose parents are all outside it. Known
@@ -990,7 +999,7 @@ impl GoogleObserver {
     fn outside_scope(
         &self,
         change: &GoogleChange,
-        known: &BTreeMap<RemoteId, RemoteObservation>,
+        known: &BTreeMap<RemoteId, Arc<RemoteObservation>>,
     ) -> bool {
         let root = &self.config.remote_root_id;
         if change.change_type.as_deref() == Some("drive") {
@@ -1029,7 +1038,7 @@ impl GoogleObserver {
         &self,
         id: &RemoteId,
         file: &GoogleFile,
-        known: &BTreeMap<RemoteId, RemoteObservation>,
+        known: &BTreeMap<RemoteId, Arc<RemoteObservation>>,
     ) -> bool {
         self.structural_change(id, file, known).is_none()
     }
@@ -1039,7 +1048,7 @@ impl GoogleObserver {
         &self,
         id: &RemoteId,
         file: &GoogleFile,
-        known: &BTreeMap<RemoteId, RemoteObservation>,
+        known: &BTreeMap<RemoteId, Arc<RemoteObservation>>,
     ) -> Option<&'static str> {
         if id == &self.config.remote_root_id {
             return Some("root");
@@ -1120,11 +1129,11 @@ impl GoogleObserver {
         &self,
         session: &GoogleSession,
         id: RemoteId,
-        captured: &BTreeMap<RemoteId, RemoteObservation>,
+        captured: &BTreeMap<RemoteId, Arc<RemoteObservation>>,
         activity: RemoteActivity<'_>,
     ) -> RemoteObservation {
         let unavailable = |permission: bool| {
-            let mut value = normalize::missing(id.clone(), &self.config);
+            let mut value = normalize::missing(id.clone(), &self.scope);
             value.state = if permission {
                 FileState::Unavailable
             } else {
@@ -1163,7 +1172,7 @@ impl GoogleObserver {
             }
         };
         let mut value =
-            match normalize::observation(file, &self.config, ObservationCoverage::Complete) {
+            match normalize::observation(file, &self.scope, ObservationCoverage::Complete) {
                 Ok(value) => value,
                 Err(_) => return unavailable(false),
             };
@@ -1225,7 +1234,7 @@ impl GoogleObserver {
     }
     fn result(
         &self,
-        observations: Vec<RemoteObservation>,
+        observations: Vec<Arc<RemoteObservation>>,
         coverage: ObservationCoverage,
         cursor: Option<String>,
         has_more: bool,
@@ -1252,24 +1261,6 @@ impl GoogleObserver {
         }
     }
 }
-fn observation_kind(
-    previous: Option<&RemoteObservation>,
-    current: &RemoteObservation,
-) -> ObservationKind {
-    match previous {
-        None => ObservationKind::Created,
-        Some(old) if old.parents != current.parents => ObservationKind::Moved,
-        Some(old) if old.name != current.name => ObservationKind::Renamed,
-        Some(old) if old.checksum != current.checksum || old.size != current.size => {
-            ObservationKind::Modified
-        }
-        Some(old) if old.version != current.version || old.capabilities != current.capabilities => {
-            ObservationKind::MetadataChanged
-        }
-        _ => ObservationKind::Snapshot,
-    }
-}
-
 /// A refused request leaves the traversal where it was: the same page is requested again.
 /// An answer that rejects the request itself, such as an expired page token, or that
 /// contradicts what was already read, needs a new traversal.
@@ -1328,7 +1319,7 @@ mod tests;
 fn remote_path(
     id: &RemoteId,
     root: &RemoteId,
-    items: &BTreeMap<RemoteId, RemoteObservation>,
+    items: &BTreeMap<RemoteId, Arc<RemoteObservation>>,
 ) -> Option<Path> {
     let mut id = id.clone();
     let mut names = Vec::new();

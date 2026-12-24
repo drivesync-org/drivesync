@@ -177,50 +177,6 @@ pub enum ObservationOrigin {
     Remote,
 }
 
-/// Kind of signal reported by an observation source.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ObservationKind {
-    /// Item appeared in a snapshot.
-    Snapshot,
-    /// A creation signal was observed.
-    Created,
-    /// A content change signal was observed.
-    Modified,
-    /// A rename signal was observed.
-    Renamed,
-    /// A move signal was observed.
-    Moved,
-    /// A removal signal was observed; this does not prove permanent deletion.
-    Removed,
-    /// Metadata changed without a more specific signal.
-    MetadataChanged,
-    /// The source could not classify the signal.
-    Unknown,
-    /// A fresh observation is required.
-    RecheckRequired,
-}
-
-/// Optional normalized context for a local or remote observation.
-///
-/// A removal event is only a signal and must not be treated as proof of permanent deletion.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ObservationEvent {
-    /// Source category that reported the signal.
-    pub origin: ObservationOrigin,
-    /// Signal classification.
-    pub kind: ObservationKind,
-    /// Time at which the signal was observed.
-    pub observed_at: DateTime,
-    /// Previous local path when applicable.
-    pub old_path: Option<Path>,
-    /// Current local path when applicable.
-    pub new_path: Option<Path>,
-    /// Associated remote item identity when known.
-    pub remote_id: Option<RemoteId>,
-    /// Local move correlation token when available.
-    pub move_cookie: Option<u64>,
-}
-
 /// Capabilities observed for a local item.
 #[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub struct LocalCapabilities {

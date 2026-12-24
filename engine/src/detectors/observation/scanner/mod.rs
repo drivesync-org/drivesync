@@ -18,6 +18,7 @@ use std::{
         },
     },
     path::{Component, Path as StdPath, PathBuf},
+    sync::Arc,
     time::{Duration, Instant},
 };
 const MAX_ITEMS: usize = 100_000;
@@ -57,7 +58,7 @@ pub(crate) struct ScanIssue {
 }
 /// A scoped read result. Only Complete permits comparison for missing local paths.
 pub(crate) struct ScanResult {
-    pub entries: BTreeMap<Path, LocalObservation>,
+    pub entries: BTreeMap<Path, Arc<LocalObservation>>,
     pub coverage: ObservationCoverage,
     pub issues: Vec<ScanIssue>,
 }
@@ -68,7 +69,7 @@ pub(crate) struct Scanner {
     strategy: ContentStrategy,
     root: File,
     absolute: PathBuf,
-    sync_root_id: SyncRootId,
+    sync_root_id: Arc<SyncRootId>,
     pub(super) max_items: usize,
     hashes: RefCell<BTreeMap<Path, CachedHash>>,
     watcher: RefCell<Option<watch::Watches>>,
@@ -120,7 +121,7 @@ impl Scanner {
             traversal: Cell::default(),
             root: root(&path)?,
             absolute: path,
-            sync_root_id,
+            sync_root_id: Arc::new(sync_root_id),
             max_items: MAX_ITEMS,
             hashes: RefCell::default(),
             watcher: RefCell::default(),
@@ -178,7 +179,7 @@ impl Scanner {
     /// Recheck data changes from a covered native watch set, or rebuild on coverage loss.
     pub(crate) fn poll(
         &self,
-        previous: Option<&BTreeMap<Path, LocalObservation>>,
+        previous: Option<&BTreeMap<Path, Arc<LocalObservation>>>,
         cancel: &CancellationToken,
     ) -> Result<ScanResult, ScanError> {
         if cancel.is_cancelled() {
@@ -228,7 +229,7 @@ impl Scanner {
 
     fn scan_dirty(
         &self,
-        previous: &BTreeMap<Path, LocalObservation>,
+        previous: &BTreeMap<Path, Arc<LocalObservation>>,
         cancel: &CancellationToken,
     ) -> Result<Option<ScanResult>, ScanError> {
         let dirty = self
@@ -302,8 +303,8 @@ impl Scanner {
 
     fn recheck_path(
         &self,
-        previous: &BTreeMap<Path, LocalObservation>,
-        entries: &mut BTreeMap<Path, LocalObservation>,
+        previous: &BTreeMap<Path, Arc<LocalObservation>>,
+        entries: &mut BTreeMap<Path, Arc<LocalObservation>>,
         changed_hashes: &mut BTreeMap<Path, Option<CachedHash>>,
         path: &StdPath,
         namespace_changed: bool,
@@ -354,7 +355,7 @@ impl Scanner {
                             || old.is_some_and(|old| old.identity == entry.identity) =>
                     {
                         changed_hashes.insert(path.to_path_buf(), Some(hash));
-                        entries.insert(path.to_path_buf(), entry);
+                        entries.insert(path.to_path_buf(), Arc::new(entry));
                     }
                     _ => return Ok(false),
                 }
@@ -380,7 +381,7 @@ impl Scanner {
     /// Refreshes the changed directory's own entry, then confirms it stayed stable.
     fn recheck_parent(
         &self,
-        entries: &mut BTreeMap<Path, LocalObservation>,
+        entries: &mut BTreeMap<Path, Arc<LocalObservation>>,
         parent: &StdPath,
         before: &std::fs::Metadata,
         directory: &File,
@@ -392,7 +393,7 @@ impl Scanner {
             };
             let (entry, _, _) =
                 self.collect_entry(&grandparent_fd, grandparent, parent, before, None, cancel)?;
-            entries.insert(parent.to_path_buf(), entry);
+            entries.insert(parent.to_path_buf(), Arc::new(entry));
         }
         let after = directory.metadata().map_err(io_error)?;
         Ok(stamp(before) == stamp(&after))
@@ -407,7 +408,7 @@ impl Scanner {
         parent: &StdPath,
         path: &StdPath,
         meta: &std::fs::Metadata,
-        entries: &mut BTreeMap<Path, LocalObservation>,
+        entries: &mut BTreeMap<Path, Arc<LocalObservation>>,
         changed_hashes: &mut BTreeMap<Path, Option<CachedHash>>,
         cancel: &CancellationToken,
     ) -> Result<bool, ScanError> {
@@ -448,7 +449,7 @@ impl Scanner {
         if !complete {
             return Ok(false);
         }
-        entries.insert(path.to_path_buf(), entry);
+        entries.insert(path.to_path_buf(), Arc::new(entry));
         for (path, hash) in hashes {
             changed_hashes.insert(path, Some(hash));
         }
@@ -486,7 +487,7 @@ impl Scanner {
         self.check_root()?;
         if result.coverage != ObservationCoverage::Complete {
             for entry in result.entries.values_mut() {
-                entry.coverage = result.coverage;
+                Arc::make_mut(entry).coverage = result.coverage;
             }
         } else {
             self.hashes.replace(hashes);
@@ -593,7 +594,7 @@ impl Scanner {
                 if let Some(problem) = problem {
                     issue(result, problem);
                 }
-                result.entries.insert(path.clone(), entry);
+                result.entries.insert(path.clone(), Arc::new(entry));
                 self.count(|counts| counts.snapshot = result.entries.len() as u64);
                 if is_directory {
                     if depth >= MAX_DEPTH {
@@ -684,7 +685,6 @@ impl Scanner {
                 sync_root_id: self.sync_root_id.clone(),
                 state: FileState::Present,
                 path: Some(path.to_path_buf()),
-                previous_path: None,
                 name: name
                     .to_str()
                     .map(|name| Evidence::Known(name.to_owned()))
@@ -713,15 +713,6 @@ impl Scanner {
                 }),
                 observed_at,
                 coverage: ObservationCoverage::Complete,
-                event: Some(ObservationEvent {
-                    origin: ObservationOrigin::Scanner,
-                    kind: ObservationKind::Snapshot,
-                    observed_at,
-                    old_path: None,
-                    new_path: Some(path.to_path_buf()),
-                    remote_id: None,
-                    move_cookie: None,
-                }),
             },
             verified_hash,
             problem,

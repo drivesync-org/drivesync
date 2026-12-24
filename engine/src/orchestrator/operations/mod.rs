@@ -579,8 +579,8 @@ impl PersistingOperator {
             let scanned = std::time::Instant::now();
             let mut identities = std::collections::HashMap::new();
             for entry in scan()?.into_values() {
-                if let Evidence::Known(identity) = entry.identity {
-                    *identities.entry(identity).or_insert(0) += 1;
+                if let Evidence::Known(identity) = &entry.identity {
+                    *identities.entry(identity.clone()).or_insert(0) += 1;
                 }
             }
             *shared = Some(PortalScope {

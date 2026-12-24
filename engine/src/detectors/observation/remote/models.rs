@@ -2,7 +2,7 @@
 
 use super::activity::Step;
 use crate::{
-    detectors::observation::models::{ObservationCoverage, RemoteObservation},
+    detectors::observation::models::{ObservationCoverage, ObservationScope, RemoteObservation},
     models::{AccountId, ProviderId, RemoteId, SyncRootId},
 };
 
@@ -30,6 +30,17 @@ pub(crate) struct RemoteObserverConfig {
     pub sync_root_id: SyncRootId,
     /// Provider identity of the selected remote root.
     pub remote_root_id: RemoteId,
+}
+
+impl RemoteObserverConfig {
+    /// The scope shared by every item this observer reports.
+    pub(crate) fn observation_scope(&self) -> std::sync::Arc<ObservationScope> {
+        std::sync::Arc::new(ObservationScope {
+            account_id: self.account_id.clone(),
+            provider_id: self.provider_id.clone(),
+            sync_root_id: self.sync_root_id.clone(),
+        })
+    }
 }
 
 /// Remote scope and observation behavior requested for one observer round.
@@ -74,7 +85,7 @@ pub(crate) struct ProviderCursor {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RemoteObserveResult {
     /// Normalized remote item evidence collected during this round.
-    pub observations: Vec<RemoteObservation>,
+    pub observations: Vec<std::sync::Arc<RemoteObservation>>,
     /// Whether the declared scope was examined completely enough to reason about absence.
     pub coverage: ObservationCoverage,
     /// Optional provider-owned continuation for a later round.

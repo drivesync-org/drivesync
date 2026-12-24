@@ -65,9 +65,9 @@ async fn fixture() -> (Orchestrator, watch::Sender<bool>, Arc<TestPause>) {
             coverage: ObservationCoverage::Complete,
             observed_at: timestamp(),
             entries: if source == Source::Local {
-                CaptureEntries::Local(std::sync::Arc::new(vec![]))
+                CaptureEntries::local(vec![])
             } else {
-                CaptureEntries::Remote(std::sync::Arc::new(vec![]))
+                CaptureEntries::remote(vec![])
             },
         };
         detectors

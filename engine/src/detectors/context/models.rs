@@ -9,9 +9,7 @@ use crate::{
         },
         ActivityInbox,
     },
-    models::{
-        AccountId, DateTime, Evidence, ObservationEvent, Path, ProviderId, RemoteId, SyncRootId,
-    },
+    models::{AccountId, DateTime, Evidence, Path, ProviderId, RemoteId, SyncRootId},
 };
 use std::path::PathBuf;
 
@@ -135,8 +133,6 @@ pub(crate) struct Observations {
     pub remote_epoch: Option<u64>,
     /// Remote capture sequence, independent of provider cursors and wall-clock time.
     pub remote_generation: Option<u64>,
-    /// Normalized events explicitly supplied by observation sources.
-    pub events: Vec<ObservationEvent>,
     /// Source of the observation most recently consolidated.
     pub latest_origin: crate::models::ObservationOrigin,
     /// Local scope coverage of the most recent observation.
@@ -145,8 +141,6 @@ pub(crate) struct Observations {
     pub remote_coverage: ObservationCoverage,
     /// Local scan generation when a producer supplies one.
     pub local_generation: Option<u64>,
-    /// Opaque provider pagination token, when supplied.
-    pub remote_page_token: Option<String>,
     /// Time of the consolidated observation.
     pub observed_at: DateTime,
 }

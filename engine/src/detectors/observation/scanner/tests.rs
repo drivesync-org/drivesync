@@ -65,10 +65,6 @@ fn scanner_preserves_bytes_hashes_and_ignores_internal_artifacts_without_followi
             value: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into()
         })
     );
-    assert!(scan
-        .entries
-        .values()
-        .all(|o| o.event.as_ref().unwrap().kind == ObservationKind::Snapshot));
     assert_eq!(std::fs::read(s.0.join("nested/file")).unwrap(), b"abc");
 }
 #[test]

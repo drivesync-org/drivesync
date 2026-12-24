@@ -4,8 +4,8 @@ use crate::{
     inventory::models::{Baseline, InventoryLookupStatus, LocalState, RemoteState},
     models::{
         AccountId, Checksum, DateTime, Evidence, FileIdentity, FileKind, FileState,
-        LocalCapabilities, LocalIdentity, ObservationEvent, ObservationOrigin, RemoteCapabilities,
-        RemoteId, SyncRootId,
+        LocalCapabilities, LocalIdentity, ObservationOrigin, RemoteCapabilities, RemoteId,
+        SyncRootId,
     },
 };
 use std::path::PathBuf;
@@ -42,12 +42,10 @@ pub(in crate::orchestrator) fn fixture() -> File {
             local_epoch: None,
             remote_epoch: None,
             remote_generation: None,
-            events: Vec::<ObservationEvent>::new(),
             latest_origin: ObservationOrigin::Local,
             local_coverage: ObservationCoverage::Complete,
             remote_coverage: ObservationCoverage::Complete,
             local_generation: Some(2),
-            remote_page_token: None,
             observed_at: timestamp(4),
         },
         environment: Environment {

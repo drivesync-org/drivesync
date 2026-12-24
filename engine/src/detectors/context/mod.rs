@@ -168,12 +168,10 @@ impl Context {
                         local_epoch: None,
                         remote_epoch: None,
                         remote_generation: None,
-                        events: data.event.iter().cloned().collect(),
                         latest_origin: origin,
                         local_coverage: data.coverage,
                         remote_coverage: ObservationCoverage::Unavailable,
                         local_generation: None,
-                        remote_page_token: None,
                         observed_at: data.observed_at,
                     };
                     let path = data.path.clone();
@@ -195,12 +193,10 @@ impl Context {
                         local_epoch: None,
                         remote_epoch: None,
                         remote_generation: None,
-                        events: data.event.iter().cloned().collect(),
                         latest_origin: ObservationOrigin::Remote,
                         local_coverage: ObservationCoverage::Unavailable,
                         remote_coverage: data.coverage,
                         local_generation: None,
-                        remote_page_token: data.page_token.clone(),
                         observed_at: data.observed_at,
                     };
                     let remote_id = data.remote_id.clone();
@@ -342,39 +338,19 @@ impl Context {
     }
 
     fn validate_remote_scope(&self, observation: &RemoteObservation) -> Result<(), ContextError> {
-        self.validate_scope(&observation.sync_root_id)?;
-        if observation.account_id != self.config.account_id
-            || observation.provider_id != self.config.provider_id
+        let scope = &observation.scope;
+        self.validate_scope(&scope.sync_root_id)?;
+        if scope.account_id != self.config.account_id
+            || scope.provider_id != self.config.provider_id
         {
             return Err(ContextError::ScopeMismatch);
-        }
-        if let Some(event) = &observation.event {
-            for path in event.old_path.iter().chain(event.new_path.iter()) {
-                validate_relative_path(path)?;
-            }
         }
         Ok(())
     }
 }
 
 fn validate_local_paths(observation: &LocalObservation) -> Result<(), ContextError> {
-    for path in observation
-        .path
-        .iter()
-        .chain(observation.previous_path.iter())
-        .chain(
-            observation
-                .event
-                .iter()
-                .flat_map(|event| event.old_path.iter()),
-        )
-        .chain(
-            observation
-                .event
-                .iter()
-                .flat_map(|event| event.new_path.iter()),
-        )
-    {
+    if let Some(path) = &observation.path {
         validate_relative_path(path)?;
     }
     if let Evidence::Known(parent) = &observation.parent {

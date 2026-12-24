@@ -56,6 +56,11 @@ async fn assert_initial_download(
     let s = Sandbox::new();
     let mut executor = setup(&s);
     let config = executor.config.clone();
+    let scope = std::sync::Arc::new(crate::detectors::observation::models::ObservationScope {
+        account_id: config.account_id.clone(),
+        provider_id: config.provider_id.clone(),
+        sync_root_id: config.sync_root_id.clone(),
+    });
     let mut entries = BTreeMap::new();
     let mut expected_files = BTreeMap::new();
     let fixture_size = fixture.len();
@@ -76,9 +81,7 @@ async fn assert_initial_download(
         .map(|(file, _)| {
             let state = normalize(file);
             RemoteObservation {
-                account_id: config.account_id.clone(),
-                provider_id: config.provider_id.clone(),
-                sync_root_id: config.sync_root_id.clone(),
+                scope: scope.clone(),
                 state: state.state,
                 remote_id: state.id,
                 name: state.name,
@@ -92,8 +95,6 @@ async fn assert_initial_download(
                 capabilities: state.capabilities,
                 observed_at: now(),
                 coverage: ObservationCoverage::Complete,
-                page_token: None,
-                event: None,
             }
         })
         .collect();
@@ -241,10 +242,7 @@ async fn assert_initial_download(
         worker.refresh_after = None;
         worker.refresh_wait = None;
         context
-            .consolidate(capture(
-                1,
-                CaptureEntries::Remote(std::sync::Arc::new(remote.clone())),
-            ))
+            .consolidate(capture(1, CaptureEntries::remote(remote.clone())))
             .unwrap();
         // Fresh reads of the unchanged remote tree require no external mutation between levels.
         let _sample = crate::performance::Sample::begin(if pass == 0 {
@@ -260,7 +258,7 @@ async fn assert_initial_download(
             context
                 .consolidate(capture(
                     generation + 1,
-                    CaptureEntries::Remote(std::sync::Arc::new(remote.clone())),
+                    CaptureEntries::remote(remote.clone()),
                 ))
                 .unwrap();
             let local = scanner.scan(&CancellationToken::new()).unwrap();
