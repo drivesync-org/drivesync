@@ -614,6 +614,7 @@ fn start_guarded(
         refresh_after: None,
         refresh_wait: None,
         affected: Default::default(),
+        received: (None, None),
         unchanged: BTreeMap::new(),
         reconciliation: Default::default(),
         retries: Default::default(),
@@ -720,6 +721,8 @@ struct Orchestrator {
     sources: BTreeMap<Source, Option<SynchronizationIssue>>,
     scanning_sources: BTreeSet<Source>,
     complete_captures: BTreeMap<Source, u64>,
+    /// Newest local and remote captures behind the Files received so far.
+    received: (Option<u64>, Option<u64>),
     recovery_failed: bool,
     refresh_after: Option<u64>,
     refresh_wait: Option<crate::performance::Sample>,
@@ -924,6 +927,10 @@ impl Orchestrator {
                 Command::Audit(requested, reply) => {
                     self.audits.requests.push((requested, reply));
                 }
+                Command::File(file, _) if self.superseded(&file) => {
+                    crate::performance::event("superseded_file", ());
+                    quiet = true;
+                }
                 Command::File(mut file, correlation) => {
                     if let Some(collected) = file.observations.remote_epoch {
                         let current = epochs::remote_current_through(
@@ -1098,6 +1105,28 @@ impl Orchestrator {
                 self.settle();
             }
         }
+    }
+    /// Whether `file` was assembled from older captures than a File already received.
+    ///
+    /// Each source delivers its rounds on its own, so a view assembled before the other
+    /// source's newest capture can arrive after the view that includes it. That newer view
+    /// has every item of the scope. Analyzing the older File would replace a verdict with one
+    /// from evidence that no longer holds, and since unchanged reads are not delivered again,
+    /// nothing would correct it.
+    fn superseded(&mut self, file: &File) -> bool {
+        let captures = (
+            file.observations.local_generation,
+            file.observations.remote_generation,
+        );
+        if captures == (None, None) {
+            return false;
+        }
+        let newest = (
+            self.received.0.max(captures.0),
+            self.received.1.max(captures.1),
+        );
+        self.received = newest;
+        captures != newest
     }
     fn advance_initial_sync(&mut self) {
         let epoch = self.capture_epoch.load(std::sync::atomic::Ordering::SeqCst);

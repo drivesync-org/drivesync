@@ -197,6 +197,7 @@ async fn assert_initial_download(
         refresh_after: None,
         refresh_wait: None,
         affected: Default::default(),
+        received: (None, None),
         unchanged: BTreeMap::new(),
         reconciliation: Default::default(),
         retries: Default::default(),

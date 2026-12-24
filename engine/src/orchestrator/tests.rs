@@ -214,6 +214,7 @@ pub(super) fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sende
             refresh_after: None,
             refresh_wait: None,
             affected: Default::default(),
+            received: (None, None),
             unchanged: BTreeMap::new(),
             reconciliation: Default::default(),
             retries: Default::default(),
@@ -301,6 +302,42 @@ async fn baseline_confirmation_does_not_advance_replica_epoch_or_request_observa
             .await
             .is_err()
     );
+}
+#[tokio::test]
+async fn a_view_older_than_one_already_received_does_not_replace_its_verdict() {
+    let (operator, _calls) = mock(OperationResultStatus::Succeeded);
+    let (mut worker, _stop) = direct(operator);
+    let mut settled = fixture();
+    settled.observations.local_generation = Some(1);
+    settled.observations.remote_generation = Some(1);
+    settled.observations.local_epoch = Some(0);
+    settled.observations.remote_epoch = Some(0);
+    // Assembled before the first remote capture, but handed over after the view with it.
+    let mut older = settled.clone();
+    older.observations.remote_generation = None;
+    older.observations.remote_coverage = ObservationCoverage::Unavailable;
+    older.remote.state = crate::models::FileState::Unknown;
+    older.remote.name = Evidence::Unavailable;
+    older.remote.checksum = Evidence::Unavailable;
+    older.remote.trashed = Evidence::Unavailable;
+    let deliver = |files: Vec<File>| {
+        let (sender, receiver) = mpsc::channel(files.len());
+        for file in files {
+            assert!(sender.try_send(Command::File(Arc::new(file), None)).is_ok());
+        }
+        receiver
+    };
+    let views = deliver(vec![settled.clone(), older.clone()]);
+    worker.run(views, Arc::default()).await;
+    assert!(worker.blockers.is_empty());
+    assert_eq!(worker.unchanged.len(), 1);
+
+    // The same evidence in a newer capture is a real loss of the remote item.
+    older.observations.local_generation = Some(2);
+    older.observations.remote_generation = Some(2);
+    let views = deliver(vec![older]);
+    worker.run(views, Arc::default()).await;
+    assert!(!worker.blockers.is_empty());
 }
 #[tokio::test]
 async fn blocked_decisions_do_not_execute_or_create_baselines() {
