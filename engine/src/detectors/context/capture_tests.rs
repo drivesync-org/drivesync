@@ -1,5 +1,7 @@
 use super::tests::{context, local_observation};
 use super::*;
+use std::collections::BTreeSet;
+
 use crate::{
     detectors::observation::models::{CaptureEntries, ScopeCapture},
     inventory::models::*,
@@ -1876,5 +1878,101 @@ fn an_idle_view_is_released_and_assembled_again_on_demand() {
     assert_eq!(context.scope_work.counts().0, assemblies + 1);
     assert_eq!(before, after);
     assert!(context.captures.lock().unwrap().consolidated.is_some());
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn followed_paths_match_the_full_view_without_retaining_it() {
+    let (context, directory) = context();
+    let (mut locals, mut remotes) = (Vec::new(), Vec::new());
+    for index in 0..24 {
+        let name = format!("file-{index}.txt");
+        let (local, remote) = (
+            local(&name, 100 + index, false),
+            remote(&format!("r{index}"), &name, "drive-root", false),
+        );
+        seed(&context, local.clone(), remote.clone());
+        locals.push(local);
+        remotes.push(remote);
+    }
+    // One edited file, one only local, one replaced at the same path.
+    locals[3].size = Evidence::Known(99);
+    locals.push(local("new.txt", 500, false));
+    locals[5].identity = local("file-5.txt", 900, false).identity;
+    for entries in [
+        CaptureEntries::Local(std::sync::Arc::new(locals)),
+        CaptureEntries::Remote(std::sync::Arc::new(remotes)),
+    ] {
+        context
+            .build_capture(round(&context, 1, ObservationCoverage::Complete, entries))
+            .unwrap();
+    }
+    let (horizon, _, whole) = context.current_files().unwrap();
+    let paths = |names: &[&str]| -> BTreeSet<Path> { names.iter().map(Path::from).collect() };
+    let facts = |files: &[std::sync::Arc<File>], paths: &BTreeSet<Path>| {
+        let mut facts: Vec<_> = files
+            .iter()
+            .filter(|file| file.local.path.as_ref().is_some_and(|p| paths.contains(p)))
+            .map(|file| {
+                (
+                    file.local.path.clone(),
+                    format!(
+                        "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+                        file.identity,
+                        file.local,
+                        file.remote,
+                        file.baseline,
+                        file.pending_operations,
+                        file.prior_conflict,
+                        file.inventory_revision,
+                        file.observations.remote_epoch
+                    ),
+                )
+            })
+            .collect();
+        facts.sort();
+        facts
+    };
+    let settled = paths(&["file-0.txt", "file-7.txt"]);
+    let mixed = paths(&[
+        "file-1.txt",
+        "file-3.txt",
+        "file-5.txt",
+        "new.txt",
+        "missing.txt",
+    ]);
+
+    // A current view is read as it is, and following paths does not postpone its release.
+    let used = context.captures.lock().unwrap().used;
+    let (_, _, held) = context.current_paths(&mixed).unwrap();
+    assert_eq!(facts(&held, &mixed), facts(&whole, &mixed));
+    assert_eq!(context.captures.lock().unwrap().used, used);
+    assert!(context.release_idle_view(std::time::Duration::ZERO));
+
+    // Synchronized items need no scope-wide work.
+    let before = context.scope_work.counts();
+    let (at, stable, files) = context.current_paths(&settled).unwrap();
+    assert!(stable);
+    assert_eq!(at, horizon);
+    assert_eq!(files.len(), 2);
+    assert_eq!(facts(&files, &settled), facts(&whole, &settled));
+    assert_eq!(context.scope_work.counts(), before);
+
+    // Other items are resolved from one assembly, whose view is not kept.
+    for _ in 0..3 {
+        let (_, _, files) = context.current_paths(&mixed).unwrap();
+        assert_eq!(facts(&files, &mixed), facts(&whole, &mixed));
+        assert_eq!(context.scope_work.counts().0, before.0 + 1);
+        assert!(context.captures.lock().unwrap().consolidated.is_none());
+    }
+    assert!(!context.release_idle_view(std::time::Duration::from_secs(3600)));
+    assert!(context.release_idle_view(std::time::Duration::ZERO));
+    assert!(context.captures.lock().unwrap().unsettled.is_none());
+
+    // New evidence outdates what was kept.
+    context.current_paths(&mixed).unwrap();
+    context.set_on_demand(true);
+    context.current_paths(&mixed).unwrap();
+    assert_eq!(context.scope_work.counts().0, before.0 + 3);
     std::fs::remove_dir_all(directory).unwrap();
 }

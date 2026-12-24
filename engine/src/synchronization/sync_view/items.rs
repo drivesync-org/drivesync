@@ -73,7 +73,8 @@ pub struct ItemCatalog {
     pub items: Vec<ItemView>,
 }
 
-fn confirmed(file: &File) -> bool {
+/// Whether both replicas still match the confirmed baseline of `file`.
+pub(crate) fn confirmed(file: &File) -> bool {
     if file.baseline.state != BaselineState::Synced || file.baseline.confirmed_at.is_none() {
         return false;
     }

@@ -29,6 +29,17 @@ pub(super) struct Captures {
     pub(super) round_inputs: Option<(RoundInputsKey, RemoteRoundInputs)>,
     /// When a round or a reader last used `consolidated`; see [`Context::release_idle_view`].
     pub(super) used: Option<std::time::Instant>,
+    /// Files of the last paths that needed an assembled view, and the Inventory version
+    /// and capture horizon they describe; see [`Context::current_paths`].
+    pub(super) unsettled: Option<Unsettled>,
+}
+
+pub(super) struct Unsettled {
+    version: InventoryVersion,
+    horizon: u64,
+    used: std::time::Instant,
+    /// Every File at each path; empty when no item is there.
+    files: BTreeMap<Path, Vec<Arc<File>>>,
 }
 
 #[derive(PartialEq)]
@@ -319,7 +330,8 @@ impl Context {
         Ok(files)
     }
 
-    /// Drops the assembled view, and the per-item cache it was built with, once no round
+    /// Drops the assembled view and the Files kept for followed paths, and the per-item
+    /// cache the view was built with, once no round
     /// and no reader has used them for `idle`. Both are derived from the retained captures
     /// and the Inventory, so the next round or reader assembles them again as after any
     /// capture change; at rest the service then holds no File per item. Returns whether
@@ -331,10 +343,14 @@ impl Context {
         let Ok(mut captures) = self.captures.lock() else {
             return false;
         };
+        let dropped = captures
+            .unsettled
+            .take_if(|held| held.used.elapsed() >= idle)
+            .is_some();
         if captures.consolidated.is_none()
             || captures.used.is_some_and(|used| used.elapsed() < idle)
         {
-            return false;
+            return dropped;
         }
         captures.consolidated = None;
         drop(captures);
@@ -498,6 +514,183 @@ impl Context {
             (InventoryLookupStatus::NotFound, _) => Ok(None),
             _ => Err(ContextError::InventoryUnavailable),
         }
+    }
+
+    /// Current evidence for the items at `paths` only, for a reader that follows a few
+    /// files of the scope. Returns the capture horizon, whether the Inventory stayed the
+    /// same during the read, and the Files.
+    ///
+    /// The retained view is read when it is current, without postponing its release.
+    /// Otherwise a synchronized item is read directly from the captures and its Inventory
+    /// record. Any other item depends on facts of the whole scope: the view is assembled
+    /// once, and only the Files of these paths are kept until the evidence changes.
+    pub(crate) fn current_paths(
+        &self,
+        paths: &BTreeSet<Path>,
+    ) -> Result<(u64, bool, Vec<Arc<File>>), ContextError> {
+        let _round = self
+            .rounds
+            .lock()
+            .map_err(|_| ContextError::InvalidCapture)?;
+        let before = self.inventory_version()?;
+        let horizon = self.horizon.load(std::sync::atomic::Ordering::SeqCst);
+        let mut captures = self
+            .captures
+            .lock()
+            .map_err(|_| ContextError::InvalidCapture)?;
+        let requested = |file: &&Arc<File>| {
+            file.local
+                .path
+                .as_ref()
+                .is_some_and(|path| paths.contains(path))
+        };
+        let files = match &captures.consolidated {
+            Some((version, files)) if *version == before => {
+                files.iter().filter(requested).cloned().collect()
+            }
+            _ => {
+                let mut files = self.settled(&captures, paths);
+                let settled: BTreeSet<_> = files
+                    .iter()
+                    .filter_map(|file| file.local.path.clone())
+                    .collect();
+                let rest: Vec<_> = paths.difference(&settled).cloned().collect();
+                if rest.is_empty() {
+                    captures.unsettled = None;
+                } else {
+                    let held = captures.unsettled.take().filter(|held| {
+                        held.version == before
+                            && held.horizon == horizon
+                            && rest.iter().all(|path| held.files.contains_key(path))
+                    });
+                    let mut unsettled = match held {
+                        Some(held) => held,
+                        None => {
+                            let snapshots = self.snapshots_with(Trace::default())?;
+                            let assembled =
+                                shared(self.assemble(&captures, &snapshots, Trace::default())?);
+                            drop(snapshots);
+                            let mut at: BTreeMap<Path, Vec<Arc<File>>> =
+                                rest.iter().map(|path| (path.clone(), Vec::new())).collect();
+                            for file in &assembled {
+                                let path = file.local.path.as_ref();
+                                if let Some(found) = path.and_then(|path| at.get_mut(path)) {
+                                    found.push(file.clone());
+                                }
+                            }
+                            // While rounds are using a view, the newer one takes its place.
+                            // At rest neither the view nor the cache it filled is kept.
+                            if captures.consolidated.is_some() {
+                                captures.consolidated = Some((before, assembled));
+                            } else if let Ok(mut cache) = self.cache.lock() {
+                                *cache = cache::Cache::default();
+                            }
+                            Unsettled {
+                                version: before,
+                                horizon,
+                                used: std::time::Instant::now(),
+                                files: at,
+                            }
+                        }
+                    };
+                    unsettled.used = std::time::Instant::now();
+                    let found = rest.iter().filter_map(|path| unsettled.files.get(path));
+                    files.extend(found.flatten().cloned());
+                    captures.unsettled = Some(unsettled);
+                }
+                files
+            }
+        };
+        let stable = before == self.inventory_version()?;
+        Ok((horizon, stable, files))
+    }
+
+    /// Files at `paths` whose bound local and remote entries both still match the confirmed
+    /// baseline. No other item can change what those entries say about them, so nothing
+    /// else of the scope is read. Facts about destinations and names are left uncollected.
+    fn settled(&self, captures: &Captures, paths: &BTreeSet<Path>) -> Vec<Arc<File>> {
+        let (Some(local), Some(remote)) = (&captures.local, &captures.remote) else {
+            return Vec::new();
+        };
+        let (CaptureEntries::Local(locals), CaptureEntries::Remote(remotes)) =
+            (&local.entries, &remote.entries)
+        else {
+            return Vec::new();
+        };
+        if local.coverage != ObservationCoverage::Complete
+            || remote.coverage != ObservationCoverage::Complete
+        {
+            return Vec::new();
+        }
+        let mut bound = BTreeMap::new();
+        for entry in locals.iter() {
+            let Some(path) = entry.path.as_ref().filter(|path| paths.contains(*path)) else {
+                continue;
+            };
+            let Evidence::Known(_) = &entry.identity else {
+                continue;
+            };
+            let lookup =
+                self.inventory
+                    .lookup_unrecorded(crate::inventory::models::InventoryLookup {
+                        account_id: self.config.account_id.clone(),
+                        sync_root_id: self.config.sync_root_id.clone(),
+                        item_id: None,
+                        remote_id: None,
+                        local_identity: entry.identity.clone(),
+                        local_path: Some(path.clone()),
+                    });
+            let (InventoryLookupStatus::Found, Some(snapshot)) = (lookup.status, lookup.snapshot)
+            else {
+                continue;
+            };
+            if snapshot.identity.local_identity != entry.identity
+                || validate_stored_paths(&snapshot).is_err()
+            {
+                continue;
+            }
+            if let Some(id) = snapshot.identity.remote_id.clone() {
+                bound.insert(id, (entry, snapshot));
+            }
+        }
+        let mut files = Vec::with_capacity(bound.len());
+        for entry in remotes.iter() {
+            let Some((local_entry, snapshot)) =
+                entry.remote_id.as_ref().and_then(|id| bound.remove(id))
+            else {
+                continue;
+            };
+            let file = File {
+                identity: snapshot.identity,
+                registration_id: None,
+                local: local_state(local_entry.clone()),
+                remote: remote_state(entry.clone()),
+                baseline: snapshot.baseline,
+                pending_operations: analysis_operations(snapshot.pending_operations),
+                prior_conflict: snapshot.prior_conflict,
+                inventory_revision: Some(snapshot.revision),
+                inventory_lookup: InventoryLookupStatus::Found,
+                environment: self.config.environment(),
+                initial_association_authorized: self.config.initial_association_authorized,
+                association_candidates: Vec::new(),
+                observations: Observations {
+                    local_epoch: Some(local.collect_epoch),
+                    remote_epoch: Some(remote.collect_epoch),
+                    remote_generation: Some(remote.generation),
+                    events: Vec::new(),
+                    latest_origin: ObservationOrigin::Remote,
+                    local_coverage: local.coverage,
+                    remote_coverage: remote.coverage,
+                    local_generation: Some(local.generation),
+                    remote_page_token: None,
+                    observed_at: local.observed_at,
+                },
+            };
+            if crate::sync_view::confirmed(&file) {
+                files.push(Arc::new(file));
+            }
+        }
+        files
     }
 
     fn assemble(

@@ -582,6 +582,25 @@ async fn per_item_states_preserve_independent_proofs_and_aggregate_folders_suite
     );
     assert_eq!(get("d/safe.txt").state, ItemState::Synchronized);
     assert_eq!(get("d").subtree_state, Some(ItemState::Conflict));
+    let followed = h
+        .engine
+        .path_synchronization_states(
+            account.clone(),
+            ["d", "d/conflict.txt", "missing.txt"]
+                .map(std::path::PathBuf::from)
+                .into(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(followed.items.len(), 2, "{followed:?}");
+    for item in &followed.items {
+        let path = item.item.local_path.as_ref().unwrap().to_str().unwrap();
+        assert_eq!(item.identity, get(path).identity);
+        assert_eq!(item.state, get(path).state);
+        assert_eq!(item.availability, get(path).availability);
+        assert_eq!(item.subtree_state, None);
+    }
     assert!(view.items.iter().all(|i| i.identity.account_id == account));
     let other = h
         .engine
