@@ -119,8 +119,8 @@ jobs:
           mkdir -p artifacts
           version="${RELEASE_VERSION:-experimental-${GITHUB_SHA:0:12}}"
           bundle="DriveSync-${version}-x86_64.flatpak"
-          plasma="DriveSync-Plasma-${version}-x86_64.flatpak"
-          printf 'APPLICATION_BUNDLE=%s\nPLASMA_BUNDLE=%s\n' "$bundle" "$plasma" >> "$GITHUB_ENV"
+          plasma="DriveSync-KDE-Plasma-${version}-x86_64.zip"
+          printf 'APPLICATION_BUNDLE=%s\nPLASMA_DOWNLOAD=%s\n' "$bundle" "$plasma" >> "$GITHUB_ENV"
           flatpak build-bundle --arch=x86_64 \
             --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
             "$RUNNER_TEMP/flatpak-repo" "artifacts/$bundle" com.rtosta.DriveSync master
@@ -153,13 +153,18 @@ jobs:
             "$RUNNER_TEMP/plasma-build" "$RUNNER_TEMP/plasma-ci.json"
           # The extension's branch is the interface contract the application asks for.
           flatpak build-bundle --runtime --arch=x86_64 \
-            "$RUNNER_TEMP/plasma-repo" "artifacts/$PLASMA_BUNDLE" com.rtosta.DriveSync.UI.Plasma "$(cat source/plasma/compat)"
+            "$RUNNER_TEMP/plasma-repo" "$RUNNER_TEMP/plasma.flatpak" com.rtosta.DriveSync.UI.Plasma "$(cat source/plasma/compat)"
+          # The extension is useless alone, so it is only published with the application.
+          source/scripts/packaging/bundle-plasma-download.sh \
+            "artifacts/$APPLICATION_BUNDLE" "$RUNNER_TEMP/plasma.flatpak" "artifacts/$PLASMA_DOWNLOAD"
 
-      - name: Open the installed Plasma interface
+      - name: Install the Plasma download and open its interface
         if: matrix.task == 'package'
         timeout-minutes: 5
         run: |
-          flatpak install --user --noninteractive "./artifacts/$PLASMA_BUNDLE"
+          flatpak uninstall --user --noninteractive com.rtosta.DriveSync
+          unzip -q "artifacts/$PLASMA_DOWNLOAD" -d "$RUNNER_TEMP/plasma-download"
+          "$RUNNER_TEMP/plasma-download/${PLASMA_DOWNLOAD%.zip}/install.sh"
           source/scripts/packaging/check-plasma-extension.sh
 
       - name: Generate checksums and instructions
@@ -167,9 +172,9 @@ jobs:
         working-directory: artifacts
         run: |
           sha256sum "$APPLICATION_BUNDLE" > "$APPLICATION_BUNDLE.sha256"
-          sha256sum "$PLASMA_BUNDLE" > "$PLASMA_BUNDLE.sha256"
-          printf 'DriveSync production build\nCommit: %s\nInstall: flatpak install --user ./%s\nRun: flatpak run com.rtosta.DriveSync\nKDE Plasma interface (optional, after the application): flatpak install --user ./%s\nPersonal Google OAuth credentials are required. No automatic updates are provided.\n' \
-            "$GITHUB_SHA" "$APPLICATION_BUNDLE" "$PLASMA_BUNDLE" > INSTALL.txt
+          sha256sum "$PLASMA_DOWNLOAD" > "$PLASMA_DOWNLOAD.sha256"
+          printf 'DriveSync production build\nCommit: %s\nKDE Plasma: extract %s and open install.sh\nOther desktops: flatpak install --user ./%s\nRun: flatpak run com.rtosta.DriveSync\nPersonal Google OAuth credentials are required. No automatic updates are provided.\n' \
+            "$GITHUB_SHA" "$PLASMA_DOWNLOAD" "$APPLICATION_BUNDLE" > INSTALL.txt
 
       - name: Upload production installer
         if: matrix.task == 'package'

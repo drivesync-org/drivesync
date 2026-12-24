@@ -11,7 +11,7 @@ Flatpak builds are intended for **x86_64 Linux** (64-bit Intel and AMD).
 
 Check [GitHub Releases](https://github.com/drivesync-org/drivesync/releases) for published versions. Development builds can also be downloaded from successful [Production Flatpak workflow runs](https://github.com/drivesync-org/drivesync/actions/workflows/production-flatpak.yml) when available.
 
-To download a workflow build, sign in to GitHub, select a successful run on `main` and download its `DriveSync-<commit>-x86_64` artifact. Extract the ZIP containing the Flatpak bundles and their checksums. Workflow artifacts expire after 30 days.
+To download a workflow build, sign in to GitHub, select a successful run on `main` and download its `DriveSync-<commit>-x86_64` artifact. Extract the ZIP containing the application, the KDE Plasma download and their checksums. Workflow artifacts expire after 30 days.
 
 Install Flatpak using your distribution's package manager or the [Flatpak setup guide](https://flatpak.org/setup/), then add Flathub for the required runtime:
 
@@ -22,10 +22,10 @@ flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/fl
 Open a terminal in the directory containing the downloaded bundle and its checksum:
 
 ```sh
-sha256sum -c DriveSync-*.flatpak.sha256
+sha256sum -c DriveSync-*.sha256
 ```
 
-Continue only if the checksum reports `OK`:
+Continue only if the checksum reports `OK`. On KDE Plasma, see [its interface](#kde-plasma-interface); on other desktops, install the bundle:
 
 ```sh
 flatpak install --user ./DriveSync-<version>-x86_64.flatpak
@@ -37,17 +37,20 @@ You can also launch DriveSync from your desktop's application menu. The Flathub 
 ### KDE Plasma interface
 
 On KDE Plasma, DriveSync can open a native Plasma interface instead of the GNOME one.
-It is an optional extension, published next to the application as
-`DriveSync-Plasma-<version>-x86_64.flatpak` in releases that include it. Install
-DriveSync first, then the extension of the same version:
+Download `DriveSync-KDE-Plasma-<version>-x86_64.zip`, which has the application, the
+interface and an installer. Extract the whole ZIP file and open `install.sh`; if your
+file manager asks, choose to execute it. In a terminal, from the download folder:
 
 ```sh
-flatpak install --user ./DriveSync-Plasma-<version>-x86_64.flatpak
+unzip DriveSync-KDE-Plasma-<version>-x86_64.zip
+./DriveSync-KDE-Plasma-<version>-x86_64/install.sh
 ```
 
-Close DriveSync completely with **Quit** and open it again. Plasma sessions use the new
-interface automatically; other desktops keep the GNOME one. Accounts, folders and
-preferences are shared, and removing the extension returns to the GNOME interface:
+The interface is an optional extension of the application and does not work alone.
+If DriveSync was already running, close it completely with **Quit** and open it again.
+Plasma sessions use the new interface automatically; other desktops keep the GNOME one.
+Accounts, folders and preferences are shared, and removing the extension returns to the
+GNOME interface:
 
 ```sh
 flatpak uninstall --user com.rtosta.DriveSync.UI.Plasma
@@ -55,7 +58,7 @@ flatpak uninstall --user com.rtosta.DriveSync.UI.Plasma
 
 ### Update or uninstall
 
-Standalone Flatpak bundles do not update automatically. When a newer version is published, DriveSync shows it at the top of the sidebar; select it to open the download page. While its window is in use, DriveSync asks GitHub for the latest version at most once a day, without sending account or file information. To update, close DriveSync, download a newer bundle, verify its checksum and repeat the installation command. Update the Plasma extension the same way, always to the version of the application.
+Standalone Flatpak bundles do not update automatically. When a newer version is published, DriveSync shows it at the top of the sidebar; select it to open the download page. While its window is in use, DriveSync asks GitHub for the latest version at most once a day, without sending account or file information. To update, close DriveSync, download a newer bundle, verify its checksum and repeat the installation command. On KDE Plasma, open the installer of the newer ZIP file, which updates the application and its interface together.
 
 To uninstall:
 

@@ -43,7 +43,8 @@ class ReleaseNotesTests(unittest.TestCase):
 
     def test_explains_the_downloads_without_a_description(self):
         text = self.notes('<release version="1.2.3"/>')
-        self.assertIn("`DriveSync-1.2.3-x86_64.flatpak` **and** `DriveSync-Plasma-1.2.3-x86_64.flatpak`", text)
+        self.assertIn("| KDE Plasma | `DriveSync-KDE-Plasma-1.2.3-x86_64.zip` |", text)
+        self.assertIn("| GNOME and others | `DriveSync-1.2.3-x86_64.flatpak` |", text)
         self.assertNotIn("What's new", text)
 
     def test_requires_the_release(self):

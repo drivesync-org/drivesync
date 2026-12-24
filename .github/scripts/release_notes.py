@@ -12,26 +12,24 @@ LANGUAGE = "{http://www.w3.org/XML/1998/namespace}lang"
 DOWNLOADS = """\
 ## Which file to download
 
-| Your desktop | Files |
+| Your desktop | File |
 | --- | --- |
+| KDE Plasma | `{plasma}` |
 | GNOME and others | `{app}` |
-| KDE Plasma | `{app}` **and** `{plasma}` |
 
-The Plasma file is only an extra interface. **It does not work without the application**, which must be installed first:
+**KDE Plasma:** extract the whole ZIP file and open `install.sh`. It installs DriveSync and its Plasma interface.
+
+**GNOME and others:** install the file with Flatpak:
 
 ```sh
 flatpak install --user ./{app}
-# Only on KDE Plasma, after the application:
-flatpak install --user ./{plasma}
 ```
-
-The Plasma file is larger because it carries the Qt and KDE libraries. The application uses the shared GNOME runtime, which Flatpak downloads separately when it is missing.
 
 See the [installation guide]({repository}/blob/{tag}/docs/USER_GUIDE.md#download-and-installation).
 """
 
 DOWNLOADS_PT_BR = """\
-**Qual arquivo baixar:** todos precisam do `{app}`. No KDE Plasma, instale depois também o `{plasma}`, que é só uma interface extra e não funciona sozinho.
+**Qual arquivo baixar:** no KDE Plasma, baixe o `{plasma}`, extraia o ZIP inteiro e abra o `install.sh`, que instala o DriveSync e a interface Plasma. No GNOME e nos demais ambientes, baixe o `{app}`.
 """
 
 
@@ -50,7 +48,7 @@ def notes(root, version):
         raise ValueError(f"MetaInfo has no release {version}")
     values = {
         "app": f"DriveSync-{version}-x86_64.flatpak",
-        "plasma": f"DriveSync-Plasma-{version}-x86_64.flatpak",
+        "plasma": f"DriveSync-KDE-Plasma-{version}-x86_64.zip",
         "repository": REPOSITORY,
         "tag": f"v{version}",
     }

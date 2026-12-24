@@ -27,33 +27,31 @@ DriveSync follows GNOME design guidelines. An optional extension adds a native K
 - Monitor synchronization status, transfers and recent activity.
 - Keep synchronization running in the background, subject to desktop permissions.
 - Add optional [GNOME Shell](https://github.com/drivesync-org/gnome-shell) and [Nautilus](https://github.com/drivesync-org/nautilus) extensions. DriveSync works without them.
-- Use a native KDE Plasma interface by adding the optional [Plasma extension](docs/USER_GUIDE.md#kde-plasma-interface).
+- Use a [native interface on KDE Plasma](docs/USER_GUIDE.md#kde-plasma-interface).
 
 ## Install
 
-DriveSync runs on **x86_64 Linux** with [Flatpak](https://flatpak.org/setup/). It is not on Flathub yet, so download it from [GitHub Releases](https://github.com/drivesync-org/drivesync/releases/latest):
+DriveSync runs on **x86_64 Linux** with [Flatpak](https://flatpak.org/setup/). It is not on Flathub yet, so download the file for your desktop from [GitHub Releases](https://github.com/drivesync-org/drivesync/releases/latest):
 
-- `DriveSync-<version>-x86_64.flatpak`: the application.
-- `DriveSync-Plasma-<version>-x86_64.flatpak`: the optional KDE Plasma interface, in releases that include it.
+| Your desktop | File |
+| --- | --- |
+| KDE Plasma | `DriveSync-KDE-Plasma-<version>-x86_64.zip` |
+| GNOME and others | `DriveSync-<version>-x86_64.flatpak` |
 
-In the download folder, replace `<version>` with the version you downloaded and install the application:
+**KDE Plasma:** extract the whole ZIP file and open `install.sh`. If your file manager asks, choose to execute it. It installs DriveSync and its Plasma interface.
+
+**GNOME and others:** in the download folder, replace `<version>` with the version you downloaded and run:
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak install --user ./DriveSync-<version>-x86_64.flatpak
 ```
 
-On KDE Plasma, install the extension after it:
-
-```sh
-flatpak install --user ./DriveSync-Plasma-<version>-x86_64.flatpak
-```
-
 Then open DriveSync from the application menu. Google accounts need your own Google OAuth credentials; the application guides you through setup, and the [Google credentials guide](docs/GOOGLE_CREDENTIALS.md) explains each step. Dropbox accounts only need a sign-in in the browser.
 
 ### Update
 
-These packages do not update by themselves. DriveSync shows a notice in the sidebar when a new version is available. Close it with **Quit**, download the new files and repeat the `flatpak install` commands. If you use the Plasma extension, update both packages to the same version. Your accounts and settings are kept.
+These packages do not update by themselves. DriveSync shows a notice in the sidebar when a new version is available. Close it with **Quit**, download the new file and install it the same way. Your accounts and settings are kept.
 
 The [user guide](docs/USER_GUIDE.md) also covers checksums, removal and synchronization behavior.
 

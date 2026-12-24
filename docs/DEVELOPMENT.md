@@ -177,7 +177,7 @@ AppStream entries, the source tags and the Plasma interface version. No notes fi
 After validation, the release workflow runs the production Flatpak build,
 formatting checks, Clippy, workspace tests and documentation checks in the SDK.
 It then builds the Plasma extension on the packaged application and publishes
-`DriveSync-{version}-x86_64.flatpak`, `DriveSync-Plasma-{version}-x86_64.flatpak` and
+`DriveSync-{version}-x86_64.flatpak`, `DriveSync-KDE-Plasma-{version}-x86_64.zip` and
 their `.sha256` files. The page explains which file each desktop needs and repeats the
 MetaInfo description of the release, in English and Portuguese, before the list generated
 by GitHub; `python3 .github/scripts/release_notes.py 0.1.1` shows it. Alpha, Beta and RC versions
