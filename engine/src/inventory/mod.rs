@@ -227,6 +227,15 @@ impl Inventory {
         self.lookup_with_context(request, None)
     }
 
+    /// Like [`Self::lookup`], without recording an activity: for a status reader that runs
+    /// after view changes, whose own activity must not cause the next one.
+    pub(crate) fn lookup_unrecorded(&self, request: InventoryLookup) -> InventoryLookupResult {
+        match self.database() {
+            Ok(database) => database.lookup_observed(request, &mut None),
+            Err(()) => InventoryLookupResult::unavailable("Inventory is unavailable."),
+        }
+    }
+
     pub(crate) fn lookup_with_context(
         &self,
         request: InventoryLookup,

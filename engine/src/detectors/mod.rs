@@ -97,6 +97,14 @@ impl Detectors {
         self.context.current_item(selector)
     }
 
+    /// Items at the given paths of the current view; see `Context::current_paths`.
+    pub(crate) fn current_paths(
+        &self,
+        paths: &std::collections::BTreeSet<crate::models::Path>,
+    ) -> Result<(u64, bool, Vec<std::sync::Arc<File>>), ContextError> {
+        self.context.current_paths(paths)
+    }
+
     pub(crate) fn horizon(&self) -> Arc<std::sync::atomic::AtomicU64> {
         self.context.horizon.clone()
     }
