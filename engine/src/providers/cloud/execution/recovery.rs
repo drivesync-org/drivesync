@@ -106,7 +106,12 @@ impl Operation<'_> {
             .as_ref()
             .ok_or_else(|| unknown(RecoveryIssue::MissingCommand))?;
         let (current, _) = or(
-            self.within(id, Some(&record.remote)).await,
+            self.within(
+                id,
+                Some(&record.remote),
+                record.command.action == OperationAction::RemoveLocal,
+            )
+            .await,
             RecoveryIssue::RemoteInconclusive,
         )?;
         Ok(current.state)
@@ -301,7 +306,7 @@ impl Operation<'_> {
             return Err(unknown(RecoveryIssue::MissingCommand));
         };
         let (folder, _) = or(
-            self.within(parent, None).await,
+            self.within(parent, None, false).await,
             RecoveryIssue::RemoteInconclusive,
         )?;
         if folder.state.trashed != Evidence::Known(false) {

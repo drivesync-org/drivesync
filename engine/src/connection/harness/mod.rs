@@ -652,28 +652,19 @@ impl Harness {
             .iter()
             .any(|(p, _)| p == path)
     }
-    /// Whether trash retains exactly this content and a receipt for its original local path.
+    /// Whether trash retains only this content, with a receipt for its original local path.
     pub fn in_local_trash(&self, label: &str, source: &str, content: &[u8]) -> bool {
+        let entries =
+            |path: &std::path::Path| std::fs::read_dir(path).map_or(0, |entries| entries.count());
+        let files = trash_files();
+        entries(&files) == 1
+            && entries(&files.parent().unwrap().join("info")) == 1
+            && self.among_local_trash(label, source, content)
+    }
+    /// Whether trash retains this content, among others, with a receipt for its original path.
+    pub fn among_local_trash(&self, label: &str, source: &str, content: &[u8]) -> bool {
         let files_path = trash_files();
         let info_path = files_path.parent().unwrap().join("info");
-        let Ok(files) = std::fs::read_dir(&files_path) else {
-            return false;
-        };
-        let files: Vec<_> = files.filter_map(Result::ok).collect();
-        let Ok(infos) = std::fs::read_dir(&info_path) else {
-            return false;
-        };
-        let infos: Vec<_> = infos.filter_map(Result::ok).collect();
-        if files.len() != 1 || infos.len() != 1 {
-            return false;
-        }
-        let entry = &files[0];
-        let info = match infos[0].file_name().into_string() {
-            Ok(name) if name == format!("{}.trashinfo", entry.file_name().to_string_lossy()) => {
-                infos[0].path()
-            }
-            _ => return false,
-        };
         let original = self.acct(label).local.path(source);
         let encoded: String = original
             .as_os_str()
@@ -687,12 +678,18 @@ impl Harness {
                 }
             })
             .collect();
-        std::fs::read(entry.path()).is_ok_and(|bytes| bytes == content)
-            && std::fs::read_to_string(info).is_ok_and(|receipt| {
-                receipt
-                    .lines()
-                    .any(|line| line == format!("Path={encoded}"))
-            })
+        let Ok(files) = std::fs::read_dir(&files_path) else {
+            return false;
+        };
+        files.filter_map(Result::ok).any(|entry| {
+            let info = format!("{}.trashinfo", entry.file_name().to_string_lossy());
+            std::fs::read(entry.path()).is_ok_and(|bytes| bytes == content)
+                && std::fs::read_to_string(info_path.join(info)).is_ok_and(|receipt| {
+                    receipt
+                        .lines()
+                        .any(|line| line == format!("Path={encoded}"))
+                })
+        })
     }
     pub fn note(&self, what: impl Into<String>) {
         self.trace.action(what.into());

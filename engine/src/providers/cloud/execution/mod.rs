@@ -252,7 +252,8 @@ impl Operation<'_> {
             None => None,
             Some(id) if observed => Some(r.remote.clone()).filter(|s| s.id.as_ref() == Some(id)),
             Some(id) => {
-                let (current, read) = self.within(id, Some(&r.remote)).await?;
+                let removal = op.action == OperationAction::RemoveLocal;
+                let (current, read) = self.within(id, Some(&r.remote), removal).await?;
                 ancestors = read;
                 item = Some(current.item);
                 Some(current.state)
@@ -685,7 +686,7 @@ impl Operation<'_> {
             return Err(filesystem::stale());
         }
         self.retained_local(&r.local)?;
-        let (before, _) = self.within(id, Some(&r.remote)).await?;
+        let (before, _) = self.within(id, Some(&r.remote), false).await?;
         self.scope_folder().await?;
         if !crate::conflicts::remote_matches(&before.state, &r.remote)
             || r.operation
@@ -722,7 +723,7 @@ impl Operation<'_> {
         .await
         .map_err(mutation_error)?;
         let (after, _) = self
-            .within(id, None)
+            .within(id, None, false)
             .await
             .map_err(OperatorError::uncertain)?;
         if !checks::restored_from(&after.state, &before.state) {

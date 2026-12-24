@@ -192,7 +192,11 @@ impl Observations {
             .unwrap_or_default();
         let mut remote_ancestors = Vec::new();
         let mut ancestors_valid = !latest.remote_unknown;
-        if let Some(entries) = &latest.remote {
+        // An item in the remote trash no longer depends on the place it had: the folders above it
+        // are usually trashed with it. Its own state still tells when it comes back.
+        let trashed =
+            file.remote.state == FileState::Absent && file.remote.trashed == Evidence::Known(true);
+        if let Some(entries) = latest.remote.as_ref().filter(|_| !trashed) {
             let mut pending = match &file.remote.parents {
                 Evidence::Known(parents) => parents.clone(),
                 _ => Vec::new(),
@@ -381,6 +385,18 @@ fn changed<T: PartialEq>(before: &Evidence<T>, now: &Evidence<T>, tolerate_unkno
 mod tests {
     use super::*;
     use crate::detectors::observation::models::{CaptureEntries, ScopeCapture};
+    #[test]
+    fn a_trashed_item_does_not_need_its_former_parent() {
+        let mut file = crate::orchestrator::analyzer::tests::fixture();
+        file.remote.parents = Evidence::Known(vec![RemoteId("trashed parent".into())]);
+        let observations = Arc::new(Observations::default());
+        observations.remote(&[], ObservationCoverage::Complete);
+        assert!(!observations.guard(&file).ancestors_valid);
+        file.remote.state = FileState::Absent;
+        assert!(!observations.guard(&file).ancestors_valid);
+        file.remote.trashed = Evidence::Known(true);
+        assert!(observations.guard(&file).ancestors_valid);
+    }
     #[test]
     fn partial_evidence_invalidates_only_positive_relevant_changes() {
         let file = crate::orchestrator::analyzer::tests::fixture();

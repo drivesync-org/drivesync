@@ -499,3 +499,91 @@ async fn a_file_restored_after_its_deletion_was_sent_returns_to_the_provider_sui
     )
     .await;
 }
+
+/// A folder deleted in the service takes its content along: every item inside is then trashed
+/// under a trashed parent, and in Google Drive keeps the revision it had.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_folder_trashed_in_the_service_leaves_with_its_content_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::a_folder_trashed_in_the_service_leaves_with_its_content_suite_regular"
+        ),
+        async {
+            for service in [Service::Google, Service::Dropbox, Service::OneDrive] {
+                let h = Scenario::new("remote-folder-trash")
+                    .service(service)
+                    .account(
+                        "a",
+                        Seed::new()
+                            .remote_file("tree/top.txt", b"top")
+                            .remote_file("tree/one/two/deep.txt", b"deep")
+                            .remote_dir("tree/one/empty")
+                            .remote_file("kept.txt", b"kept"),
+                    )
+                    .launch(Mode::TrashPropagation)
+                    .await;
+                h.converge("a").await;
+                h.note("remote: trash tree");
+                h.remote("a").trash(&h.remote_id("a", "tree"));
+                h.converge("a").await;
+                assert!(!h.local("a").exists("tree"), "{service:?}");
+                for (path, content) in [
+                    ("tree/top.txt", &b"top"[..]),
+                    ("tree/one/two/deep.txt", b"deep"),
+                ] {
+                    assert!(
+                        h.among_local_trash("a", path, content),
+                        "{service:?}: {path} must be recoverable"
+                    );
+                }
+                assert_eq!(h.local("a").read("kept.txt"), b"kept");
+                h.finish().await;
+            }
+        },
+    )
+    .await;
+}
+
+/// The deletion of a folder never reaches what the service did not have: a file changed or
+/// created here meanwhile stays on this computer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_folder_trashed_in_the_service_keeps_unsent_local_content_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::a_folder_trashed_in_the_service_keeps_unsent_local_content_suite_regular"
+        ),
+        async {
+            for service in [Service::Google, Service::Dropbox, Service::OneDrive] {
+                let mut h = Scenario::new("remote-folder-trash-unsent")
+                    .service(service)
+                    .account(
+                        "a",
+                        Seed::new()
+                            .remote_file("tree/same.txt", b"same")
+                            .remote_file("tree/edited.txt", b"before"),
+                    )
+                    .launch(Mode::TrashPropagation)
+                    .await;
+                h.converge("a").await;
+                h.stop("a").await;
+                h.local("a").write("tree/edited.txt", b"edited here");
+                h.local("a").write("tree/new.txt", b"new here");
+                h.remote("a").trash(&h.remote_id("a", "tree"));
+                h.start("a", Mode::TrashPropagation).await;
+                h.wait_until("the unchanged file to leave", |h| {
+                    !h.local("a").exists("tree/same.txt")
+                })
+                .await;
+                h.observe_cycles("a", 3).await;
+                assert_eq!(h.unresolved_conflicts("a"), ["tree/edited.txt"]);
+                assert!(h.among_local_trash("a", "tree/same.txt", b"same"));
+                assert_eq!(h.local("a").read("tree/edited.txt"), b"edited here");
+                assert_eq!(h.local("a").read("tree/new.txt"), b"new here");
+                h.finish().await;
+            }
+        },
+    )
+    .await;
+}

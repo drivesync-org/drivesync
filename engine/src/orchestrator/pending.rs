@@ -183,6 +183,8 @@ impl Candidates {
 struct Failure {
     input: File,
     attempts: u32,
+    /// Effects cancelled by newer observations before they were applied.
+    invalidations: u32,
     retry_at: Option<Instant>,
     /// Whether fresh evidence was already requested for this deadline.
     announced: bool,
@@ -190,6 +192,9 @@ struct Failure {
 /// Shortest wait between two requests for fresh evidence, so that many failures with
 /// close deadlines share one delivery of the scope.
 const RETRY_SPACING: Duration = Duration::from_secs(5);
+/// Cancelled effects planned again at once. An observation that arrives during an effect makes
+/// the next plan current; an effect cancelled again and again on the same evidence is refused.
+const IMMEDIATE_REPLANS: u32 = 3;
 /// A failed execution cannot trigger unlimited new executions on unchanged evidence.
 ///
 /// A retry needs its item delivered again, and sources do not deliver unchanged reads.
@@ -244,12 +249,49 @@ impl Retries {
             .get(&k)
             .filter(|old| same_evidence(&old.input, input))
             .map_or(1, |old| old.attempts.saturating_add(1));
-        let seconds = (5u64.saturating_mul(1u64 << attempts.saturating_sub(1).min(4))).min(60);
+        let retry_at = retryable.then(|| now + backoff(attempts));
+        self.record(
+            k,
+            Failure {
+                input: input.clone(),
+                attempts,
+                invalidations: 0,
+                retry_at,
+                announced: false,
+            },
+        );
+    }
+    /// Records an effect cancelled because its evidence was no longer current.
+    pub(super) fn invalidated(&mut self, item: &SynchronizationItem, input: &File, now: Instant) {
+        let k = key(item);
+        let invalidations = self
+            .failures
+            .get(&k)
+            .filter(|old| same_evidence(&old.input, input))
+            .map_or(1, |old| old.invalidations.saturating_add(1));
+        self.resolved(item);
+        let waits = invalidations.saturating_sub(IMMEDIATE_REPLANS);
+        self.record(
+            k,
+            Failure {
+                input: input.clone(),
+                attempts: 0,
+                invalidations,
+                retry_at: Some(if waits == 0 {
+                    now
+                } else {
+                    now + backoff(waits)
+                }),
+                // The cancellation itself already requested fresh evidence.
+                announced: waits == 0,
+            },
+        );
+    }
+    fn record(&mut self, k: SynchronizationItem, mut failure: Failure) {
         if self.failures.len() >= 4096 && !self.failures.contains_key(&k) {
             self.failures.pop_first();
         }
-        let mut input = input.clone();
-        input.pending_operations.retain(|operation| {
+        failure.input.pending_operations.retain(|operation| {
             matches!(
                 operation.state,
                 OperationState::Pending
@@ -257,20 +299,16 @@ impl Retries {
                     | OperationState::AppliedUnconfirmed
             )
         });
-        input.observations.events.clear();
-        self.failures.insert(
-            k,
-            Failure {
-                input,
-                attempts,
-                retry_at: retryable.then(|| now + Duration::from_secs(seconds)),
-                announced: false,
-            },
-        );
+        failure.input.observations.events.clear();
+        self.failures.insert(k, failure);
     }
     pub(super) fn resolved(&mut self, item: &SynchronizationItem) {
         self.failures.retain(|old, _| !same_item(old, item));
     }
+}
+fn backoff(attempts: u32) -> Duration {
+    let doublings = attempts.saturating_sub(1).min(4);
+    Duration::from_secs((5u64 << doublings).min(60))
 }
 fn same_evidence(a: &File, b: &File) -> bool {
     // Generations, Inventory revisions and terminal journal receipts change after a failure
@@ -303,7 +341,7 @@ fn active(file: &File) -> impl Iterator<Item = &crate::inventory::models::Pendin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::RemoteId;
+    use crate::models::{Evidence, RemoteId};
     use crate::orchestrator::analyzer::tests::fixture;
     #[test]
     fn round_membership_survives_digesting_identities_and_paths() {
@@ -404,6 +442,39 @@ mod tests {
             !reconciliation.obsolete(&pending, 2, 2),
             "remote identity cannot be discarded"
         );
+    }
+
+    #[test]
+    fn repeated_cancellations_on_unchanged_evidence_wait_before_a_new_plan() {
+        let mut retries = Retries::default();
+        let mut file = fixture();
+        let item = SynchronizationItem {
+            item_id: file.identity.item_id.clone(),
+            remote_id: None,
+            local_path: None,
+            display_name: None,
+        };
+        let now = Instant::now();
+        for _ in 0..IMMEDIATE_REPLANS {
+            retries.invalidated(&item, &file, now);
+            assert!(retries.ready(&item, &file, now));
+            assert_eq!(retries.deadline(), None);
+        }
+        retries.invalidated(&item, &file, now);
+        assert!(!retries.ready(&item, &file, now));
+        let first = now + Duration::from_secs(5);
+        assert_eq!(retries.deadline(), Some(first));
+        assert!(retries.ready(&item, &file, first));
+        retries.invalidated(&item, &file, first);
+        assert!(!retries.ready(&item, &file, first + Duration::from_secs(9)));
+        assert!(retries.ready(&item, &file, first + Duration::from_secs(10)));
+        file.local.size = Evidence::Known(987_654);
+        assert!(
+            retries.ready(&item, &file, first),
+            "changed evidence is planned at once"
+        );
+        retries.invalidated(&item, &file, first);
+        assert!(retries.ready(&item, &file, first));
     }
 
     #[test]

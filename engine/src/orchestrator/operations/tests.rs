@@ -816,7 +816,10 @@ async fn remote_trash_admission_accepts_unavailable_birth_time_but_requires_curr
     changed.local.size = Evidence::Known(99);
     assert!(executor.validate_trash(&changed, &stored, None).is_err());
     changed = r.clone();
+    // An item trashed with its folder may keep its own revision, but never an older one.
     changed.remote.version = Evidence::Known(1);
+    assert!(executor.validate_trash(&changed, &stored, None).is_ok());
+    changed.remote.version = Evidence::Known(0);
     assert!(executor.validate_trash(&changed, &stored, None).is_err());
     changed = r.clone();
     changed.remote.trashed = Evidence::Known(false);

@@ -543,7 +543,8 @@ impl Orchestrator {
                 kind
             };
             if invalidated {
-                self.retries.resolved(&item);
+                self.retries
+                    .invalidated(&item, &file, std::time::Instant::now());
             }
             if !invalidated
                 && matches!(

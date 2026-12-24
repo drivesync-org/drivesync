@@ -76,9 +76,10 @@ impl PersistingOperator {
             expected.state = FileState::Absent;
             expected.trashed = Evidence::Known(true);
             expected.version = r.remote.version.clone();
+            // Trashing a folder also trashes its content, whose own revision may stay the same.
             if !crate::evidence::trash_local_matches(&r.local, local)
                 || !crate::conflicts::remote_matches(&r.remote, &expected)
-                || !matches!((&r.remote.version,&remote.version),(Evidence::Known(a),Evidence::Known(b)) if crate::providers::revision_order(*a,*b).is_gt())
+                || !matches!((&r.remote.version,&remote.version),(Evidence::Known(a),Evidence::Known(b)) if crate::providers::revision_order(*a,*b).is_ge())
             {
                 return Err(filesystem::stale());
             }

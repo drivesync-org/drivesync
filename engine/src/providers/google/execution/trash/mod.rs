@@ -93,7 +93,12 @@ impl GoogleOperator {
         };
         if self.check_ancestry(session, ancestors).await.is_err()
             || self
-                .within(session, id, &config.remote_root_id)
+                .within_read(
+                    session,
+                    id,
+                    &config.remote_root_id,
+                    record.command.action == OperationAction::RemoveLocal,
+                )
                 .await
                 .is_err()
         {

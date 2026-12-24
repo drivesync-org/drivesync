@@ -166,17 +166,21 @@ impl GoogleOperator {
         id: &RemoteId,
         root: &RemoteId,
     ) -> Result<(), OperatorError> {
-        Box::pin(self.within_read(session, id, root))
+        Box::pin(self.within_read(session, id, root, false))
             .await
             .map(|_| ())
     }
     /// Same as `within`, returning the item's own read and every ancestor read, so
     /// one operation never asks the provider for the same identity twice.
+    ///
+    /// `removal` accepts trashed ancestors of an item that is itself trashed. The service trashes
+    /// a folder together with its content, so the local copies must be removable in that state.
     async fn within_read(
         &self,
         session: &GoogleSession,
         id: &RemoteId,
         root: &RemoteId,
+        removal: bool,
     ) -> Result<(Option<GoogleFileSnapshot>, BTreeMap<RemoteId, GoogleFile>), OperatorError> {
         let mut span = Span::start(Phase::ResolveAncestors, State::Running);
         let mut checked = 0;
@@ -204,7 +208,12 @@ impl GoogleOperator {
                         },
                         false,
                     );
-                    if &next != id && file.trashed != Some(false) {
+                    let removed = removal
+                        && file.trashed == Some(true)
+                        && item.as_ref().is_some_and(|item: &GoogleFileSnapshot| {
+                            item.file.trashed == Some(true)
+                        });
+                    if &next != id && file.trashed != Some(false) && !removed {
                         return Err(filesystem::stale());
                     }
                     let parents = file.parents.clone().ok_or_else(filesystem::stale)?;
@@ -315,15 +324,17 @@ impl GoogleOperator {
         session: &GoogleSession,
         parents: Vec<RemoteId>,
     ) -> Result<Vec<RemoteState>, OperatorError> {
-        Box::pin(self.ancestry_with(config, session, parents, &BTreeMap::new())).await
+        Box::pin(self.ancestry_with(config, session, parents, &BTreeMap::new(), false)).await
     }
-    /// Ancestors already read by this operation are reused instead of read again.
+    /// Ancestors already read by this operation are reused instead of read again. `removal` accepts
+    /// trashed ancestors: the caller proved with `within_read` that the item is trashed too.
     async fn ancestry_with(
         &self,
         config: &OperatorConfig,
         session: &GoogleSession,
         parents: Vec<RemoteId>,
         read: &BTreeMap<RemoteId, GoogleFile>,
+        removal: bool,
     ) -> Result<Vec<RemoteState>, OperatorError> {
         let mut span = Span::start(Phase::ResolveAncestors, State::Running);
         let mut checked = 0;
@@ -353,7 +364,8 @@ impl GoogleOperator {
                             },
                             false,
                         );
-                        if state.trashed != Evidence::Known(false)
+                        let removed = removal && state.trashed == Evidence::Known(true);
+                        if (state.trashed != Evidence::Known(false) && !removed)
                             || state.mime_type != Evidence::Known(FOLDER.into())
                         {
                             return Err(filesystem::stale());
@@ -480,8 +492,13 @@ impl GoogleOperator {
             }
             Some(snapshot)
         } else if let Some(id) = &op.remote_id {
-            let (item, ancestors) =
-                Box::pin(self.within_read(session, id, &config.remote_root_id)).await?;
+            let (item, ancestors) = Box::pin(self.within_read(
+                session,
+                id,
+                &config.remote_root_id,
+                op.action == OperationAction::RemoveLocal,
+            ))
+            .await?;
             ancestors_read = ancestors;
             let metadata_only = matches!(
                 op.action,
@@ -570,8 +587,14 @@ impl GoogleOperator {
                 _ => return Err(filesystem::stale()),
             };
             parents.extend(op.parent_id.iter().cloned());
-            let ancestors =
-                Box::pin(self.ancestry_with(config, session, parents, &ancestors_read)).await?;
+            let ancestors = Box::pin(self.ancestry_with(
+                config,
+                session,
+                parents,
+                &ancestors_read,
+                op.action == OperationAction::RemoveLocal,
+            ))
+            .await?;
             if op.action == OperationAction::MoveRemote
                 && r.remote.id.as_ref().is_some_and(|id| {
                     ancestors

@@ -94,10 +94,14 @@ impl Operation<'_> {
 
     /// Reads an item and every folder up to the synchronized one, following identities. An
     /// ancestor that is deleted, or a chain that never reaches the scope, is stale.
+    ///
+    /// `removal` accepts deleted ancestors of an item that is itself deleted. The service deletes
+    /// a folder together with its content, so the local copies must be removable in that state.
     pub(super) async fn within(
         &self,
         id: &RemoteId,
         recorded: Option<&RemoteState>,
+        removal: bool,
     ) -> Result<(Current, BTreeMap<RemoteId, RemoteState>), OperatorError> {
         let mut span = Span::start(Phase::ResolveAncestors, State::Running);
         let mut ancestors = BTreeMap::new();
@@ -113,7 +117,10 @@ impl Operation<'_> {
                         return Err(filesystem::stale());
                     }
                     let folder = self.read(&next, None).await?.state;
-                    if folder.trashed != Evidence::Known(false) {
+                    let removed = removal
+                        && item.state.trashed == Evidence::Known(true)
+                        && folder.trashed == Evidence::Known(true);
+                    if folder.trashed != Evidence::Known(false) && !removed {
                         return Err(filesystem::stale());
                     }
                     let parent = only_parent(&folder)?.clone();
@@ -141,7 +148,7 @@ impl Operation<'_> {
         except: Option<&RemoteId>,
         writes: bool,
     ) -> Result<Item, OperatorError> {
-        let (folder, _) = self.within(parent, None).await?;
+        let (folder, _) = self.within(parent, None, false).await?;
         if folder.item.kind != ItemKind::Folder
             || folder.state.trashed != Evidence::Known(false)
             || (writes && folder.item.read_only)
@@ -186,6 +193,8 @@ impl Operation<'_> {
         let Evidence::Known(parents) = &r.remote.parents else {
             return Err(filesystem::stale());
         };
+        // `within` proved that the item of a removal is deleted too.
+        let removal = op.action == OperationAction::RemoveLocal;
         let mut seen = BTreeSet::new();
         let mut ancestors = Vec::new();
         for start in parents.iter().chain(&op.parent_id) {
@@ -196,7 +205,8 @@ impl Operation<'_> {
                     None => self.read(&next, None).await?.state,
                 };
                 // Two chains may share folders, but a chain cannot contain the moved item.
-                if state.trashed != Evidence::Known(false)
+                let removed = removal && state.trashed == Evidence::Known(true);
+                if (state.trashed != Evidence::Known(false) && !removed)
                     || !is_folder(&state)
                     || (op.action == OperationAction::MoveRemote && state.id == r.remote.id)
                 {
