@@ -123,7 +123,7 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
-    <release version="0.1.2" date="2026-12-23" type="stable">
+    <release version="0.1.2" date="2026-12-24" type="stable">
       <description>
         <p>DriveSync now synchronizes Dropbox accounts next to your Google Drive ones.</p>
         <p xml:lang="pt_BR">O DriveSync agora sincroniza contas do Dropbox ao lado das suas contas do Google Drive.</p>
@@ -138,6 +138,10 @@
           <li xml:lang="pt_BR">Resolva conflitos em uma tela mais clara, em que você escolhe a versão na própria comparação.</li>
           <li>See the browser come to the front when signing in or opening an online document.</li>
           <li xml:lang="pt_BR">Veja o navegador vir para a frente ao entrar em uma conta ou abrir um documento on-line.</li>
+          <li>Fix synchronization that could stay pending forever after deleting a folder with content in the cloud, losing the connection during an upload, or creating the same folder or file on both sides.</li>
+          <li xml:lang="pt_BR">Correção da sincronização que podia ficar pendente para sempre depois de apagar na nuvem uma pasta com conteúdo, perder a conexão durante um envio ou criar a mesma pasta ou arquivo nos dois lados.</li>
+          <li>Use less memory while the file manager shows synchronized folders, and release it when the file manager closes.</li>
+          <li xml:lang="pt_BR">Menos uso de memória enquanto o gerenciador de arquivos mostra pastas sincronizadas, com liberação quando ele é fechado.</li>
           <li>Install DriveSync and its KDE Plasma interface together, from a single download.</li>
           <li xml:lang="pt_BR">Instale o DriveSync e a interface do KDE Plasma juntos, com um único download.</li>
         </ul>
