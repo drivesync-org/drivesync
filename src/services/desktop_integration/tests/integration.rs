@@ -1060,3 +1060,81 @@ fn files_methods_and_signals_use_the_same_native_namespace() {
     drain(&context);
     bus.down();
 }
+
+#[test]
+#[ignore = "requires an isolated session bus"]
+fn observed_files_are_forgotten_when_the_last_consumer_leaves_the_bus() {
+    use crate::services::desktop_integration::{file_states, files};
+    use std::os::unix::fs::DirBuilderExt;
+    let bus = gio::TestDBus::new(gio::TestDBusFlags::NONE);
+    bus.up();
+    let context = glib::MainContext::default();
+    let _guard = context.acquire().unwrap();
+    let address = bus.bus_address().unwrap();
+    let directory =
+        std::env::temp_dir().join(format!("drivesync-files-{}", glib::uuid_string_random()));
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&directory)
+        .unwrap();
+    let engine = context
+        .block_on(drivesync_engine::Engine::open(
+            drivesync_engine::EngineConfig {
+                data_directory: directory.clone(),
+                application_id: "com.rtosta.DriveSync.FilesFixture".into(),
+                google_oauth_file: None,
+            },
+        ))
+        .unwrap();
+    let shared = std::rc::Rc::new(std::cell::RefCell::new(shared_with(
+        view_with_accounts(1, &[], Summary::NotStarted, Convergence::Pending),
+        BTreeMap::new(),
+        true,
+    )));
+    files::attach(&shared);
+    file_states::attach_engine(engine);
+    let service = context
+        .block_on(dbus::DbusService::connect_with_roots(
+            shared.borrow().store.handle(),
+            shared.borrow().roots.clone(),
+            "com.rtosta.DriveSync.Test.Observed.Desktop".into(),
+            || {},
+        ))
+        .unwrap();
+    let name = service.unique_name().unwrap();
+    let query = |client: &gio::DBusConnection, path: &str| {
+        context
+            .block_on(client.call_future(
+                Some(&name),
+                files::PATH,
+                files::INTERFACE,
+                "GetFileStates",
+                Some(&(vec![path.to_owned()],).to_variant()),
+                None,
+                gio::DBusCallFlags::NONE,
+                2000,
+            ))
+            .unwrap();
+    };
+    let (first, second) = (isolated_connection(&address), isolated_connection(&address));
+    query(&first, "/home/user/Drive/a");
+    query(&first, "/home/user/Drive/b");
+    query(&second, "/home/user/Drive/c");
+    assert_eq!(file_states::observed_count(), 3);
+
+    context.block_on(first.close_future()).unwrap();
+    assert!(!pump_until(&context, || file_states::observed_count() != 3));
+    context.block_on(second.close_future()).unwrap();
+    assert!(pump_until(&context, || file_states::observed_count() == 0));
+
+    // A consumer that starts again is followed again.
+    let third = isolated_connection(&address);
+    query(&third, "/home/user/Drive/a");
+    assert_eq!(file_states::observed_count(), 1);
+    file_states::detach_engine();
+    drop(service);
+    drop(third);
+    drain(&context);
+    bus.down();
+    std::fs::remove_dir_all(directory).unwrap();
+}
