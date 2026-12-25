@@ -4,12 +4,13 @@ This document specifies the status interfaces for **third-party applications and
 extensions**. Start with the [D-Bus API](DBUS_API.md) for an overview of every interface,
 including the full `Engine1` client interface. No access to DriveSync's database, account storage or
 internal Rust crates is required. Desktop1 provides read-only synchronization
-snapshots; Indicator1 provides the Shell presentation; Files1 provides shared roots,
-file states and account navigation actions.
-These status interfaces expose no synchronization controls or provider credentials.
+snapshots; Indicator1 provides the Shell presentation; Transfers1 provides file transfers;
+Files1 provides shared roots, file states and account navigation actions.
+These status interfaces expose no provider credentials. Their only synchronization control
+is the cancellation of a download that the user requested.
 
 Start with [Bus contract](#bus-contract), then [Snapshot model](#snapshot-model)
-for status consumers, [Indicator1](#shell-indicator-presentation) for the Shell, or [Files1](#files1-managed-synchronization-roots) for file-manager
+for status consumers, [Indicator1](#shell-indicator-presentation) for the Shell, [Transfers1](#transfers) for transfer progress, or [Files1](#files1-managed-synchronization-roots) for file-manager
 consumers. [Privacy](#privacy), [Publication and lifecycle](#publication-and-lifecycle)
 and [Inspecting the interface](#inspecting-the-interface) apply to external clients.
 
@@ -68,7 +69,7 @@ The Desktop1 interface exposes two standard read-only properties. It defines no 
 private signals. `org.freedesktop.DBus.Properties` and
 `org.freedesktop.DBus.Introspectable` are provided by GDBus.
 
-The executable embeds the canonical [Desktop1 and Indicator1 XML](../src/services/desktop_integration/interface.xml). [Files1 XML](../src/services/desktop_integration/files.xml) defines the separate file-manager interface. Consult these definitions for exact wire signatures; the semantics below are part of the consumer contract.
+The executable embeds the canonical [Desktop1, Indicator1 and Transfers1 XML](../src/services/desktop_integration/interface.xml). [Files1 XML](../src/services/desktop_integration/files.xml) defines the separate file-manager interface. Consult these definitions for exact wire signatures; the semantics below are part of the consumer contract.
 
 `ApiVersion` is the unsigned integer `0`. A consumer must check it before interpreting
 `Snapshot`. A future incompatible value model must use a new interface version.
@@ -86,6 +87,33 @@ as Desktop1. `panel_icon` names the bundled symbolic cloud icon for the Home sta
 The producer emits `PropertiesChanged` for this interface only when either card
 presentation changes; action and progress changes alone do not trigger it. Consumers
 subscribe to this interface rather than the detailed Desktop1 snapshot.
+
+## Transfers
+
+`com.rtosta.DriveSync.Transfers1` shares the object path. `Transfers` lists every upload and
+download in progress, in all accounts, followed by the most recent results. Signals are
+limited to one every 250 ms, and the last change is always sent.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `id` | `s` | Opaque identity of this attempt, accepted by `Cancel`. |
+| `item` | `s` | Opaque identity of the file, the same in every attempt. |
+| `direction` | `s` | `download` or `upload`. |
+| `state` | `s` | `running`, `waiting`, `done` or `failed`. |
+| `file_name` | `s` | Only while the user shares synchronization details. |
+| `requested` | `b` | The user asked for this file. Otherwise it is automatic synchronization. |
+| `cancellable` | `b` | Whether `Cancel` can stop it. |
+| `completed`, `total` | `t` | Bytes of the current attempt. Absent before the transfer starts and in results. |
+| `bytes_per_second` | `t` | Current speed, when measured. |
+
+`done` and `failed` entries stay for at least ten seconds, until the next publication. A
+transfer that leaves the list without a result was cancelled, or its file changed and
+DriveSync will plan it again.
+
+`Cancel` stops a file that is being downloaded because the user opened it. The file stays
+available on demand, and opening it again starts a new download. A file that automatic
+synchronization brings down is not cancellable: DriveSync would only download it again.
+A cancellation that arrives while the content is being put in place loses to it.
 
 ## Snapshot model
 

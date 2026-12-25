@@ -32,6 +32,7 @@ mod analyzer;
 mod audit;
 pub(crate) mod consolidation;
 mod demand;
+pub(crate) use demand::Demand;
 mod epochs;
 mod initial_sync;
 mod item_map;
@@ -159,6 +160,10 @@ impl Drop for OrchestratorHandle {
 impl OrchestratorHandle {
     pub(crate) fn demand(&self, item: crate::models::ItemId) -> demand::Demand {
         self.demands.register(item)
+    }
+
+    pub(crate) fn cancel_demand(&self, item: &crate::models::ItemId) {
+        self.demands.cancel(item);
     }
 
     pub(crate) fn requested(&self, item: Option<&crate::models::ItemId>) -> bool {

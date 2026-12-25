@@ -287,6 +287,8 @@ impl DemoAccount {
                     "item_kind": "Regular",
                     "analysis_origin": null,
                     "direction": transfer.direction,
+                    "requested": false,
+                    "cancellable": false,
                     "state": "Running",
                     "started": age(done / transfer.rate),
                     "updated": age(0),

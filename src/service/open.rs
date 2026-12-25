@@ -64,7 +64,7 @@ async fn open_file(
     let target = engine
         .materialize_path(path)
         .await
-        .map_err(|error| Failure::Download(sanitized(&error)))?;
+        .map_err(|error| Failure::download(&error))?;
     if !notifications::send(app, Event::DownloadCompleted) {
         notifications::withdraw(app, Topic::Materialization);
     }

@@ -35,6 +35,7 @@ pub(crate) fn engine_error(error: &EngineError) -> String {
         }
         EngineErrorKind::Synchronization(kind) => match kind {
             drivesync_engine::SynchronizationErrorKind::MaterializationFailed => "Nothing was lost. Check your connection and the synchronization issues, then try opening the file again.",
+            drivesync_engine::SynchronizationErrorKind::MaterializationCancelled => "The download was cancelled. The file is still available on demand.",
             drivesync_engine::SynchronizationErrorKind::InvalidConfiguration => {
                 "The synchronization folder configuration is invalid."
             }

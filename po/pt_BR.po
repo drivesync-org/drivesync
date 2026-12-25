@@ -1383,6 +1383,10 @@ msgstr "O arquivo está disponível neste computador."
 msgid "The file could not be downloaded"
 msgstr "Não foi possível baixar o arquivo"
 
+#: src/core/error_messages.rs:38
+msgid "The download was cancelled. The file is still available on demand."
+msgstr "O download foi cancelado. O arquivo continua disponível sob demanda."
+
 #: src/core/error_messages.rs:37
 msgid "Nothing was lost. Check your connection and the synchronization issues, then try opening the file again."
 msgstr "Nada foi perdido. Verifique sua conexão e os problemas de sincronização e tente abrir o arquivo novamente."

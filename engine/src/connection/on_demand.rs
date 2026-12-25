@@ -30,8 +30,8 @@ impl Engine {
     }
 
     /// Materialize one associated logical item and return its confirmed absolute content path.
-    /// Concurrent calls coalesce through the account worker. A caller's cancellation does not
-    /// cancel an admitted durable operation. Descriptors never establish an association by themselves.
+    /// Concurrent calls coalesce through the account worker. A caller that stops waiting does not
+    /// cancel an admitted durable operation; `cancel_materialization` does. Descriptors never establish an association by themselves.
     pub async fn materialize(&self, account_id: AccountId, item_id: ItemId) -> EngineResult<Path> {
         let inner = self.inner.clone();
         self.runtime()
@@ -50,7 +50,7 @@ impl Engine {
                 let mut updates = worker.subscribe();
                 let mut admitted = false;
                 let mut refreshed = false;
-                let mut _demand = None;
+                let mut demand = None;
                 let requested_at = crate::orchestrator::timestamp();
                 loop {
                     if worker.stopping() {
@@ -116,12 +116,18 @@ impl Engine {
                         refreshed = true;
                     }
                     let publishing = publishing || confirmed;
+                    // A cancellation that arrives after the local effect loses to it.
+                    if !publishing && demand.as_ref().is_some_and(crate::orchestrator::Demand::cancelled) {
+                        return Err(super::synchronization::error(
+                            SynchronizationErrorKind::MaterializationCancelled,
+                        ));
+                    }
                     if (file.environment.projection_issue.is_some() && !publishing) || matches!(&file.remote.capabilities, Evidence::Known(c) if c.can_download == Evidence::Known(false)) {
                         return Err(super::synchronization::error(SynchronizationErrorKind::MaterializationFailed));
                     }
                     if !admitted && (file.baseline.projection == Some(crate::inventory::models::ProjectionKind::Native)
                         || file.pending_operations.iter().any(|op| op.action == crate::models::OperationAction::Materialize && matches!(op.state, crate::inventory::models::OperationState::Pending | crate::inventory::models::OperationState::Running | crate::inventory::models::OperationState::AppliedUnconfirmed))) {
-                        _demand = Some(worker.demand(item_id.clone()));
+                        demand = Some(worker.demand(item_id.clone()));
                         worker.request_refresh();
                         admitted = true;
                     }
@@ -147,7 +153,7 @@ impl Engine {
                                 SynchronizationErrorKind::InvalidObservation,
                             ));
                         }
-                        _demand = Some(worker.demand(item_id.clone()));
+                        demand = Some(worker.demand(item_id.clone()));
                         detectors.request_materialization(item_id.clone());
                         worker.request_refresh();
                         admitted = true;
@@ -181,6 +187,44 @@ impl Engine {
                         _ = tokio::time::sleep(std::time::Duration::from_millis(200)) => {},
                     }
                 }
+            })
+            .await
+            .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
+    }
+
+    /// Give up a requested download that is still running, leaving the item available on
+    /// demand. Its callers receive `MaterializationCancelled`. Returns false when no such
+    /// download is running: automatic synchronization cannot be cancelled per file. A download
+    /// whose content is already being published finishes normally.
+    pub async fn cancel_materialization(
+        &self,
+        account_id: AccountId,
+        item_id: ItemId,
+    ) -> EngineResult<bool> {
+        let inner = self.inner.clone();
+        self.runtime()
+            .spawn(async move {
+                let (detectors, worker) = {
+                    let sessions = inner.synchronizations.lock().await;
+                    let session = sessions
+                        .get(&account_id)
+                        .filter(|s| !s.orchestrator.stopping())
+                        .ok_or_else(|| {
+                            super::synchronization::error(SynchronizationErrorKind::NotStarted)
+                        })?;
+                    (session.detectors.clone(), session.orchestrator.clone())
+                };
+                if !worker.observations.cancellable(&item_id) {
+                    return Ok(false);
+                }
+                // The request goes first, so the stopped download is not planned again.
+                let item = item_id.clone();
+                tokio::task::spawn_blocking(move || detectors.withdraw_materialization(&item))
+                    .await
+                    .map_err(|_| EngineError::new(EngineErrorKind::Internal))?;
+                worker.cancel_demand(&item_id);
+                worker.observations.cancel(&item_id);
+                Ok(true)
             })
             .await
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?

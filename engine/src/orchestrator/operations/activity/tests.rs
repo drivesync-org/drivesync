@@ -539,6 +539,8 @@ async fn public_actions_follow_receipts_and_explicit_parents_across_modules() {
                 kind: None,
                 outcome: None,
                 failure: None,
+                requested: false,
+                cancellable: false,
             }),
         );
         let context = ActivityContext {

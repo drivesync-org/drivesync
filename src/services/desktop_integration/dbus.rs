@@ -68,19 +68,76 @@ pub(crate) struct DbusService {
     available: Rc<Cell<bool>>,
     name_lost: Option<gio::SignalSubscription>,
     dedicated: bool,
-    snapshot_signal: Rc<SnapshotSignal>,
+    transfers: super::transfers::Handle,
+    snapshot_signal: Rc<CoalescedSignal>,
+    transfers_signal: Rc<CoalescedSignal>,
 }
 
 /// Engine progress can change the snapshot hundreds of times per second. Property
 /// reads always see the newest value; change signals are limited to one per interval,
 /// and the last change in a burst is always sent.
-const SNAPSHOT_SIGNAL_INTERVAL: Duration = Duration::from_millis(250);
+const SIGNAL_INTERVAL: Duration = Duration::from_millis(250);
+
+/// Builds a property value only when its signal is sent.
+type PendingValue = Box<dyn FnOnce() -> glib::Variant>;
 
 #[derive(Default)]
-struct SnapshotSignal {
+struct CoalescedSignal {
     last: Cell<Option<Instant>>,
-    pending: RefCell<Option<Snapshot>>,
+    pending: RefCell<Option<PendingValue>>,
     timer: RefCell<Option<glib::SourceId>>,
+}
+
+impl CoalescedSignal {
+    /// Emits at once after a quiet interval; within a burst only the newest value is
+    /// sent, when the interval ends.
+    fn emit(
+        self: &Rc<Self>,
+        target: SignalTarget,
+        interface: &'static str,
+        property: &'static str,
+        value: PendingValue,
+    ) -> Result<(), glib::Error> {
+        let now = Instant::now();
+        let elapsed = self.last.get().map(|last| now.duration_since(last));
+        if self.timer.borrow().is_none() && elapsed.is_none_or(|elapsed| elapsed >= SIGNAL_INTERVAL)
+        {
+            self.last.set(Some(now));
+            return target.emit(interface, property, value);
+        }
+        *self.pending.borrow_mut() = Some(value);
+        if self.timer.borrow().is_some() {
+            return Ok(());
+        }
+        let delay = SIGNAL_INTERVAL.saturating_sub(elapsed.unwrap_or_default());
+        let weak = Rc::downgrade(self);
+        let timer = glib::timeout_add_local_once(delay, move || {
+            let Some(signal) = weak.upgrade() else {
+                return;
+            };
+            signal.timer.borrow_mut().take();
+            signal.last.set(Some(Instant::now()));
+            let pending = signal.pending.borrow_mut().take();
+            if let Some(value) = pending {
+                if target.emit(interface, property, value).is_err() {
+                    glib::g_debug!(
+                        "DriveSync",
+                        "Desktop integration could not publish a change"
+                    );
+                }
+            }
+        });
+        *self.timer.borrow_mut() = Some(timer);
+        Ok(())
+    }
+}
+
+impl Drop for CoalescedSignal {
+    fn drop(&mut self) {
+        if let Some(timer) = self.timer.get_mut().take() {
+            timer.remove();
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -101,13 +158,18 @@ impl SignalTarget {
         self.owned.get() && self.available.get() && !self.registration.borrow().is_empty()
     }
 
-    fn emit(&self, snapshot: &Snapshot) -> Result<(), glib::Error> {
+    fn emit(
+        &self,
+        interface: &str,
+        property: &str,
+        value: impl FnOnce() -> glib::Variant,
+    ) -> Result<(), glib::Error> {
         if !self.is_available() {
             return Ok(());
         }
-        let changed = HashMap::from([("Snapshot".to_owned(), snapshot.to_variant())]);
+        let changed = HashMap::from([(property.to_owned(), value())]);
         let invalidated: Vec<String> = Vec::new();
-        let parameters = (INTERFACE, changed, invalidated).to_variant();
+        let parameters = (interface, changed, invalidated).to_variant();
         let result = self.bus.emit_signal(
             None,
             OBJECT_PATH,
@@ -133,12 +195,20 @@ impl DbusService {
         name: String,
         reconcile: impl FnOnce(),
     ) -> Result<Self, glib::Error> {
-        Self::connect_with_roots(snapshot, super::files::empty(), name, reconcile).await
+        Self::connect_with(
+            snapshot,
+            super::files::empty(),
+            Default::default(),
+            name,
+            reconcile,
+        )
+        .await
     }
 
-    pub(crate) async fn connect_with_roots(
+    pub(crate) async fn connect_with(
         snapshot: Rc<RefCell<Snapshot>>,
         roots: super::files::Roots,
+        transfers: super::transfers::Handle,
         name: String,
         reconcile: impl FnOnce(),
     ) -> Result<Self, glib::Error> {
@@ -154,7 +224,7 @@ impl DbusService {
         // No await separates reconciliation from registration. The registration
         // guard takes over before the next cancellation point (RequestName).
         reconcile();
-        Self::register_on(bus, snapshot, roots, name, true).await
+        Self::register_on(bus, snapshot, roots, transfers, name, true).await
     }
 
     /// Exports the interface on an existing bus connection and requests the profile name.
@@ -164,13 +234,22 @@ impl DbusService {
         snapshot: Rc<RefCell<Snapshot>>,
         name: String,
     ) -> Result<Self, glib::Error> {
-        Self::register_on(bus, snapshot, super::files::empty(), name, false).await
+        Self::register_on(
+            bus,
+            snapshot,
+            super::files::empty(),
+            Default::default(),
+            name,
+            false,
+        )
+        .await
     }
 
     async fn register_on(
         bus: gio::DBusConnection,
         snapshot: Rc<RefCell<Snapshot>>,
         roots: super::files::Roots,
+        transfers: super::transfers::Handle,
         name: String,
         dedicated: bool,
     ) -> Result<Self, glib::Error> {
@@ -208,6 +287,43 @@ impl DbusService {
                 .build()
         })();
         match indicator_registration {
+            Ok(id) => registration.borrow_mut().push(id),
+            Err(error) => {
+                unregister(&bus, &registration);
+                return Err(error);
+            }
+        }
+        let transfers_registration = (|| {
+            let interface = node
+                .lookup_interface(super::transfers::INTERFACE)
+                .ok_or_else(|| {
+                    glib::Error::new(gio::IOErrorEnum::InvalidData, "missing transfers interface")
+                })?;
+            let current = transfers.clone();
+            let targets = transfers.clone();
+            bus.register_object(OBJECT_PATH, &interface)
+                .property(
+                    move |_bus, _sender, _path, _interface, property| match property {
+                        "ApiVersion" => API_VERSION.to_variant(),
+                        "Transfers" => current.borrow().to_variant(),
+                        _ => false.to_variant(),
+                    },
+                )
+                .method_call(
+                    move |_bus, _sender, _path, _interface, method, parameters, invocation| {
+                        if method == "Cancel" {
+                            super::transfers::cancel(&parameters, &targets, invocation);
+                        } else {
+                            invocation.return_dbus_error(
+                                "org.freedesktop.DBus.Error.UnknownMethod",
+                                "Unknown method",
+                            );
+                        }
+                    },
+                )
+                .build()
+        })();
+        match transfers_registration {
             Ok(id) => registration.borrow_mut().push(id),
             Err(error) => {
                 unregister(&bus, &registration);
@@ -340,7 +456,9 @@ impl DbusService {
             available,
             name_lost,
             dedicated,
+            transfers,
             snapshot_signal: Rc::default(),
+            transfers_signal: Rc::default(),
         })
     }
 
@@ -355,46 +473,31 @@ impl DbusService {
 
     /// Emits the complete snapshot through the standard PropertiesChanged signal.
     pub(crate) fn emit(&self, snapshot: &Snapshot) -> Result<(), glib::Error> {
-        self.target().emit(snapshot)
+        self.target()
+            .emit(INTERFACE, "Snapshot", || snapshot.to_variant())
     }
 
     /// Emits a snapshot change at once after a quiet interval; within a burst only
     /// the newest snapshot is sent when the interval ends.
     pub(crate) fn emit_coalesced(&self, snapshot: &Snapshot) -> Result<(), glib::Error> {
-        let signal = &self.snapshot_signal;
-        let now = Instant::now();
-        let elapsed = signal.last.get().map(|last| now.duration_since(last));
-        if signal.timer.borrow().is_none()
-            && elapsed.is_none_or(|elapsed| elapsed >= SNAPSHOT_SIGNAL_INTERVAL)
-        {
-            signal.last.set(Some(now));
-            return self.emit(snapshot);
-        }
-        *signal.pending.borrow_mut() = Some(snapshot.clone());
-        if signal.timer.borrow().is_some() {
-            return Ok(());
-        }
-        let delay = SNAPSHOT_SIGNAL_INTERVAL.saturating_sub(elapsed.unwrap_or_default());
-        let target = self.target();
-        let weak = Rc::downgrade(signal);
-        let timer = glib::timeout_add_local_once(delay, move || {
-            let Some(signal) = weak.upgrade() else {
-                return;
-            };
-            signal.timer.borrow_mut().take();
-            signal.last.set(Some(Instant::now()));
-            let pending = signal.pending.borrow_mut().take();
-            if let Some(snapshot) = pending {
-                if target.emit(&snapshot).is_err() {
-                    glib::g_debug!(
-                        "DriveSync",
-                        "Desktop integration could not publish a snapshot"
-                    );
-                }
-            }
-        });
-        *signal.timer.borrow_mut() = Some(timer);
-        Ok(())
+        let snapshot = snapshot.clone();
+        self.snapshot_signal.emit(
+            self.target(),
+            INTERFACE,
+            "Snapshot",
+            Box::new(move || snapshot.to_variant()),
+        )
+    }
+
+    /// Emits the newest transfers, coalesced like the snapshot.
+    pub(super) fn emit_transfers(&self) -> Result<(), glib::Error> {
+        let transfers = self.transfers.clone();
+        self.transfers_signal.emit(
+            self.target(),
+            super::transfers::INTERFACE,
+            "Transfers",
+            Box::new(move || transfers.borrow().to_variant()),
+        )
     }
 
     /// Emits only the indicator presentation when its visible content changes.
@@ -508,9 +611,6 @@ impl DbusService {
 
 impl Drop for DbusService {
     fn drop(&mut self) {
-        if let Some(timer) = self.snapshot_signal.timer.borrow_mut().take() {
-            timer.remove();
-        }
         self.available.set(false);
         self.name_lost.take();
         unregister(&self.bus, &self.registration);

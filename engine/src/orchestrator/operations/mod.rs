@@ -1255,7 +1255,15 @@ impl PersistingOperator {
                         if error.code == OperatorErrorKind::ObservationInvalidated {
                             PersistedEffect::RecoveryObserved {
                                 outcome: ExecutionEffect::NotApplied,
-                                issue: Some(RecoveryIssue::SourceChanged),
+                                issue: Some(
+                                    if journal::ExecutionJournal::observation_guard(&journal)
+                                        .is_some_and(|guard| guard.cancelled())
+                                    {
+                                        RecoveryIssue::Cancelled
+                                    } else {
+                                        RecoveryIssue::SourceChanged
+                                    },
+                                ),
                                 effect: None,
                             }
                         } else {

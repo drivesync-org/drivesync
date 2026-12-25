@@ -14,11 +14,12 @@ This page is the API reference. Value tables for the status interfaces are in
 | --- | --- | --- |
 | A status indicator or widget that only shows cards | [`Indicator1`](#indicator1) | Ready-made, translated cards. Smallest surface. |
 | A status widget with its own presentation | [`Desktop1`](#desktop1) | Complete read-only snapshot. Respects the user's privacy setting. |
+| A transfer progress surface | [`Transfers1`](#transfers1) | Uploads and downloads in progress. Can cancel a download the user requested. |
 | A file-manager extension | [`Files1`](#files1) | Managed folders, per-file states and navigation actions. |
 | A complete client: accounts, folders, conflicts, deletions | [`Engine1`](#engine1) | Full control of the Engine. Not filtered by the privacy setting. |
 
-`Desktop1`, `Indicator1` and `Files1` are safe to use from extensions that only display
-state. `Engine1` acts on the user's accounts and files; use it only for applications the
+`Desktop1`, `Indicator1`, `Transfers1` and `Files1` are safe to use from extensions that only
+display state. `Engine1` acts on the user's accounts and files; use it only for applications the
 user deliberately runs to manage DriveSync.
 
 ## Connecting
@@ -33,6 +34,7 @@ user deliberately runs to manage DriveSync.
 | `com.rtosta.DriveSync.Engine1` | Engine bus name | `/com/rtosta/DriveSync/Engine` |
 | `com.rtosta.DriveSync.Desktop1` | Status bus name | `/com/rtosta/DriveSync/Desktop` |
 | `com.rtosta.DriveSync.Indicator1` | Status bus name | `/com/rtosta/DriveSync/Desktop` |
+| `com.rtosta.DriveSync.Transfers1` | Status bus name | `/com/rtosta/DriveSync/Desktop` |
 | `com.rtosta.DriveSync.Files1` | Status bus name | `/com/rtosta/DriveSync/Files` |
 
 - All interfaces live in one process, the DriveSync service. They exist only while it runs.
@@ -60,7 +62,7 @@ user deliberately runs to manage DriveSync.
 The session bus does not authenticate callers. Every process of the same user can call
 these methods.
 
-- `Desktop1`, `Indicator1` and `Files1` publish names and paths only while the user has
+- `Desktop1`, `Indicator1`, `Transfers1` and `Files1` publish names and paths only while the user has
   enabled **Share Synchronization Details**.
 - `Engine1` is not filtered by that setting. It returns account email addresses, folder
   paths and file names, and it can sign accounts in or out, start and stop
@@ -93,6 +95,19 @@ The status cards that DriveSync itself shows on its Home page.
 
 Render the cards' `title`, `description`, `icon` and `tone` unchanged; see
 [Cards](DESKTOP_INTEGRATION.md#cards).
+
+## Transfers1
+
+Files being uploaded or downloaded, for a progress surface outside DriveSync.
+
+| Member | Kind | Signature | Meaning |
+| --- | --- | --- | --- |
+| `ApiVersion` | property | `u` | Currently `0`. |
+| `Transfers` | property | `aa{sv}` | Every transfer in progress and recent results. Emits `PropertiesChanged`. |
+| `Cancel` | method | `(s id) → (b cancelled)` | Stops a `cancellable` download. `false` when it is no longer running. |
+
+Replace your copy on every change. The keys are specified in
+[Transfers](DESKTOP_INTEGRATION.md#transfers).
 
 ## Files1
 

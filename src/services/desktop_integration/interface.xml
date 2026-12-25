@@ -20,4 +20,16 @@
       <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
     </property>
   </interface>
+  <interface name="com.rtosta.DriveSync.Transfers1">
+    <property name="ApiVersion" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="Transfers" type="aa{sv}" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
+    </property>
+    <method name="Cancel">
+      <arg name="id" type="s" direction="in"/>
+      <arg name="cancelled" type="b" direction="out"/>
+    </method>
+  </interface>
 </node>
