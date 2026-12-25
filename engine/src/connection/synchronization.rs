@@ -229,7 +229,7 @@ impl SynchronizationMonitor {
 pub(super) fn error(kind: SynchronizationErrorKind) -> EngineError {
     EngineError::new(EngineErrorKind::Synchronization(kind))
 }
-fn validate(request: &StartSynchronizationRequest) -> EngineResult<()> {
+pub(super) fn validate(request: &StartSynchronizationRequest) -> EngineResult<()> {
     if request.account_id.0.trim().is_empty()
         || request.remote_root_id.0.trim().is_empty()
         || !request.local_root.is_absolute()

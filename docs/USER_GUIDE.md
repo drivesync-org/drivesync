@@ -136,6 +136,11 @@ nothing changes. Its own operations are noticed immediately. Synchronization
 stops if the folder permission is revoked, and the setup screen explains this
 when you choose such a folder.
 
+Give each remote folder its own local folder. If the local folder you choose still has
+items that were synchronized with another remote folder or account, DriveSync asks before
+saving, because it would send ordinary files again as duplicates and could not open the
+old references. Choose an empty folder to keep them apart.
+
 To get immediate change detection for another folder, for example
 `~/GoogleDrive`, grant it directly:
 

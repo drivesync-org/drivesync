@@ -1275,6 +1275,10 @@ fn setup_adapts_to_narrow_windows_and_large_text() {
 fn saved_setup_that_did_not_start_stays_open_with_its_cause() {
     use crate::services::configuration::{self, Start};
     use drivesync_engine::{AccountId, AccountState, ProviderId, Timestamp};
+    if let Ok(directory) = std::env::var("DRIVESYNC_UI_LOCALE_DIR") {
+        crate::core::i18n::init();
+        gettextrs::bindtextdomain("drivesync", directory).unwrap();
+    }
     adw::init().unwrap();
     let account = Account {
         id: AccountId(format!("start-fixture-{}", gtk::glib::uuid_string_random())),
@@ -1298,6 +1302,7 @@ fn saved_setup_that_did_not_start_stays_open_with_its_cause() {
         account.clone(),
         gtk::gio::File::for_path(&folder).uri().into(),
         Start::Blocked(cause.clone()),
+        7,
     );
     find(&setup, "setup-choose-remote")
         .downcast::<gtk::Button>()
@@ -1316,7 +1321,18 @@ fn saved_setup_that_did_not_start_stays_open_with_its_cause() {
     next.emit_clicked();
     wait_until(|| next.widget_name() == "setup-start" && next.is_sensitive());
 
+    // Nothing is saved while the user has not accepted mixing two cloud folders.
     next.emit_clicked();
+    wait_until(|| contains(setup.upcast_ref(), "mixed-folders-confirmation"));
+    capture_setup_page(&host, "setup-mixed-folders");
+    assert!(gtk::glib::MainContext::default()
+        .block_on(configuration::load(&account.id))
+        .unwrap()
+        .is_none());
+    find(&setup, "mixed-folders-confirmation")
+        .downcast::<adw::AlertDialog>()
+        .unwrap()
+        .emit_by_name::<()>("response", &[&"continue"]);
     let feedback = find(&setup, "setup-feedback")
         .downcast::<gtk::Label>()
         .unwrap();

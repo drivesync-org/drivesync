@@ -635,6 +635,11 @@ impl Harness {
     pub fn remote_root(&self, label: &str) -> String {
         self.acct(label).remote_root.clone()
     }
+    /// Chooses another folder of the service for the next start of this account.
+    pub fn set_remote_root(&mut self, label: &str, id: &str) {
+        let account = self.accounts.iter_mut().find(|a| a.label == label);
+        account.expect("declared account").remote_root = id.into();
+    }
     /// Remote identity of the item at `path`, failing the scenario if it does not exist.
     pub fn remote_id(&self, label: &str, path: &str) -> String {
         let acct = self.acct(label);

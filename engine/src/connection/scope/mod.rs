@@ -151,6 +151,23 @@ impl WriterLease {
         )
     }
 }
+
+/// Scopes proven to have synchronized the folder at `root`, without excluding a writer: a
+/// running session may hold it. Reads only, so it admits nothing.
+pub(super) fn proven_scopes_at(
+    root: &Path,
+    storage: &Path,
+) -> EngineResult<std::collections::BTreeSet<SyncRootId>> {
+    let root_handle = directory(root)?;
+    let meta = root_handle.metadata().map_err(|_| unavailable())?;
+    let identity = LocalIdentity {
+        device_id: meta.dev(),
+        inode: meta.ino(),
+        mount_id: None,
+        birth_ns: crate::models::birth_ns(&meta),
+    };
+    Ok(binding::proven(&root_handle, &identity, root, storage))
+}
 fn directory_handle(path: &Path) -> EngineResult<File> {
     let mut parent = directory(Path::new("/"))?;
     for p in path.components().skip(1) {

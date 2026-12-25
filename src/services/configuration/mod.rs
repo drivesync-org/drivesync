@@ -34,6 +34,31 @@ pub(crate) async fn save_checked_with_nickname(
     let target = file(&value.account_id);
     save_checked_to(engine, value, &target, Some(nickname)).await
 }
+/// Counts what another cloud folder left in the chosen local folder; see
+/// [`crate::client::EngineClient::leftover_items`]. Choices that keep the saved pair of
+/// folders are not asked about again.
+pub(crate) async fn leftover_items(
+    engine: &drivesync_engine::Engine,
+    value: &Configuration,
+) -> usize {
+    let mut value = value.clone();
+    let Ok(uri) = crate::services::local_folder::operational_uri(&value.local_uri).await else {
+        return 0;
+    };
+    value.local_uri = uri;
+    if let Ok(Some(saved)) = load(&value.account_id).await {
+        if (&saved.local_uri, &saved.remote_id) == (&value.local_uri, &value.remote_id) {
+            return 0;
+        }
+    }
+    let Some(request) = synchronization::request(&value) else {
+        return 0;
+    };
+    engine
+        .items_of_other_remote_folders(request)
+        .await
+        .unwrap_or_default()
+}
 /// Tells that the choices were stored but the user has to solve `cause`.
 pub(crate) fn blocked_message(cause: &str) -> String {
     gettext("Your choices were saved, but synchronization has not started. {cause}")

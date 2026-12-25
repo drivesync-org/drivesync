@@ -164,6 +164,24 @@ impl EngineClient {
         }
     }
 
+    /// Entries that another cloud folder left in the local folder of `value`, which its
+    /// synchronization would mix with the chosen one. Zero also when that cannot be told:
+    /// the answer only serves to warn, and saving makes every check of its own.
+    pub(crate) async fn leftover_items(
+        &self,
+        value: &crate::services::configuration::Configuration,
+    ) -> usize {
+        match &self.backend {
+            Backend::InProcess(engine) => {
+                crate::services::configuration::leftover_items(engine, value).await
+            }
+            Backend::Bus(bus) => bus
+                .call(contract::LEFTOVER_ITEMS, &(value,))
+                .await
+                .unwrap_or_default(),
+        }
+    }
+
     /// Tells desktop integration that account names or the account list changed.
     pub(crate) async fn accounts_changed(
         &self,
