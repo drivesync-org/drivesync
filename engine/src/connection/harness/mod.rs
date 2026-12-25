@@ -733,6 +733,16 @@ impl Harness {
             .account
     }
 
+    /// Whether any provider still keeps the ledger of this account.
+    pub fn provider_remembers(&self, account: &crate::AccountId) -> bool {
+        self.engine.inner.providers.iter().any(|provider| {
+            provider
+                .as_any()
+                .downcast_ref::<crate::providers::cloud::CloudProvider>()
+                .is_some_and(|cloud| cloud.ledgers().holds(account))
+        })
+    }
+
     /// Disconnects the account and signs the same provider identity in again over the same
     /// folder, without starting it. Descriptors keep the bytes the former connection wrote.
     pub async fn reconnect(&mut self, label: &str) {
@@ -756,6 +766,7 @@ impl Harness {
             })
             .await
             .unwrap();
+        assert!(!self.provider_remembers(&former));
         let subject = self.accounts[index].subject.clone();
         let account = self.sign_in(label, &subject).await;
         assert_ne!(account.id, former, "a reconnection receives a new identity");

@@ -44,6 +44,16 @@ impl Ledgers {
             .or_default()
             .clone()
     }
+
+    /// Releases the account's ledger once its last observer and operator are gone.
+    fn forget(&self, id: &AccountId) {
+        self.0.lock().unwrap().remove(id);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn holds(&self, id: &AccountId) -> bool {
+        self.0.lock().unwrap().contains_key(id)
+    }
 }
 
 pub(crate) struct CloudProvider {
@@ -201,6 +211,10 @@ impl Provider for CloudProvider {
     fn set_transfer_limits(&self, download: Option<NonZeroU64>, upload: Option<NonZeroU64>) {
         self.service.http.bandwidth.download.set(download);
         self.service.http.bandwidth.upload.set(upload);
+    }
+
+    fn forget_account(&self, account: &AccountId) {
+        self.ledgers.forget(account);
     }
 
     fn as_any(&self) -> &dyn Any {
