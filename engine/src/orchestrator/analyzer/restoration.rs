@@ -61,7 +61,7 @@ pub(super) fn analyze(file: &File, validation: Validation, changeset: Changeset)
                 let mut retained = file.remote.clone();
                 retained.state = FileState::Present;
                 retained.trashed = Evidence::Known(false);
-                if crate::evidence::trash_source_matches(&retained, remote) {
+                if crate::evidence::returnable_source_matches(&retained, remote) {
                     return metadata_plan(
                         file,
                         &file.local,

@@ -42,7 +42,7 @@ impl PersistingOperator {
                 || r.remote.state != FileState::Absent
                 || r.remote.trashed != Evidence::Known(true)
                 || !crate::evidence::trash_local_matches(&r.local, local)
-                || !crate::evidence::trash_source_matches(&retained, remote)
+                || !crate::evidence::returnable_source_matches(&retained, remote)
             {
                 return Err(filesystem::stale());
             }

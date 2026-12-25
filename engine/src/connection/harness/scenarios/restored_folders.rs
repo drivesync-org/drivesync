@@ -203,3 +203,56 @@ async fn declining_a_cloud_folder_deletion_keeps_files_on_demand_suite_regular()
         h.finish().await;
     }
 }
+
+/// A document has no content to compare, and its deletion alone gives it a later revision.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn declining_the_deletion_of_documents_brings_them_back_suite_regular() {
+    const DROPBOX: &str = "application/vnd.drivesync.document";
+    const GOOGLE: &str = "application/vnd.google-apps.document";
+    for (service, mime, name, reference) in [
+        (Service::Dropbox, DROPBOX, "notes.gdoc", "notes.dsgdoc"),
+        (Service::Dropbox, DROPBOX, "model.papert", "model.dspapert"),
+        (Service::Google, GOOGLE, "notes", "notes.dsgdoc"),
+    ] {
+        for on_demand in [false, true] {
+            let inside = format!("tree/{name}");
+            let mut h = Scenario::new("declined-documents")
+                .service(service)
+                .account(
+                    "a",
+                    Seed::new()
+                        .remote_file("tree/a.txt", b"first")
+                        .native_file(&inside, mime)
+                        .native_file(name, mime),
+                )
+                .launch(if on_demand {
+                    Mode::OnDemand
+                } else {
+                    Mode::Configured
+                })
+                .await;
+            h.converge("a").await;
+            let mut request = h.acct("a").request();
+            request.on_demand = on_demand;
+            h.engine.configure_synchronization(request).await.unwrap();
+            h.converge("a").await;
+            let paths = [inside.as_str(), name];
+            let ids = paths.map(|path| h.remote_id("a", path));
+            let references = [format!("tree/{reference}"), reference.to_owned()];
+            let before = references.clone().map(|path| h.local("a").read(&path));
+            h.remote("a").trash_marked(&h.remote_id("a", "tree"));
+            h.remote("a").trash_marked(&ids[1]);
+            h.refresh("a").await;
+            answer(&h, proposals(&h, "a", 3).await, false).await;
+            h.converge("a").await;
+            assert_eq!(paths.map(|path| h.remote_id("a", path)), ids);
+            h.restart_engine().await;
+            h.converge("a").await;
+            assert!(proposals(&h, "a", 0).await.is_empty());
+            assert_eq!(paths.map(|path| h.remote_id("a", path)), ids);
+            assert!(ids.iter().all(|id| !h.remote("a").is_trashed(id)));
+            assert_eq!(references.map(|path| h.local("a").read(&path)), before);
+            h.finish().await;
+        }
+    }
+}

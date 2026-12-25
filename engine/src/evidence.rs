@@ -212,6 +212,22 @@ pub(crate) fn trash_source_matches(current: &RemoteState, previous: &RemoteState
     crate::conflicts::remote_matches(&comparable, previous)
 }
 
+/// The deleted item `current`, seen as it was before, is still the one in `previous`. A document has
+/// no content to compare, but its local reference has none to lose either, so a later revision of
+/// the same document can return. This never allows removing one.
+pub(crate) fn returnable_source_matches(current: &RemoteState, previous: &RemoteState) -> bool {
+    if trash_source_matches(current, previous) {
+        return true;
+    }
+    let mut comparable = current.clone();
+    comparable.version = previous.version.clone();
+    crate::projections::workspace(current)
+        && matches!((&current.version, &previous.version), (Evidence::Known(now), Evidence::Known(before))
+            if crate::providers::valid_revision(*before)
+                && !crate::providers::revision_order(*now, *before).is_lt())
+        && crate::conflicts::remote_matches(&comparable, previous)
+}
+
 /// Current binary content still matches the baseline; later metadata-only versions are allowed.
 /// This is evidence for an already bound slot, never permission to associate new items.
 pub(crate) fn unchanged_binary(current: &RemoteState, previous: &RemoteState) -> bool {
