@@ -1878,10 +1878,14 @@ fn followed_paths_match_the_full_view_without_retaining_it() {
         locals.push(local);
         remotes.push(remote);
     }
-    // One edited file, one only local, one replaced at the same path.
+    // One edited file, one only local, one replaced at the same path, one moved, one gone
+    // from this folder and one not received yet.
     locals[3].size = Evidence::Known(99);
     locals.push(local("new.txt", 500, false));
     locals[5].identity = local("file-5.txt", 900, false).identity;
+    locals[8] = local("moved.txt", 108, false);
+    locals.remove(9);
+    remotes.push(remote("r-new", "incoming.txt", "drive-root", false));
     for entries in [
         CaptureEntries::local(locals),
         CaptureEntries::remote(remotes),
@@ -1923,7 +1927,12 @@ fn followed_paths_match_the_full_view_without_retaining_it() {
         "file-5.txt",
         "new.txt",
         "missing.txt",
+        "file-8.txt",
+        "moved.txt",
+        "file-9.txt",
+        "incoming.txt",
     ]);
+    assert!(facts(&whole, &mixed).len() >= 7);
 
     // A current view is read as it is, and following paths does not postpone its release.
     let used = context.captures.lock().unwrap().used;
@@ -1941,7 +1950,21 @@ fn followed_paths_match_the_full_view_without_retaining_it() {
     assert_eq!(facts(&files, &settled), facts(&whole, &settled));
     assert_eq!(context.scope_work.counts(), before);
 
-    // Other items are resolved from one assembly, whose view is not kept.
+    // Every other path gives the Files of the whole view, also when asked about alone.
+    for path in &mixed {
+        let alone = BTreeSet::from([path.clone()]);
+        let (_, _, files) = context.current_paths(&alone).unwrap();
+        assert_eq!(facts(&files, &alone), facts(&whole, &alone), "{path:?}");
+    }
+    // What was found is kept while other paths are followed.
+    let asked = context.scope_work.counts();
+    context.current_paths(&settled).unwrap();
+    context.current_paths(&mixed).unwrap();
+    assert_eq!(context.scope_work.counts(), asked);
+    assert!(context.release_idle_view(std::time::Duration::ZERO));
+    let before = context.scope_work.counts();
+
+    // They are resolved from one read of the scope, whose view is not kept.
     for _ in 0..3 {
         let (_, _, files) = context.current_paths(&mixed).unwrap();
         assert_eq!(facts(&files, &mixed), facts(&whole, &mixed));

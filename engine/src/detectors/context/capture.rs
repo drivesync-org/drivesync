@@ -17,6 +17,9 @@ pub(crate) struct RemoteRoundInputs {
     pub(crate) content_required: Option<BTreeSet<RemoteId>>,
 }
 
+/// Most paths whose Files are kept for a reader that follows them.
+const UNSETTLED_LIMIT: usize = 16_384;
+
 #[derive(Default)]
 pub(super) struct Captures {
     pub(super) local: Option<ScopeCapture>,
@@ -29,7 +32,7 @@ pub(super) struct Captures {
     pub(super) round_inputs: Option<(RoundInputsKey, RemoteRoundInputs)>,
     /// When a round or a reader last used `consolidated`; see [`Context::release_idle_view`].
     pub(super) used: Option<std::time::Instant>,
-    /// Files of the last paths that needed an assembled view, and the Inventory version
+    /// Files of the paths that needed facts of the whole scope, and the Inventory version
     /// and capture horizon they describe; see [`Context::current_paths`].
     pub(super) unsettled: Option<Unsettled>,
 }
@@ -323,7 +326,7 @@ impl Context {
         // The retained view describes the previous evidence; never leave it behind a failure.
         captures.consolidated = None;
         let snapshots = self.snapshots_with(trace)?;
-        let files = shared(self.assemble(&captures, &snapshots, trace)?);
+        let files = shared(self.assemble(&captures, &snapshots, None, trace)?);
         drop(snapshots);
         captures.consolidated = (captures.local.is_some() && captures.remote.is_some())
             .then(|| (version, files.clone()));
@@ -430,7 +433,7 @@ impl Context {
             Some((version, files)) if *version == before => files.clone(),
             _ => {
                 let snapshots = self.snapshots_with(Trace::default())?;
-                let files = shared(self.assemble(&captures, &snapshots, Trace::default())?);
+                let files = shared(self.assemble(&captures, &snapshots, None, Trace::default())?);
                 drop(snapshots);
                 if captures.local.is_some() && captures.remote.is_some() {
                     captures.consolidated = Some((before, files.clone()));
@@ -476,7 +479,7 @@ impl Context {
             None => {
                 let version = self.inventory_version()?;
                 let snapshots = self.snapshots_with(Trace::default())?;
-                let files = shared(self.assemble(&captures, &snapshots, Trace::default())?);
+                let files = shared(self.assemble(&captures, &snapshots, None, Trace::default())?);
                 drop(snapshots);
                 let file = files.iter().map(Arc::as_ref).find(selected).cloned();
                 if captures.local.is_some() && captures.remote.is_some() {
@@ -522,8 +525,9 @@ impl Context {
     ///
     /// The retained view is read when it is current, without postponing its release.
     /// Otherwise a synchronized item is read directly from the captures and its Inventory
-    /// record. Any other item depends on facts of the whole scope: the view is assembled
-    /// once, and only the Files of these paths are kept until the evidence changes.
+    /// record. Any other item depends on facts of the whole scope: those are read once, but
+    /// only the Files of these paths are built. They are kept until the evidence changes,
+    /// together with those of the paths asked about before.
     pub(crate) fn current_paths(
         &self,
         paths: &BTreeSet<Path>,
@@ -555,44 +559,48 @@ impl Context {
                     .filter_map(|file| file.local.path.clone())
                     .collect();
                 let rest: Vec<_> = paths.difference(&settled).cloned().collect();
+                let held = captures
+                    .unsettled
+                    .take()
+                    .filter(|held| held.version == before && held.horizon == horizon);
                 if rest.is_empty() {
-                    captures.unsettled = None;
+                    captures.unsettled = held;
                 } else {
-                    let held = captures.unsettled.take().filter(|held| {
-                        held.version == before
-                            && held.horizon == horizon
-                            && rest.iter().all(|path| held.files.contains_key(path))
+                    let mut unsettled = held.unwrap_or_else(|| Unsettled {
+                        version: before,
+                        horizon,
+                        used: std::time::Instant::now(),
+                        files: BTreeMap::new(),
                     });
-                    let mut unsettled = match held {
-                        Some(held) => held,
-                        None => {
-                            let snapshots = self.snapshots_with(Trace::default())?;
-                            let assembled =
-                                shared(self.assemble(&captures, &snapshots, Trace::default())?);
-                            drop(snapshots);
-                            let mut at: BTreeMap<Path, Vec<Arc<File>>> =
-                                rest.iter().map(|path| (path.clone(), Vec::new())).collect();
-                            for file in &assembled {
-                                let path = file.local.path.as_ref();
-                                if let Some(found) = path.and_then(|path| at.get_mut(path)) {
-                                    found.push(file.clone());
-                                }
-                            }
-                            // While rounds are using a view, the newer one takes its place.
-                            // At rest neither the view nor the cache it filled is kept.
-                            if captures.consolidated.is_some() {
-                                captures.consolidated = Some((before, assembled));
-                            } else if let Ok(mut cache) = self.cache.lock() {
-                                *cache = cache::Cache::default();
-                            }
-                            Unsettled {
-                                version: before,
-                                horizon,
-                                used: std::time::Instant::now(),
-                                files: at,
+                    let new: BTreeSet<Path> = rest
+                        .iter()
+                        .filter(|path| !unsettled.files.contains_key(*path))
+                        .cloned()
+                        .collect();
+                    if !new.is_empty() {
+                        if unsettled.files.len() + new.len() > UNSETTLED_LIMIT {
+                            unsettled.files.retain(|path, _| paths.contains(path));
+                        }
+                        let snapshots = self.snapshots_with(Trace::default())?;
+                        let built =
+                            self.assemble(&captures, &snapshots, Some(&new), Trace::default())?;
+                        drop(snapshots);
+                        let mut at: BTreeMap<Path, Vec<Arc<File>>> =
+                            new.iter().map(|path| (path.clone(), Vec::new())).collect();
+                        for file in shared(built) {
+                            let path = file.local.path.as_ref();
+                            if let Some(found) = path.and_then(|path| at.get_mut(path)) {
+                                found.push(file.clone());
                             }
                         }
-                    };
+                        unsettled.files.append(&mut at);
+                        // At rest the cache these Files filled is not kept.
+                        if captures.consolidated.is_none() {
+                            if let Ok(mut cache) = self.cache.lock() {
+                                *cache = cache::Cache::default();
+                            }
+                        }
+                    }
                     unsettled.used = std::time::Instant::now();
                     let found = rest.iter().filter_map(|path| unsettled.files.get(path));
                     files.extend(found.flatten().cloned());
@@ -691,10 +699,13 @@ impl Context {
         files
     }
 
+    /// Builds the Files of the scope, or with `paths` every File found at one of them, equal
+    /// to those of the whole scope. Files at other paths may then be included or missing.
     fn assemble(
         &self,
         captures: &Captures,
         snapshots: &[InventorySnapshot],
+        paths: Option<&BTreeSet<Path>>,
         trace: Trace<'_>,
     ) -> Result<Vec<File>, ContextError> {
         let (total, observations) = captures.observations();
@@ -707,6 +718,7 @@ impl Context {
             self.config.former.is_some(),
             trace,
         );
+        let related = paths.map(|paths| Related::new(paths, &view));
         let queries = std::cell::Cell::new(0);
         let building = trace.count_lookups(&queries);
         let mut batch = building.batch(Work::Build, total);
@@ -716,8 +728,14 @@ impl Context {
         let mut files = Vec::new();
         let mut identities = BTreeSet::new();
         for observation in observations {
-            let mut file = self.build_item(observation, building)?;
             batch.advance();
+            if related
+                .as_ref()
+                .is_some_and(|related| !related.observation(&observation))
+            {
+                continue;
+            }
+            let mut file = self.build_item(observation.to_owned(), building)?;
             if file
                 .identity
                 .item_id
@@ -737,11 +755,14 @@ impl Context {
         let mut revisiting = trace.batch(Work::InventoryRecords, snapshots.len());
         for snapshot in snapshots {
             revisiting.advance();
-            if snapshot
-                .identity
-                .item_id
+            if related
                 .as_ref()
-                .is_some_and(|id| identities.contains(id))
+                .is_some_and(|related| !related.record(snapshot))
+                || snapshot
+                    .identity
+                    .item_id
+                    .as_ref()
+                    .is_some_and(|id| identities.contains(id))
             {
                 continue;
             }
@@ -1495,6 +1516,93 @@ impl Context {
         }
     }
 }
+/// What can place a File at some requested paths. An item is found there by its record's
+/// path, by its baseline, by the incarnation it moved with, or as a remote item whose
+/// projected name is the last component of the path. Every observation of such an item is
+/// related too, so that the item is built from the same one as in the whole scope.
+struct Related<'a> {
+    paths: BTreeSet<&'a Path>,
+    identities: BTreeSet<IdentityKey>,
+    remotes: BTreeSet<&'a RemoteId>,
+    records: BTreeSet<&'a crate::models::ItemId>,
+}
+impl<'a> Related<'a> {
+    fn new(requested: &'a BTreeSet<Path>, view: &'a View<'_>) -> Self {
+        let names: BTreeSet<_> = requested
+            .iter()
+            .filter_map(|path| path.file_name()?.to_str())
+            .collect();
+        let mut related = Self {
+            paths: requested.iter().collect(),
+            identities: requested
+                .iter()
+                .filter_map(|path| identity_key(&view.local.get(path)?.identity))
+                .collect(),
+            remotes: view
+                .names
+                .iter()
+                .filter(|(_, name)| names.contains(name.as_str()))
+                .map(|(id, _)| id)
+                .collect(),
+            records: BTreeSet::new(),
+        };
+        let found: Vec<_> = view
+            .snapshots
+            .iter()
+            .filter(|snapshot| {
+                let baseline = snapshot.baseline.local.as_ref();
+                let identity = &snapshot.identity;
+                [
+                    snapshot.local_path.as_ref(),
+                    baseline.and_then(|local| local.path.as_ref()),
+                ]
+                .into_iter()
+                .flatten()
+                .any(|path| related.paths.contains(path))
+                    || identity_key(&identity.local_identity)
+                        .is_some_and(|key| related.identities.contains(&key))
+                    || identity
+                        .remote_id
+                        .as_ref()
+                        .is_some_and(|id| related.remotes.contains(id))
+            })
+            .collect();
+        for snapshot in found {
+            related.paths.extend(&snapshot.local_path);
+            related
+                .identities
+                .extend(identity_key(&snapshot.identity.local_identity));
+            related.remotes.extend(&snapshot.identity.remote_id);
+            related.records.extend(&snapshot.identity.item_id);
+        }
+        related
+    }
+
+    fn observation(&self, observation: &Captured<'_>) -> bool {
+        match observation {
+            Captured::Local(_, entry) => {
+                entry
+                    .path
+                    .as_ref()
+                    .is_some_and(|path| self.paths.contains(path))
+                    || identity_key(&entry.identity)
+                        .is_some_and(|key| self.identities.contains(&key))
+            }
+            Captured::Remote(entry) => entry
+                .remote_id
+                .as_ref()
+                .is_some_and(|id| self.remotes.contains(id)),
+        }
+    }
+
+    fn record(&self, snapshot: &InventorySnapshot) -> bool {
+        snapshot
+            .identity
+            .item_id
+            .as_ref()
+            .is_some_and(|id| self.records.contains(id))
+    }
+}
 type IdentityKey = (u64, u64, Option<u64>);
 fn identity_key(identity: &Evidence<crate::models::LocalIdentity>) -> Option<IdentityKey> {
     match identity {
@@ -2072,8 +2180,8 @@ impl Captures {
             _ => BTreeMap::new(),
         }
     }
-    /// Every captured observation, local ones first, copied out lazily, with their count.
-    fn observations(&self) -> (usize, impl Iterator<Item = Observation> + '_) {
+    /// Every captured observation, local ones first, with their count.
+    fn observations(&self) -> (usize, impl Iterator<Item = Captured<'_>> + '_) {
         let locals = match self.local.as_ref().map(|c| &c.entries) {
             Some(CaptureEntries::Local(entries)) => entries.as_slice(),
             _ => &[],
@@ -2088,18 +2196,27 @@ impl Captures {
         } else {
             LocalObservationSource::Scanner
         };
-        let local = locals.iter().map(move |data| Observation::Local {
-            source,
-            data: LocalObservation::clone(data),
-        });
+        let local = locals.iter().map(move |data| Captured::Local(source, data));
         (
             locals.len() + remotes.len(),
-            local.chain(
-                remotes
-                    .iter()
-                    .map(|data| Observation::Remote(RemoteObservation::clone(data))),
-            ),
+            local.chain(remotes.iter().map(|data| Captured::Remote(data))),
         )
+    }
+}
+/// One observation of a retained capture.
+enum Captured<'a> {
+    Local(LocalObservationSource, &'a LocalObservation),
+    Remote(&'a RemoteObservation),
+}
+impl Captured<'_> {
+    fn to_owned(&self) -> Observation {
+        match *self {
+            Self::Local(source, data) => Observation::Local {
+                source,
+                data: data.clone(),
+            },
+            Self::Remote(data) => Observation::Remote(data.clone()),
+        }
     }
 }
 fn valid_name(name: &str) -> bool {
