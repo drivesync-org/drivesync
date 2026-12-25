@@ -39,6 +39,13 @@ pub(super) fn transient(kind: SynchronizationIssueKind) -> bool {
     )
 }
 
+/// Whether an item is known only by its local path. A remote round repeats such an item from the
+/// local capture it was assembled with, which may be older than the latest one, and an unchanged
+/// remote read is not delivered again to correct it. Only the local round decides its absence.
+fn local_only(item: &SynchronizationItem) -> bool {
+    item.item_id.is_none() && item.remote_id.is_none()
+}
+
 /// Verdicts about an item as it is, such as a name or a reference without its document. They end
 /// with the item: what a record or either replica still holds is a candidate and keeps them.
 fn unsupported(kind: SynchronizationIssueKind) -> bool {
@@ -111,7 +118,7 @@ impl Reconciliation {
                 || (pending.issue.kind == SynchronizationIssueKind::Conflict
                     && self.unbound_ambiguities.contains(&key(&pending.item))))
             && !self.local_items.contains(&pending.item)
-            && !self.remote_items.contains(&pending.item)
+            && (local_only(&pending.item) || !self.remote_items.contains(&pending.item))
             && (pending.item.item_id.is_some()
                 || pending.item.remote_id.is_some()
                 || pending
@@ -437,6 +444,47 @@ mod tests {
         assert!(
             !reconciliation.obsolete(&pending, 2, 2),
             "remote identity cannot be discarded"
+        );
+    }
+
+    #[test]
+    fn a_remote_round_with_an_older_local_capture_does_not_keep_a_local_item() {
+        let item = SynchronizationItem {
+            item_id: None,
+            remote_id: None,
+            local_path: Some("gone".into()),
+            display_name: None,
+        };
+        let mut pending = SynchronizationPending {
+            item: item.clone(),
+            issue: crate::SynchronizationIssue {
+                kind: SynchronizationIssueKind::Unsupported(None),
+                retryable: false,
+            },
+            since: crate::models::Timestamp { unix_millis: 1 },
+            missing: Vec::new(),
+        };
+        let round = |source, items| CompletedRound {
+            source,
+            epoch: Some(2),
+            retained_paths: BTreeSet::new(),
+            retained_items: items,
+        };
+        let mut reconciliation = Reconciliation::default();
+        reconciliation.complete(round(Source::Remote, [item.clone()].into()));
+        reconciliation.complete(round(Source::Local, [item].into()));
+        assert!(
+            !reconciliation.obsolete(&pending, 2, 2),
+            "the local round still has the item"
+        );
+        reconciliation.complete(round(Source::Local, BTreeSet::new()));
+        assert!(reconciliation.obsolete(&pending, 2, 2));
+
+        pending.item.remote_id = Some(RemoteId("remote".into()));
+        reconciliation.complete(round(Source::Remote, [pending.item.clone()].into()));
+        assert!(
+            !reconciliation.obsolete(&pending, 2, 2),
+            "a remote round decides for an item of the provider"
         );
     }
 
