@@ -26,6 +26,7 @@ use adw::{
 use drivesync_engine::{Engine, ListAccountsRequest};
 use engine_bus::EngineBus;
 use std::{cell::RefCell, rc::Rc, time::Duration};
+use tokio::sync::watch;
 
 /// Argument selecting the service mode.
 pub(crate) const SERVICE_ARGUMENT: &str = "--service";
@@ -40,6 +41,8 @@ struct Running {
     engine: Option<Engine>,
     /// Files activated before the Engine opened.
     waiting: Vec<(gio::File, gio::AppLaunchContext)>,
+    /// Whether every saved account was handed to the Engine.
+    restored: watch::Sender<bool>,
     bus: Option<EngineBus>,
     demo: Option<demo::DemoBus>,
     desktop: desktop_integration::Slot,
@@ -147,7 +150,8 @@ fn open_activated(app: &gio::Application, running: &Rc<RefCell<Running>>, file: 
     let engine = running.borrow().engine.clone();
     match engine {
         Some(engine) => {
-            glib::spawn_future_local(open::open(app.clone(), engine, file, context));
+            let restored = running.borrow().restored.subscribe();
+            glib::spawn_future_local(open::open(app.clone(), engine, file, context, restored));
         }
         None => running.borrow_mut().waiting.push((file, context)),
     }
@@ -213,7 +217,14 @@ async fn start(app: gio::Application, running: Rc<RefCell<Running>>) {
     running.borrow_mut().engine = Some(engine.clone());
     let waiting = std::mem::take(&mut running.borrow_mut().waiting);
     for (file, context) in waiting {
-        glib::spawn_future_local(open::open(app.clone(), engine.clone(), file, context));
+        let restored = running.borrow().restored.subscribe();
+        glib::spawn_future_local(open::open(
+            app.clone(),
+            engine.clone(),
+            file,
+            context,
+            restored,
+        ));
     }
     let desktop = running.borrow().desktop.clone();
     desktop_integration::attach(&desktop, &engine, &accounts, APP_ID);
@@ -259,6 +270,7 @@ async fn start(app: gio::Application, running: Rc<RefCell<Running>>) {
         }
     });
     crate::services::configuration::restore_synchronization(&client, &accounts).await;
+    running.borrow().restored.send_replace(true);
 }
 
 async fn start_demo(app: gio::Application, running: Rc<RefCell<Running>>) {

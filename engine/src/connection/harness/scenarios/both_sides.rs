@@ -196,3 +196,77 @@ async fn the_name_of_a_file_deleted_on_demand_is_free_suite_regular() {
     )
     .await;
 }
+
+/// Only a reference to a document is kept here. It names an item that is gone, and that must
+/// not keep the deletion from being settled.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn documents_deleted_on_both_sides_are_settled_suite_regular() {
+    run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::documents_deleted_on_both_sides_are_settled_suite_regular"
+        ),
+        async {
+            for (service, mime, name, reference) in [
+                (
+                    Service::Google,
+                    "application/vnd.google-apps.document",
+                    "notes",
+                    "notes.dsgdoc",
+                ),
+                (
+                    Service::Dropbox,
+                    "application/vnd.drivesync.document",
+                    "notes.paper",
+                    "notes.dspaper",
+                ),
+            ] {
+                for mode in [Mode::TrashPropagation, Mode::OnDemandTrash] {
+                    for running in [true, false] {
+                        document_deleted(service, mime, name, reference, mode, running).await;
+                    }
+                }
+            }
+        },
+    )
+    .await;
+}
+
+async fn document_deleted(
+    service: Service,
+    mime: &str,
+    name: &str,
+    reference: &str,
+    mode: Mode,
+    running: bool,
+) {
+    let nested = format!("tree/{name}");
+    let mut h = Scenario::new("document-deleted-on-both-sides")
+        .service(service)
+        .account(
+            "a",
+            Seed::new()
+                .remote_file("kept.txt", b"kept")
+                .remote_dir("tree")
+                .native_file(name, mime)
+                .native_file(&nested, mime),
+        )
+        .launch(mode)
+        .await;
+    h.converge("a").await;
+    assert!(h.local("a").exists(reference));
+    if !running {
+        h.stop("a").await;
+    }
+    h.remote("a").trash(&h.remote_id("a", name));
+    h.remote("a").trash(&h.remote_id("a", "tree"));
+    std::fs::remove_file(h.local("a").path(reference)).unwrap();
+    std::fs::remove_dir_all(h.local("a").path("tree")).unwrap();
+    if !running {
+        h.start("a", mode).await;
+    }
+    h.converge("a").await;
+    assert!(!h.remote_has("a", name) && !h.remote_has("a", "tree"));
+    assert!(h.remote_has("a", "kept.txt"));
+    h.finish().await;
+}

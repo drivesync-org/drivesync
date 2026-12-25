@@ -8,17 +8,20 @@ use adw::{
 };
 use drivesync_engine::{Engine, ListAccountsRequest};
 use gettextrs::gettext;
+use tokio::sync::watch;
 
 /// Opens one activated file, reporting failures as the interface does.
-/// `context` carries the focus of the application that asked for it.
+/// `context` carries the focus of the application that asked for it, and `restored` tells when
+/// the saved accounts are synchronizing.
 pub(super) async fn open(
     app: gio::Application,
     engine: Engine,
     file: gio::File,
     context: gio::AppLaunchContext,
+    restored: watch::Receiver<bool>,
 ) {
     let _hold = app.hold();
-    if let Err(failure) = open_file(&app, &engine, &file, &context).await {
+    if let Err(failure) = open_file(&app, &engine, &file, &context, restored).await {
         report(&app, failure);
     }
 }
@@ -28,12 +31,15 @@ async fn open_file(
     engine: &Engine,
     file: &gio::File,
     context: &gio::AppLaunchContext,
+    mut restored: watch::Receiver<bool>,
 ) -> Result<(), Failure> {
     if let Some(address) = shortcut(file).await {
         return gio::AppInfo::launch_default_for_uri_future(&address?, Some(context))
             .await
             .map_err(|error| Failure::Open(named(error)));
     }
+    // The desktop may have started the service for this file, before any account is available.
+    let _ = restored.wait_for(|restored| *restored).await;
     let accounts = engine
         .list_accounts(ListAccountsRequest { provider: None })
         .await

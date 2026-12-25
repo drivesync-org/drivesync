@@ -12,6 +12,9 @@ application, which uses the desktop portal inside Flatpak; when the windowed int
 receives file arguments directly, it uses `GtkFileLauncher`. Errors preserve recoverable
 content and produce a native notification. No dedicated progress window is created.
 
+A file may be what starts the service. It is then opened once the saved accounts were handed
+to the Engine, since no account can answer for it before that.
+
 The service passes the activation token of the request on to the opened application, so the
 desktop can bring that application to the front. Without a valid token, for example after a
 long download, the desktop may only announce that the application is ready.

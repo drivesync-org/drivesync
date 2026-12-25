@@ -710,7 +710,8 @@ impl PersistingOperator {
         let confirms = matches!(
             r.operation.action,
             OperationAction::Adopt | OperationAction::ConfirmBaseline
-        ) && descriptor.is_some();
+        ) && r.local.state == FileState::Present
+            && descriptor.is_some();
         if !native && !confirms && r.operation.action != OperationAction::Materialize {
             return Ok(());
         }
