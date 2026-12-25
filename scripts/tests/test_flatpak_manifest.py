@@ -103,6 +103,7 @@ class FlatpakManifestTests(unittest.TestCase):
                               tag="v1.2.3", commit="a" * 40, checks_only=True)
         commands = result["modules"][0]["build-commands"]
         self.assertIn("cargo test --locked --offline --workspace", commands)
+        self.assertIn("python3 -B scripts/tests/check-session-bus.py", commands)
         self.assertFalse(any(command.startswith(("cargo build", "install ")) for command in commands))
 
     def test_packaging_does_not_run_sdk_checks(self):

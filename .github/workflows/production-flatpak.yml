@@ -45,6 +45,7 @@ jobs:
           python3 -B -m unittest discover -s scripts/tests -p test_flatpak_manifest.py
           python3 -B -m unittest discover -s scripts/tests -p test_prepare_release.py
           python3 -B -m unittest discover -s scripts/tests -p test_icons.py
+          python3 -B -m unittest discover -s scripts/tests -p test_session_bus.py
         working-directory: source
 
       - name: Install Flatpak tools and runtimes

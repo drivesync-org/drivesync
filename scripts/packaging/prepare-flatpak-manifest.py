@@ -21,6 +21,7 @@ CHECKS = [
     "cargo fmt --all --check",
     "cargo clippy --locked --offline --workspace --all-targets -- -D warnings",
     "cargo test --locked --offline --workspace",
+    "python3 -B scripts/tests/check-session-bus.py",
     "cargo doc --locked --offline --workspace --no-deps --document-private-items",
     "cargo test --locked --offline --workspace --doc",
 ]

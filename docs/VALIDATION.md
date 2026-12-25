@@ -32,6 +32,7 @@ For Rust changes, use the workspace checks required by [agent instructions](../A
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --offline -- -D warnings
 cargo test --workspace --offline
+python3 -B scripts/tests/check-session-bus.py
 cargo doc --workspace --no-deps --document-private-items --offline
 cargo test --workspace --doc --offline
 ```
@@ -41,7 +42,7 @@ Use the offline [Engine Test Harness](ENGINE_TEST_HARNESS.md) for controlled fun
 Use isolated fixtures and explicit consent for real-account tests. Record actual outcomes and ignored tests; do not infer acceptance from test counts.
 
 
-Historical validation results are retained in Git. Run ignored GTestDBus lifecycle tests individually because sequential instances in one process can be flaky. Do not treat controlled tests as installed application or real-provider acceptance.
+Historical validation results are retained in Git. Sequential GTestDBus instances in one process can be flaky, so `cargo test` ignores the tests marked `requires an isolated session bus`; `scripts/tests/check-session-bus.py` runs each one in its own process, also in the GitHub SDK checks. Do not treat controlled tests as installed application or real-provider acceptance.
 
 ## Check selection
 
