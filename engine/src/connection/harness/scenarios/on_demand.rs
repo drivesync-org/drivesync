@@ -566,3 +566,130 @@ async fn on_demand_confirmed_materialization_awaits_a_stale_capture_suite_regula
     assert_eq!(h.local("a").read("notes.txt"), b"hello");
     h.finish().await;
 }
+
+/// Cancelling a requested download ends the transfer and its callers, leaves the item on
+/// demand and does not prevent a later request.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn on_demand_cancelled_download_stays_on_demand_until_requested_again_suite_regular() {
+    let mut h = Scenario::new("on-demand-cancel")
+        .account("a", Seed::new().remote_file("notes.txt", b"hello"))
+        .launch(Mode::OnDemand)
+        .await;
+    h.converge("a").await;
+    let descriptor = h.local("a").path("notes.txt.dsync");
+    let before = h.local("a").read("notes.txt.dsync");
+    let item = Placeholder::decode(&before)
+        .unwrap()
+        .identity()
+        .item_id
+        .clone();
+    let account = h.acct("a").account.id.clone();
+    let remote = h.remote_id("a", "notes.txt");
+    let cancel = || {
+        h.engine
+            .cancel_materialization(account.clone(), item.clone())
+    };
+    assert!(!cancel().await.unwrap(), "nothing is running yet");
+    let download = Gate::new();
+    h.inject_for(
+        "a",
+        Endpoint::Download,
+        &remote,
+        Fault::Hold(download.clone()),
+        Some(1),
+    );
+    let request = |engine: crate::Engine, path: crate::models::Path| {
+        tokio::spawn(async move { engine.materialize_path(path).await })
+    };
+    let first = request(h.engine.clone(), descriptor.clone());
+    let second = request(h.engine.clone(), descriptor.clone());
+    h.wait_gate(&download).await;
+    h.wait_until("the view offers the download for cancellation", |h| {
+        h.engine
+            .synchronization_view()
+            .accounts
+            .values()
+            .flat_map(|view| view.actions())
+            .any(|action| {
+                action.kind == crate::sync_view::ActionKind::Materialize
+                    && action.requested
+                    && action.cancellable
+            })
+    })
+    .await;
+    assert!(cancel().await.unwrap());
+    for request in [first, second] {
+        let error = tokio::time::timeout(std::time::Duration::from_secs(10), request)
+            .await
+            .expect("the callers end with the download")
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(
+            error.kind,
+            crate::EngineErrorKind::Synchronization(
+                crate::SynchronizationErrorKind::MaterializationCancelled
+            )
+        );
+    }
+    download.release();
+    h.converge("a").await;
+    // Neither fresh rounds nor a restart plan the withdrawn request again.
+    let count = h.requests("a", Endpoint::Download);
+    h.refresh("a").await;
+    h.converge("a").await;
+    assert!(!cancel().await.unwrap());
+    h.restart_engine().await;
+    h.start("a", Mode::OnDemand).await;
+    h.converge("a").await;
+    assert_eq!(h.requests("a", Endpoint::Download), count);
+    assert_eq!(h.local("a").read("notes.txt.dsync"), before);
+    assert!(!h.local("a").exists("notes.txt"));
+    let target = h.engine.materialize_path(descriptor).await.unwrap();
+    assert_eq!(target, h.local("a").path("notes.txt"));
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("notes.txt"), b"hello");
+    h.finish().await;
+}
+
+/// Every effect running at the same time is a visible action with its own progress.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn on_demand_simultaneous_downloads_are_all_visible_suite_regular() {
+    let names = ["one.txt", "two.txt", "three.txt"];
+    let seed = names
+        .iter()
+        .fold(Seed::new(), |seed, name| seed.remote_file(name, b"hello"));
+    let h = Scenario::new("on-demand-simultaneous")
+        .concurrency(4)
+        .account("a", seed)
+        .launch(Mode::OnDemand)
+        .await;
+    h.converge("a").await;
+    let gate = Gate::new();
+    h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), Some(3));
+    let requests: Vec<_> = names
+        .iter()
+        .map(|name| {
+            let engine = h.engine.clone();
+            let path = h.local("a").path(&format!("{name}.dsync"));
+            tokio::spawn(async move { engine.materialize_path(path).await })
+        })
+        .collect();
+    h.wait_until("three downloads in the view", |h| {
+        let view = h.engine.synchronization_view();
+        let visible: std::collections::BTreeSet<_> = view
+            .accounts
+            .values()
+            .flat_map(|view| view.actions())
+            .filter(|action| action.kind == crate::sync_view::ActionKind::Materialize)
+            .filter_map(|action| action.item.as_ref()?.item_id.clone())
+            .collect();
+        gate.arrivals() == 3 && visible.len() == 3
+    })
+    .await;
+    gate.release();
+    for request in requests {
+        request.await.unwrap().unwrap();
+    }
+    h.converge("a").await;
+    h.finish().await;
+}

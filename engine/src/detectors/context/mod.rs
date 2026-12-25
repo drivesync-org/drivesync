@@ -483,12 +483,21 @@ impl Context {
     pub(super) fn request_materialization(&self, item: crate::models::ItemId) {
         let _round = self.rounds.lock().unwrap();
         self.materializations.lock().unwrap().insert(item.clone());
+        self.retain_request(&item, true);
+    }
+    /// Forgets a request, so the item stays available on demand.
+    pub(super) fn withdraw_materialization(&self, item: &crate::models::ItemId) {
+        let _round = self.rounds.lock().unwrap();
+        self.materializations.lock().unwrap().remove(item);
+        self.retain_request(item, false);
+    }
+    fn retain_request(&self, item: &crate::models::ItemId, requested: bool) {
         if let Some((_, files)) = self.captures.lock().unwrap().consolidated.as_mut() {
             for file in files
                 .iter_mut()
-                .filter(|file| file.identity.item_id.as_ref() == Some(&item))
+                .filter(|file| file.identity.item_id.as_ref() == Some(item))
             {
-                std::sync::Arc::make_mut(file).environment.materialize = true;
+                std::sync::Arc::make_mut(file).environment.materialize = requested;
             }
         }
         self.horizon

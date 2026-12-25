@@ -10,11 +10,14 @@ use crate::{
         observation::{LocalObservation, RemoteObservation},
         File, ObservationCoverage,
     },
-    models::{Evidence, FileState, LocalIdentity, Path, RemoteId},
+    models::{Evidence, FileState, ItemId, LocalIdentity, Path, RemoteId},
 };
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, Weak,
+    },
 };
 use tokio::sync::watch;
 
@@ -62,12 +65,15 @@ struct EvidenceSet {
 pub(crate) struct Observations {
     latest: Mutex<EvidenceSet>,
     revision: watch::Sender<u64>,
+    /// Dispatched downloads that the user may give up, for as long as they run.
+    cancellable: Mutex<BTreeMap<ItemId, Weak<AtomicBool>>>,
 }
 impl Default for Observations {
     fn default() -> Self {
         Self {
             latest: Mutex::default(),
             revision: watch::channel(0).0,
+            cancellable: Mutex::default(),
         }
     }
 }
@@ -180,6 +186,24 @@ impl Observations {
         self.revision
             .send_modify(|r| *r = r.checked_add(1).expect("observation revision exhausted"));
     }
+    /// Whether a download requested by the user is running for `item`.
+    pub(crate) fn cancellable(&self, item: &ItemId) -> bool {
+        self.cancellable
+            .lock()
+            .unwrap()
+            .get(item)
+            .is_some_and(|flag| flag.strong_count() > 0)
+    }
+    /// Stops the running download through the same cooperative path as changed evidence:
+    /// the operation ends before any local effect, or finishes if it already had one.
+    pub(crate) fn cancel(&self, item: &ItemId) {
+        let flag = self.cancellable.lock().unwrap().remove(item);
+        if let Some(flag) = flag.and_then(|flag| flag.upgrade()) {
+            flag.store(true, Ordering::Release);
+            self.revision
+                .send_modify(|r| *r = r.checked_add(1).expect("observation revision exhausted"));
+        }
+    }
     pub(crate) fn guard(self: &Arc<Self>, file: &File) -> Guard {
         let latest = self.latest.lock().unwrap();
         let path = file.local.path.clone();
@@ -256,6 +280,7 @@ impl Observations {
             local: file.local.clone(),
             remote: file.remote.clone(),
             ancestors,
+            cancelled: None,
         }
     }
 }
@@ -274,13 +299,30 @@ pub(crate) struct Guard {
     local: crate::inventory::models::LocalState,
     remote: crate::inventory::models::RemoteState,
     ancestors: Vec<(Path, LocalIdentity)>,
+    cancelled: Option<Arc<AtomicBool>>,
 }
 impl Guard {
+    /// Lets the user give up this effect while the guard is held.
+    pub(super) fn cancellable(mut self, item: ItemId) -> Self {
+        let flag = Arc::new(AtomicBool::new(false));
+        let mut running = self.source.cancellable.lock().unwrap();
+        running.retain(|_, flag| flag.strong_count() > 0);
+        running.insert(item, Arc::downgrade(&flag));
+        drop(running);
+        self.cancelled = Some(flag);
+        self
+    }
+    /// Whether the user gave this effect up, as opposed to its evidence changing.
+    pub(crate) fn cancelled(&self) -> bool {
+        self.cancelled
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Acquire))
+    }
     /// Cooperative invalidation only: unknown evidence is not a contradiction.
     /// Operations must still perform their own filesystem/provider preconditions
     /// immediately before effects and confirmation. New admission is stricter.
     pub(crate) fn current(&self) -> bool {
-        self.matches(true)
+        !self.cancelled() && self.matches(true)
     }
     /// Admission may analyze current tombstones whose ancestors are already
     /// trashed. Only effect admission requires live ancestor preconditions.

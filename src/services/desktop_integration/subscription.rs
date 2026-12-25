@@ -26,10 +26,26 @@ impl Shared {
         self.needs_metadata()
     }
 
+    fn publish_transfers(&self) {
+        let changed = self
+            .transfers
+            .borrow_mut()
+            .update(&self.view, self.details_shared);
+        if let Some(dbus) = self.dbus.as_ref().filter(|_| changed) {
+            if dbus.emit_transfers().is_err() {
+                glib::g_debug!(
+                    "DriveSync",
+                    "Desktop integration could not publish transfers"
+                );
+            }
+        }
+    }
+
     /// Rebuilds the in-memory snapshot regardless of bus availability. Signals are
     /// emitted only while the object is actually registered and owns its name.
     pub(super) fn reproject(&mut self) {
         self.publish_roots();
+        self.publish_transfers();
         let content = projection::project(&self.view, &self.metadata, self.details_shared);
         let indicator_changed = self.store.indicator_changed(&content);
         let Some(snapshot) = self.store.replace(content) else {

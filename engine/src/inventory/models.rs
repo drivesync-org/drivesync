@@ -602,6 +602,8 @@ pub(crate) enum RecoveryIssue {
     ConditionalWritePending,
     NotDispatched,
     InventoryConflict,
+    /// The user gave up a requested download before any local effect.
+    Cancelled,
 }
 #[derive(Debug, Clone, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) struct RecoveryDiagnostic {
