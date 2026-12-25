@@ -1086,21 +1086,22 @@ async fn a_cancelled_large_download_continues_when_requested_again_suite_regular
         let engine = h.engine.clone();
         let path = descriptor.clone();
         let request = tokio::spawn(async move { engine.materialize_path(path).await });
-        // The interruption ends the caller, and the second attempt goes on by itself with the
-        // bytes of the first one until the user gives it up.
+        // The second attempt goes on by itself with the bytes of the first one, for the same
+        // caller, until the user gives it up.
         h.wait_gate(&gate).await;
-        assert_eq!(
-            request.await.unwrap().unwrap_err().kind,
-            crate::EngineErrorKind::Synchronization(
-                crate::SynchronizationErrorKind::MaterializationFailed
-            )
-        );
+        assert!(!request.is_finished());
         let account = h.acct("a").account.id.clone();
         assert!(h
             .engine
             .cancel_materialization(account, item)
             .await
             .unwrap());
+        assert_eq!(
+            request.await.unwrap().unwrap_err().kind,
+            crate::EngineErrorKind::Synchronization(
+                crate::SynchronizationErrorKind::MaterializationCancelled
+            )
+        );
         gate.release();
         h.converge("a").await;
         assert!(!h.local("a").exists("large.bin"));
@@ -1113,4 +1114,108 @@ async fn a_cancelled_large_download_continues_when_requested_again_suite_regular
         assert!(continued(&h) >= 1, "{service:?}");
         h.finish().await;
     }
+}
+
+fn waits_for_another_attempt(h: &Harness) -> bool {
+    h.view("a")
+        .and_then(|view| view.root.clone())
+        .is_some_and(|root| {
+            root.pending.iter().any(|entry| {
+                entry.issue.kind == crate::SynchronizationIssueKind::OperationFailed
+                    && entry.issue.retryable
+            }) && root.recent.iter().any(|result| {
+                result.kind == crate::sync_view::ActionKind::Materialize
+                    && result.requested
+                    && result.outcome == crate::sync_view::Outcome::Interrupted
+            })
+        })
+}
+
+/// The connection is lost while a requested file comes down, and returns later.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_requested_download_outlives_a_lost_connection_suite_regular() {
+    for service in [Service::Google, Service::Dropbox, Service::OneDrive] {
+        let content = bytes(36, LARGE);
+        let h = Scenario::new("download-outage")
+            .service(service)
+            .account("a", Seed::new().remote_file("large.bin", &content))
+            .launch(Mode::OnDemand)
+            .await;
+        h.converge("a").await;
+        h.inject("a", Endpoint::Download, Fault::Truncate(5 << 20), Some(1));
+        h.inject("a", Endpoint::Download, Fault::Drop, None);
+        let engine = h.engine.clone();
+        let path = h.local("a").path("large.bin.dsync");
+        let request = tokio::spawn(async move { engine.materialize_path(path).await });
+        h.wait_until(
+            "the interrupted download to wait",
+            waits_for_another_attempt,
+        )
+        .await;
+        h.set_unavailable("a", true);
+        // Longer than the wait for the verdict on one failed attempt.
+        tokio::time::sleep(std::time::Duration::from_secs(12)).await;
+        assert!(!request.is_finished(), "{service:?}");
+        assert!(waits_for_another_attempt(&h), "{service:?}");
+        h.set_unavailable("a", false);
+        h.clear_faults();
+        let opened = tokio::time::timeout(h.remaining(), request)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(std::fs::read(opened).unwrap(), content);
+        assert!(continued(&h) >= 1, "{service:?}");
+        h.converge("a").await;
+        h.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_download_waiting_for_the_connection_can_be_given_up_suite_regular() {
+    let content = bytes(37, LARGE);
+    let mut h = Scenario::new("download-outage-cancel")
+        .account("a", Seed::new().remote_file("large.bin", &content))
+        .launch(Mode::OnDemand)
+        .await;
+    h.converge("a").await;
+    let descriptor = h.local("a").path("large.bin.dsync");
+    let item = crate::placeholder::Placeholder::decode(&h.local("a").read("large.bin.dsync"))
+        .unwrap()
+        .identity()
+        .item_id
+        .clone();
+    h.inject("a", Endpoint::Download, Fault::Drop, None);
+    let engine = h.engine.clone();
+    let path = descriptor.clone();
+    let request = tokio::spawn(async move { engine.materialize_path(path).await });
+    h.wait_until(
+        "the interrupted download to wait",
+        waits_for_another_attempt,
+    )
+    .await;
+    let account = h.acct("a").account.id.clone();
+    assert!(h
+        .engine
+        .cancel_materialization(account, item)
+        .await
+        .unwrap());
+    assert_eq!(
+        request.await.unwrap().unwrap_err().kind,
+        crate::EngineErrorKind::Synchronization(
+            crate::SynchronizationErrorKind::MaterializationCancelled
+        )
+    );
+    h.clear_faults();
+    h.converge("a").await;
+    let count = h.requests("a", Endpoint::Download);
+    h.restart_engine().await;
+    h.start("a", Mode::OnDemand).await;
+    h.converge("a").await;
+    assert_eq!(h.requests("a", Endpoint::Download), count);
+    assert!(!h.local("a").exists("large.bin"));
+    let opened = h.engine.materialize_path(descriptor).await.unwrap();
+    assert_eq!(std::fs::read(opened).unwrap(), content);
+    h.converge("a").await;
+    h.finish().await;
 }

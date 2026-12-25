@@ -175,18 +175,26 @@ pub(super) fn account_actions(
             &parent,
             &account,
             Rc::new(move |event| {
+                use crate::application::accounts::DisconnectEvent;
+                let row = row.upgrade();
+                if let DisconnectEvent::Waiting(message) = &event {
+                    if let Some(row) = &row {
+                        row.set_subtitle(message);
+                    }
+                    return;
+                }
                 if let Some(spinner) = spinner.upgrade() {
                     spinner.set_visible(false);
                 }
-                if let Some(row) = row.upgrade() {
+                if let Some(row) = row {
+                    row.set_subtitle("");
                     row.set_sensitive(true);
                 }
                 let (Some(nav), Some(toasts)) = (nav.upgrade(), overlay.upgrade()) else {
                     return;
                 };
-                use crate::application::accounts::DisconnectEvent;
                 match event {
-                    DisconnectEvent::Cancelled => (),
+                    DisconnectEvent::Cancelled | DisconnectEvent::Waiting(_) => (),
                     DisconnectEvent::Failed(message) => toasts.add_toast(adw::Toast::new(&message)),
                     DisconnectEvent::Disconnected { draft_removed } => {
                         if !draft_removed {

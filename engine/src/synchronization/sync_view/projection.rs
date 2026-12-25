@@ -314,10 +314,11 @@ impl Input<'_> {
                 let outcome = match d.outcome {
                     Some(DispatchStatus::Succeeded) => Outcome::Confirmed,
                     // Given up before any effect: replanned on fresh evidence, or cancelled.
+                    // A retryable failure is one attempt of an effect that is tried again.
                     Some(DispatchStatus::Failed)
-                        if d.failure
-                            .as_ref()
-                            .is_some_and(|failure| failure.code == "ObservationInvalidated") =>
+                        if d.failure.as_ref().is_some_and(|failure| {
+                            failure.retryable || failure.code == "ObservationInvalidated"
+                        }) =>
                     {
                         Outcome::Interrupted
                     }

@@ -18,8 +18,17 @@ impl Controller {
             Rc::new(move |event| {
                 use crate::application::accounts::DisconnectEvent;
                 let mut state = owner.state.borrow_mut();
+                if let DisconnectEvent::Waiting(message) = event {
+                    state.feedback = message;
+                    drop(state);
+                    if !owner.state.borrow().closed {
+                        owner.render();
+                    }
+                    return;
+                }
                 state.busy = false;
                 match event {
+                    DisconnectEvent::Waiting(_) => (),
                     DisconnectEvent::Cancelled => (),
                     DisconnectEvent::Failed(message) => state.feedback = message,
                     DisconnectEvent::Disconnected { draft_removed } => {
