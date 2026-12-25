@@ -1440,3 +1440,48 @@ fn a_file_put_back_after_its_confirmed_deletion_is_restored_even_after_a_recorde
         assert!(decision.operations.is_empty());
     }
 }
+
+/// A digest may be missing for a file in the trash, which is not a sign of a change. Whether the
+/// content was modified after it was last confirmed is.
+#[test]
+fn a_deleted_file_without_a_digest_keeps_its_content_unless_modified_later() {
+    let mut f = fixture();
+    f.baseline.confirmed_at = Some(timestamp(100));
+    f.remote.state = FileState::Absent;
+    f.remote.trashed = Evidence::Known(true);
+    f.remote.checksum = Evidence::NotCollected;
+    let confirmed = f.baseline.remote.as_ref().unwrap().checksum.clone();
+    let content = |f: &File| crate::evidence::deleted_content(&f.remote, &f.baseline);
+    f.remote.modified_time = Evidence::Known(timestamp(99));
+    assert_eq!(content(&f), Some(confirmed));
+    for modified in [
+        Evidence::Known(timestamp(100)),
+        Evidence::Known(timestamp(101)),
+        Evidence::NotCollected,
+    ] {
+        f.remote.modified_time = modified;
+        assert_eq!(content(&f), None);
+    }
+    f.remote.modified_time = Evidence::Known(timestamp(99));
+    let mut resized = f.clone();
+    resized.remote.size = Evidence::Known(999);
+    assert_eq!(content(&resized), None);
+    let mut present = f.clone();
+    present.remote.state = FileState::Present;
+    present.remote.trashed = Evidence::Known(false);
+    assert_eq!(content(&present), None);
+
+    // Once the deletion was confirmed, only a digest that differs tells of a change.
+    let mut tombstone = f.baseline.remote.clone().unwrap();
+    tombstone.state = FileState::Absent;
+    tombstone.trashed = Evidence::Known(true);
+    let mut current = tombstone.clone();
+    current.checksum = Evidence::NotCollected;
+    assert!(crate::evidence::confirmed_remote_matches(
+        &current, &tombstone
+    ));
+    current.checksum = checksum("another");
+    assert!(!crate::evidence::confirmed_remote_matches(
+        &current, &tombstone
+    ));
+}
