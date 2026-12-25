@@ -125,12 +125,20 @@ class FlatpakManifestTests(unittest.TestCase):
             with self.subTest(tag=tag, commit=commit), self.assertRaises(ValueError):
                 TOOL.prepare(copy.deepcopy(self.manifest), ROOT, local=False, tag=tag, commit=commit)
 
-    def test_devel_metadata_differs_only_in_application_identity(self):
+    def test_devel_metadata_differs_only_in_application_identity_and_forwarding(self):
         normal = "com.rtosta.DriveSync"
         devel = normal + ".Devel"
-        for relative in ("flatpak/{}.yml", "data/{}.metainfo.xml"):
-            self.assertEqual((ROOT / relative.format(normal)).read_text(),
-                             (ROOT / relative.format(devel)).read_text().replace(devel, normal))
+        # Only Devel hands files over to the other application, never the regular one.
+        forwarding = (
+            "  # Both applications declare the same file types: files of the regular one go to it.\n"
+            f"  - --talk-name={normal}\n"
+        )
+        manifest = (ROOT / f"flatpak/{devel}.yml").read_text()
+        self.assertEqual(manifest.count(forwarding), 1)
+        self.assertEqual((ROOT / f"flatpak/{normal}.yml").read_text(),
+                         manifest.replace(forwarding, "").replace(devel, normal))
+        self.assertEqual((ROOT / f"data/{normal}.metainfo.xml").read_text(),
+                         (ROOT / f"data/{devel}.metainfo.xml").read_text().replace(devel, normal))
         self.assertEqual((ROOT / f"data/{normal}.desktop").read_text(),
                          (ROOT / f"data/{devel}.desktop").read_text()
                          .replace(devel, normal).replace("drivesync-devel;", "drivesync;"))
