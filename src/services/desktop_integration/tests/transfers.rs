@@ -206,3 +206,34 @@ fn automatic_transfers_do_not_stand_for_an_opened_file() {
     published.update(&view, true);
     assert!(!published.lists(std::path::Path::new("/home/user/Drive/folder/1.bin")));
 }
+
+#[test]
+fn an_interrupted_download_that_is_repeated_can_be_given_up() {
+    let with = |actions, outcome, retryable: bool| {
+        let mut view = (*view(actions, vec![result(1, "Materialize", outcome, 40)])).clone();
+        let account = view.accounts.values_mut().next().unwrap();
+        let mut changed = (**account).clone();
+        let mut root = (**changed.root.as_ref().unwrap()).clone();
+        root.pending = vec![serde_json::from_value(json!({
+            "item": item("1.bin"), "since": { "unix_millis": 1 }, "missing": [],
+            "issue": { "kind": "OperationFailed", "retryable": retryable },
+        }))
+        .unwrap()];
+        changed.root = Some(Arc::new(root));
+        *account = Arc::new(changed);
+        view
+    };
+    let transfers = project(&with(vec![], "Interrupted", true), true);
+    let [retrying] = &transfers[..] else {
+        panic!("{transfers:?}")
+    };
+    assert_eq!(retrying.state, "retrying");
+    assert!(retrying.requested && retrying.cancellable);
+    // The next attempt takes its place, and nothing repeats a definitive failure.
+    let mut next = (*action(2, "Materialize", "Transfer", "BytesReceived", true)).clone();
+    next.item = serde_json::from_value(item("1.bin")).unwrap();
+    let transfers = project(&with(vec![next.into()], "Interrupted", true), true);
+    assert_eq!(transfers.len(), 1);
+    assert_eq!(transfers[0].state, "running");
+    assert!(project(&with(vec![], "Failed", false), true).is_empty());
+}

@@ -277,6 +277,19 @@ impl OrchestratorHandle {
             _ = finished.wait_for(|finished| *finished) => {}
         }
     }
+    /// What currently holds `item` back, if anything.
+    pub(crate) fn item_pending(
+        &self,
+        item: &crate::models::ItemId,
+    ) -> Option<SynchronizationPending> {
+        let item = SynchronizationItem {
+            item_id: Some(item.clone()),
+            remote_id: None,
+            local_path: None,
+            display_name: None,
+        };
+        self.coordinator.pending().matching(&item).next().cloned()
+    }
     pub(crate) fn config(&self) -> &OrchestratorConfig {
         &self.config
     }

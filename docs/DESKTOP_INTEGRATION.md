@@ -99,7 +99,7 @@ limited to one every 250 ms, and the last change is always sent.
 | `id` | `s` | Opaque identity of this attempt, accepted by `Cancel`. |
 | `item` | `s` | Opaque identity of the file, the same in every attempt. |
 | `direction` | `s` | `download` or `upload`. |
-| `state` | `s` | `running`, `waiting`, `done` or `failed`. |
+| `state` | `s` | `running`, `waiting`, `retrying`, `done` or `failed`. |
 | `file_name` | `s` | Only while the user shares synchronization details. |
 | `requested` | `b` | The user asked for this file. Otherwise it is automatic synchronization. |
 | `cancellable` | `b` | Whether `Cancel` can stop it. |
@@ -107,11 +107,15 @@ limited to one every 250 ms, and the last change is always sent.
 | `bytes_per_second` | `t` | Current speed, when measured. |
 | `message` | `s` | Translated reason of a failed download the user requested, when known. Never names an item. |
 
+`retrying` is a requested download whose last attempt was interrupted, as by a lost
+connection. DriveSync repeats it by itself, so it is not a failure. The entry has no
+`completed` or `total`, can be cancelled, and gives way to the next attempt.
+
 `done` and `failed` entries stay for at least ten seconds, until the next publication. A
 transfer that leaves the list without a result was cancelled, or its file changed and
 DriveSync will plan it again.
 
-`Cancel` stops a file that is being downloaded because the user opened it. The file stays
+`Cancel` stops a file that is being downloaded, or waits to be, because the user opened it. The file stays
 available on demand, and opening it again starts a new download. A file that automatic
 synchronization brings down is not cancellable: DriveSync would only download it again.
 A cancellation that arrives while the content is being put in place loses to it.

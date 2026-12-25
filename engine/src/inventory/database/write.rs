@@ -530,6 +530,19 @@ fn apply_effect(snapshot: &mut InventorySnapshot, request: &InventoryWrite) -> b
             else {
                 return false;
             };
+            // The user gave up an attempt that had failed, before the next one.
+            if operation.state == OperationState::Failed
+                && *outcome == crate::models::ExecutionEffect::NotApplied
+                && *issue == Some(crate::inventory::models::RecoveryIssue::Cancelled)
+            {
+                operation.recovery_diagnostic = Some(super::models::RecoveryDiagnostic {
+                    outcome: *outcome,
+                    issue: *issue,
+                    checked_at: request.recorded_at,
+                });
+                operation.updated_at = request.recorded_at;
+                return true;
+            }
             if !matches!(
                 operation.state,
                 OperationState::Pending

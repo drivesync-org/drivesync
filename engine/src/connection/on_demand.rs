@@ -7,6 +7,9 @@ use crate::{
     synchronization::*,
 };
 
+/// How long a failed attempt may stay without the worker's verdict on trying again.
+const VERDICT: std::time::Duration = std::time::Duration::from_secs(10);
+
 impl Engine {
     /// Change retrieval policy without restarting the worker or evicting local content.
     /// Applications persist this choice with their existing synchronization configuration.
@@ -30,6 +33,8 @@ impl Engine {
     }
 
     /// Materialize one associated logical item and return its confirmed absolute content path.
+    /// An attempt that will be repeated by itself, as after a lost connection, is not a failure:
+    /// the caller keeps waiting until the content arrives or the request is given up.
     /// Concurrent calls coalesce through the account worker. A caller that stops waiting does not
     /// cancel an admitted durable operation; `cancel_materialization` does. Descriptors never establish an association by themselves.
     pub async fn materialize(&self, account_id: AccountId, item_id: ItemId) -> EngineResult<Path> {
@@ -51,6 +56,7 @@ impl Engine {
                 let mut admitted = false;
                 let mut refreshed = false;
                 let mut demand = None;
+                let mut undecided = None;
                 let requested_at = crate::orchestrator::timestamp();
                 loop {
                     if worker.stopping() {
@@ -158,29 +164,48 @@ impl Engine {
                         worker.request_refresh();
                         admitted = true;
                     }
-                    if file.pending_operations.iter().any(|op| op.action == crate::models::OperationAction::Materialize && op.updated_at.unix_millis >= requested_at.unix_millis && (op.state == crate::inventory::models::OperationState::Failed
-                            || (op.state == crate::inventory::models::OperationState::AppliedUnconfirmed
-                                && !op.applied_effect.as_ref().is_some_and(|effect| effect.verified)))
-                        && !op.recovery_diagnostic.as_ref().is_some_and(|proof|
-                            proof.outcome == crate::models::ExecutionEffect::NotApplied
-                                && proof.issue == Some(crate::inventory::models::RecoveryIssue::SourceChanged))) {
+                    // Only the latest attempt tells how the request stands: a connection
+                    // lost midway is followed by another attempt, without a new request.
+                    let attempt = file
+                        .pending_operations
+                        .iter()
+                        .filter(|op| op.action == crate::models::OperationAction::Materialize
+                            && op.updated_at.unix_millis >= requested_at.unix_millis)
+                        .max_by_key(|op| op.updated_at.unix_millis);
+                    if attempt.is_some_and(|op| op.state == crate::inventory::models::OperationState::AppliedUnconfirmed
+                        && !op.applied_effect.as_ref().is_some_and(|effect| effect.verified))
+                    {
                         return Err(super::synchronization::error(SynchronizationErrorKind::MaterializationFailed));
                     }
-                    let status = updates.current();
-                    if status.pending.as_ref().is_some_and(|p| {
-                        p.item.item_id.as_ref() == Some(&item_id)
-                            && p.since.unix_millis >= requested_at.unix_millis
-                            && matches!(
-                                p.issue.kind,
-                                SynchronizationIssueKind::Conflict
-                                    | SynchronizationIssueKind::Unsupported(_)
-                                    | SynchronizationIssueKind::OperationFailed
-                                    | SynchronizationIssueKind::RecoveryRequired
-                            )
+                    let failed = attempt.is_some_and(|op| op.state == crate::inventory::models::OperationState::Failed
+                        && !op.recovery_diagnostic.as_ref().is_some_and(|proof|
+                            proof.outcome == crate::models::ExecutionEffect::NotApplied
+                                && proof.issue == Some(crate::inventory::models::RecoveryIssue::SourceChanged)));
+                    let blocker = worker.item_pending(&item_id);
+                    if blocker.as_ref().is_some_and(|p| {
+                        p.since.unix_millis >= requested_at.unix_millis && matches!(
+                            p.issue.kind,
+                            SynchronizationIssueKind::Conflict
+                                | SynchronizationIssueKind::Unsupported(_)
+                                | SynchronizationIssueKind::OperationFailed
+                                | SynchronizationIssueKind::RecoveryRequired
+                        ) && !p.issue.retryable
                     }) {
                         return Err(super::synchronization::error(
                             SynchronizationErrorKind::MaterializationFailed,
                         ));
+                    }
+                    // The journal records a failure before the worker states whether it tries
+                    // again, and an attempt can end between both reads.
+                    if failed && blocker.is_none() {
+                        let since = *undecided.get_or_insert_with(std::time::Instant::now);
+                        if since.elapsed() >= VERDICT {
+                            return Err(super::synchronization::error(
+                                SynchronizationErrorKind::MaterializationFailed,
+                            ));
+                        }
+                    } else {
+                        undecided = None;
                     }
                     tokio::select! {
                         _ = updates.changed() => {},
@@ -192,7 +217,7 @@ impl Engine {
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
     }
 
-    /// Give up a requested download that is still running, leaving the item available on
+    /// Give up a requested download that is running or waiting for its next attempt, leaving the item available on
     /// demand. Its callers receive `MaterializationCancelled`. Returns false when no such
     /// download is running: automatic synchronization cannot be cancelled per file. A download
     /// whose content is already being published finishes normally.
@@ -214,7 +239,10 @@ impl Engine {
                         })?;
                     (session.detectors.clone(), session.orchestrator.clone())
                 };
-                if !worker.observations.cancellable(&item_id) {
+                let waiting = worker.item_pending(&item_id).is_some_and(|p| {
+                    p.issue.kind == SynchronizationIssueKind::OperationFailed && p.issue.retryable
+                });
+                if !waiting && !worker.observations.cancellable(&item_id) {
                     return Ok(false);
                 }
                 // The request goes first, so the stopped download is not planned again.
@@ -224,6 +252,10 @@ impl Engine {
                     .map_err(|_| EngineError::new(EngineErrorKind::Internal))?;
                 worker.cancel_demand(&item_id);
                 worker.observations.cancel(&item_id);
+                if waiting {
+                    // Nothing runs that would ask for the evidence that ends the wait.
+                    worker.request_refresh();
+                }
                 Ok(true)
             })
             .await

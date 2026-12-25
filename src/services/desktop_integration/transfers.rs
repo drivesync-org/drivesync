@@ -8,8 +8,10 @@ use super::{
 use adw::{gtk::gio, gtk::glib, prelude::*};
 use drivesync_engine::{
     models::ItemId,
-    sync_view::{Action, ActionKind, ActivityState, EngineView, Outcome, StepKind, Unit},
-    AccountId, Engine, SynchronizationItem,
+    sync_view::{
+        Action, ActionKind, ActionResult, ActivityState, EngineView, Outcome, StepKind, Unit,
+    },
+    AccountId, Engine, SynchronizationIssueKind, SynchronizationItem,
 };
 use std::{
     cell::RefCell,
@@ -107,6 +109,10 @@ impl Published {
                 let item = action.item.as_ref()?.item_id.clone()?;
                 Some((action_id(action.id.parts()), (account.clone(), item)))
             })
+            .chain(retrying(view).filter_map(|(account, result)| {
+                let item = result.item.as_ref()?.item_id.clone()?;
+                Some((action_id(result.id.parts()), (account.clone(), item)))
+            }))
             .collect();
         let mut transfers = project(view, details_shared);
         for transfer in &mut transfers {
@@ -160,6 +166,13 @@ pub(crate) fn project(view: &EngineView, details_shared: bool) -> Vec<Transfer> 
         .flat_map(|account| account.actions())
         .filter_map(|action| active(action, details_shared))
         .collect();
+    let waiting: Vec<_> = retrying(view)
+        .map(|(_, result)| Transfer {
+            cancellable: true,
+            ..finished(result, "download", "retrying", details_shared)
+        })
+        .collect();
+    transfers.extend(waiting);
     let results = view
         .accounts
         .values()
@@ -180,32 +193,69 @@ pub(crate) fn project(view: &EngineView, details_shared: bool) -> Vec<Transfer> 
         if transfers.iter().any(|transfer| transfer.id == id) {
             continue;
         }
-        transfers.push(Transfer {
-            id,
-            item: result.item.as_ref().and_then(item_key),
-            direction,
-            state,
-            file_name: details_shared
-                .then(|| {
-                    result
-                        .item
-                        .as_ref()
-                        .and_then(|item| file_name(result.kind, item))
-                })
-                .flatten(),
-            requested: result.requested,
-            cancellable: false,
-            completed: None,
-            total: None,
-            bytes_per_second: None,
-            message: None,
-            path: result
-                .item
-                .as_ref()
-                .and_then(|item| item.local_path.clone()),
-        });
+        transfers.push(finished(result, direction, state, details_shared));
     }
     transfers
+}
+
+fn finished(
+    result: &ActionResult,
+    direction: &'static str,
+    state: &'static str,
+    details_shared: bool,
+) -> Transfer {
+    let item = result.item.as_ref();
+    Transfer {
+        id: action_id(result.id.parts()),
+        item: item.and_then(item_key),
+        direction,
+        state,
+        file_name: item
+            .filter(|_| details_shared)
+            .and_then(|item| file_name(result.kind, item)),
+        requested: result.requested,
+        cancellable: false,
+        completed: None,
+        total: None,
+        bytes_per_second: None,
+        message: None,
+        path: item.and_then(|item| item.local_path.clone()),
+    }
+}
+
+/// The last attempt of each requested download that failed and will be repeated by itself,
+/// as after a lost connection, until the next attempt is in progress.
+fn retrying(view: &EngineView) -> impl Iterator<Item = (&AccountId, &ActionResult)> {
+    view.accounts.iter().flat_map(|(account, view)| {
+        let root = view.root.as_deref();
+        root.into_iter()
+            .flat_map(|root| &root.pending)
+            .filter(|pending| {
+                pending.issue.kind == SynchronizationIssueKind::OperationFailed
+                    && pending.issue.retryable
+            })
+            .filter_map(move |pending| {
+                let root = root?;
+                let id = pending.item.item_id.as_ref()?;
+                let same = |item: &Option<SynchronizationItem>| {
+                    item.as_ref().and_then(|item| item.item_id.as_ref()) == Some(id)
+                };
+                let running = root
+                    .actions
+                    .iter()
+                    .any(|action| direction(action.kind).is_some() && same(&action.item));
+                root.recent
+                    .iter()
+                    .filter(|result| {
+                        result.kind == ActionKind::Materialize
+                            && result.requested
+                            && same(&result.item)
+                    })
+                    .max_by_key(|result| result.finished)
+                    .filter(|result| !running && result.outcome == Outcome::Interrupted)
+            })
+            .map(move |result| (account, result))
+    })
 }
 
 fn item_key(item: &SynchronizationItem) -> Option<String> {

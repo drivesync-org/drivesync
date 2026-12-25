@@ -489,7 +489,47 @@ impl Context {
     pub(super) fn withdraw_materialization(&self, item: &crate::models::ItemId) {
         let _round = self.rounds.lock().unwrap();
         self.materializations.lock().unwrap().remove(item);
+        self.give_up_failed_materialization(item);
         self.retain_request(item, false);
+    }
+    /// A failed attempt still stands for the request in later rounds and after a restart,
+    /// until its record says that the user gave it up.
+    fn give_up_failed_materialization(&self, item: &crate::models::ItemId) {
+        use crate::inventory::models::{
+            InventoryLookup, InventoryWrite, OperationState, PersistedEffect, RecoveryIssue,
+        };
+        let lookup = self.inventory.lookup(InventoryLookup {
+            account_id: self.config.account_id.clone(),
+            sync_root_id: self.config.sync_root_id.clone(),
+            item_id: Some(item.clone()),
+            remote_id: None,
+            local_identity: Evidence::NotCollected,
+            local_path: None,
+        });
+        let Some(snapshot) = lookup.snapshot else {
+            return;
+        };
+        let Some(attempt) = snapshot
+            .pending_operations
+            .iter()
+            .rev()
+            .find(|op| op.action == crate::models::OperationAction::Materialize)
+            .filter(|op| op.state == OperationState::Failed)
+        else {
+            return;
+        };
+        self.inventory.write(InventoryWrite {
+            operation_id: attempt.id.clone(),
+            item_id: item.clone(),
+            identity: snapshot.identity.clone(),
+            expected_revision: Some(snapshot.revision),
+            effect: PersistedEffect::RecoveryObserved {
+                outcome: crate::models::ExecutionEffect::NotApplied,
+                issue: Some(RecoveryIssue::Cancelled),
+                effect: None,
+            },
+            recorded_at: crate::orchestrator::timestamp(),
+        });
     }
     fn retain_request(&self, item: &crate::models::ItemId, requested: bool) {
         if let Some((_, files)) = self.captures.lock().unwrap().consolidated.as_mut() {
