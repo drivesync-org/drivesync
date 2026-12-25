@@ -10,8 +10,7 @@ impl Engine {
         let inner = self.inner.clone();
         self.runtime()
             .spawn(async move {
-                let sessions = inner.synchronizations.lock().await;
-                let session = sessions.get(&account_id).ok_or_else(|| {
+                let session = inner.session(&account_id).await.ok_or_else(|| {
                     super::synchronization::error(SynchronizationErrorKind::Stopped)
                 })?;
                 Ok(session.orchestrator.consent.pending())
@@ -29,8 +28,7 @@ impl Engine {
         let inner = self.inner.clone();
         self.runtime()
             .spawn(async move {
-                let sessions = inner.synchronizations.lock().await;
-                let session = sessions.get(&account_id).ok_or_else(|| {
+                let session = inner.session(&account_id).await.ok_or_else(|| {
                     super::synchronization::error(SynchronizationErrorKind::Stopped)
                 })?;
                 Ok(session.orchestrator.answer_deletions(&ids, allow))

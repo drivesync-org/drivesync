@@ -31,6 +31,11 @@ impl Session {
             .await;
     }
 
+    /// Whether the session still excludes others from its local root.
+    fn holds_root(&self) -> bool {
+        self.writer.lock().unwrap().is_some()
+    }
+
     pub(super) async fn stop(&self) -> SynchronizationStatus {
         if let Some(sources) = &self.sources {
             // Close execution admission immediately, even if credential refresh or a blocking
@@ -44,6 +49,121 @@ impl Session {
             self.views.final_root(&self.orchestrator);
             self.writer.lock().unwrap().take();
             status
+        }
+    }
+}
+/// The session of one account, which cannot start, stop or be removed while this is held.
+pub(super) struct SettledSession {
+    session: Arc<Session>,
+    _transition: tokio::sync::OwnedMutexGuard<()>,
+}
+impl std::ops::Deref for SettledSession {
+    type Target = Session;
+    fn deref(&self) -> &Session {
+        &self.session
+    }
+}
+/// Excludes other accounts from the root of a session that is still opening.
+struct OpeningRoot {
+    inner: Arc<Inner>,
+    account: AccountId,
+}
+impl Drop for OpeningRoot {
+    fn drop(&mut self) {
+        self.inner
+            .opening_roots
+            .lock()
+            .unwrap()
+            .remove(&self.account);
+    }
+}
+impl Inner {
+    /// Waits for the account's own transition, never for the one of another account.
+    pub(super) async fn session(&self, account: &AccountId) -> Option<SettledSession> {
+        let transition = self.ownership.account(account).transition.clone();
+        let _transition = transition.lock_owned().await;
+        let session = self.synchronizations.lock().await.get(account).cloned()?;
+        Some(SettledSession {
+            session,
+            _transition,
+        })
+    }
+
+    /// The session whose local root holds `path`, with the path relative to it. A running one
+    /// answers at once; otherwise only the accounts that may hold the path are waited for.
+    pub(super) async fn session_at(
+        &self,
+        path: &std::path::Path,
+    ) -> Option<(AccountId, PathBuf, Arc<Session>)> {
+        let within = |account: &AccountId, session: &Arc<Session>| {
+            path.strip_prefix(&session.orchestrator.config().roots.local_root)
+                .ok()
+                .map(|relative| (account.clone(), relative.to_owned(), session.clone()))
+        };
+        let candidates = {
+            let sessions = self.synchronizations.lock().await;
+            let (running, stopped): (Vec<_>, Vec<_>) = sessions
+                .iter()
+                .filter_map(|(account, session)| within(account, session))
+                .partition(|(_, _, session)| !session.orchestrator.stopping());
+            if let Some(found) = running.into_iter().next() {
+                return Some(found);
+            }
+            let opening = self.opening_roots.lock().unwrap();
+            opening
+                .iter()
+                .filter(|(_, root)| path.starts_with(root))
+                .map(|(account, _)| account.clone())
+                .chain(stopped.into_iter().map(|(account, _, _)| account))
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        let mut stopped = None;
+        for account in candidates {
+            let Some(settled) = self.session(&account).await else {
+                continue;
+            };
+            if let Some(found) = within(&account, &settled.session) {
+                if !settled.orchestrator.stopping() {
+                    return Some(found);
+                }
+                stopped.get_or_insert(found);
+            }
+        }
+        stopped
+    }
+
+    /// Reserves the root for a session about to open. Active accounts cannot mutate
+    /// overlapping local trees under independent plans.
+    async fn reserve_root(
+        self: &Arc<Self>,
+        account: &AccountId,
+        root: &std::path::Path,
+    ) -> EngineResult<OpeningRoot> {
+        let overlaps = |other: &std::path::Path| root.starts_with(other) || other.starts_with(root);
+        let sessions = self.synchronizations.lock().await;
+        let mut opening = self.opening_roots.lock().unwrap();
+        if sessions.iter().any(|(other, session)| {
+            other != account
+                && session.holds_root()
+                && overlaps(&session.orchestrator.config().roots.local_root)
+        }) || opening.values().any(|other| overlaps(other))
+        {
+            return Err(error(SynchronizationErrorKind::RootInUse));
+        }
+        opening.insert(account.clone(), root.to_owned());
+        Ok(OpeningRoot {
+            inner: self.clone(),
+            account: account.clone(),
+        })
+    }
+
+    /// Stops and forgets the account's session, which keeps its root until it has drained.
+    /// Requires the account's transition.
+    async fn retire(&self, account: &AccountId) {
+        let previous = self.synchronizations.lock().await.get(account).cloned();
+        if let Some(previous) = previous {
+            previous.stop().await;
+            self.synchronizations.lock().await.remove(account);
         }
     }
 }
@@ -69,7 +189,7 @@ impl SynchronizationMonitor {
     /// Reads the current status, including a startup failure if the worker could not be opened.
     pub async fn current(&mut self) -> EngineResult<SynchronizationStatus> {
         let engine = self.engine.clone();
-        let sessions = engine.inner.synchronizations.lock().await;
+        let session = engine.inner.session(&self.stopped.account_id).await;
         if self.lifecycle.has_changed().unwrap_or(false) {
             self.binding_changed();
         }
@@ -77,9 +197,7 @@ impl SynchronizationMonitor {
             return Err(error);
         }
         if self.worker.is_none() {
-            self.worker = sessions
-                .get(&self.stopped.account_id)
-                .map(|session| session.orchestrator.subscribe());
+            self.worker = session.map(|session| session.orchestrator.subscribe());
         }
         Ok(self.worker.as_mut().map_or_else(
             || self.stopped.clone(),
@@ -348,12 +466,18 @@ impl Engine {
         let inner = self.inner.clone();
         self.runtime()
             .spawn(async move {
-                let mut sessions = inner.synchronizations.lock().await;
                 let changes = inner.ownership.account(&request.account_id);
+                let _transition = changes.transition.lock().await;
                 let requested_id = request.account_id.clone();
                 let requested_root = request.local_root.clone();
                 let result = async {
-                    if let Some(session) = sessions.get(&request.account_id) {
+                    let current = inner
+                        .synchronizations
+                        .lock()
+                        .await
+                        .get(&request.account_id)
+                        .cloned();
+                    if let Some(session) = current {
                         if !session.orchestrator.is_finished() {
                             if {
                                 let old = &session.orchestrator.config().roots;
@@ -384,24 +508,14 @@ impl Engine {
                         }
                     }
                     if replace_scope {
-                        if let Some(previous) = sessions.remove(&request.account_id) {
-                            previous.stop().await;
-                        }
+                        inner.retire(&request.account_id).await;
                         validate(&request)?;
                     }
-                    // Active accounts cannot mutate overlapping local trees under independent plans.
-                    if sessions.iter().any(|(account, session)| {
-                        account != &request.account_id && !session.orchestrator.is_finished() && {
-                            let root = &session.orchestrator.config().roots.local_root;
-                            request.local_root.starts_with(root)
-                                || root.starts_with(&request.local_root)
-                        }
-                    }) {
-                        return Err(error(SynchronizationErrorKind::RootInUse));
-                    }
-                    if let Some(previous) = sessions.remove(&request.account_id) {
-                        previous.stop().await;
-                    }
+                    // Released only after the session is in the map, which then holds the root.
+                    let _root = inner
+                        .reserve_root(&request.account_id, &request.local_root)
+                        .await?;
+                    inner.retire(&request.account_id).await;
                     let ownership = changes.gate.clone();
                     let _lease = ownership.clone().read_owned().await;
                     let accounts = inner.accounts.clone();
@@ -594,13 +708,22 @@ impl Engine {
                     }
                     let status = session.orchestrator.status();
                     inner.views.bind(&session.orchestrator);
-                    sessions.insert(id, session);
+                    inner
+                        .synchronizations
+                        .lock()
+                        .await
+                        .insert(id, Arc::new(session));
                     changes.synchronization_changed.send_replace(None);
                     Ok(status)
                 }
                 .await;
                 if let Err(error) = &result {
-                    if !sessions.contains_key(&requested_id) {
+                    if !inner
+                        .synchronizations
+                        .lock()
+                        .await
+                        .contains_key(&requested_id)
+                    {
                         inner.views.failed(&requested_id, error, &requested_root);
                     }
                 }
@@ -625,8 +748,8 @@ impl Engine {
         let inner = self.inner.clone();
         self.runtime()
             .spawn(async move {
-                let sessions = inner.synchronizations.lock().await;
-                Ok(match sessions.get(&account_id) {
+                let session = inner.session(&account_id).await;
+                Ok(match session {
                     Some(session) => session.stop().await,
                     None => SynchronizationStatus::new(account_id, SynchronizationState::Stopped),
                 })
@@ -642,9 +765,8 @@ impl Engine {
     ) -> EngineResult<SynchronizationAudit> {
         let requested = std::time::Instant::now();
         let worker = {
-            let sessions = self.inner.synchronizations.lock().await;
-            sessions
-                .get(&account_id)
+            let session = self.inner.session(&account_id).await;
+            session
                 .filter(|s| !s.orchestrator.stopping())
                 .ok_or_else(|| error(SynchronizationErrorKind::NotStarted))?
                 .orchestrator
@@ -660,9 +782,8 @@ impl Engine {
     /// effect of its own: differences follow the ordinary analysis, policy and consent.
     pub async fn retry_verification(&self, account_id: AccountId) -> EngineResult<()> {
         let worker = {
-            let sessions = self.inner.synchronizations.lock().await;
-            sessions
-                .get(&account_id)
+            let session = self.inner.session(&account_id).await;
+            session
                 .filter(|s| !s.orchestrator.stopping())
                 .ok_or_else(|| error(SynchronizationErrorKind::NotStarted))?
                 .orchestrator
@@ -683,9 +804,8 @@ impl Engine {
         use crate::inventory::{models::InventoryScopeQuery, Inventory, InventoryConfig};
 
         let sync_root_id = {
-            let sessions = self.inner.synchronizations.lock().await;
-            sessions
-                .get(&account_id)
+            let session = self.inner.session(&account_id).await;
+            session
                 .ok_or_else(|| error(SynchronizationErrorKind::NotStarted))?
                 .orchestrator
                 .config()
@@ -723,22 +843,18 @@ impl Engine {
         &self,
         account_id: AccountId,
     ) -> EngineResult<SynchronizationStatus> {
-        let sessions = self.inner.synchronizations.lock().await;
-        Ok(sessions
-            .get(&account_id)
-            .map(|s| s.orchestrator.status())
-            .unwrap_or_else(|| {
-                SynchronizationStatus::new(account_id, SynchronizationState::Stopped)
-            }))
+        let session = self.inner.session(&account_id).await;
+        Ok(session.map(|s| s.orchestrator.status()).unwrap_or_else(|| {
+            SynchronizationStatus::new(account_id, SynchronizationState::Stopped)
+        }))
     }
     /// Subscribes to the latest state of an existing worker, usable from a GLib executor.
     pub async fn subscribe_synchronization(
         &self,
         account_id: AccountId,
     ) -> EngineResult<SynchronizationSubscription> {
-        let sessions = self.inner.synchronizations.lock().await;
-        sessions
-            .get(&account_id)
+        let session = self.inner.session(&account_id).await;
+        session
             .map(|session| session.orchestrator.subscribe())
             .ok_or_else(|| error(SynchronizationErrorKind::NotStarted))
     }
@@ -754,9 +870,9 @@ impl Engine {
         self.runtime()
             .spawn(async move {
                 let (detectors, orchestrator) = {
-                    let sessions = inner.synchronizations.lock().await;
-                    let session = sessions
-                        .get(&account_id)
+                    let session = inner
+                        .session(&account_id)
+                        .await
                         .ok_or_else(|| error(SynchronizationErrorKind::NotStarted))?;
                     (session.detectors.clone(), session.orchestrator.clone())
                 };

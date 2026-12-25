@@ -14,9 +14,9 @@ impl Engine {
         let inner = self.inner.clone();
         self.runtime()
             .spawn(async move {
-                let sessions = inner.synchronizations.lock().await;
-                let session = sessions
-                    .get(&account_id)
+                let session = inner
+                    .session(&account_id)
+                    .await
                     .filter(|s| !s.orchestrator.stopping())
                     .ok_or_else(|| {
                         super::synchronization::error(SynchronizationErrorKind::NotStarted)
@@ -37,9 +37,9 @@ impl Engine {
         self.runtime()
             .spawn(async move {
                 let (detectors, worker) = {
-                    let sessions = inner.synchronizations.lock().await;
-                    let session = sessions
-                        .get(&account_id)
+                    let session = inner
+                        .session(&account_id)
+                        .await
                         .filter(|s| !s.orchestrator.stopping())
                         .ok_or_else(|| {
                             super::synchronization::error(SynchronizationErrorKind::NotStarted)
@@ -201,27 +201,12 @@ impl Engine {
                 SynchronizationErrorKind::InvalidConfiguration,
             ));
         }
-        let session = {
-            let sessions = self.inner.synchronizations.lock().await;
-            sessions
-                .iter()
-                .find_map(|(account, session)| {
-                    path.strip_prefix(&session.orchestrator.config().roots.local_root)
-                        .ok()
-                        .map(|relative| {
-                            (
-                                account.clone(),
-                                relative.to_owned(),
-                                session.detectors.clone(),
-                                session.orchestrator.clone(),
-                            )
-                        })
-                })
-                .ok_or_else(|| {
-                    super::synchronization::error(SynchronizationErrorKind::NotStarted)
-                })?
-        };
-        let (account, relative, detectors, worker) = session;
+        let (account, relative, session) =
+            self.inner.session_at(&path).await.ok_or_else(|| {
+                super::synchronization::error(SynchronizationErrorKind::NotStarted)
+            })?;
+        let (detectors, worker) = (session.detectors.clone(), session.orchestrator.clone());
+        drop(session);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         let mut updates = worker.subscribe();
         let mut refreshed = false;

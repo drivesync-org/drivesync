@@ -38,8 +38,7 @@ impl Engine {
         self.runtime()
             .spawn(async move {
                 let (detectors, worker) = {
-                    let sessions = inner.synchronizations.lock().await;
-                    let Some(session) = sessions.get(&account_id) else {
+                    let Some(session) = inner.session(&account_id).await else {
                         return Ok(None);
                     };
                     (session.detectors.clone(), session.orchestrator.clone())

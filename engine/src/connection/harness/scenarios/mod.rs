@@ -1,4 +1,5 @@
 //! Scenario suites. Each test composes a `Scenario`, acts through `Harness`, and verifies results.
+mod account_transitions;
 mod accounts;
 mod bidirectional;
 mod clouds;

@@ -39,7 +39,11 @@ struct Inner {
     views: Arc<views::Views>,
     attempts: Mutex<HashMap<SignInId, Arc<sign_in::Attempt>>>,
     synchronization_directory: std::path::PathBuf,
-    synchronizations: tokio::sync::Mutex<HashMap<crate::AccountId, synchronization::Session>>,
+    /// Locked only to read or change the map, never while a session opens or drains: that
+    /// belongs to the account's `transition`.
+    synchronizations: tokio::sync::Mutex<HashMap<AccountId, Arc<synchronization::Session>>>,
+    /// Local roots of the accounts whose sessions are still opening.
+    opening_roots: Mutex<HashMap<AccountId, std::path::PathBuf>>,
     /// Engine-wide parameters; every session subscribes when it starts.
     performance: tokio::sync::watch::Sender<crate::PerformanceSettings>,
     /// Engine-wide automatic pause, shared by every session.
@@ -70,6 +74,9 @@ struct ConnectionOwnership {
 }
 #[derive(Default)]
 struct AccountOwnership {
+    /// Held while the account's session starts, stops or is removed. Always taken before
+    /// `admission` and the session map, so one account never waits for another.
+    transition: Arc<tokio::sync::Mutex<()>>,
     admission: tokio::sync::Mutex<()>,
     gate: Arc<tokio::sync::RwLock<()>>,
     cancel_queries: tokio::sync::watch::Sender<()>,
@@ -193,6 +200,7 @@ impl Engine {
                 attempts: Mutex::new(HashMap::new()),
                 synchronization_directory,
                 synchronizations: tokio::sync::Mutex::new(HashMap::new()),
+                opening_roots: Mutex::new(HashMap::new()),
                 #[cfg(test)]
                 sources_enabled: true,
             }),
@@ -230,16 +238,22 @@ impl Engine {
         self.runtime()
             .spawn(async move {
                 // Serialize removal against scope replacement, and release operation leases first.
-                let mut sessions = inner.synchronizations.lock().await;
                 let account_id = request.account_id.clone();
                 let ownership = inner.ownership.account(&account_id);
+                let _transition = ownership.transition.lock().await;
                 let _admission = ownership.admission.lock().await;
                 ownership.cancel_queries.send_replace(());
                 inner.cancel_reauthorization(&account_id);
-                if let Some(session) = sessions.get(&account_id) {
+                let session = inner
+                    .synchronizations
+                    .lock()
+                    .await
+                    .get(&account_id)
+                    .cloned();
+                if let Some(session) = session {
                     session.stop().await;
                 }
-                // The sessions and admission locks prevent new account work from
+                // The transition and admission locks prevent new account work from
                 // slipping in between draining and durable removal.
                 drop(ownership.gate.write().await);
                 let result = inner
@@ -248,7 +262,7 @@ impl Engine {
                     .await
                     .map_err(EngineError::from);
                 if result.is_ok() {
-                    sessions.remove(&account_id);
+                    inner.synchronizations.lock().await.remove(&account_id);
                     inner.providers.forget_account(&account_id);
                     inner.views.remove(&account_id);
                     ownership.synchronization_changed.send_replace(None);

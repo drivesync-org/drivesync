@@ -26,30 +26,13 @@ impl Engine {
                 {
                     return Err(invalid());
                 }
-                let (account, relative, detectors, worker) = {
-                    let sessions = inner.synchronizations.lock().await;
-                    sessions
-                        .iter()
-                        .find_map(|(account, session)| {
-                            (!session.orchestrator.stopping())
-                                .then(|| {
-                                    path.strip_prefix(
-                                        &session.orchestrator.config().roots.local_root,
-                                    )
-                                    .ok()
-                                })
-                                .flatten()
-                                .map(|relative| {
-                                    (
-                                        account.clone(),
-                                        relative.to_owned(),
-                                        session.detectors.clone(),
-                                        session.orchestrator.clone(),
-                                    )
-                                })
-                        })
-                        .ok_or_else(invalid)?
-                };
+                let (account, relative, session) = inner
+                    .session_at(&path)
+                    .await
+                    .filter(|(_, _, session)| !session.orchestrator.stopping())
+                    .ok_or_else(invalid)?;
+                let (detectors, worker) = (session.detectors.clone(), session.orchestrator.clone());
+                drop(session);
                 let ownership = inner.ownership.account(&account);
                 let _lease = ownership.gate.read().await;
                 let accounts = inner.accounts.clone();

@@ -14,8 +14,10 @@ impl Engine {
         let inner = self.inner.clone();
         self.runtime()
             .spawn(async move {
-                let sessions = inner.synchronizations.lock().await;
-                let session = sessions.get(&account_id).ok_or(ConflictError::NotStarted)?;
+                let session = inner
+                    .session(&account_id)
+                    .await
+                    .ok_or(ConflictError::NotStarted)?;
                 let config = session.orchestrator.config();
                 let root = config.roots.local_root.clone();
                 let inventory = Inventory::open(InventoryConfig {
@@ -77,8 +79,10 @@ impl Engine {
         let inner = self.inner.clone();
         self.runtime()
             .spawn(async move {
-                let sessions = inner.synchronizations.lock().await;
-                let session = sessions.get(&account_id).ok_or(ConflictError::NotStarted)?;
+                let session = inner
+                    .session(&account_id)
+                    .await
+                    .ok_or(ConflictError::NotStarted)?;
                 let inventory = Inventory::open(InventoryConfig {
                     directory: inner.synchronization_directory.clone(),
                     account_id: account_id.clone(),
@@ -124,9 +128,8 @@ impl Engine {
         self.runtime()
             .spawn(async move {
                 let worker = {
-                    let sessions = inner.synchronizations.lock().await;
-                    sessions
-                        .get(&request.account_id)
+                    let session = inner.session(&request.account_id).await;
+                    session
                         .filter(|session| !session.orchestrator.stopping())
                         .ok_or(ConflictError::NotStarted)?
                         .orchestrator
