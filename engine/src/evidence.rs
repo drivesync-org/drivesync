@@ -1,6 +1,6 @@
 //! Pure convergence predicates shared by planning and execution verification.
 use crate::{
-    inventory::models::{Baseline, LocalState, RemoteState},
+    inventory::models::{Baseline, BaselineState, LocalState, RemoteState},
     models::*,
 };
 
@@ -160,6 +160,28 @@ pub(crate) fn trash_local_matches(current: &LocalState, previous: &LocalState) -
     crate::conflicts::local_matches(&comparable, previous)
 }
 
+/// An item both replicas had confirmed is now gone from both: the user removed it here and in the
+/// provider. Nothing is left to propagate, whatever its last changes were. Callers establish that
+/// both absences come from complete observations.
+pub(crate) fn deleted_on_both_sides(
+    local: &LocalState,
+    remote: &RemoteState,
+    baseline: &Baseline,
+) -> bool {
+    baseline.state == BaselineState::Synced
+        && local.state == FileState::Absent
+        && local.path.is_some()
+        && remote.state == FileState::Absent
+        && remote.trashed == Evidence::Known(true)
+        && remote.id.is_some()
+        && matches!((&baseline.local, &baseline.remote), (Some(old_local), Some(old_remote))
+            if old_local.state == FileState::Present
+                && old_remote.state == FileState::Present
+                && old_local.path == local.path
+                && old_local.identity == local.identity
+                && old_remote.id == remote.id)
+}
+
 /// The user put back, unchanged, a local file whose deletion both replicas had confirmed, while
 /// the provider still keeps the same item in its trash.
 pub(crate) fn returned_after_deletion(
@@ -173,6 +195,8 @@ pub(crate) fn returned_after_deletion(
         || [remote, baseline_remote]
             .into_iter()
             .any(|r| r.state != FileState::Absent || r.trashed != Evidence::Known(true))
+        // Deleted on both sides while they still differed: neither is the other's copy.
+        || !equivalent(baseline_local, baseline_remote)
     {
         return false;
     }

@@ -24,4 +24,6 @@ Refusing a deletion requests recovery of both replicas. Restore missing local an
 
 Dropbox restores files but not folders. There, and only for folders, recovery creates a folder at the confirmed place, only while its name is free, and records the new identity for the same local folder. Items deleted with the old folder still record it; they belong to the new one while no record holds the old identity and their local folder is the one confirmed with the new one. Files keep their original identity.
 
+An item deleted on both replicas has nothing left to propagate. Its tombstone is confirmed from complete evidence of both absences, whatever its last changes were, without contacting the provider and without requiring its parent or a free name: another item may already use it. Content that only one replica has still holds back the deletion of the folder that contains it.
+
 A local item put back unchanged after both replicas confirmed its deletion is an ordinary local change: the same provider identity leaves the provider trash, subject to the selected direction. If the item came back modified, or the provider no longer keeps it, the difference remains a conflict.

@@ -249,31 +249,32 @@ impl PersistingOperator {
         } else {
             self.confirmed_parent_with_context(local_parent, remote_parents, context)?
         };
-        Some((
-            Baseline {
-                state: BaselineState::Synced,
-                local: Some(local.clone()),
-                remote: Some(remote.clone()),
-                confirmed_at: Some(now()),
-                projection: Some(
-                    if matches!(
-                        local.representation,
-                        Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(_))
-                    ) {
-                        ProjectionKind::RemoteOnlyShortcut
-                    } else if crate::projections::workspace(remote) {
-                        ProjectionKind::NativeDocumentShortcut
-                    } else {
-                        ProjectionKind::Native
-                    },
-                ),
-                adopted: crate::placeholder::descriptor(local).is_some_and(|descriptor| {
-                    descriptor.identity().account_id != self.config.account_id
-                        || descriptor.identity().sync_root_id != self.config.sync_root_id
-                }),
-            },
-            parent,
-        ))
+        Some((self.baseline_of(local, remote), parent))
+    }
+
+    fn baseline_of(&self, local: &LocalState, remote: &RemoteState) -> Baseline {
+        Baseline {
+            state: BaselineState::Synced,
+            local: Some(local.clone()),
+            remote: Some(remote.clone()),
+            confirmed_at: Some(now()),
+            projection: Some(
+                if matches!(
+                    local.representation,
+                    Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(_))
+                ) {
+                    ProjectionKind::RemoteOnlyShortcut
+                } else if crate::projections::workspace(remote) {
+                    ProjectionKind::NativeDocumentShortcut
+                } else {
+                    ProjectionKind::Native
+                },
+            ),
+            adopted: crate::placeholder::descriptor(local).is_some_and(|descriptor| {
+                descriptor.identity().account_id != self.config.account_id
+                    || descriptor.identity().sync_root_id != self.config.sync_root_id
+            }),
+        }
     }
     /// Initial child effects require an existing confirmed parent association before dispatch.
     fn confirmed_parent_with_context(
@@ -393,6 +394,45 @@ impl PersistingOperator {
         })
     }
 
+    /// Confirms an item removed on both sides. No replica changes: the complete observations the
+    /// plan was made from already show both absences, and only its local slot is checked again.
+    fn confirmed_absence(&self, r: &ExecuteOperationRequest) -> Option<AppliedEffect> {
+        if r.operation.action != OperationAction::ConfirmBaseline
+            || r.operation.conflict_id.is_some()
+        {
+            return None;
+        }
+        let stored = self
+            .inventory
+            .lookup(InventoryLookup {
+                account_id: r.identity.account_id.clone(),
+                sync_root_id: r.identity.sync_root_id.clone(),
+                item_id: r.identity.item_id.clone(),
+                remote_id: None,
+                local_identity: Evidence::NotCollected,
+                local_path: None,
+            })
+            .snapshot?;
+        if stored.identity.remote_id != r.remote.id
+            || !crate::evidence::deleted_on_both_sides(&r.local, &r.remote, &stored.baseline)
+        {
+            return None;
+        }
+        // Another item may already use the name.
+        let path = r.local.path.as_deref()?;
+        if self.filesystem.check_absent(path).is_err()
+            && self.filesystem.observe(path).ok()?.identity == r.local.identity
+        {
+            return None;
+        }
+        Some(AppliedEffect {
+            local: Some(r.local.clone()),
+            remote: Some(r.remote.clone()),
+            remote_id: r.identity.remote_id.clone(),
+            verified: true,
+        })
+    }
+
     async fn metadata(
         &self,
         r: &ExecuteOperationRequest,
@@ -405,7 +445,9 @@ impl PersistingOperator {
             result.error = Some(filesystem::stale().failure());
             return result;
         }
-        let refreshed = self.portal_identity_refresh(r);
+        let absence = self.confirmed_absence(r);
+        let absent = absence.is_some();
+        let refreshed = absence.or_else(|| self.portal_identity_refresh(r));
         let effect = match match refreshed {
             Some(effect) => Ok(effect),
             None => {
@@ -443,9 +485,17 @@ impl PersistingOperator {
             }
         } else {
             let inventory_context = span.activity_context();
-            let Some((baseline, parent)) =
+            let converged = if absent {
+                // The replicas may have differed when they were removed, and their folder may
+                // be gone as well.
+                match (&effect.local, &effect.remote) {
+                    (Some(local), Some(remote)) => Some((self.baseline_of(local, remote), None)),
+                    _ => None,
+                }
+            } else {
                 self.convergence_with_context(&effect, inventory_context.as_ref())
-            else {
+            };
+            let Some((baseline, parent)) = converged else {
                 result.error = Some(filesystem::stale().failure());
                 return result;
             };
@@ -795,6 +845,11 @@ impl PersistingOperator {
         if let Some(path) = &op.local_path {
             if op.action == OperationAction::TrashRemote {
                 self.filesystem.check_absent(path)?;
+            } else if op.action == OperationAction::ConfirmBaseline
+                && r.local.state == FileState::Absent
+                && r.remote.state == FileState::Absent
+            {
+                // The folder may be gone too, and another item may use the name.
             } else {
                 self.filesystem.entry(path)?;
             }

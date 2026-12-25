@@ -449,13 +449,18 @@ impl Orchestrator {
                 self.invalidate_transient(&resources);
                 // Projecting or adopting an item locally leaves the remote replica unchanged;
                 // the effect's remote state only records the evidence it was based on.
-                let local_projection = matches!(
-                    expected_action,
-                    OperationAction::CreatePlaceholder
-                        | OperationAction::CreateLocalDirectory
-                        | OperationAction::CreateLocalShortcut
-                        | OperationAction::Adopt
-                );
+                // Confirming an item gone from both sides changes neither of them.
+                let confirms_absence = expected_action == OperationAction::ConfirmBaseline
+                    && [file.local.state, file.remote.state]
+                        == [crate::models::FileState::Absent; 2];
+                let local_projection = confirms_absence
+                    || matches!(
+                        expected_action,
+                        OperationAction::CreatePlaceholder
+                            | OperationAction::CreateLocalDirectory
+                            | OperationAction::CreateLocalShortcut
+                            | OperationAction::Adopt
+                    );
                 let epoch = super::epochs::advance(
                     &self.capture_epoch,
                     &self.remote_epoch,

@@ -977,6 +977,22 @@ impl Context {
                             // The historical incarnation is still absent even
                             // though another incarnation now occupies its path.
                             file.local = file.baseline.local.clone().unwrap();
+                        } else if local_complete && remote_complete
+                            && !self.config.verified_portal_root
+                            && file.baseline.state == crate::inventory::models::BaselineState::Synced
+                            && file.baseline.local.as_ref().is_some_and(|old| old.state == FileState::Present
+                                && old.kind == Evidence::Known(FileKind::Directory)
+                                && old.identity == file.identity.local_identity)
+                            && file.remote.state == FileState::Absent
+                            && file.remote.trashed == Evidence::Known(true)
+                            && matches!((&entry.identity, &file.identity.local_identity),
+                                (Evidence::Known(a), Evidence::Known(b)) if a.birth_ns.is_some() && b.birth_ns.is_some() && a != b)
+                            && !view.present(&file.identity.local_identity)
+                        {
+                            // The folder is gone from both sides; what now has its name is
+                            // another item, which this one must not hold back.
+                            file.local = file.baseline.local.clone().unwrap();
+                            file.local.state = FileState::Absent;
                         } else if self.config.verified_portal_root
                             && local_complete && remote_complete
                             && file.baseline.state == crate::inventory::models::BaselineState::Synced
@@ -1026,10 +1042,7 @@ impl Context {
                             file.local = local_state((*entry).clone());
                             file.environment.local_replacement = Evidence::Known(true);
                         }
-                    } else if local_complete
-                        && !identity_key(&file.identity.local_identity)
-                            .is_some_and(|key| view.local_identities.contains(&key))
-                    {
+                    } else if local_complete && !view.present(&file.identity.local_identity) {
                         if let Some(old) = &file.baseline.local {
                             file.local = old.clone();
                         }
@@ -1412,8 +1425,13 @@ impl Context {
         use crate::projections;
         use crate::providers::{kind, RemoteKind};
         file.environment.projection_issue = None;
-        let materialization_collision = file.baseline.projection
-            == Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut)
+        // What is gone from both sides keeps no name from another item.
+        let gone = file.local.state == FileState::Absent
+            && file.remote.state == FileState::Absent
+            && file.remote.trashed == Evidence::Known(true);
+        let materialization_collision = !gone
+            && file.baseline.projection
+                == Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut)
             && file
                 .local
                 .path
@@ -1755,6 +1773,22 @@ impl<'a> View<'a> {
                 }
                 current.version = remote.version.clone();
                 crate::conflicts::remote_matches(remote, &current)
+            })
+    }
+
+    /// Whether an entry of the scope may still be this incarnation. An inode that was used again
+    /// is another one when both birth times are known and differ.
+    fn present(&self, identity: &Evidence<crate::models::LocalIdentity>) -> bool {
+        let Evidence::Known(old) = identity else {
+            return false;
+        };
+        identity_key(identity)
+            .and_then(|key| self.incarnations.get(&key))
+            .is_some_and(|entries| {
+                entries.iter().any(|entry| {
+                    !matches!((&entry.identity, old.birth_ns), (Evidence::Known(now), Some(before))
+                        if now.birth_ns.is_some_and(|now| now != before))
+                })
             })
     }
 
