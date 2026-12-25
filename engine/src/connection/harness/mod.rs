@@ -746,7 +746,6 @@ impl Harness {
     /// Disconnects the account and signs the same provider identity in again over the same
     /// folder, without starting it. Descriptors keep the bytes the former connection wrote.
     pub async fn reconnect(&mut self, label: &str) {
-        self.stop(label).await;
         self.stage(format!("reconnecting {label}"));
         let index = self.accounts.iter().position(|a| a.label == label).unwrap();
         let former = self.accounts[index].account.id.clone();

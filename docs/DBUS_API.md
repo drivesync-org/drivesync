@@ -241,7 +241,7 @@ when the files cannot be read or written.
 | --- | --- | --- |
 | `ListAccounts` | `{"provider": null}` or `{"provider": "google"}` | → `{"accounts": [Account]}` in stable ID order. |
 | `UpdateAccount` | `{"account_id", "display_name": string or null}` | → `{"account": Account}`. Changes only the local display name. |
-| `DisconnectAccount` | `{"account_id"}` | → `{"removed": bool}`. Stops synchronization and removes the account's credentials. Files are never deleted. |
+| `DisconnectAccount` | `{"account_id"}` | → `{"removed": bool}`. Stops synchronization and removes the account's credentials. Files are never deleted. While references whose deletion was declined are still returning, it waits for them, up to 20 seconds without progress. |
 | `ValidateCredentials` | `provider`, `path` | → `null` when the file is a valid credentials file of that provider (for `"google"`, a "Desktop app" credentials JSON). |
 | `BeginSignInWithCredentials` | `{"provider", "account_id": null or id}`, `path` | → `{"connection_id", "authorization_url"}`. `null` adds an account; an ID reauthorizes it and must belong to `provider`. |
 | `BeginSignIn` | `{"provider", "account_id": null or id}` | Same, with the application's own credentials for that provider. Production builds fail with `AuthorizationUnavailable`. |
