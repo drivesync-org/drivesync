@@ -1,6 +1,7 @@
 //! Application account connection lifecycle, independent of GTK.
 mod conflicts;
 mod deletions;
+mod folder_mix;
 mod items;
 mod models;
 mod native_references;

@@ -397,3 +397,57 @@ async fn unpaired_files_are_reported_only_while_they_exist_suite_regular() {
         h.finish().await;
     }
 }
+
+/// Entries that another remote folder left in the local folder of `a`, for its current pair.
+async fn leftovers(h: &Harness) -> usize {
+    h.engine
+        .items_of_other_remote_folders(h.acct("a").request())
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_folder_that_held_another_remote_folder_is_recognized_suite_regular() {
+    for service in [Service::Google, Service::Dropbox, Service::OneDrive] {
+        let mut h = Scenario::new("remote-folder-mix")
+            .service(service)
+            .account(
+                "a",
+                Seed::new()
+                    .remote_file("part/report.pdf", b"remote content")
+                    .remote_file("part/deep/notes.txt", b"notes")
+                    .remote_file("other.txt", b"outside the first folder"),
+            )
+            .prepare()
+            .await;
+        let whole = h.remote_root("a");
+        let part = h.remote_id("a", "part");
+        // Files that DriveSync never synchronized are not leftovers.
+        h.local("a").write("own.txt", b"mine");
+        assert_eq!(leftovers(&h).await, 0, "{service:?}");
+
+        h.set_remote_root("a", &part);
+        h.start("a", Mode::OnDemand).await;
+        h.converge("a").await;
+        assert_eq!(leftovers(&h).await, 0, "{service:?}: same pair");
+        h.set_remote_root("a", &whole);
+        assert_eq!(leftovers(&h).await, 3, "{service:?}: while it still runs");
+
+        // The case that motivated the check: a new connection chooses the whole service.
+        h.reconnect("a").await;
+        assert_eq!(leftovers(&h).await, 3, "{service:?}");
+        h.set_remote_root("a", &part);
+        assert_eq!(leftovers(&h).await, 0, "{service:?}: the former pair again");
+        h.set_remote_root("a", &whole);
+        for entry in std::fs::read_dir(h.local("a").path("")).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_name() != ".drivesync" && entry.file_name() != "own.txt" {
+                h.local("a").remove(entry.file_name().to_str().unwrap());
+            }
+        }
+        assert_eq!(leftovers(&h).await, 1, "{service:?}: one entry left");
+        h.local("a").remove("own.txt");
+        assert_eq!(leftovers(&h).await, 0, "{service:?}: emptied by the user");
+        h.finish().await;
+    }
+}

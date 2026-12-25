@@ -23,6 +23,16 @@ pub(crate) struct InventoryLookup {
     pub local_path: Option<Path>,
 }
 
+/// Entries one scope recorded directly inside its local root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ScopeContents {
+    pub account_id: AccountId,
+    pub sync_root_id: SyncRootId,
+    /// Provider folder of the scope, unknown until its observer stored a first checkpoint.
+    pub remote_root: Option<RemoteId>,
+    pub entries: std::collections::BTreeSet<Path>,
+}
+
 /// Outcome of a read that distinguishes conclusive absence from an unavailable store.
 #[derive(Debug, Clone, Copy, PartialEq, Hash, Eq, Serialize, Deserialize)]
 pub(crate) enum InventoryLookupStatus {

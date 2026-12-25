@@ -1,9 +1,12 @@
 //! Private SQLite storage for Inventory snapshots.
 
 mod connection;
+mod contents;
 mod history;
 mod lookup;
 mod write;
+
+pub(super) use contents::recorded;
 
 use super::models::{
     InventoryError, InventoryLookup, InventoryLookupResult, InventoryWrite, InventoryWriteResult,

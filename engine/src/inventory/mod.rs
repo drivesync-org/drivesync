@@ -32,6 +32,16 @@ pub(crate) struct InventoryConfig {
     pub account_id: crate::models::AccountId,
 }
 
+/// What each of `scopes` recorded, whichever account it belonged to. The databases of
+/// disconnected accounts are kept, so their scopes are found too; an unreadable database
+/// contributes nothing.
+pub(crate) fn recorded_contents(
+    directory: &std::path::Path,
+    scopes: &std::collections::BTreeSet<crate::models::SyncRootId>,
+) -> Result<Vec<models::ScopeContents>, InventoryError> {
+    database::recorded(directory, scopes)
+}
+
 /// Typed persistence facade for one account's synchronization state.
 ///
 /// A database is opened or created beneath the configured directory. Its filename is derived
