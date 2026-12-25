@@ -1063,3 +1063,54 @@ async fn an_interrupted_download_is_not_mixed_with_a_newer_version_suite_regular
         h.finish().await;
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancelled_large_download_continues_when_requested_again_suite_regular() {
+    for service in [Service::Google, Service::Dropbox] {
+        let content = bytes(35, LARGE);
+        let h = Scenario::new("download-cancelled")
+            .service(service)
+            .account("a", Seed::new().remote_file("large.bin", &content))
+            .launch(Mode::OnDemand)
+            .await;
+        h.converge("a").await;
+        let descriptor = h.local("a").path("large.bin.dsync");
+        let item = crate::placeholder::Placeholder::decode(&h.local("a").read("large.bin.dsync"))
+            .unwrap()
+            .identity()
+            .item_id
+            .clone();
+        let gate = Gate::new();
+        h.inject("a", Endpoint::Download, Fault::Truncate(5 << 20), Some(1));
+        h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), Some(1));
+        let engine = h.engine.clone();
+        let path = descriptor.clone();
+        let request = tokio::spawn(async move { engine.materialize_path(path).await });
+        // The interruption ends the caller, and the second attempt goes on by itself with the
+        // bytes of the first one until the user gives it up.
+        h.wait_gate(&gate).await;
+        assert_eq!(
+            request.await.unwrap().unwrap_err().kind,
+            crate::EngineErrorKind::Synchronization(
+                crate::SynchronizationErrorKind::MaterializationFailed
+            )
+        );
+        let account = h.acct("a").account.id.clone();
+        assert!(h
+            .engine
+            .cancel_materialization(account, item)
+            .await
+            .unwrap());
+        gate.release();
+        h.converge("a").await;
+        assert!(!h.local("a").exists("large.bin"));
+        assert_eq!(kept_downloads(&h).len(), 1, "{service:?}");
+
+        let opened = h.engine.materialize_path(descriptor).await.unwrap();
+        assert_eq!(std::fs::read(opened).unwrap(), content);
+        h.converge("a").await;
+        assert!(kept_downloads(&h).is_empty(), "{service:?}");
+        assert!(continued(&h) >= 1, "{service:?}");
+        h.finish().await;
+    }
+}
