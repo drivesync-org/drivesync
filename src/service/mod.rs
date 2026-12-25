@@ -291,11 +291,21 @@ pub(crate) async fn stop(engine: &Engine) {
         .keys()
         .cloned()
         .collect();
+    // Together, so that a long transfer leaves every other account its whole time to stop.
+    let stops: Vec<_> = accounts
+        .into_iter()
+        .map(|account| {
+            let engine = engine.clone();
+            glib::spawn_future_local(async move {
+                if let Err(error) = engine.stop_synchronization(account).await {
+                    glib::g_warning!("DriveSync", "Cannot stop synchronization: {error:?}");
+                }
+            })
+        })
+        .collect();
     let stop = async {
-        for account in accounts {
-            if let Err(error) = engine.stop_synchronization(account).await {
-                glib::g_warning!("DriveSync", "Cannot stop synchronization: {error:?}");
-            }
+        for pending in stops {
+            let _ = pending.await;
         }
     };
     if glib::future_with_timeout(STOP_TIMEOUT, stop).await.is_err() {
