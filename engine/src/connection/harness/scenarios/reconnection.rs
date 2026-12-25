@@ -332,3 +332,68 @@ async fn reconnection_scale_measurement() {
     );
     h.finish().await;
 }
+
+/// Local files the new connection cannot pair stop being reported once they are gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn unpaired_files_are_reported_only_while_they_exist_suite_regular() {
+    const DROPBOX: &str = "application/vnd.drivesync.document";
+    for (service, mime, gone, occupied) in [
+        (Service::Dropbox, DROPBOX, "gone.gdoc", "doc.gdoc"),
+        (Service::Google, DOCUMENT, "gone", "doc"),
+    ] {
+        let mut h = Scenario::new("reconnect-unpaired")
+            .service(service)
+            .account(
+                "a",
+                Seed::new()
+                    .remote_file("tree/kept.txt", b"kept")
+                    .native_file(&format!("tree/{gone}"), mime)
+                    .native_file(&format!("tree/{occupied}"), mime),
+            )
+            .launch(Mode::Configured)
+            .await;
+        h.converge("a").await;
+        h.reconnect("a").await;
+        // A document deleted meanwhile, and a file that took the name of another one.
+        h.remote("a")
+            .trash(&h.remote_id("a", &format!("tree/{gone}")));
+        let unpaired = ["tree/gone.dsgdoc".to_owned(), format!("tree/{occupied}")];
+        h.local("a").write(&unpaired[1], b"another file");
+        let reported = |h: &Harness| -> Vec<_> {
+            h.view("a")
+                .and_then(|view| view.root.clone())
+                .map_or_else(Vec::new, |root| {
+                    root.pending
+                        .iter()
+                        .filter(|entry| {
+                            matches!(
+                                entry.issue.kind,
+                                crate::SynchronizationIssueKind::Unsupported(_)
+                            )
+                        })
+                        .filter_map(|entry| entry.item.local_path.clone())
+                        .collect()
+                })
+        };
+        h.start("a", Mode::Configured).await;
+        h.wait_until("both files to be reported", |h| {
+            let reported = reported(h);
+            unpaired.iter().all(|path| {
+                reported
+                    .iter()
+                    .any(|found| found.as_os_str() == path.as_str())
+            })
+        })
+        .await;
+        let mutations = h.api_mutations("a").len();
+        for (index, path) in unpaired.iter().enumerate() {
+            let outside = h.directory.join(format!("outside-{index}"));
+            std::fs::rename(h.local("a").path(path), outside).unwrap();
+        }
+        h.converge("a").await;
+        assert!(reported(&h).is_empty());
+        assert_eq!(h.api_mutations("a").len(), mutations);
+        assert!(h.local("a").exists("tree/doc.dsgdoc"));
+        h.finish().await;
+    }
+}

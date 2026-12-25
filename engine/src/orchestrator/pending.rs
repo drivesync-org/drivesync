@@ -39,13 +39,10 @@ pub(super) fn transient(kind: SynchronizationIssueKind) -> bool {
     )
 }
 
-/// Problems of a name that exists only here. They end with the name, which no record holds.
-fn local_name(kind: SynchronizationIssueKind) -> bool {
-    use crate::SynchronizationProjectionIssue::{InvalidLocalName, NameCollision};
-    matches!(
-        kind,
-        SynchronizationIssueKind::Unsupported(Some(InvalidLocalName | NameCollision))
-    )
+/// Verdicts about an item as it is, such as a name or a reference without its document. They end
+/// with the item: what a record or either replica still holds is a candidate and keeps them.
+fn unsupported(kind: SynchronizationIssueKind) -> bool {
+    matches!(kind, SynchronizationIssueKind::Unsupported(_))
 }
 
 #[derive(Default)]
@@ -110,7 +107,7 @@ impl Reconciliation {
         *local_epoch >= epoch
             && remote_epoch >= remote
             && (transient(pending.issue.kind)
-                || local_name(pending.issue.kind)
+                || unsupported(pending.issue.kind)
                 || (pending.issue.kind == SynchronizationIssueKind::Conflict
                     && self.unbound_ambiguities.contains(&key(&pending.item))))
             && !self.local_items.contains(&pending.item)
