@@ -978,3 +978,88 @@ async fn a_failed_download_is_retried_without_new_evidence_suite_regular() {
     assert_eq!(h.faults_hit("a"), 2);
     h.finish().await;
 }
+
+/// Large enough for its bytes to be kept when the download is interrupted.
+const LARGE: usize = 9 * 1024 * 1024 + 17;
+
+fn kept_downloads(h: &Harness) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(h.local("a").path(".drivesync/downloads"))
+        .map(|entries| entries.map(|entry| entry.unwrap().path()).collect())
+        .unwrap_or_default()
+}
+/// Downloads of the account answered with a part of the file.
+fn continued(h: &Harness) -> usize {
+    h.sim
+        .log()
+        .iter()
+        .filter(|l| l.endpoint == Endpoint::Download && l.status == 206)
+        .count()
+}
+/// A large download cut after 5 MiB, with the connection failing until the faults are cleared.
+async fn cut_download(name: &'static str, service: Service, content: &[u8]) -> Harness {
+    let mut h = Scenario::new(name)
+        .service(service)
+        .account("a", Seed::new().remote_file("large.bin", content))
+        .prepare()
+        .await;
+    h.inject("a", Endpoint::Download, Fault::Truncate(5 << 20), Some(1));
+    h.inject("a", Endpoint::Download, Fault::Drop, None);
+    h.start("a", Mode::Plain).await;
+    h.wait_until("an attempt after the cut", |h| h.faults_hit("a") >= 2)
+        .await;
+    assert!(!h.local("a").exists("large.bin"));
+    let kept = kept_downloads(&h);
+    assert_eq!(kept.len(), 1);
+    let length = std::fs::metadata(&kept[0]).unwrap().len();
+    assert!(length > 0 && length <= 5 << 20, "{length}");
+    h
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_interrupted_large_download_continues_suite_regular() {
+    for service in [Service::Google, Service::Dropbox, Service::OneDrive] {
+        for crash in [false, true] {
+            let content = bytes(31, LARGE);
+            let mut h = cut_download("download-continues", service, &content).await;
+            if crash {
+                h.crash_engine().await;
+            }
+            h.clear_faults();
+            h.converge("a").await;
+            assert_eq!(h.local("a").read("large.bin"), content);
+            assert_eq!(continued(&h), 1, "{service:?} crash={crash}");
+            assert!(kept_downloads(&h).is_empty());
+            h.finish().await;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn damaged_bytes_of_an_interrupted_download_are_received_again_suite_regular() {
+    for service in [Service::Google, Service::Dropbox] {
+        let content = bytes(32, LARGE);
+        let h = cut_download("download-damaged", service, &content).await;
+        let kept = kept_downloads(&h).remove(0);
+        let length = std::fs::metadata(&kept).unwrap().len() as usize;
+        std::fs::write(&kept, vec![0; length]).unwrap();
+        h.clear_faults();
+        h.converge("a").await;
+        assert_eq!(h.local("a").read("large.bin"), content);
+        assert!(kept_downloads(&h).is_empty());
+        h.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_interrupted_download_is_not_mixed_with_a_newer_version_suite_regular() {
+    for service in [Service::Google, Service::Dropbox] {
+        let h = cut_download("download-replaced", service, &bytes(33, LARGE)).await;
+        let newer = bytes(34, LARGE);
+        h.remote("a").modify(&h.remote_id("a", "large.bin"), &newer);
+        h.clear_faults();
+        h.converge("a").await;
+        assert_eq!(h.local("a").read("large.bin"), newer);
+        assert!(kept_downloads(&h).is_empty());
+        h.finish().await;
+    }
+}

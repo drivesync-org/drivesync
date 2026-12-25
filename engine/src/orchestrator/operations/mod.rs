@@ -120,6 +120,7 @@ impl OperatorFactory for DefaultOperatorFactory {
         {
             return Err(filesystem::stale());
         }
+        filesystem.remove_abandoned_downloads();
         Ok(Box::new(PersistingOperator {
             config,
             inventory: self.inventory.clone(),

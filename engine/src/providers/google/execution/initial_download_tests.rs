@@ -18,6 +18,7 @@ use crate::{
     orchestrator::{Orchestrator, OrchestratorConfig},
     synchronization::*,
 };
+use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, os::unix::fs::MetadataExt};
 
 #[tokio::test]
@@ -420,15 +421,16 @@ async fn full_storage_error_stops_verified_media_before_any_publication() {
         .await
         .unwrap();
     // /dev/full returns the real OS ENOSPC error without filling a shared filesystem.
-    let mut full = std::fs::OpenOptions::new()
+    let full = std::fs::OpenOptions::new()
         .write(true)
         .open("/dev/full")
         .unwrap();
+    let mut full = ReceivedContent::anonymous(full, ContentStrategy::Sha256);
     let sandbox = Sandbox::new();
     let executor = setup(&sandbox);
     let request = super::super::tests::request(&executor, OperationAction::Download);
     let inbox = activity::ActivityInbox::for_config(&executor.config);
-    let digest = format!("{:x}", Sha256::digest(b"downloaded bytes"));
+    let digest = ContentStrategy::Sha256.digest(b"downloaded bytes");
     let result = inbox
         .test_execute(
             &executor.config,

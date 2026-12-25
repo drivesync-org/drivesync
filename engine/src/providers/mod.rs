@@ -20,7 +20,7 @@ pub use registry::{list_providers, ConnectionMethod, FolderAddress, RegisteredPr
 pub(crate) mod native;
 pub use native::{reference_type as native_reference_type, NativeReferenceType};
 mod digest;
-pub(crate) use digest::ContentStrategy;
+pub(crate) use digest::{ContentDigest, ContentStrategy};
 mod names;
 pub(crate) use names::NameRules;
 

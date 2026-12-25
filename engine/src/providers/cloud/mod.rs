@@ -230,7 +230,9 @@ pub(crate) trait Storage: Send + Sync {
         cursor: Option<&'a str>,
     ) -> Call<'a, ChangePage>;
 
-    fn download<'a>(&'a self, token: &'a str, item: &'a Item) -> Call<'a, ByteStream>;
+    /// Content of `item` from the offset `from`. A service may answer from the beginning
+    /// instead; [`ByteStream::start`] tells where the answer begins.
+    fn download<'a>(&'a self, token: &'a str, item: &'a Item, from: u64) -> Call<'a, ByteStream>;
     fn create_folder<'a>(
         &'a self,
         token: &'a str,

@@ -1,5 +1,6 @@
 //! Preserves both versions of a file before an explicit conflict choice discards one.
 use super::*;
+use crate::providers::ContentStrategy;
 use std::io::{Seek, SeekFrom};
 
 impl Operation<'_> {
@@ -65,15 +66,19 @@ impl Operation<'_> {
             *local_size,
             local_hash,
         )?;
-        let mut temp = fs.temporary()?;
+        let mut temp = ReceivedContent::anonymous(
+            fs.temporary()?,
+            ContentStrategy::of(remote_hash).ok_or_else(filesystem::stale)?,
+        );
         self.download(&before.item, &before.state, &mut temp)
             .await?;
+        let temp = temp.file();
         temp.seek(SeekFrom::Start(0)).map_err(filesystem::error)?;
         fs.archive_bytes(
             id,
             &r.execution_id,
             "remote.bin",
-            &mut temp,
+            temp,
             *remote_size,
             remote_hash,
         )?;

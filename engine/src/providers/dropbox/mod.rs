@@ -435,10 +435,10 @@ impl Storage for Dropbox {
         })
     }
 
-    fn download<'a>(&'a self, token: &'a str, item: &'a Item) -> Call<'a, ByteStream> {
+    fn download<'a>(&'a self, token: &'a str, item: &'a Item, from: u64) -> Call<'a, ByteStream> {
         Box::pin(async move {
             let request = self.content(token, "files/download", &json!({ "path": item.id.0 }))?;
-            match self.http.download(request).await? {
+            match self.http.download(request, from).await? {
                 Download::Content(stream) => Ok(stream),
                 Download::Other(answer, _) => Err(failure(&answer)),
             }

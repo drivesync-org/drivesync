@@ -1,6 +1,6 @@
 //! Resumable upload and verified download execution with explicit byte accounting.
 use super::*;
-use std::io::{Read, Write};
+use std::io::Read;
 
 /// Every block but the last must be a multiple of this size.
 const UPLOAD_UNIT: u64 = 256 * 1024;
@@ -252,34 +252,69 @@ impl GoogleOperator {
         Ok(file)
     }
 }
-/// Media must be completely written and verified before the caller can publish its stage.
+
+impl GoogleOperator {
+    /// Requests and receives what `content` still lacks.
+    pub(super) async fn receive(
+        &self,
+        session: &GoogleSession,
+        id: &RemoteId,
+        content: &mut ReceivedContent,
+        size: u64,
+        expected: &Checksum,
+    ) -> Result<(), OperatorError> {
+        let start = content.received();
+        if start > 0 && start == size {
+            return if content.matches(size, expected) {
+                Ok(())
+            } else {
+                Err(filesystem::stale())
+            };
+        }
+        let mut stream = activity::request(
+            Phase::DownloadHeaders,
+            self.client.get_file_bytes(
+                session,
+                &FileId(id.0.clone()),
+                (start > 0).then_some(GoogleByteRange {
+                    start,
+                    end_inclusive: None,
+                }),
+            ),
+        )
+        .await
+        .map_err(read_error)?;
+        receive_verified(&mut stream.body, content, size, expected).await
+    }
+}
+
+/// Receives the rest of `content`. Its bytes may only be used once they match `expected`.
 pub(super) async fn receive_verified(
     stream: &mut GoogleByteStream,
-    output: &mut (impl Write + Send),
+    content: &mut ReceivedContent,
     size: u64,
-    expected: &str,
+    expected: &Checksum,
 ) -> Result<(), OperatorError> {
     let _sample = crate::performance::Sample::begin("download_transfer_and_verification");
     let mut download = Span::start(Phase::Download, State::Running);
     let mut metrics = Bytes {
         total: Some(size),
-        received: Some(0),
-        written: Some(0),
+        received: Some(content.received()),
+        written: Some(content.received()),
         ..Bytes::default()
     };
     let mut writing = Span::start(Phase::WriteLocal, State::Running);
     let mut hash = HashProgress::new(Phase::VerifyContent, Some(size), Algorithm::Sha256);
-    let mut digest = Sha256::new();
-    let mut count = 0u64;
     let mut exceeded = false;
     let mut write_failed = false;
     let transfer = async {
         while let Some(bytes) = download
             .response(Phase::Download, stream.next_chunk())
             .await
-            .map_err(read_error)?
+            .map_err(interrupted)?
         {
-            count = count
+            let count = content
+                .received()
                 .checked_add(bytes.len() as u64)
                 .ok_or_else(filesystem::stale)?;
             metrics.received = Some(count);
@@ -287,11 +322,10 @@ pub(super) async fn receive_verified(
                 exceeded = true;
                 return Err(filesystem::stale());
             }
-            let written = output.write_all(&bytes).map_err(filesystem::error);
+            let written = content.append(&bytes);
             write_failed = written.is_err();
             written?;
             metrics.written = Some(count);
-            digest.update(&bytes);
             hash.processed(bytes.len());
             download.progress(Progress::Bytes(metrics), false);
         }
@@ -327,14 +361,21 @@ pub(super) async fn receive_verified(
         hash.finish(Outcome::Cancelled);
         return transfer;
     }
-    let verified =
-        if count == size && format!("{:x}", digest.finalize()).eq_ignore_ascii_case(expected) {
-            Ok(())
-        } else {
-            Err(filesystem::stale())
-        };
+    let verified = if content.matches(size, expected) {
+        Ok(())
+    } else {
+        Err(filesystem::stale())
+    };
     hash.result(&verified);
     verified
+}
+
+/// A connection closed early is as temporary as a lost one, and the next attempt continues.
+fn interrupted(error: GoogleApiFailure) -> OperatorError {
+    let closed = error.kind == GoogleApiError::IncompleteTransfer;
+    let mut failure = read_error(error);
+    failure.retryable |= closed;
+    failure
 }
 
 #[cfg(test)]

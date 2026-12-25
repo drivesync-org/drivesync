@@ -1,6 +1,7 @@
 //! Loopback-only provider tests; authorization is synthetic and never stored.
 use super::super::tests::{request, setup, Sandbox};
 use super::*;
+use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -951,11 +952,14 @@ async fn operations_observability_cost() {
         "download" => {
             let total = 16 * 1024 * 1024;
             let body = "x".repeat(total);
-            let digest = format!("{:x}", Sha256::digest(body.as_bytes()));
+            let digest = ContentStrategy::Sha256.digest(body.as_bytes());
             let server = endpoint(move |_| (200, body.clone(), vec![])).await;
             let google = operator(&sandbox, server.client.clone());
             let request = request(&executor, OperationAction::Download);
-            let mut temp = executor.filesystem.temporary().unwrap();
+            let mut temp = ReceivedContent::anonymous(
+                executor.filesystem.temporary().unwrap(),
+                ContentStrategy::Sha256,
+            );
             let start = measure();
             inbox
                 .test_execute(&executor.config, &request, async {

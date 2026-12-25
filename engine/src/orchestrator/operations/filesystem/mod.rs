@@ -1,5 +1,6 @@
 //! Linux descriptor-anchored operations. No symlink traversal or destination replacement.
 pub(super) mod conflicts;
+pub(super) mod downloads;
 mod staging;
 mod trash;
 use super::activity::{
@@ -116,6 +117,37 @@ impl Filesystem {
             name: CString::new(parts.last().unwrap().as_os_str().as_bytes())
                 .map_err(|_| invalid())?,
         })
+    }
+    /// Opens a directory below the root, following no links.
+    fn entry_directory(&self, names: &[&str]) -> Result<File, OperatorError> {
+        let mut parent = self.root.try_clone().map_err(error)?;
+        for name in names {
+            parent = directory(
+                &PathBuf::from(format!("/proc/self/fd/{}", parent.as_raw_fd())).join(name),
+            )?;
+        }
+        Ok(parent)
+    }
+    /// Opens a directory below the root that only this user can read, creating what is missing.
+    fn private_directory(&self, names: &[&str]) -> Result<File, OperatorError> {
+        let mut parent = self.root.try_clone().map_err(error)?;
+        for name in names {
+            let c = CString::new(*name).map_err(|_| invalid())?;
+            if unsafe { libc::mkdirat(parent.as_raw_fd(), c.as_ptr(), 0o700) } != 0
+                && std::io::Error::last_os_error().raw_os_error() != Some(libc::EEXIST)
+            {
+                return Err(error(std::io::Error::last_os_error()));
+            }
+            parent.sync_all().map_err(error)?;
+            parent = directory(
+                &PathBuf::from(format!("/proc/self/fd/{}", parent.as_raw_fd())).join(name),
+            )?;
+            let meta = parent.metadata().map_err(error)?;
+            if meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
+                return Err(stale());
+            }
+        }
+        Ok(parent)
     }
     pub fn temporary(&self) -> Result<File, OperatorError> {
         activity::measured(Phase::PrepareLocal, State::Waiting(Wait::LocalIo), || {

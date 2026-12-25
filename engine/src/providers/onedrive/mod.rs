@@ -320,12 +320,12 @@ impl Storage for OneDrive {
     }
 
     /// The content is served by another address, authorized by itself.
-    fn download<'a>(&'a self, token: &'a str, item: &'a Item) -> Call<'a, ByteStream> {
+    fn download<'a>(&'a self, token: &'a str, item: &'a Item, from: u64) -> Call<'a, ByteStream> {
         Box::pin(async move {
             let url = self.url(&["items", &item.id.0, "content"]);
             let first = self
                 .http
-                .download(self.request(Method::GET, url, token)?)
+                .download(self.request(Method::GET, url, token)?, from)
                 .await?;
             let location = match first {
                 Download::Content(stream) => return Ok(stream),
@@ -335,7 +335,7 @@ impl Storage for OneDrive {
             let request = self
                 .http
                 .request(Method::GET, self.transfer(location.as_str())?)?;
-            match self.http.download(request).await? {
+            match self.http.download(request, from).await? {
                 Download::Content(stream) => Ok(stream),
                 Download::Other(answer, _) => Err(failure(&answer)),
             }
