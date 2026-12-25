@@ -392,6 +392,8 @@ impl DbusService {
                             invocation.return_value(Some(&roots.borrow().paths.to_variant()));
                         } else if method == "GetRootStates" {
                             invocation.return_value(Some(&roots.borrow().states.to_variant()));
+                        } else if method == "GetRootProviders" {
+                            invocation.return_value(Some(&roots.borrow().providers.to_variant()));
                         } else if method == "OpenRoot" {
                             super::files::open_root(&parameters, &roots, invocation);
                         } else if method == "GetFileStates" {
@@ -597,6 +599,18 @@ impl DbusService {
                 super::files::PATH,
                 super::files::INTERFACE,
                 "RootStatesChanged",
+                Some(parameters),
+            );
+        }
+    }
+
+    pub(super) fn emit_root_providers(&self, parameters: &glib::Variant) {
+        if self.is_available() {
+            let _ = self.bus.emit_signal(
+                None,
+                super::files::PATH,
+                super::files::INTERFACE,
+                "RootProvidersChanged",
                 Some(parameters),
             );
         }

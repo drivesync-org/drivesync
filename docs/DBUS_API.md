@@ -138,6 +138,8 @@ Everything is empty while detail sharing is disabled.
 | `SyncRootsChanged` | signal | `(t revision, as roots)` | Replacement folder list. Query displayed files again. |
 | `GetRootStates` | method | `() → (t revision, a{ss} states)` | Folder path → `attention`, `pending`, `checking`, `syncing` or `synced`. |
 | `RootStatesChanged` | signal | `(t revision, a{ss} states)` | Replacement mapping. |
+| `GetRootProviders` | method | `() → (t revision, a{ss} providers)` | Folder path → provider id, such as `google` or `dropbox`; empty while unknown. |
+| `RootProvidersChanged` | signal | `(t revision, a{ss} providers)` | Replacement mapping. |
 | `GetFileStates` | method | `(as paths) → (a(sssd) states)` | Up to 256 paths: path, item state, availability, transfer fraction (`0`–`1`, `-1` unknown). |
 | `FileStatesChanged` | signal | `(t revision, a(sssd) states)` | Changes for previously queried paths only; do not poll. |
 | `OpenRoot` | method | `(s path, s action) → ()` | Shows the account page (`open`) or its problems (`problems`) in DriveSync. |
@@ -438,6 +440,7 @@ clients rarely need them.
 | --- | --- | --- |
 | `PublishRoot` | `account_id`, `path` or `null` | `null`. Publishes or removes the account's folder in `Files1`. |
 | `ShareDetails` | `bool` | `null`. Turns detail sharing on or off until the service stops. |
+| `ShowServiceLogos` | `bool` | `null`. Turns the folder providers of `Files1` on or off until the service stops. |
 | `AccountsChanged` | `null` | `null`. Refreshes account names in the status interfaces. |
 
 ## Limitations

@@ -163,6 +163,8 @@ fn desktop_duty(
             .map(|(account, path)| desktop_integration::configured_root(&account, path.as_deref())),
         contract::SHARE_DETAILS => decode::<(bool,)>(arguments)
             .map(|(value,)| desktop_integration::set_share_details(desktop, value)),
+        contract::SHOW_SERVICE_LOGOS => decode::<(bool,)>(arguments)
+            .map(|(value,)| desktop_integration::set_service_logos(desktop, value)),
         contract::ACCOUNTS_CHANGED => {
             let (desktop, engine) = (desktop.clone(), engine.clone());
             glib::spawn_future_local(async move {
@@ -263,6 +265,9 @@ fn apply_preferences(
     }
     if previous.share_synchronization_details != value.share_synchronization_details {
         desktop_integration::set_share_details(desktop, value.share_synchronization_details);
+    }
+    if previous.show_service_logos != value.show_service_logos {
+        desktop_integration::set_service_logos(desktop, value.show_service_logos);
     }
     if (previous.autostart, previous.start_in_background)
         != (value.autostart, value.start_in_background)

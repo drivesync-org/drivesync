@@ -900,9 +900,10 @@ impl Demo {
                 let (label,) = args!(String);
                 encode(&local_folder::prepare_default_folder(&label))
             }
-            contract::PUBLISH_ROOT | contract::SHARE_DETAILS | contract::ACCOUNTS_CHANGED => {
-                encode(&())
-            }
+            contract::PUBLISH_ROOT
+            | contract::SHARE_DETAILS
+            | contract::SHOW_SERVICE_LOGOS
+            | contract::ACCOUNTS_CHANGED => encode(&()),
             "ListAccounts" => {
                 let accounts: Vec<Value> = self
                     .state

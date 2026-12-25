@@ -8,6 +8,14 @@
       <arg name="revision" type="t" direction="out"/>
       <arg name="states" type="a{ss}" direction="out"/>
     </method>
+    <method name="GetRootProviders">
+      <arg name="revision" type="t" direction="out"/>
+      <arg name="providers" type="a{ss}" direction="out"/>
+    </method>
+    <signal name="RootProvidersChanged">
+      <arg name="revision" type="t"/>
+      <arg name="providers" type="a{ss}"/>
+    </signal>
     <method name="OpenRoot">
       <arg name="path" type="s" direction="in"/>
       <arg name="action" type="s" direction="in"/>

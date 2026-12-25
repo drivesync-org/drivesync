@@ -398,6 +398,17 @@ fn build_with_context(
         .build();
     share.set_widget_name("preferences-share-sync-details");
     desktop.add(&share);
+    let logos = switch(
+        "preferences-show-service-logos",
+        &gettext("Show Service Logos on Folders"),
+        &gettext("Nautilus shows the logo of the service, such as Google Drive or Dropbox, on each synchronized folder"),
+        current.show_service_logos,
+    );
+    share
+        .bind_property("active", &logos, "sensitive")
+        .sync_create()
+        .build();
+    desktop.add(&logos);
     desktop_page.add(&desktop);
     let extensions = adw::PreferencesGroup::builder()
         .title(gettext("Extensions"))
@@ -562,6 +573,25 @@ fn build_with_context(
     let save_theme = report.clone();
     let save_share = report.clone();
     let save_banner = report.clone();
+    let save_logos = report.clone();
+    let logos_context = context.clone();
+    let logos_updating = Cell::new(false);
+    logos.connect_active_notify(move |row| {
+        if logos_updating.get() {
+            return;
+        }
+        let mut value = Preferences::load();
+        value.show_service_logos = row.is_active();
+        let result = value.save();
+        if result.is_err() {
+            logos_updating.set(true);
+            row.set_active(!row.is_active());
+            logos_updating.set(false);
+        } else if let Some(engine) = logos_context.engine.borrow().as_ref() {
+            engine.show_service_logos(&logos_context.desktop, row.is_active());
+        }
+        save_logos(result);
+    });
     let banner_updating = Cell::new(false);
     show_banner.connect_active_notify(move |row| {
         if banner_updating.get() {

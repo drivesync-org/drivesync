@@ -11,7 +11,8 @@ impl DesktopIntegration {
     pub(super) fn start(engine: Engine, accounts: &[Account], application_id: &str) -> Self {
         super::file_states::attach_engine(engine.clone());
         let metadata = projection::metadata(accounts);
-        let details_shared = Preferences::load().share_synchronization_details;
+        let preferences = Preferences::load();
+        let details_shared = preferences.share_synchronization_details;
         // Subscribe before the first asynchronous step so no Engine publication is lost
         // between the initial projection and the D-Bus connection.
         let mut updates = engine.subscribe_synchronization_view();
@@ -30,6 +31,7 @@ impl DesktopIntegration {
             deletions: Rc::new(RefCell::new(super::deletions::Reviews::new(engine.clone()))),
             metadata,
             details_shared,
+            service_logos: preferences.show_service_logos,
             dbus: None,
             view,
             metadata_request: 0,
@@ -106,6 +108,7 @@ pub(super) async fn initialize(
             use adw::prelude::*;
             dbus.emit_roots(&shared.roots.borrow().paths.to_variant());
             dbus.emit_root_states(&shared.roots.borrow().states.to_variant());
+            dbus.emit_root_providers(&shared.roots.borrow().providers.to_variant());
         }
         needs_metadata
     };

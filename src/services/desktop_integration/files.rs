@@ -16,6 +16,7 @@ pub(super) const XML: &str = include_str!("files.xml");
 pub(super) struct RootSnapshot {
     pub(super) paths: (u64, Vec<String>),
     pub(super) states: (u64, BTreeMap<String, String>),
+    pub(super) providers: (u64, BTreeMap<String, String>),
 }
 pub(super) type Roots = Rc<RefCell<RootSnapshot>>;
 
@@ -28,6 +29,7 @@ pub(super) fn empty() -> Roots {
     Rc::new(RefCell::new(RootSnapshot {
         paths: (1, Vec::new()),
         states: (1, BTreeMap::new()),
+        providers: (1, BTreeMap::new()),
     }))
 }
 
@@ -116,6 +118,7 @@ impl Shared {
         if let (Some(parameters), Some(dbus)) = (changed, &self.dbus) {
             dbus.emit_root_states(&parameters);
         }
+        self.publish_providers();
         if let Some(parameters) = replace(&self.roots, paths) {
             // Consumers discard file details on a root change and query visible items again.
             super::file_states::reset();
@@ -124,6 +127,59 @@ impl Shared {
             }
         }
     }
+}
+
+impl Shared {
+    fn publish_providers(&self) {
+        let providers = if self.details_shared && self.service_logos {
+            CONFIGURED.with(|roots| {
+                providers(
+                    roots
+                        .borrow()
+                        .iter()
+                        .filter(|(id, _)| self.view.accounts.contains_key(*id))
+                        .map(|(id, path)| {
+                            let provider = self.metadata.get(id).map(|meta| meta.provider.as_str());
+                            (path.as_str(), provider)
+                        }),
+                )
+            })
+        } else {
+            BTreeMap::new()
+        };
+        let parameters = {
+            let mut roots = self.roots.borrow_mut();
+            if roots.providers.1 == providers {
+                return;
+            }
+            roots.providers.0 = roots.providers.0.saturating_add(1);
+            roots.providers.1 = providers;
+            roots.providers.to_variant()
+        };
+        if let Some(dbus) = &self.dbus {
+            dbus.emit_root_providers(&parameters);
+        }
+    }
+}
+
+/// Provider of each root. The value is empty while it is unknown and for a folder shared by
+/// accounts of different providers, so consumers keep what they already show.
+fn providers<'a>(
+    roots: impl Iterator<Item = (&'a str, Option<&'a str>)>,
+) -> BTreeMap<String, String> {
+    let mut providers = BTreeMap::<String, String>::new();
+    for (path, provider) in roots {
+        let provider = provider.unwrap_or_default();
+        providers
+            .entry(path.to_owned())
+            .and_modify(|known| {
+                if known != provider {
+                    known.clear();
+                }
+            })
+            .or_insert_with(|| provider.to_owned());
+    }
+    providers
 }
 
 fn root_state(view: &drivesync_engine::sync_view::AccountView) -> &'static str {
@@ -258,6 +314,33 @@ mod tests {
             configured(&id, Some(Path::new(invalid)));
             assert!(CONFIGURED.with(|roots| !roots.borrow().contains_key(&id)));
         }
+    }
+
+    #[test]
+    fn unknown_or_ambiguous_providers_are_published_empty() {
+        let published = providers(
+            [
+                ("/home/user/Drive", Some("google")),
+                ("/home/user/Dropbox", Some("dropbox")),
+                ("/home/user/Starting", None),
+                ("/home/user/Shared", Some("google")),
+                ("/home/user/Shared", Some("dropbox")),
+                ("/home/user/Shared", Some("google")),
+            ]
+            .into_iter(),
+        );
+        let expected = [
+            ("/home/user/Drive", "google"),
+            ("/home/user/Dropbox", "dropbox"),
+            ("/home/user/Shared", ""),
+            ("/home/user/Starting", ""),
+        ];
+        assert_eq!(
+            published,
+            expected
+                .map(|(path, provider)| (path.to_owned(), provider.to_owned()))
+                .into()
+        );
     }
 
     #[test]

@@ -1605,6 +1605,18 @@ msgstr "Integração com o desktop"
 msgid "Share Synchronization Details"
 msgstr "Compartilhar detalhes da sincronização"
 
+#: src/ui/preferences/dialog.rs:403
+msgid "Show Service Logos on Folders"
+msgstr "Mostrar o logo do serviço nas pastas"
+
+#: src/ui/preferences/dialog.rs:404
+msgid ""
+"Nautilus shows the logo of the service, such as Google Drive or Dropbox, on "
+"each synchronized folder"
+msgstr ""
+"O Nautilus mostra o logo do serviço, como Google Drive ou Dropbox, em cada "
+"pasta sincronizada"
+
 #: src/ui/setup/controller/connection.rs:87
 msgid "Finishing sign-in before closing…"
 msgstr "Concluindo a autenticação antes de fechar…"

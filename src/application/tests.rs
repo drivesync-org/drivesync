@@ -300,6 +300,11 @@ fn synchronization_details_require_consent() {
         .downcast::<adw::SwitchRow>()
         .unwrap();
     assert!(!share.is_active());
+    let logos = find(page.upcast_ref(), "preferences-show-service-logos")
+        .unwrap()
+        .downcast::<adw::SwitchRow>()
+        .unwrap();
+    assert!(logos.is_active() && !logos.is_sensitive());
     for response in ["cancel", "allow"] {
         share.set_active(true);
         assert!(!share.is_active());
@@ -324,6 +329,9 @@ fn synchronization_details_require_consent() {
             response == "allow"
         );
     }
+    assert!(logos.is_sensitive());
+    logos.set_active(false);
+    assert!(!crate::services::preferences::Preferences::load().show_service_logos);
     share.set_active(false);
     assert!(!crate::services::preferences::Preferences::load().share_synchronization_details);
     assert!(window.visible_dialog().is_none());

@@ -19,9 +19,10 @@ pub(crate) const VIEW_CHANGED: &str = "ViewChanged";
 pub(crate) const QUIT: &str = "Quit";
 
 /// Desktop duties of the service that the interface changes: the folder published for
-/// an account, the privacy of the indicator and the account metadata.
+/// an account, the privacy of the indicator, the logos on folders and the account metadata.
 pub(crate) const PUBLISH_ROOT: &str = "PublishRoot";
 pub(crate) const SHARE_DETAILS: &str = "ShareDetails";
+pub(crate) const SHOW_SERVICE_LOGOS: &str = "ShowServiceLogos";
 pub(crate) const ACCOUNTS_CHANGED: &str = "AccountsChanged";
 
 /// Application duties of the service that every interface shares, so that no
@@ -52,6 +53,7 @@ pub(crate) const METHODS: &[&str] = &[
     QUIT,
     PUBLISH_ROOT,
     SHARE_DETAILS,
+    SHOW_SERVICE_LOGOS,
     ACCOUNTS_CHANGED,
     CAPABILITIES,
     PREFERENCES,

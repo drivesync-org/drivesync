@@ -150,6 +150,20 @@ impl EngineClient {
         }
     }
 
+    /// Applies the choice of showing service logos on synchronized folders.
+    pub(crate) fn show_service_logos(
+        &self,
+        desktop: &crate::services::desktop_integration::Slot,
+        value: bool,
+    ) {
+        match &self.backend {
+            Backend::InProcess(_) => {
+                crate::services::desktop_integration::set_service_logos(desktop, value)
+            }
+            Backend::Bus(bus) => bus.notify(contract::SHOW_SERVICE_LOGOS, (value,)),
+        }
+    }
+
     /// Tells desktop integration that account names or the account list changed.
     pub(crate) async fn accounts_changed(
         &self,

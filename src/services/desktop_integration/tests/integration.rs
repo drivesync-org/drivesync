@@ -947,6 +947,12 @@ fn files_methods_and_signals_use_the_same_native_namespace() {
     )));
     files::attach(&shared);
     files::configured(&id, Some(std::path::Path::new("/home/user/Drive")));
+    let provider =
+        |value: &str| BTreeMap::from([(String::from("/home/user/Drive"), String::from(value))]);
+    // The provider is not known before the account metadata arrives.
+    assert_eq!(shared.borrow().roots.borrow().providers.1, provider(""));
+    shared.borrow_mut().metadata = metadata_with(&[(&id.0, "Work")]);
+    shared.borrow_mut().reproject();
     let roots = shared.borrow().roots.clone();
     let service = context
         .block_on(dbus::DbusService::connect_with(
@@ -990,6 +996,14 @@ fn files_methods_and_signals_use_the_same_native_namespace() {
             .collect::<Vec<_>>(),
         vec!["/home/user/Drive"]
     );
+    assert_eq!(
+        call("GetRootProviders", None)
+            .unwrap()
+            .get::<(u64, BTreeMap<String, String>)>()
+            .unwrap()
+            .1,
+        provider("google")
+    );
     assert!(call(
         "OpenRoot",
         Some(
@@ -1023,7 +1037,7 @@ fn files_methods_and_signals_use_the_same_native_namespace() {
     );
     shared.borrow_mut().dbus = Some(service);
     files::configured(&id, Some(std::path::Path::new("/home/user/Other")));
-    assert!(pump_until(&context, || signals.borrow().len() == 2));
+    assert!(pump_until(&context, || signals.borrow().len() == 3));
     for (signal, parameters) in signals.borrow().iter() {
         if signal == "SyncRootsChanged" {
             assert_eq!(
@@ -1031,7 +1045,7 @@ fn files_methods_and_signals_use_the_same_native_namespace() {
                 vec!["/home/user/Other"]
             );
         } else {
-            assert_eq!(signal, "RootStatesChanged");
+            assert!(["RootStatesChanged", "RootProvidersChanged"].contains(&signal.as_str()));
             assert_eq!(
                 parameters
                     .get::<(u64, BTreeMap<String, String>)>()
@@ -1044,8 +1058,14 @@ fn files_methods_and_signals_use_the_same_native_namespace() {
             );
         }
     }
+    shared.borrow_mut().service_logos = false;
+    shared.borrow_mut().reproject();
+    assert!(shared.borrow().roots.borrow().providers.1.is_empty());
+    assert_eq!(shared.borrow().roots.borrow().paths.1.len(), 1);
+    shared.borrow_mut().service_logos = true;
     shared.borrow_mut().details_shared = false;
     shared.borrow_mut().reproject();
+    assert!(shared.borrow().roots.borrow().providers.1.is_empty());
     assert!(call(
         "GetFileStates",
         Some(&(vec![String::from("/home/user/Other/file")],).to_variant())

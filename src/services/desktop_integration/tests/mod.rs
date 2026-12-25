@@ -202,6 +202,7 @@ fn shared_with(
         deletions: Default::default(),
         metadata,
         details_shared,
+        service_logos: true,
         dbus: None,
         view,
         metadata_request: 0,
