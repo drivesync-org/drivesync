@@ -702,8 +702,9 @@ impl PersistingOperator {
         baseline: Option<&Baseline>,
     ) -> Result<(), OperatorError> {
         use crate::placeholder::{self, LocalRepresentation};
-        let native =
-            crate::projections::workspace(&r.remote) && r.local.state == FileState::Present;
+        let native = crate::projections::workspace(&r.remote)
+            && r.local.state == FileState::Present
+            && r.operation.action != OperationAction::UpdateLocalContent;
         let descriptor = placeholder::descriptor(&r.local);
         let confirms = matches!(
             r.operation.action,
@@ -864,6 +865,8 @@ impl PersistingOperator {
                         op.action,
                         OperationAction::RegisterIdentity
                             | OperationAction::CreateLocalShortcut
+                            // Gives the place of a file that became a document to its reference.
+                            | OperationAction::UpdateLocalContent
                             | OperationAction::RenameLocal
                             | OperationAction::MoveLocal
                             | OperationAction::RenameRemote
@@ -877,6 +880,7 @@ impl PersistingOperator {
                         return Err(filesystem::stale());
                     }
                     if r.local.state == FileState::Present
+                        && op.action != OperationAction::UpdateLocalContent
                         && !r
                             .remote
                             .id
@@ -921,6 +925,11 @@ impl PersistingOperator {
                 if crate::projections::workspace(&r.remote)
                     && r.local.state == FileState::Present
                     && snapshot.baseline.projection != Some(ProjectionKind::NativeDocumentShortcut)
+                    && !(op.action == OperationAction::UpdateLocalContent
+                        && crate::evidence::became_document(&r.remote, &snapshot.baseline)
+                        && snapshot.baseline.local.as_ref().is_some_and(|confirmed| {
+                            crate::evidence::trash_local_matches(&r.local, confirmed)
+                        }))
                 {
                     return Err(filesystem::stale());
                 }

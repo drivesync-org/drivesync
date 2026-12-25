@@ -83,7 +83,9 @@ gives none, the browser shows the folder of the document with it selected.
 Dropbox turns a `.web`, `.paper`, `.gdoc`, `.gsheet` or `.gslides` file sent from the computer
 into such a document. When its answer confirms the same content and synchronization is
 bidirectional, the local file goes to the desktop trash and the reference takes its place.
-Otherwise the file stays and is reported; deleting it also brings the reference.
+Otherwise the file stays and is reported; deleting it also brings the reference. The same
+happens when Dropbox starts to describe as a document an item already synchronized as a file:
+an unchanged local copy goes to the trash, and an edited one stays until the user removes it.
 
 HTML artifacts are preserved without conversion into native references. Interrupted
 current operations retain their ordinary durable staging and recovery checks.

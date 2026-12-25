@@ -1140,9 +1140,17 @@ impl Context {
                                         // The file that was sent became a document of the
                                         // service and is gone, so its reference takes over.
                                         || (file.local.state == FileState::Absent
-                                            && crate::projections::workspace(&file.remote)))))
+                                            && crate::projections::workspace(&file.remote))))
+                                // So does an ordinary file that became a document later.
+                                || (file.local.state == FileState::Absent
+                                    && crate::evidence::became_document(
+                                        &file.remote,
+                                        &file.baseline,
+                                    )))
                         {
                             file.local.state = FileState::Absent;
+                            // What the slot held before says nothing about the reference.
+                            file.local.representation = Evidence::NotCollected;
                             file.local.path = Some(destination.clone());
                             file.local.name = Evidence::Known(projected_name.clone());
                             file.local.parent =

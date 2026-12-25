@@ -708,7 +708,16 @@ fn conflicts_require_proven_incompatible_attributes_and_not_just_missing_evidenc
     let mut native = fixture();
     native.remote.mime_type = Evidence::Known("application/vnd.google-apps.document".into());
     native.remote.checksum = Evidence::Unsupported;
-    assert_eq!(analyze(&native).status, DecisionStatus::Conflict);
+    assert_eq!(analyze(&native).status, DecisionStatus::Defer);
+    native.environment.destination_local_occupied = Evidence::Known(false);
+    let converted = analyze(&native);
+    assert_eq!(converted.status, DecisionStatus::Ready);
+    assert_eq!(
+        converted.operations[0].action,
+        OperationAction::UpdateLocalContent
+    );
+    native.local.checksum = checksum("edited");
+    assert_eq!(analyze(&native).status, DecisionStatus::Unsupported);
     let mut trash = f.clone();
     trash.remote.trashed = Evidence::Known(true);
     assert_eq!(analyze(&trash).status, DecisionStatus::Conflict);

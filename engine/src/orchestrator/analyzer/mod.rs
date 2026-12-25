@@ -151,6 +151,9 @@ fn analyze_item(file: &File) -> Decision {
     if restoration::returned(file) {
         return restoration::analyze_returned(file, validation, changeset);
     }
+    if crate::evidence::became_document(&file.remote, &file.baseline) {
+        return projections::analyze_converted(file, validation, changeset);
+    }
     if let Some(decision) = trash::analyze(file, validation.clone(), changeset.clone()) {
         return decision;
     }
@@ -452,6 +455,7 @@ fn validate(file: &File) -> Validation {
             })
             && !conflicts::authorized(file)
             && !restoration::returned(file)
+            && !crate::evidence::became_document(&file.remote, &file.baseline)
             && !(complete(file)
                 && parents_correspond(file)
                 && crate::evidence::equivalent(&file.local, &file.remote))

@@ -443,11 +443,16 @@ fn apply_effect(snapshot: &mut InventorySnapshot, request: &InventoryWrite) -> b
             };
             match checkpoint {
                 super::models::RecoveryCheckpoint::LocalTrash(reference) => {
-                    if !matches!(
-                        record.command.action,
+                    let retires = match record.command.action {
                         super::models::OperationAction::RemoveLocal
-                            | super::models::OperationAction::Upload
-                    ) || record.local_trash.is_some()
+                        | super::models::OperationAction::Upload => true,
+                        super::models::OperationAction::UpdateLocalContent => {
+                            crate::projections::workspace(&record.remote)
+                        }
+                        _ => false,
+                    };
+                    if !retires
+                        || record.local_trash.is_some()
                         || !reference.destination.is_absolute()
                     {
                         return false;

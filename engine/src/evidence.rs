@@ -160,6 +160,22 @@ pub(crate) fn trash_local_matches(current: &LocalState, previous: &LocalState) -
     crate::conflicts::local_matches(&comparable, previous)
 }
 
+/// The provider now describes as a document of its own an item that was confirmed as an ordinary
+/// file. The same item can no longer be read or written as a file, only opened by reference.
+pub(crate) fn became_document(remote: &RemoteState, baseline: &Baseline) -> bool {
+    baseline.state == BaselineState::Synced
+        && baseline.projection
+            != Some(crate::inventory::models::ProjectionKind::NativeDocumentShortcut)
+        && crate::projections::workspace(remote)
+        && remote.state == FileState::Present
+        && remote.trashed == Evidence::Known(false)
+        && baseline.remote.as_ref().is_some_and(|old| {
+            old.id == remote.id
+                && matches!(&old.mime_type, Evidence::Known(mime)
+                    if crate::providers::kind(mime) == crate::providers::RemoteKind::Binary)
+        })
+}
+
 /// An item both replicas had confirmed is now gone from both: the user removed it here and in the
 /// provider. Nothing is left to propagate, whatever its last changes were. Callers establish that
 /// both absences come from complete observations.

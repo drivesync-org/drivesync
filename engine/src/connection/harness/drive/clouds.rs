@@ -100,6 +100,16 @@ impl Remote {
         self.with(|drive| drive.clouds.alters_documents = true);
     }
 
+    /// Makes the service describe a file it already had as one of its documents.
+    pub fn become_document(&self, id: &str) {
+        self.with(|drive| {
+            let node = drive.nodes.get_mut(id).unwrap();
+            node.mime = crate::providers::cloud::DOCUMENT.into();
+            node.version += 1;
+            drive.touch(id);
+        });
+    }
+
     /// Makes the service forget every upload in progress.
     pub fn expire_uploads(&self) {
         self.with(|drive| drive.clouds.sessions.clear());

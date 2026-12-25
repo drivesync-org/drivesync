@@ -552,6 +552,127 @@ async fn reported_document_deleted() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_file_that_becomes_a_document_is_replaced_by_its_reference_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::a_file_that_becomes_a_document_is_replaced_by_its_reference_suite_regular"
+        ),
+        converted_file(),
+    )
+    .await;
+}
+
+/// The service describes as a document an item that was synchronized as an ordinary file.
+async fn converted_file() {
+    for (mode, running) in [
+        (Mode::Plain, true),
+        (Mode::Plain, false),
+        (Mode::TrashPropagation, true),
+        (Mode::OnDemandTrash, true),
+        (Mode::OnDemandTrash, false),
+    ] {
+        let mut h = Scenario::new("dropbox-converted-file")
+            .service(Service::Dropbox)
+            .account(
+                "a",
+                Seed::new()
+                    .remote_file("site.web", b"content")
+                    .remote_file("folder/notes.web", b"notes"),
+            )
+            .launch(mode)
+            .await;
+        h.converge("a").await;
+        let names = ["site.web", "folder/notes.web"];
+        let ids = names.map(|name| h.remote_id("a", name));
+        if !running {
+            h.stop("a").await;
+        }
+        for id in &ids {
+            h.remote("a").become_document(id);
+        }
+        if running {
+            h.refresh("a").await;
+        } else {
+            h.start("a", mode).await;
+        }
+        for round in 0..2 {
+            h.converge("a").await;
+            for (name, reference) in [
+                ("site.web", "site.dsweb"),
+                ("folder/notes.web", "folder/notes.dsweb"),
+            ] {
+                assert!(
+                    h.local("a").exists(reference),
+                    "{mode:?} {round} {reference}"
+                );
+                assert!(!h.local("a").exists(name));
+                assert!(!h.local("a").exists(&format!("{name}.dsync")));
+            }
+            assert_eq!(names.map(|name| h.remote_id("a", name)), ids);
+            assert!(ids.iter().all(|id| !h.remote("a").is_trashed(id)));
+            h.restart_engine().await;
+        }
+        h.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_edited_file_that_becomes_a_document_waits_for_the_user_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::an_edited_file_that_becomes_a_document_waits_for_the_user_suite_regular"
+        ),
+        converted_and_edited(),
+    )
+    .await;
+}
+
+/// The edit cannot be sent to a document, so it stays and is reported. Once the user moves or
+/// deletes it, the reference appears, also when the item had a conflict from before.
+async fn converted_and_edited() {
+    for conflicted in [false, true] {
+        let mut h = Scenario::new("dropbox-converted-edited-file")
+            .service(Service::Dropbox)
+            .account("a", Seed::new().remote_file("site.web", b"content"))
+            .launch(Mode::TrashPropagation)
+            .await;
+        h.converge("a").await;
+        let id = h.remote_id("a", "site.web");
+        h.stop("a").await;
+        h.local("a").write("site.web", b"edited here");
+        if conflicted {
+            h.remote("a").modify(&id, b"edited there");
+            h.start("a", Mode::TrashPropagation).await;
+            h.wait_until("the conflict", |h| {
+                h.inventory("a")
+                    .iter()
+                    .any(|item| item.prior_conflict.is_some())
+            })
+            .await;
+            h.stop("a").await;
+        }
+        h.remote("a").become_document(&id);
+        h.start("a", Mode::TrashPropagation).await;
+        h.wait_until("the local file is reported", |h| {
+            matches!(
+                h.blocker("a"),
+                Some(crate::SynchronizationIssueKind::Unsupported(_))
+            )
+        })
+        .await;
+        assert_eq!(h.local("a").read("site.web"), b"edited here");
+        h.local("a").trash("site.web");
+        h.converge("a").await;
+        assert!(h.local("a").exists("site.dsweb"));
+        assert_eq!(h.remote_id("a", "site.web"), id);
+        assert!(!h.remote("a").is_trashed(&id));
+        h.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn dropbox_references_carry_one_extension_and_keep_the_document_type_suite_regular() {
     let h = Scenario::new("dropbox-reference-names")
         .service(Service::Dropbox)

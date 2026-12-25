@@ -1,6 +1,56 @@
 //! Native references reconcile metadata by confirmed identity, never by document content.
 use super::*;
 use crate::{inventory::models::ProjectionKind, projections};
+
+/// An ordinary file that the provider turned into a document gives its place to a reference: an
+/// unchanged local copy goes to the trash first, and the reference takes over once it is gone.
+/// Local changes have nowhere to go, so an edited copy stays until the user moves or deletes it.
+pub(super) fn analyze_converted(
+    file: &File,
+    validation: Validation,
+    changeset: Changeset,
+) -> Decision {
+    let unchanged = file.baseline.local.as_ref().is_some_and(|confirmed| {
+        file.local.state == FileState::Present
+            && crate::evidence::trash_local_matches(&file.local, confirmed)
+    });
+    if complete(file)
+        && unchanged
+        && file.environment.destination_local_occupied == Evidence::Known(false)
+    {
+        return metadata_plan(
+            file,
+            &file.local,
+            &file.remote,
+            OperationAction::UpdateLocalContent,
+            validation,
+            changeset,
+        );
+    }
+    if let Some(plan) = initial_remote_plan(file, validation.clone(), changeset.clone()) {
+        return plan;
+    }
+    let edited = file.local.state == FileState::Present && !unchanged;
+    decision(
+        if edited {
+            DecisionStatus::Unsupported
+        } else {
+            DecisionStatus::Defer
+        },
+        "A file that became a document waits for its unchanged local copy and a free destination.",
+        validation,
+        changeset,
+        vec![],
+        ExecutionStatus::NotExecutable,
+        vec![],
+    )
+    .with_cause(if edited {
+        Reason::Other
+    } else {
+        Reason::DestinationOrParent
+    })
+}
+
 pub(super) fn analyze(
     file: &File,
     validation: Validation,
