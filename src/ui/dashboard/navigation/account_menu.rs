@@ -66,10 +66,17 @@ pub(super) fn build(
         let feedback = feedback.clone();
         let owner = context.clone();
         crate::application::accounts::disconnect(&context, &parent, &account, Rc::new(move |event| {
+            if let DisconnectEvent::Waiting(message) = &event {
+                if let Some(feedback) = feedback.upgrade() {
+                    feedback.set_label(message);
+                }
+                return;
+            }
             if let Some(button) = button.upgrade() {
                 button.set_sensitive(true);
             }
             match event {
+                DisconnectEvent::Waiting(_) => (),
                 DisconnectEvent::Cancelled => (),
                 DisconnectEvent::Failed(message) => {
                     if let Some(feedback) = feedback.upgrade() {
@@ -77,6 +84,9 @@ pub(super) fn build(
                     }
                 }
                 DisconnectEvent::Disconnected { draft_removed } => {
+                    if let Some(feedback) = feedback.upgrade() {
+                        feedback.set_label("");
+                    }
                     if let Some(nav) = navigation.upgrade() {
                         if let Some(toasts) = nav.ancestor(adw::ToastOverlay::static_type()).and_downcast::<adw::ToastOverlay>() {
                             if !draft_removed {

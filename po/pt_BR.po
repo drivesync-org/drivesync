@@ -1380,6 +1380,10 @@ msgstr "Arquivo baixado"
 msgid "The file is available on this computer."
 msgstr "O arquivo está disponível neste computador."
 
+#: src/application/accounts.rs
+msgid "The account will be disconnected when the transfer in progress finishes."
+msgstr "A conta será desconectada quando a transferência em andamento terminar."
+
 msgid "The file could not be downloaded"
 msgstr "Não foi possível baixar o arquivo"
 

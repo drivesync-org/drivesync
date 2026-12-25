@@ -6,7 +6,11 @@ use std::rc::Rc;
 /// Confirmation and execution outcome, safe for direct presentation.
 pub(crate) enum DisconnectEvent {
     Cancelled,
-    Disconnected { draft_removed: bool },
+    /// Confirmed, but transfers already in progress end first. The outcome still follows.
+    Waiting(String),
+    Disconnected {
+        draft_removed: bool,
+    },
     Failed(String),
 }
 /// Requests confirmation and then invokes the nonvisual disconnection service.
@@ -37,6 +41,11 @@ pub(crate) fn disconnect(
         };
         let id = id.clone();
         let completed = completed.clone();
+        if transferring(&engine, &id) {
+            completed(DisconnectEvent::Waiting(gettextrs::gettext(
+                "The account will be disconnected when the transfer in progress finishes.",
+            )));
+        }
         gtk::glib::spawn_future_local(async move {
             let result = crate::services::accounts::disconnect(&engine, id).await;
             completed(match result {
@@ -47,4 +56,21 @@ pub(crate) fn disconnect(
             });
         });
     });
+}
+
+fn transferring(
+    engine: &crate::client::EngineClient,
+    account: &drivesync_engine::AccountId,
+) -> bool {
+    use drivesync_engine::sync_view::ActionKind;
+    engine
+        .account_synchronization_view(account)
+        .is_some_and(|view| {
+            view.actions().iter().any(|action| {
+                matches!(
+                    action.kind,
+                    ActionKind::Download | ActionKind::Materialize | ActionKind::Upload
+                )
+            })
+        })
 }
