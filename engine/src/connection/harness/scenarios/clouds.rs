@@ -235,7 +235,9 @@ async fn local_names_differing_only_in_case_are_reported_and_kept_suite_regular(
         h.local("a").write("report.txt", b"second");
         h.settle("a").await;
         assert!(!h.converged("a"));
-        assert!(h.blocker("a").is_some(), "{}", h.dump());
+        // A new analysis of the file hides its problem for an instant.
+        h.wait_until("the name to be reported", |h| h.blocker("a").is_some())
+            .await;
         // Neither file is renamed, merged or removed, here or in the service.
         assert_eq!(h.local("a").read("Report.txt"), b"remote");
         assert_eq!(h.local("a").read("report.txt"), b"second");
@@ -267,7 +269,9 @@ async fn a_name_only_the_service_takes_as_equal_is_refused_without_insisting_sui
         h.local("a").write("cafe\u{301}.txt", b"local");
         h.settle("a").await;
         assert!(!h.converged("a"));
-        assert!(h.blocker("a").is_some(), "{}", h.dump());
+        // A new analysis of the file hides its problem for an instant.
+        h.wait_until("the name to be reported", |h| h.blocker("a").is_some())
+            .await;
         let requests = h.requests("a", Endpoint::Metadata);
         h.observe_cycles("a", 3).await;
         // A requested check asks for the name again at most once.
