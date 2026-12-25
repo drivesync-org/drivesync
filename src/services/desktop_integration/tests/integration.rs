@@ -949,9 +949,10 @@ fn files_methods_and_signals_use_the_same_native_namespace() {
     files::configured(&id, Some(std::path::Path::new("/home/user/Drive")));
     let roots = shared.borrow().roots.clone();
     let service = context
-        .block_on(dbus::DbusService::connect_with_roots(
+        .block_on(dbus::DbusService::connect_with(
             shared.borrow().store.handle(),
             roots.clone(),
+            Default::default(),
             "com.rtosta.DriveSync.Test.Files.Desktop".into(),
             || {},
         ))
@@ -1094,9 +1095,10 @@ fn observed_files_are_forgotten_when_the_last_consumer_leaves_the_bus() {
     files::attach(&shared);
     file_states::attach_engine(engine);
     let service = context
-        .block_on(dbus::DbusService::connect_with_roots(
+        .block_on(dbus::DbusService::connect_with(
             shared.borrow().store.handle(),
             shared.borrow().roots.clone(),
+            Default::default(),
             "com.rtosta.DriveSync.Test.Observed.Desktop".into(),
             || {},
         ))

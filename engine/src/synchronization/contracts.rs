@@ -351,6 +351,8 @@ pub enum SynchronizationErrorKind {
     Stopped,
     InvalidObservation,
     MaterializationFailed,
+    /// The user cancelled the requested download.
+    MaterializationCancelled,
 }
 
 /// Convergence proof for complete captured source rounds at a specific effect epoch.

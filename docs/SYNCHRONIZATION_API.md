@@ -57,6 +57,8 @@ worker. Transfer integrity, staging, retained prior representations, confirmatio
 and recovery use Operations and Inventory. The returned path identifies conventional
 content, which continues through normal bidirectional reconciliation. Cancellation of
 a caller does not cancel a durable admitted operation while the Engine remains alive.
+`Engine::cancel_materialization` gives up a requested download that is still running: its
+callers receive `MaterializationCancelled` and the item stays available on demand.
 
 ## Account preferences and deletion review
 

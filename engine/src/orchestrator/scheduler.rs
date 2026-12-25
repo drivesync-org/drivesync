@@ -263,6 +263,10 @@ impl Orchestrator {
                 total,
             );
         }
+        // A file that automatic synchronization also brings down would only be planned again.
+        let cancellable = operation.action == OperationAction::Materialize
+            && file.environment.on_demand
+            && file.environment.materialize;
         let execution = self.coordinator.begin_with_dispatch(
             Phase::Execution,
             correlation.clone(),
@@ -276,6 +280,8 @@ impl Orchestrator {
                 },
                 outcome: None,
                 failure: None,
+                requested: cancellable || self.demands.contains(file.identity.item_id.as_ref()),
+                cancellable,
             }),
         );
         dispatched += 1;
@@ -322,7 +328,10 @@ impl Orchestrator {
             parent: Some(execution.identity.clone()),
             correlation: correlation.clone(),
         };
-        let guard = self.observations.guard(&file);
+        let mut guard = self.observations.guard(&file);
+        if let Some(item) = file.identity.item_id.clone().filter(|_| cancellable) {
+            guard = guard.cancellable(item);
+        }
         let request = ExecuteOperationRequest {
             operation,
             execution_id,

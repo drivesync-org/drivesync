@@ -177,10 +177,11 @@ impl Input<'_> {
             .map(|p| key(p.0))
             .or_else(|| a.upstream_parent.as_ref().and_then(|r| self.reference(r)))
             .or_else(|| {
-                let current = self.0.coordination.as_ref()?;
-                (a.execution.id.as_ref()? == &current.dispatch.as_ref()?.id)
-                    .then(|| self.reference(&current.identity))
-                    .flatten()
+                let execution = a.execution.id.as_ref()?;
+                self.0
+                    .coordinations()
+                    .find(|c| c.dispatch.as_ref().is_some_and(|d| &d.id == execution))
+                    .and_then(|c| self.reference(&c.identity))
             });
         n.related = a.correlation.as_ref().and_then(|r| self.reference(&r.0));
         n
@@ -235,7 +236,7 @@ impl Input<'_> {
         let mut add = |n: Node| {
             nodes.insert(n.step.id.activity, n);
         };
-        if let Some(c) = &self.0.coordination {
+        for c in self.0.coordinations() {
             add(self.coordination(c));
         }
         for a in &self.0.detectors.value.current {
@@ -312,6 +313,14 @@ impl Input<'_> {
             if let (Some(d), Some(finished)) = (&c.dispatch, c.ended) {
                 let outcome = match d.outcome {
                     Some(DispatchStatus::Succeeded) => Outcome::Confirmed,
+                    // Given up before any effect: replanned on fresh evidence, or cancelled.
+                    Some(DispatchStatus::Failed)
+                        if d.failure
+                            .as_ref()
+                            .is_some_and(|failure| failure.code == "ObservationInvalidated") =>
+                    {
+                        Outcome::Interrupted
+                    }
                     Some(DispatchStatus::Failed) => Outcome::Failed,
                     Some(DispatchStatus::Skipped) => Outcome::Skipped,
                     Some(DispatchStatus::Unconfirmed) => Outcome::Unconfirmed,
@@ -321,6 +330,7 @@ impl Input<'_> {
                     id: self.reference(&c.identity).unwrap(),
                     kind: operation(d.action).0,
                     item: Some(d.item.clone()),
+                    requested: d.requested,
                     finished,
                     outcome,
                 });
@@ -332,6 +342,7 @@ impl Input<'_> {
                     id: n.step.id.activity,
                     kind: n.purpose,
                     item: n.step.item,
+                    requested: false,
                     finished: n.step.updated,
                     outcome,
                 });
@@ -435,13 +446,12 @@ impl Input<'_> {
                     updated = updated.max(self.0.at);
                 }
             }
+            let dispatch = self
+                .0
+                .coordinations()
+                .find(|c| self.reference(&c.identity) == Some(id))
+                .and_then(|c| c.dispatch.as_ref());
             let last_transfer = self.0.operations.value.as_ref().and_then(|s| {
-                let dispatch = self
-                    .0
-                    .coordination
-                    .as_ref()
-                    .filter(|c| self.reference(&c.identity) == Some(id))
-                    .and_then(|c| c.dispatch.as_ref());
                 s.recent
                     .iter()
                     .rev()
@@ -499,6 +509,8 @@ impl Input<'_> {
                     .item_kind
                     .or_else(|| group.iter().find_map(|(_, n)| n.item_kind)),
                 direction: root.direction,
+                requested: dispatch.is_some_and(|d| d.requested),
+                cancellable: dispatch.is_some_and(|d| d.cancellable),
                 state: current.step.state,
                 started,
                 updated,

@@ -24,6 +24,9 @@ impl DesktopIntegration {
         let shared = Rc::new(RefCell::new(Shared {
             store,
             roots: super::files::empty(),
+            transfers: Rc::new(RefCell::new(super::transfers::Published::new(
+                engine.clone(),
+            ))),
             metadata,
             details_shared,
             dbus: None,
@@ -79,8 +82,11 @@ pub(super) async fn initialize(
     bus_name: String,
     mut current: impl FnMut() -> Arc<EngineView>,
 ) -> Result<bool, glib::Error> {
-    let roots = shared.borrow().roots.clone();
-    let service = DbusService::connect_with_roots(snapshot, roots, bus_name, || {
+    let (roots, transfers) = {
+        let shared = shared.borrow();
+        (shared.roots.clone(), shared.transfers.clone())
+    };
+    let service = DbusService::connect_with(snapshot, roots, transfers, bus_name, || {
         shared.borrow_mut().apply_view(current());
     })
     .await?;

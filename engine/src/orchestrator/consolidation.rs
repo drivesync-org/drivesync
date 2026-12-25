@@ -52,6 +52,10 @@ pub(crate) struct Dispatch {
     pub(crate) kind: Option<crate::models::FileKind>,
     pub(crate) outcome: Option<OperationResultStatus>,
     pub(crate) failure: Option<operations::models::OperationFailure>,
+    /// The user asked for this file, as opposed to automatic synchronization.
+    pub(crate) requested: bool,
+    /// The user can give this effect up and it will not be planned again.
+    pub(crate) cancellable: bool,
 }
 
 struct Journal {
@@ -577,6 +581,8 @@ pub(crate) struct RootSnapshot {
     pub(crate) progress: ProgressCoverage,
     pub(crate) queued_commands: Option<usize>,
     pub(crate) coordination: Option<Coordination>,
+    /// Effects dispatched at the same time as `coordination`.
+    pub(crate) concurrent: Arc<[Coordination]>,
     journal_revision: u64,
     pub(crate) recent: Arc<[Coordination]>,
     pub(crate) results: Arc<[Coordination]>,
@@ -595,6 +601,12 @@ pub(crate) struct RootSnapshot {
 
 #[derive(Clone)]
 pub(crate) struct Snapshots(watch::Receiver<Arc<RootSnapshot>>);
+
+impl RootSnapshot {
+    pub(crate) fn coordinations(&self) -> impl Iterator<Item = &Coordination> {
+        self.coordination.iter().chain(self.concurrent.iter())
+    }
+}
 
 impl Snapshots {
     pub(crate) fn latest(&self) -> Arc<RootSnapshot> {
@@ -643,6 +655,7 @@ impl Consolidator {
             progress: ProgressCoverage::Indeterminate,
             queued_commands: Some(0),
             coordination: None,
+            concurrent: Arc::from([]),
             recent: Arc::from([]),
             results: Arc::from([]),
             journal_revision: 0,
@@ -804,6 +817,7 @@ impl Consolidator {
         let epoch = self.coordinator.epoch.load(Ordering::SeqCst);
         let (
             coordination,
+            concurrent,
             journal_revision,
             recent,
             recent_revision,
@@ -817,13 +831,13 @@ impl Consolidator {
             } else {
                 journal.recent.shared()
             };
+            let mut dispatched = journal.current.values().filter(|c| c.dispatch.is_some());
             (
-                journal
-                    .current
-                    .values()
-                    .find(|c| c.dispatch.is_some())
+                dispatched
+                    .next()
                     .or_else(|| journal.current.values().next())
                     .cloned(),
+                dispatched.cloned().collect::<Arc<[_]>>(),
                 journal.revision,
                 recent,
                 journal.recent_revision,
@@ -936,6 +950,7 @@ impl Consolidator {
             progress,
             queued_commands,
             coordination,
+            concurrent,
             journal_revision,
             recent,
             results,

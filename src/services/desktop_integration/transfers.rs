@@ -1,0 +1,249 @@
+//! File transfers for a progress surface outside DriveSync, and the user's cancellation.
+//!
+//! The list follows the Engine's actions: nothing is measured or classified again here.
+use super::projection::{action_id, item_name};
+use adw::{gtk::gio, gtk::glib, prelude::*};
+use drivesync_engine::{
+    models::ItemId,
+    sync_view::{Action, ActionKind, ActivityState, EngineView, Outcome, StepKind, Unit},
+    AccountId, Engine, SynchronizationItem,
+};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
+    time::Duration,
+};
+
+pub(crate) const INTERFACE: &str = "com.rtosta.DriveSync.Transfers1";
+/// A finished transfer stays listed long enough for a coalesced signal to carry its result.
+const RESULT_LISTED_FOR: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Transfer {
+    pub id: String,
+    /// Same for every attempt to transfer one item.
+    pub item: Option<String>,
+    pub direction: &'static str,
+    pub state: &'static str,
+    /// Present only while the user shares synchronization details.
+    pub file_name: Option<String>,
+    pub requested: bool,
+    pub cancellable: bool,
+    pub completed: Option<u64>,
+    pub total: Option<u64>,
+    pub bytes_per_second: Option<u64>,
+}
+
+impl Transfer {
+    fn as_dict(&self) -> HashMap<String, glib::Variant> {
+        let mut dict = HashMap::from([
+            ("id".to_owned(), self.id.to_variant()),
+            ("direction".to_owned(), self.direction.to_variant()),
+            ("state".to_owned(), self.state.to_variant()),
+            ("requested".to_owned(), self.requested.to_variant()),
+            ("cancellable".to_owned(), self.cancellable.to_variant()),
+        ]);
+        if let Some(item) = &self.item {
+            dict.insert("item".to_owned(), item.to_variant());
+        }
+        if let Some(name) = &self.file_name {
+            dict.insert("file_name".to_owned(), name.to_variant());
+        }
+        for (key, value) in [
+            ("completed", self.completed),
+            ("total", self.total),
+            ("bytes_per_second", self.bytes_per_second),
+        ] {
+            if let Some(value) = value {
+                dict.insert(key.to_owned(), value.to_variant());
+            }
+        }
+        dict
+    }
+}
+
+/// Current transfers and what a cancellation of each one stands for.
+#[derive(Default)]
+pub(crate) struct Published {
+    transfers: Vec<Transfer>,
+    targets: BTreeMap<String, (AccountId, ItemId)>,
+    engine: Option<Engine>,
+}
+pub(crate) type Handle = Rc<RefCell<Published>>;
+
+impl Published {
+    pub(super) fn new(engine: Engine) -> Self {
+        Self {
+            engine: Some(engine),
+            ..Default::default()
+        }
+    }
+
+    /// Returns whether the published list changed.
+    pub(super) fn update(&mut self, view: &EngineView, details_shared: bool) -> bool {
+        self.targets = view
+            .accounts
+            .iter()
+            .flat_map(|(account, view)| view.actions().iter().map(move |action| (account, action)))
+            .filter(|(_, action)| action.cancellable)
+            .filter_map(|(account, action)| {
+                let item = action.item.as_ref()?.item_id.clone()?;
+                Some((action_id(action.id.parts()), (account.clone(), item)))
+            })
+            .collect();
+        let transfers = project(view, details_shared);
+        let changed = transfers != self.transfers;
+        self.transfers = transfers;
+        changed
+    }
+
+    pub(super) fn to_variant(&self) -> glib::Variant {
+        self.transfers
+            .iter()
+            .map(Transfer::as_dict)
+            .collect::<Vec<_>>()
+            .to_variant()
+    }
+}
+
+pub(crate) fn project(view: &EngineView, details_shared: bool) -> Vec<Transfer> {
+    let mut transfers: Vec<_> = view
+        .accounts
+        .values()
+        .flat_map(|account| account.actions())
+        .filter_map(|action| active(action, details_shared))
+        .collect();
+    let results = view
+        .accounts
+        .values()
+        .filter_map(|account| account.root.as_ref())
+        .flat_map(|root| &root.recent)
+        .filter(|result| result.finished.elapsed() < RESULT_LISTED_FOR);
+    for result in results {
+        let Some(direction) = direction(result.kind) else {
+            continue;
+        };
+        let state = match result.outcome {
+            Outcome::Completed | Outcome::Confirmed => "done",
+            Outcome::Failed => "failed",
+            // Neither a delivered file nor a failure: cancelled or planned again.
+            _ => continue,
+        };
+        let id = action_id(result.id.parts());
+        if transfers.iter().any(|transfer| transfer.id == id) {
+            continue;
+        }
+        transfers.push(Transfer {
+            id,
+            item: result.item.as_ref().and_then(item_key),
+            direction,
+            state,
+            file_name: details_shared
+                .then(|| {
+                    result
+                        .item
+                        .as_ref()
+                        .and_then(|item| file_name(result.kind, item))
+                })
+                .flatten(),
+            requested: result.requested,
+            cancellable: false,
+            completed: None,
+            total: None,
+            bytes_per_second: None,
+        });
+    }
+    transfers
+}
+
+fn item_key(item: &SynchronizationItem) -> Option<String> {
+    item.item_id.as_ref().map(|id| id.0.clone())
+}
+
+/// The name the user knows: a file being brought down on demand is still a placeholder.
+fn file_name(kind: ActionKind, item: &SynchronizationItem) -> Option<String> {
+    let name = item_name(item)?;
+    Some(match name.strip_suffix(".dsync") {
+        Some(original) if kind == ActionKind::Materialize => original.to_owned(),
+        _ => name,
+    })
+}
+
+fn direction(kind: ActionKind) -> Option<&'static str> {
+    match kind {
+        ActionKind::Download | ActionKind::Materialize => Some("download"),
+        ActionKind::Upload => Some("upload"),
+        _ => None,
+    }
+}
+
+fn active(action: &Action, details_shared: bool) -> Option<Transfer> {
+    let direction = direction(action.kind)?;
+    let current = action
+        .steps
+        .iter()
+        .find(|step| step.kind == StepKind::Transfer);
+    // Verification follows the last byte: the measurement of the finished transfer remains.
+    let measured = current
+        .or(action.last_transfer.as_ref().map(|last| &last.step))
+        .and_then(|step| step.progress.primary)
+        .filter(|quantity| {
+            matches!(
+                quantity.unit,
+                Unit::BytesReceived
+                    | Unit::BytesConfirmed
+                    | Unit::BytesSubmitted
+                    | Unit::BytesSubmittedThisAttempt
+            )
+        });
+    Some(Transfer {
+        id: action_id(action.id.parts()),
+        item: action.item.as_ref().and_then(item_key),
+        direction,
+        state: if matches!(action.state, ActivityState::Waiting(_)) {
+            "waiting"
+        } else {
+            "running"
+        },
+        file_name: details_shared
+            .then(|| {
+                action
+                    .item
+                    .as_ref()
+                    .and_then(|item| file_name(action.kind, item))
+            })
+            .flatten(),
+        requested: action.requested,
+        cancellable: action.cancellable,
+        completed: measured.map(|quantity| quantity.processed),
+        total: measured.and_then(|quantity| quantity.total),
+        bytes_per_second: current.and_then(|step| step.bytes_per_second),
+    })
+}
+
+/// Answers `Cancel`: true when the download was still running and now ends.
+pub(super) fn cancel(
+    parameters: &glib::Variant,
+    published: &Handle,
+    invocation: gio::DBusMethodInvocation,
+) {
+    let target = parameters.get::<(String,)>().and_then(|(id,)| {
+        let published = published.borrow();
+        let (account, item) = published.targets.get(&id)?.clone();
+        Some((published.engine.clone()?, account, item))
+    });
+    let Some((engine, account, item)) = target else {
+        invocation.return_value(Some(&(false,).to_variant()));
+        return;
+    };
+    glib::spawn_future_local(async move {
+        match engine.cancel_materialization(account, item).await {
+            Ok(cancelled) => invocation.return_value(Some(&(cancelled,).to_variant())),
+            Err(_) => invocation.return_dbus_error(
+                "com.rtosta.DriveSync.Unavailable",
+                "Synchronization is unavailable",
+            ),
+        }
+    });
+}

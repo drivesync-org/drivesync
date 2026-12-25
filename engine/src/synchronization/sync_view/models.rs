@@ -231,6 +231,10 @@ pub struct Action {
     /// Source of the item currently submitted to analysis.
     pub analysis_origin: Option<crate::models::ObservationOrigin>,
     pub direction: Option<Direction>,
+    /// The user asked for this file, as opposed to automatic synchronization.
+    pub requested: bool,
+    /// Whether `Engine::cancel_materialization` can stop this action.
+    pub cancellable: bool,
     pub state: ActivityState,
     #[serde(with = "instant_age")]
     pub started: Instant,
@@ -255,6 +259,8 @@ pub struct ActionResult {
     pub id: ActivityKey,
     pub kind: ActionKind,
     pub item: Option<SynchronizationItem>,
+    /// The user asked for this file, as opposed to automatic synchronization.
+    pub requested: bool,
     #[serde(with = "instant_age")]
     pub finished: Instant,
     pub outcome: Outcome,

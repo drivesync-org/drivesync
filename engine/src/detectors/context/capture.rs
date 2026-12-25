@@ -899,7 +899,12 @@ impl Context {
                 .iter()
                 .rev()
                 .find(|op| op.action == crate::models::OperationAction::Materialize)
-                .is_some_and(|op| op.state != crate::inventory::models::OperationState::Confirmed)
+                .is_some_and(|op| {
+                    op.state != crate::inventory::models::OperationState::Confirmed
+                        && !op.recovery_diagnostic.as_ref().is_some_and(|proof| {
+                            proof.issue == Some(crate::inventory::models::RecoveryIssue::Cancelled)
+                        })
+                })
     }
 
     fn enrich_view(&self, file: &mut File, view: &View<'_>) {

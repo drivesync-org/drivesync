@@ -1,8 +1,9 @@
-//! Read-only desktop integration over the Engine's public synchronization views.
+//! Desktop integration over the Engine's public synchronization views.
 //!
 //! The service is an adapter: it subscribes once to the global Engine view, projects
 //! the latest immutable sample into the versioned D-Bus contract and publishes only
-//! semantic changes. It never starts workers, requests audits or queries providers.
+//! semantic changes. It never starts workers, requests audits or queries providers;
+//! the only control it forwards is the cancellation of a download the user requested.
 mod contract;
 mod dbus;
 mod file_states;
@@ -13,6 +14,7 @@ mod metadata;
 mod projection;
 mod publisher;
 mod subscription;
+mod transfers;
 pub(crate) use contract::PanelStatus;
 pub(crate) use metadata::refresh_accounts;
 #[cfg(test)]
@@ -56,6 +58,7 @@ pub(crate) struct DesktopIntegration {
 struct Shared {
     store: SnapshotStore,
     roots: files::Roots,
+    transfers: transfers::Handle,
     metadata: BTreeMap<AccountId, AccountMeta>,
     details_shared: bool,
     dbus: Option<DbusService>,

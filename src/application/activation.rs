@@ -45,7 +45,7 @@ pub(super) fn install(app: &adw::Application, context: &Context) {
                     // No consumer acknowledges a visible per-file progress surface. An installed
                     // extension or an optional hidden column is not that acknowledgement.
                     notifications::send(&app, Event::DownloadStarted);
-                    let target = engine.materialize_path(path).await.map_err(|error| Failure::Download(sanitized(&error)))?;
+                    let target = engine.materialize_path(path).await.map_err(|error| Failure::download(&error))?;
                     if !notifications::send(&app, Event::DownloadCompleted) {
                         notifications::withdraw(&app, Topic::Materialization);
                     }
@@ -123,6 +123,11 @@ fn shortcut_address(content: &[u8]) -> Option<Option<String>> {
 /// notice behind.
 pub(crate) fn report(app: &impl IsA<gio::Application>, failure: Failure) {
     let event = match &failure {
+        // The user already knows: only the download notice has to leave.
+        Failure::Cancelled => {
+            notifications::withdraw(app, Topic::Materialization);
+            return;
+        }
         Failure::Download((message, names_items)) => Event::DownloadFailed(Detail {
             message,
             names_items: *names_items,
@@ -144,6 +149,21 @@ type Message = (String, bool);
 pub(crate) enum Failure {
     Download(Message),
     Open(Message),
+    /// The user gave the download up.
+    Cancelled,
+}
+
+impl Failure {
+    pub(crate) fn download(error: &drivesync_engine::EngineError) -> Self {
+        use drivesync_engine::{EngineErrorKind, SynchronizationErrorKind};
+        if error.kind
+            == EngineErrorKind::Synchronization(SynchronizationErrorKind::MaterializationCancelled)
+        {
+            Self::Cancelled
+        } else {
+            Self::Download(sanitized(error))
+        }
+    }
 }
 
 /// Why the document of a native reference could not be opened.

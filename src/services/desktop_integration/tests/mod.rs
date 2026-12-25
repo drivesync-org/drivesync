@@ -30,6 +30,7 @@ mod contract;
 mod integration;
 mod projection;
 mod publisher;
+mod transfers;
 
 fn state(summary: Summary, convergence: Convergence) -> State {
     State {
@@ -196,6 +197,7 @@ fn shared_with(
     Shared {
         store: publisher_impl::SnapshotStore::new(content),
         roots: super::files::empty(),
+        transfers: Default::default(),
         metadata,
         details_shared,
         dbus: None,

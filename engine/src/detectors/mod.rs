@@ -244,6 +244,9 @@ impl Detectors {
     pub(crate) fn request_materialization(&self, item: crate::models::ItemId) {
         self.context.request_materialization(item);
     }
+    pub(crate) fn withdraw_materialization(&self, item: &crate::models::ItemId) {
+        self.context.withdraw_materialization(item);
+    }
 }
 impl Detectors {
     /// The remote observer's stored resume point for this scope.

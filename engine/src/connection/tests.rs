@@ -1821,6 +1821,8 @@ async fn public_view_publication_cost() {
                 kind: None,
                 outcome: None,
                 failure: None,
+                requested: false,
+                cancellable: false,
             }),
         });
         seeds.push(root);
@@ -2292,6 +2294,7 @@ async fn rejected_preconditions_are_waits_but_uncertain_and_failed_effects_keep_
                 item: crate::SynchronizationItem { item_id: None, local_path: Some("file".into()), display_name: None, remote_id: None },
                 kind: None, outcome: Some(status),
                 failure: Some(serde_json::from_value(serde_json::json!({ "code": code, "retryable": false, "message": "verification" })).unwrap()),
+                requested: false, cancellable: false,
             }),
         }]);
         fixture.engine.inner.views.publish(
