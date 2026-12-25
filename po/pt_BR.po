@@ -551,6 +551,12 @@ msgstr "Apelido da conta (opcional)"
 msgid "Used only in DriveSync. Your Google profile will not change."
 msgstr "Usado apenas no DriveSync. Seu perfil do Google não será alterado."
 
+msgid "Your choices were saved, but synchronization has not started. {cause}"
+msgstr "Suas escolhas foram salvas, mas a sincronização não começou. {cause}"
+
+msgid "Synchronization has not started yet. DriveSync will try again automatically."
+msgstr "A sincronização ainda não começou. O DriveSync tentará novamente automaticamente."
+
 msgid "The configuration could not be saved or the previous account name restored. Try again."
 msgstr "Não foi possível salvar a configuração nem restaurar o nome anterior da conta. Tente novamente."
 

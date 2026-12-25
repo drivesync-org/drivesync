@@ -882,7 +882,10 @@ impl Demo {
                 let stored = configuration::store_unchecked(&value).await;
                 self.changed();
                 match stored {
-                    Ok(()) => ok(value),
+                    Ok(()) => ok(configuration::Saved {
+                        configuration: value,
+                        start: configuration::Start::Started,
+                    }),
                     Err(problem) => encode(&json!({ "Err": problem.to_string() })),
                 }
             }

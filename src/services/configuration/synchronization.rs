@@ -1,7 +1,10 @@
 //! Applies saved roots through the public Engine API.
-use super::{load, Configuration};
+use super::{load, Configuration, Start};
 use adw::gtk::gio;
-use drivesync_engine::{Account, StartSynchronizationRequest};
+use drivesync_engine::{
+    Account, EngineErrorKind, StartSynchronizationRequest, SynchronizationErrorKind,
+};
+use gettextrs::gettext;
 use gio::prelude::*;
 use std::future::Future;
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
@@ -151,22 +154,42 @@ pub(crate) async fn restore_synchronization(
 pub(super) async fn apply_synchronization(
     engine: &crate::client::EngineClient,
     config: &Configuration,
-) {
+) -> Start {
     // The saved URI resolves to the sandbox-visible document-portal path when applicable.
-    if let Some(request) = request(config) {
-        if engine
-            .configure_synchronization_with_preferences(request.clone(), config.preferences)
-            .await
-            .is_ok()
-        {
+    let Some(request) = request(config) else {
+        return Start::Blocked(gettext(
+            "The selected folder is unavailable. Choose another folder.",
+        ));
+    };
+    match engine
+        .configure_synchronization_with_preferences(request, config.preferences)
+        .await
+    {
+        Ok(_) => {
             let native = crate::services::local_folder::native_path(&config.local_uri);
             engine.publish_root(&config.account_id, native.as_deref());
             if native.is_none() {
                 retry_native_publication(engine.clone(), config.account_id.clone());
             }
-        } else {
-            retry_restoration(engine.clone(), config.account_id.clone());
+            Start::Started
         }
+        Err(error) => {
+            retry_restoration(engine.clone(), config.account_id.clone());
+            start_failure(&error)
+        }
+    }
+}
+
+/// Folder problems are also retried, since a folder or another synchronization may leave the
+/// way, but only the user can choose another one.
+pub(super) fn start_failure(error: &drivesync_engine::EngineError) -> Start {
+    if error.retryable
+        || error.kind
+            == EngineErrorKind::Synchronization(SynchronizationErrorKind::InventoryUnavailable)
+    {
+        Start::Retrying
+    } else {
+        Start::Blocked(crate::core::error_messages::engine_error(error))
     }
 }
 
@@ -174,10 +197,10 @@ fn recoverable_start_error(error: &drivesync_engine::EngineError) -> bool {
     error.retryable
         || matches!(
             error.kind,
-            drivesync_engine::EngineErrorKind::Synchronization(
-                drivesync_engine::SynchronizationErrorKind::LocalRootUnavailable
-                    | drivesync_engine::SynchronizationErrorKind::InventoryUnavailable
-                    | drivesync_engine::SynchronizationErrorKind::RootInUse
+            EngineErrorKind::Synchronization(
+                SynchronizationErrorKind::LocalRootUnavailable
+                    | SynchronizationErrorKind::InventoryUnavailable
+                    | SynchronizationErrorKind::RootInUse
             )
         )
 }

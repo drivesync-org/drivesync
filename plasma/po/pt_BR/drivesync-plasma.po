@@ -397,6 +397,17 @@ msgctxt "@info"
 msgid "Synchronization started."
 msgstr "Sincronização iniciada."
 
+#: qml/Presentation.qml
+#, kde-format
+msgctxt "@info"
+msgid "Your choices were saved, but synchronization has not started. %1"
+msgstr "Suas escolhas foram salvas, mas a sincronização não começou. %1"
+
+#: qml/Presentation.qml
+msgctxt "@info"
+msgid "Synchronization has not started yet. DriveSync will try again automatically."
+msgstr "A sincronização ainda não começou. O DriveSync tentará novamente automaticamente."
+
 #: qml/FolderSetupPage.qml:114
 msgctxt "@title:group"
 msgid "Account"

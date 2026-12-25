@@ -331,9 +331,16 @@ FormCard.FormCardPage {
                 return;
             }
             Store.refreshAccounts();
+            const start = result.Ok.start;
+            if (start?.Blocked !== undefined) {
+                say(Presentation.startBlocked(start.Blocked), true);
+                return;
+            }
             const window = applicationWindow();
             window.showAccount(account.id);
-            window.showPassiveNotification(KI18n.i18nc("@info", "Synchronization started."));
+            window.showPassiveNotification(start === "Retrying"
+                ? Presentation.startRetrying()
+                : KI18n.i18nc("@info", "Synchronization started."));
         });
     }
 

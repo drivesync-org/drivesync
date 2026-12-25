@@ -33,6 +33,9 @@ pub(super) struct Controller {
     remote_picker: RefCell<Option<crate::ui::components::remote_folder_picker::RemoteFolderPicker>>,
     #[cfg(test)]
     remote_fixture: Cell<bool>,
+    /// Result of the next fixture save; the following ones start.
+    #[cfg(test)]
+    start_fixture: RefCell<crate::services::configuration::Start>,
 }
 impl Controller {
     pub(crate) fn attach(
@@ -176,6 +179,8 @@ impl Controller {
             remote_picker: RefCell::new(None),
             #[cfg(test)]
             remote_fixture: Cell::new(false),
+            #[cfg(test)]
+            start_fixture: RefCell::new(crate::services::configuration::Start::Started),
         });
         let weak = Rc::downgrade(&controller);
         controller.view.on_event(Rc::new(move |event| {
@@ -338,6 +343,19 @@ impl Controller {
         account: Account,
         uri: String,
     ) -> gtk::Window {
+        let started = crate::services::configuration::Start::Started;
+        Self::with_first_start(context, navigation, toasts, account, uri, started)
+    }
+    /// Like [`Self::with_local_choice`], but the first save reports `start`.
+    #[cfg(test)]
+    pub(super) fn with_first_start(
+        context: &Context,
+        navigation: &adw::NavigationView,
+        toasts: &adw::ToastOverlay,
+        account: Account,
+        uri: String,
+        start: crate::services::configuration::Start,
+    ) -> gtk::Window {
         let separate = navigation
             .root()
             .is_some_and(|root| root.widget_name() == "drivesync-dashboard");
@@ -345,6 +363,7 @@ impl Controller {
             Self::build_mode(context, navigation, toasts, Some(account), separate);
         owner.state.borrow_mut().draft.local_uri = Some(uri);
         owner.remote_fixture.set(true);
+        owner.start_fixture.replace(start);
         owner.render();
         window.present();
         window

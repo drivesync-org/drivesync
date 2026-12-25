@@ -5,17 +5,18 @@ mod synchronization;
 mod validation;
 use adw::gtk::gio;
 use gettextrs::gettext;
-pub(crate) use models::Configuration;
+pub(crate) use models::{Configuration, Saved, Start};
 use storage::{file, write};
 pub(crate) use storage::{load, remove};
 use synchronization::apply_synchronization;
 pub(crate) use synchronization::restore_synchronization;
 /// Rechecks account authorization, local access and the exact remote folder before
-/// replacing saved choices. Failure leaves any previously completed record intact.
+/// replacing saved choices. Failure leaves any previously completed record intact. Once
+/// they are saved, [`Saved::start`] tells whether their synchronization started.
 pub(crate) async fn save_checked(
     engine: &crate::client::EngineClient,
     value: Configuration,
-) -> Result<Configuration, String> {
+) -> Result<Saved, String> {
     let target = file(&value.account_id);
     save_checked_to(engine, value, &target, None).await
 }
@@ -29,16 +30,25 @@ pub(crate) async fn save_checked_with_nickname(
     engine: &crate::client::EngineClient,
     value: Configuration,
     nickname: &str,
-) -> Result<Configuration, String> {
+) -> Result<Saved, String> {
     let target = file(&value.account_id);
     save_checked_to(engine, value, &target, Some(nickname)).await
+}
+/// Tells that the choices were stored but the user has to solve `cause`.
+pub(crate) fn blocked_message(cause: &str) -> String {
+    gettext("Your choices were saved, but synchronization has not started. {cause}")
+        .replace("{cause}", cause)
+}
+/// Tells that the choices were stored and the start is being tried again.
+pub(crate) fn retrying_message() -> String {
+    gettext("Synchronization has not started yet. DriveSync will try again automatically.")
 }
 async fn save_checked_to(
     engine: &crate::client::EngineClient,
     mut value: Configuration,
     target: &gio::File,
     nickname: Option<&str>,
-) -> Result<Configuration, String> {
+) -> Result<Saved, String> {
     if value.local_display_path.is_empty() {
         value.local_display_path = crate::services::local_folder::display(&value.local_uri);
     }
@@ -67,8 +77,11 @@ async fn save_checked_to(
         }
         return Err(gettext("The configuration could not be saved. Try again."));
     }
-    apply_synchronization(engine, &value).await;
-    Ok(value)
+    let start = apply_synchronization(engine, &value).await;
+    Ok(Saved {
+        configuration: value,
+        start,
+    })
 }
 #[cfg(test)]
 pub(crate) use tests::seed as seed_for_test;

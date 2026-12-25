@@ -1,5 +1,5 @@
 //! Account preferences with local nicknames and completed folder choices.
-use crate::services::configuration::{self, Configuration};
+use crate::services::configuration::{self, Configuration, Saved, Start};
 use crate::ui::components::remote_folder_picker::{
     engine_source::EngineFolderSource, RemoteFolderPicker, RemoteFolderPickerConfig,
     RemoteFolderPickerResult,
@@ -145,13 +145,22 @@ pub(super) fn editor(
                 let result = configuration::save_checked(&engine, value).await;
                 busy.set(false);
                 match result {
-                    Ok(value) => {
+                    Ok(Saved {
+                        configuration: value,
+                        start,
+                    }) => {
                         *saved.borrow_mut() = value.clone();
                         *current.borrow_mut() = value;
+                        let problem = match start {
+                            Start::Started => None,
+                            Start::Retrying => Some(configuration::retrying_message()),
+                            Start::Blocked(cause) => Some(configuration::blocked_message(&cause)),
+                        };
                         if let Some(banner) = feedback.upgrade() {
-                            banner.set_revealed(false);
+                            banner.set_title(problem.as_deref().unwrap_or_default());
+                            banner.set_revealed(problem.is_some());
                         }
-                        if let Some(toasts) = toasts.upgrade() {
+                        if let Some(toasts) = toasts.upgrade().filter(|_| problem.is_none()) {
                             toasts.add_toast(adw::Toast::new(&gettext("Configuration saved.")));
                         }
                     }

@@ -1269,3 +1269,75 @@ fn setup_adapts_to_narrow_windows_and_large_text() {
     }
     window.destroy();
 }
+
+#[test]
+#[ignore = "requires an isolated GTK display"]
+fn saved_setup_that_did_not_start_stays_open_with_its_cause() {
+    use crate::services::configuration::{self, Start};
+    use drivesync_engine::{AccountId, AccountState, ProviderId, Timestamp};
+    adw::init().unwrap();
+    let account = Account {
+        id: AccountId(format!("start-fixture-{}", gtk::glib::uuid_string_random())),
+        provider: ProviderId("google".into()),
+        provider_user_id: "start".into(),
+        display_name: None,
+        email: Some("person@example.com".into()),
+        state: AccountState::Connected,
+        created_at: Timestamp { unix_millis: 0 },
+        updated_at: Timestamp { unix_millis: 0 },
+    };
+    let folder = gtk::glib::user_data_dir().join(&account.id.0);
+    std::fs::create_dir_all(&folder).unwrap();
+    let cause = gettextrs::gettext("This account or folder is already being synchronized by another DriveSync instance or account. Stop the other synchronization and try again.");
+    let (host, nav, toasts) = new_host();
+    let context = new_context(std::slice::from_ref(&account));
+    let setup = super::controller::Controller::with_first_start(
+        &context,
+        &nav,
+        &toasts,
+        account.clone(),
+        gtk::gio::File::for_path(&folder).uri().into(),
+        Start::Blocked(cause.clone()),
+    );
+    find(&setup, "setup-choose-remote")
+        .downcast::<gtk::Button>()
+        .unwrap()
+        .emit_clicked();
+    let picker = remote_picker();
+    let select =
+        button_with_label(picker.upcast_ref(), &gettextrs::gettext("Select folder")).unwrap();
+    wait_until(|| select.is_sensitive());
+    select.emit_clicked();
+    let next = find(&setup, "setup-continue")
+        .downcast::<gtk::Button>()
+        .unwrap();
+    wait_until(|| next.is_sensitive());
+    next.emit_clicked();
+    next.emit_clicked();
+    wait_until(|| next.widget_name() == "setup-start" && next.is_sensitive());
+
+    next.emit_clicked();
+    let feedback = find(&setup, "setup-feedback")
+        .downcast::<gtk::Label>()
+        .unwrap();
+    wait_until(|| feedback.label().contains(&cause) && next.is_sensitive());
+    assert!(feedback.is_visible());
+    assert_eq!(host.widget_name(), "drivesync-account-setup");
+    assert!(gtk::glib::MainContext::default()
+        .block_on(configuration::load(&account.id))
+        .unwrap()
+        .is_some());
+    capture_setup_page(&host, "setup-saved-not-started");
+
+    // The folders can be corrected and the same setup finished.
+    find(&setup, "setup-back")
+        .downcast::<gtk::Button>()
+        .unwrap()
+        .emit_clicked();
+    wait_until(|| next.widget_name() == "setup-continue");
+    next.emit_clicked();
+    wait_until(|| next.widget_name() == "setup-start" && next.is_sensitive());
+    assert!(!feedback.is_visible());
+    next.emit_clicked();
+    wait_until(|| host.widget_name() == "drivesync-dashboard");
+}

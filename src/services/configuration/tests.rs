@@ -246,3 +246,49 @@ fn restored_portal_configuration_keeps_engine_path_separate_from_native_display(
         std::path::Path::new("/run/flatpak/doc/grant/Drive")
     );
 }
+
+#[test]
+fn a_saved_configuration_tells_whether_it_started() {
+    use synchronization::start_failure;
+    let failure = |kind: serde_json::Value, retryable: bool| {
+        serde_json::from_value::<drivesync_engine::EngineError>(serde_json::json!({
+            "kind": kind, "retryable": retryable, "message": "", "recovery_url": null,
+        }))
+        .unwrap()
+    };
+    let synchronization = |kind: &str| serde_json::json!({ "Synchronization": kind });
+    // What only the user can solve is never announced as a retry.
+    for kind in [
+        "RootInUse",
+        "LocalRootUnavailable",
+        "LocalRootIdentityChanged",
+        "AccountUnavailable",
+    ] {
+        let error = failure(synchronization(kind), false);
+        assert_eq!(
+            start_failure(&error),
+            Start::Blocked(crate::core::error_messages::engine_error(&error)),
+            "{kind}"
+        );
+    }
+    for error in [
+        failure(synchronization("InventoryUnavailable"), false),
+        failure("ProviderUnavailable".into(), true),
+    ] {
+        assert_eq!(start_failure(&error), Start::Retrying);
+    }
+
+    // Interfaces that only know the configuration still read it from the same object.
+    let configuration = fixture();
+    let saved = Saved {
+        configuration: configuration.clone(),
+        start: Start::Blocked("cause".into()),
+    };
+    let encoded = serde_json::to_value(&saved).unwrap();
+    assert_eq!(encoded["start"], serde_json::json!({ "Blocked": "cause" }));
+    assert_eq!(
+        serde_json::from_value::<Configuration>(encoded.clone()).unwrap(),
+        configuration
+    );
+    assert_eq!(serde_json::from_value::<Saved>(encoded).unwrap(), saved);
+}

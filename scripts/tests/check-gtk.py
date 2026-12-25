@@ -30,6 +30,7 @@ FIXTURES = (
     "public_dashboard_two_profiles",
     "personal_credentials_presentation",
     "setup_adapts_to_narrow_windows_and_large_text",
+    "saved_setup_that_did_not_start_stays_open_with_its_cause",
     "donation_suggestion_waits_for_health_and_stays_dismissed",
     "donation_suggestion_replaces_the_extensions_banner",
     "update_notice_stays_hidden_until_a_newer_version_is_known",

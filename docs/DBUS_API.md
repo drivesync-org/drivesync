@@ -225,14 +225,17 @@ same ones.
 | `Preferences` | `null` | Stored preferences, not wrapped in `Ok`. Unknown or missing entries use their defaults. |
 | `SetPreferences` | `Preferences` | → `null`. Saves the complete object returned by `Preferences` with your changes, then applies performance, detail sharing and session startup. |
 | `SavedConfiguration` | `account_id` | → the account's completed `Configuration` or `null`. |
-| `SaveConfiguration` | `Configuration`, `nickname` or `null` | → `Configuration`. Checks the account, the local folder and the Drive folder, saves, and starts synchronization. The error is a translated message. |
+| `SaveConfiguration` | `Configuration`, `nickname` or `null` | → `Configuration` plus `start`. Checks the account, the local folder and the Drive folder, saves, and starts synchronization. The error is a translated message and means that nothing was saved. |
 | `RemoveConfiguration` | `account_id` | → `null`. Call after `DisconnectAccount`. |
 | `PrepareDefaultFolder` | `label` | URI of `~/DriveSync/<label>`, created when missing, or `null`; not wrapped in `Ok`. |
 | `AvailableVersion` | `null` | Published version that replaces the running one, such as `"0.1.2"`, or `null`; not wrapped in `Ok`. Asks GitHub at most once a day, and never in installations that a store updates. |
 
 `Configuration` is `{"account_id", "local_uri", "local_display_path", "remote_id",
 "remote_path", "on_demand", "preferences"}`; `preferences` is the synchronization
-`Preferences` below. `SetPreferences` and the configuration methods fail with `Storage`
+`Preferences` below. In the answer of `SaveConfiguration`, `start` tells what happened after
+saving: `"Started"`; `"Retrying"`, when the service tries again by itself; or
+`{"Blocked": cause}`, when the user has to act on the translated `cause`, usually by choosing
+another folder. `SetPreferences` and the configuration methods fail with `Storage`
 when the files cannot be read or written.
 
 #### Accounts and sign-in

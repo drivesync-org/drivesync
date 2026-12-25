@@ -44,6 +44,15 @@ QtObject {
         return "https://drive.google.com/drive/folders/" + configuration.remote_id;
     }
 
+    /// The choices were saved, but the user has to solve `cause`, already translated.
+    function startBlocked(cause) {
+        return KI18n.i18nc("@info", "Your choices were saved, but synchronization has not started. %1", cause);
+    }
+
+    function startRetrying() {
+        return KI18n.i18nc("@info", "Synchronization has not started yet. DriveSync will try again automatically.");
+    }
+
     function pauseReason(reason) {
         switch (reason) {
         case "MeteredNetwork":

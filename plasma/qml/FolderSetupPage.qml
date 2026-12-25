@@ -92,9 +92,16 @@ FormCard.FormCardPage {
                 return;
             }
             Store.refreshAccounts();
+            const start = result.Ok.start;
+            if (start?.Blocked !== undefined) {
+                error = Presentation.startBlocked(start.Blocked);
+                return;
+            }
             const window = applicationWindow();
             window.showAccount(accountId);
-            window.showPassiveNotification(editing
+            window.showPassiveNotification(start === "Retrying"
+                ? Presentation.startRetrying()
+                : editing
                 ? KI18n.i18nc("@info", "Changes saved.")
                 : KI18n.i18nc("@info", "Synchronization started."));
         });

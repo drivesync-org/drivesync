@@ -1,4 +1,5 @@
 use super::*;
+use crate::services::configuration::{Saved, Start};
 
 impl Controller {
     pub(super) fn finish_setup(self: &Rc<Self>) {
@@ -45,7 +46,10 @@ impl Controller {
                 match setup::check_local_folder(&value.local_uri).await {
                     Ok(()) => {
                         crate::services::configuration::seed_for_test(&value).await;
-                        Ok(value)
+                        Ok(Saved {
+                            configuration: value,
+                            start: owner.start_fixture.replace(Start::Started),
+                        })
                     }
                     Err(_) => Err(gettext(
                         "The selected folder is unavailable. Choose another folder.",
@@ -70,7 +74,16 @@ impl Controller {
             };
             owner.finishing.set(false);
             match result {
-                Ok(_value) => {
+                Ok(Saved {
+                    start: Start::Blocked(cause),
+                    ..
+                }) => {
+                    // The choices are kept, but leaving now would announce a working account.
+                    engine.accounts_changed(&owner.context.desktop).await;
+                    let _ = owner.navigation.activate_action("dashboard.refresh", None);
+                    owner.keep_editing(crate::services::configuration::blocked_message(&cause));
+                }
+                Ok(Saved { start, .. }) => {
                     engine.accounts_changed(&owner.context.desktop).await;
                     let close = owner.state.borrow().closing;
                     owner.state.borrow_mut().closed = true;
@@ -87,23 +100,33 @@ impl Controller {
                             &owner.toasts,
                         );
                     }
+                    if start == Start::Retrying {
+                        owner.toasts.add_toast(adw::Toast::new(
+                            &crate::services::configuration::retrying_message(),
+                        ));
+                    }
                     if close || owner.separate_window {
                         if let Some(window) = owner.view.window() {
                             window.close();
                         }
                     }
                 }
-                Err(message) => {
-                    owner.state.borrow_mut().busy = false;
-                    owner.state.borrow_mut().feedback = message;
-                    if owner.state.borrow().closing {
-                        owner.finish_close_if_idle();
-                    } else {
-                        owner.render();
-                    }
-                }
+                Err(message) => owner.keep_editing(message),
             }
         });
+    }
+    /// Shows why the setup is not finished, or completes a close that was waiting for it.
+    fn keep_editing(self: &Rc<Self>, message: String) {
+        {
+            let mut state = self.state.borrow_mut();
+            state.busy = false;
+            state.feedback = message;
+        }
+        if self.state.borrow().closing {
+            self.finish_close_if_idle();
+        } else {
+            self.render();
+        }
     }
     pub(super) fn review(self: &Rc<Self>) {
         let Some(uri) = self.state.borrow().draft.local_uri.clone() else {
