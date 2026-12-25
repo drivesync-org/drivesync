@@ -1,6 +1,24 @@
 //! Resumable upload and verified download execution with explicit byte accounting.
 use super::*;
-use std::io::{Read, Write};
+use std::io::Read;
+
+/// Every block but the last must be a multiple of this size.
+const UPLOAD_UNIT: u64 = 256 * 1024;
+/// Largest block kept in memory by one upload.
+const MAX_UPLOAD_BLOCK: u64 = 8 * 1024 * 1024;
+
+/// Size of the block sent after one of `block` bytes took `elapsed`.
+///
+/// Each block waits for its confirmation, so small blocks leave a fast connection idle. Blocks
+/// grow while they are quick and shrink on a slow connection, where a large one would exceed
+/// the time limit of a request and lose more when interrupted.
+fn next_block(block: u64, elapsed: std::time::Duration) -> u64 {
+    match elapsed.as_secs() {
+        0..2 => (block * 2).min(MAX_UPLOAD_BLOCK),
+        2..10 => block,
+        _ => (block / 2).max(UPLOAD_UNIT),
+    }
+}
 
 impl GoogleOperator {
     pub(super) async fn upload(
@@ -127,8 +145,9 @@ impl GoogleOperator {
         let mut checkpoint_failed = false;
         let result = span
             .within(async {
+                let mut block = UPLOAD_UNIT;
                 loop {
-                    let remaining = (total - offset).min(256 * 1024) as usize;
+                    let remaining = (total - offset).min(block) as usize;
                     let mut bytes = vec![0; remaining];
                     input
                         .read_exact(&mut bytes)
@@ -145,6 +164,7 @@ impl GoogleOperator {
                     metrics.submitted = Some(offset + remaining as u64);
                     metrics.submitted_this_attempt = metrics.read;
                     span.progress(Progress::Bytes(metrics), false);
+                    let sent = tokio::time::Instant::now();
                     let progress = span
                         .response(Phase::Upload, async {
                             if let Some(etag) = etag {
@@ -160,6 +180,8 @@ impl GoogleOperator {
                     if filesystem::stamp(&input.metadata().map_err(filesystem::error)?) != stamp {
                         return Err(filesystem::stale().uncertain());
                     }
+                    block = next_block(block, sent.elapsed());
+                    let start = offset;
                     offset += remaining as u64;
                     match progress {
                         GoogleUploadProgress::Complete { file } if offset == total => {
@@ -169,9 +191,20 @@ impl GoogleOperator {
                         GoogleUploadProgress::Incomplete {
                             received_range: Some(range),
                         } if range.start == 0
-                            && range.end_inclusive == offset.checked_sub(1)
-                            && offset < total =>
+                            && range.end_inclusive.is_some_and(|end| {
+                                (start..offset).contains(&end)
+                                    && end + 1 < total
+                                    && (end + 1).is_multiple_of(UPLOAD_UNIT)
+                            }) =>
                         {
+                            // The service may keep only the beginning of a block.
+                            let confirmed = range.end_inclusive.map_or(offset, |end| end + 1);
+                            if confirmed < offset {
+                                input
+                                    .seek(SeekFrom::Start(confirmed))
+                                    .map_err(|e| filesystem::error(e).uncertain())?;
+                                offset = confirmed;
+                            }
                             metrics.confirmed = Some(offset);
                             span.progress(Progress::Bytes(metrics), false);
                             if matches!(
@@ -219,34 +252,69 @@ impl GoogleOperator {
         Ok(file)
     }
 }
-/// Media must be completely written and verified before the caller can publish its stage.
+
+impl GoogleOperator {
+    /// Requests and receives what `content` still lacks.
+    pub(super) async fn receive(
+        &self,
+        session: &GoogleSession,
+        id: &RemoteId,
+        content: &mut ReceivedContent,
+        size: u64,
+        expected: &Checksum,
+    ) -> Result<(), OperatorError> {
+        let start = content.received();
+        if start > 0 && start == size {
+            return if content.matches(size, expected) {
+                Ok(())
+            } else {
+                Err(filesystem::stale())
+            };
+        }
+        let mut stream = activity::request(
+            Phase::DownloadHeaders,
+            self.client.get_file_bytes(
+                session,
+                &FileId(id.0.clone()),
+                (start > 0).then_some(GoogleByteRange {
+                    start,
+                    end_inclusive: None,
+                }),
+            ),
+        )
+        .await
+        .map_err(read_error)?;
+        receive_verified(&mut stream.body, content, size, expected).await
+    }
+}
+
+/// Receives the rest of `content`. Its bytes may only be used once they match `expected`.
 pub(super) async fn receive_verified(
     stream: &mut GoogleByteStream,
-    output: &mut (impl Write + Send),
+    content: &mut ReceivedContent,
     size: u64,
-    expected: &str,
+    expected: &Checksum,
 ) -> Result<(), OperatorError> {
     let _sample = crate::performance::Sample::begin("download_transfer_and_verification");
     let mut download = Span::start(Phase::Download, State::Running);
     let mut metrics = Bytes {
         total: Some(size),
-        received: Some(0),
-        written: Some(0),
+        received: Some(content.received()),
+        written: Some(content.received()),
         ..Bytes::default()
     };
     let mut writing = Span::start(Phase::WriteLocal, State::Running);
     let mut hash = HashProgress::new(Phase::VerifyContent, Some(size), Algorithm::Sha256);
-    let mut digest = Sha256::new();
-    let mut count = 0u64;
     let mut exceeded = false;
     let mut write_failed = false;
     let transfer = async {
         while let Some(bytes) = download
             .response(Phase::Download, stream.next_chunk())
             .await
-            .map_err(read_error)?
+            .map_err(interrupted)?
         {
-            count = count
+            let count = content
+                .received()
                 .checked_add(bytes.len() as u64)
                 .ok_or_else(filesystem::stale)?;
             metrics.received = Some(count);
@@ -254,11 +322,10 @@ pub(super) async fn receive_verified(
                 exceeded = true;
                 return Err(filesystem::stale());
             }
-            let written = output.write_all(&bytes).map_err(filesystem::error);
+            let written = content.append(&bytes);
             write_failed = written.is_err();
             written?;
             metrics.written = Some(count);
-            digest.update(&bytes);
             hash.processed(bytes.len());
             download.progress(Progress::Bytes(metrics), false);
         }
@@ -294,12 +361,41 @@ pub(super) async fn receive_verified(
         hash.finish(Outcome::Cancelled);
         return transfer;
     }
-    let verified =
-        if count == size && format!("{:x}", digest.finalize()).eq_ignore_ascii_case(expected) {
-            Ok(())
-        } else {
-            Err(filesystem::stale())
-        };
+    let verified = if content.matches(size, expected) {
+        Ok(())
+    } else {
+        Err(filesystem::stale())
+    };
     hash.result(&verified);
     verified
+}
+
+/// A connection closed early is as temporary as a lost one, and the next attempt continues.
+fn interrupted(error: GoogleApiFailure) -> OperatorError {
+    let closed = error.kind == GoogleApiError::IncompleteTransfer;
+    let mut failure = read_error(error);
+    failure.retryable |= closed;
+    failure
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn upload_blocks_follow_the_speed_of_the_connection() {
+        let mut block = UPLOAD_UNIT;
+        for _ in 0..10 {
+            block = next_block(block, Duration::from_millis(300));
+            assert!(block.is_multiple_of(UPLOAD_UNIT));
+        }
+        assert_eq!(block, MAX_UPLOAD_BLOCK);
+        assert_eq!(next_block(block, Duration::from_secs(5)), block);
+        for _ in 0..10 {
+            block = next_block(block, Duration::from_secs(20));
+            assert!(block.is_multiple_of(UPLOAD_UNIT));
+        }
+        assert_eq!(block, UPLOAD_UNIT);
+    }
 }

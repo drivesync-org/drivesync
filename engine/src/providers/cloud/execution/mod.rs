@@ -19,7 +19,7 @@ use super::activity::{
     self, Algorithm, Bytes, Effect, HashProgress, Outcome, Phase, Progress, Span, State, Unit, Wait,
 };
 use super::{
-    filesystem::{self, Filesystem},
+    filesystem::{self, downloads::ReceivedContent, Filesystem},
     interfaces::{EffectFuture, RemoteExecutor},
     journal::ExecutionJournal,
     models::*,
@@ -561,8 +561,15 @@ impl Operation<'_> {
                 let before = known()?;
                 granted(before, |c| &c.can_download)?;
                 let read = async {
-                    let mut temp = fs.temporary()?;
-                    self.download(source()?, before, &mut temp).await?;
+                    let (Evidence::Known(size), Evidence::Known(checksum)) =
+                        (&before.size, &before.checksum)
+                    else {
+                        return Err(filesystem::stale());
+                    };
+                    let mut content = fs.download(id()?, *size, checksum).await?;
+                    while let Err(failure) = self.download(source()?, before, &mut content).await {
+                        content.recover(failure)?;
+                    }
                     let after = activity::waiting(
                         Phase::ValidateVersion,
                         Wait::Provider,
@@ -572,9 +579,9 @@ impl Operation<'_> {
                     if after.state != *before {
                         return Err(filesystem::stale());
                     }
-                    Ok::<_, OperatorError>(temp)
+                    Ok::<_, OperatorError>(content)
                 };
-                let mut temp = if let Some(guard) = journal.and_then(|j| j.observation_guard()) {
+                let mut content = if let Some(guard) = journal.and_then(|j| j.observation_guard()) {
                     tokio::select! { biased;
                         _ = guard.invalidated() => {
                             return Err(OperatorError::new(OperatorErrorKind::ObservationInvalidated))
@@ -587,7 +594,8 @@ impl Operation<'_> {
                 if let Some(journal) = journal {
                     journal.check_current()?;
                 }
-                local = Some(fs.install(r, &mut temp, journal)?);
+                local = Some(fs.install(r, content.file(), journal)?);
+                content.discard();
                 before.clone()
             }
             OperationAction::CreatePlaceholder => {

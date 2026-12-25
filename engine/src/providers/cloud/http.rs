@@ -144,15 +144,38 @@ impl Http {
         Ok(answer)
     }
 
-    /// Starts reading file content. An answer other than 200 is returned whole, together
-    /// with the address it redirects to.
-    pub(crate) async fn download(&self, request: RequestBuilder) -> CloudResult<Download> {
+    /// Starts reading file content from the offset `from`. An answer without content is
+    /// returned whole, together with the address it redirects to.
+    pub(crate) async fn download(
+        &self,
+        mut request: RequestBuilder,
+        from: u64,
+    ) -> CloudResult<Download> {
+        if from > 0 {
+            request = request.header(header::RANGE, format!("bytes={from}-"));
+        }
         let response = tokio::time::timeout(TIMEOUT, request.send())
             .await
             .map_err(|_| unreachable())?
             .map_err(|_| unreachable())?;
-        if response.status() == reqwest::StatusCode::OK {
+        let start = match response.status() {
+            reqwest::StatusCode::OK => Some(0),
+            reqwest::StatusCode::PARTIAL_CONTENT if from > 0 => {
+                let range = response.headers().get(header::CONTENT_RANGE);
+                let prefix = format!("bytes {from}-");
+                if !range
+                    .and_then(|value| value.to_str().ok())
+                    .is_some_and(|value| value.starts_with(&prefix))
+                {
+                    return Err(CloudError::new(E::InvalidResponse));
+                }
+                Some(from)
+            }
+            _ => None,
+        };
+        if let Some(start) = start {
             return Ok(Download::Content(ByteStream {
+                start,
                 expected: response.content_length(),
                 received: 0,
                 response: Some(response),
@@ -178,6 +201,7 @@ pub(crate) enum Download {
 
 /// Incremental file content. A connection that ends early is a failure, never the end.
 pub(crate) struct ByteStream {
+    start: u64,
     response: Option<Response>,
     expected: Option<u64>,
     received: u64,
@@ -185,6 +209,10 @@ pub(crate) struct ByteStream {
 }
 
 impl ByteStream {
+    /// Offset in the file of the first byte of this answer.
+    pub(crate) fn start(&self) -> u64 {
+        self.start
+    }
     pub(crate) async fn next_chunk(&mut self) -> CloudResult<Option<Vec<u8>>> {
         let Some(response) = self.response.as_mut() else {
             return Err(unreachable());

@@ -10,6 +10,7 @@ use crate::{
     Engine, EngineConfig, StartSynchronizationRequest,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, os::unix::ffi::OsStrExt, path::PathBuf, sync::Arc};
 struct NoRemoval;
 impl AccountAssociations for NoRemoval {

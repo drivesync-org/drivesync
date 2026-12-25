@@ -16,7 +16,7 @@ use super::activity::{
 };
 use super::journal::ExecutionJournal;
 use super::{
-    filesystem::{self, Filesystem},
+    filesystem::{self, downloads::ReceivedContent, Filesystem},
     interfaces::{EffectFuture, RemoteExecutor},
     models::*,
 };
@@ -25,9 +25,8 @@ use crate::{
     accounts::{Accounts, AcquireSessionRequest},
     inventory::models::RemoteState,
     models::*,
-    providers::google::*,
+    providers::{google::*, ContentStrategy},
 };
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Write,
@@ -1093,18 +1092,17 @@ impl GoogleOperator {
                     .and_then(|s| s.parse::<u64>().ok())
                     .ok_or_else(filesystem::stale)?;
                 let read = async {
-                    let mut stream = activity::request(
-                        Phase::DownloadHeaders,
-                        self.client.get_file_bytes(
-                            session,
-                            &FileId(op.remote_id.as_ref().unwrap().0.clone()),
-                            None,
-                        ),
-                    )
-                    .await
-                    .map_err(read_error)?;
-                    let mut temp = fs.temporary()?;
-                    receive_verified(&mut stream.body, &mut temp, size, expected).await?;
+                    let id = op.remote_id.as_ref().unwrap();
+                    let checksum = ContentStrategy::Sha256
+                        .checksum(expected)
+                        .ok_or_else(filesystem::stale)?;
+                    let mut content = fs.download(id, size, &checksum).await?;
+                    while let Err(failure) = self
+                        .receive(session, id, &mut content, size, &checksum)
+                        .await
+                    {
+                        content.recover(failure)?;
+                    }
                     let mut after = activity::waiting(
                         Phase::ValidateVersion,
                         Wait::Provider,
@@ -1125,9 +1123,9 @@ impl GoogleOperator {
                         return Err(filesystem::stale());
                     }
                     after.file.sha256_checksum = Some(expected.to_owned());
-                    Ok::<_, OperatorError>((temp, after))
+                    Ok::<_, OperatorError>((content, after))
                 };
-                let (mut temp, after) = if let Some(guard) =
+                let (mut content, after) = if let Some(guard) =
                     journal.and_then(|j| j.observation_guard())
                 {
                     tokio::select! { biased;
@@ -1140,7 +1138,8 @@ impl GoogleOperator {
                 if let Some(journal) = journal {
                     journal.check_current()?;
                 }
-                local = Some(fs.install(r, &mut temp, journal)?);
+                local = Some(fs.install(r, content.file(), journal)?);
+                content.discard();
                 after.file
             }
             OperationAction::CreatePlaceholder => {

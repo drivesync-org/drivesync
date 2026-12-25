@@ -9,6 +9,7 @@ use crate::{
     inventory::{models::*, InventoryConfig},
     Engine, EngineConfig, StartSynchronizationRequest,
 };
+use sha2::{Digest, Sha256};
 use std::{path::PathBuf, sync::Arc};
 struct NoRemoval;
 impl AccountAssociations for NoRemoval {

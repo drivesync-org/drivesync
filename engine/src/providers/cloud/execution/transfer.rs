@@ -171,56 +171,64 @@ impl Operation<'_> {
         Ok(item)
     }
 
-    /// Writes the content of `item` to `output`, which may only be used once its size and
+    /// Requests and receives what `content` still lacks. It may only be used once its size and
     /// digest were compared with those the service reported.
     pub(super) async fn download(
         &self,
         item: &Item,
         state: &RemoteState,
-        output: &mut (impl Write + Send),
+        content: &mut ReceivedContent,
     ) -> Result<(), OperatorError> {
         let (Evidence::Known(size), Evidence::Known(expected)) = (&state.size, &state.checksum)
         else {
             return Err(filesystem::stale());
         };
         let strategy = ContentStrategy::of(expected).ok_or_else(filesystem::stale)?;
+        let start = content.received();
+        if start > 0 && start == *size {
+            return if content.matches(*size, expected) {
+                Ok(())
+            } else {
+                Err(filesystem::stale())
+            };
+        }
         let mut stream = activity::request(
             Phase::DownloadHeaders,
-            self.storage.download(&self.token, item),
+            self.storage.download(&self.token, item, start),
         )
         .await
         .map_err(read_error)?;
+        if stream.start() != start {
+            content.restart()?;
+        }
         let _sample = crate::performance::Sample::begin("download_transfer_and_verification");
         let mut download = Span::start(Phase::Download, State::Running);
         let mut writing = Span::start(Phase::WriteLocal, State::Running);
         let mut hash =
             HashProgress::new(Phase::VerifyContent, Some(*size), Algorithm::from(strategy));
-        let mut digest = strategy.start();
         let mut metrics = Bytes {
             total: Some(*size),
-            received: Some(0),
-            written: Some(0),
+            received: Some(content.received()),
+            written: Some(content.received()),
             ..Bytes::default()
         };
-        let mut count = 0u64;
         let result = async {
             while let Some(bytes) = download
                 .response(Phase::Download, stream.next_chunk())
                 .await
                 .map_err(read_error)?
             {
-                count += bytes.len() as u64;
+                let count = content.received() + bytes.len() as u64;
                 metrics.received = Some(count);
                 if count > *size {
                     return Err(filesystem::stale());
                 }
-                output.write_all(&bytes).map_err(filesystem::error)?;
+                content.append(&bytes)?;
                 metrics.written = Some(count);
-                digest.update(&bytes);
                 hash.processed(bytes.len());
                 download.progress(Progress::Bytes(metrics), false);
             }
-            if count == *size && digest.finish() == *expected {
+            if content.matches(*size, expected) {
                 Ok(())
             } else {
                 Err(filesystem::stale())

@@ -76,20 +76,15 @@ impl GoogleOperator {
                 )
                 .await
                 .map_err(read_error)?;
-                let mut temp = fs.temporary()?;
-                receive_verified(
-                    &mut download.body,
-                    &mut temp,
-                    *remote_size,
-                    &remote_hash.value,
-                )
-                .await?;
+                let mut temp = ReceivedContent::anonymous(fs.temporary()?, ContentStrategy::Sha256);
+                receive_verified(&mut download.body, &mut temp, *remote_size, remote_hash).await?;
+                let temp = temp.file();
                 temp.seek(SeekFrom::Start(0)).map_err(filesystem::error)?;
                 fs.archive_bytes(
                     id,
                     &r.execution_id,
                     "remote.bin",
-                    &mut temp,
+                    temp,
                     *remote_size,
                     remote_hash,
                 )?;

@@ -25,24 +25,7 @@ impl Filesystem {
         {
             return Err(invalid());
         }
-        let mut parent = self.root.try_clone().map_err(error)?;
-        for name in [".drivesync", "conflicts", &id.0] {
-            let c = CString::new(name).map_err(|_| invalid())?;
-            if unsafe { libc::mkdirat(parent.as_raw_fd(), c.as_ptr(), 0o700) } != 0
-                && std::io::Error::last_os_error().raw_os_error() != Some(libc::EEXIST)
-            {
-                return Err(error(std::io::Error::last_os_error()));
-            }
-            parent.sync_all().map_err(error)?;
-            parent = directory(
-                &PathBuf::from(format!("/proc/self/fd/{}", parent.as_raw_fd())).join(name),
-            )?;
-            let meta = parent.metadata().map_err(error)?;
-            if meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
-                return Err(stale());
-            }
-        }
-        Ok(parent)
+        self.private_directory(&[".drivesync", "conflicts", &id.0])
     }
     fn archive_file(parent: &File, name: &str) -> Result<File, OperatorError> {
         let file = OpenOptions::new()
