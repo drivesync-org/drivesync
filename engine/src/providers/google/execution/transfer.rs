@@ -2,6 +2,24 @@
 use super::*;
 use std::io::{Read, Write};
 
+/// Every block but the last must be a multiple of this size.
+const UPLOAD_UNIT: u64 = 256 * 1024;
+/// Largest block kept in memory by one upload.
+const MAX_UPLOAD_BLOCK: u64 = 8 * 1024 * 1024;
+
+/// Size of the block sent after one of `block` bytes took `elapsed`.
+///
+/// Each block waits for its confirmation, so small blocks leave a fast connection idle. Blocks
+/// grow while they are quick and shrink on a slow connection, where a large one would exceed
+/// the time limit of a request and lose more when interrupted.
+fn next_block(block: u64, elapsed: std::time::Duration) -> u64 {
+    match elapsed.as_secs() {
+        0..2 => (block * 2).min(MAX_UPLOAD_BLOCK),
+        2..10 => block,
+        _ => (block / 2).max(UPLOAD_UNIT),
+    }
+}
+
 impl GoogleOperator {
     pub(super) async fn upload(
         &self,
@@ -127,8 +145,9 @@ impl GoogleOperator {
         let mut checkpoint_failed = false;
         let result = span
             .within(async {
+                let mut block = UPLOAD_UNIT;
                 loop {
-                    let remaining = (total - offset).min(256 * 1024) as usize;
+                    let remaining = (total - offset).min(block) as usize;
                     let mut bytes = vec![0; remaining];
                     input
                         .read_exact(&mut bytes)
@@ -145,6 +164,7 @@ impl GoogleOperator {
                     metrics.submitted = Some(offset + remaining as u64);
                     metrics.submitted_this_attempt = metrics.read;
                     span.progress(Progress::Bytes(metrics), false);
+                    let sent = tokio::time::Instant::now();
                     let progress = span
                         .response(Phase::Upload, async {
                             if let Some(etag) = etag {
@@ -160,6 +180,8 @@ impl GoogleOperator {
                     if filesystem::stamp(&input.metadata().map_err(filesystem::error)?) != stamp {
                         return Err(filesystem::stale().uncertain());
                     }
+                    block = next_block(block, sent.elapsed());
+                    let start = offset;
                     offset += remaining as u64;
                     match progress {
                         GoogleUploadProgress::Complete { file } if offset == total => {
@@ -169,9 +191,20 @@ impl GoogleOperator {
                         GoogleUploadProgress::Incomplete {
                             received_range: Some(range),
                         } if range.start == 0
-                            && range.end_inclusive == offset.checked_sub(1)
-                            && offset < total =>
+                            && range.end_inclusive.is_some_and(|end| {
+                                (start..offset).contains(&end)
+                                    && end + 1 < total
+                                    && (end + 1).is_multiple_of(UPLOAD_UNIT)
+                            }) =>
                         {
+                            // The service may keep only the beginning of a block.
+                            let confirmed = range.end_inclusive.map_or(offset, |end| end + 1);
+                            if confirmed < offset {
+                                input
+                                    .seek(SeekFrom::Start(confirmed))
+                                    .map_err(|e| filesystem::error(e).uncertain())?;
+                                offset = confirmed;
+                            }
                             metrics.confirmed = Some(offset);
                             span.progress(Progress::Bytes(metrics), false);
                             if matches!(
@@ -302,4 +335,26 @@ pub(super) async fn receive_verified(
         };
     hash.result(&verified);
     verified
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn upload_blocks_follow_the_speed_of_the_connection() {
+        let mut block = UPLOAD_UNIT;
+        for _ in 0..10 {
+            block = next_block(block, Duration::from_millis(300));
+            assert!(block.is_multiple_of(UPLOAD_UNIT));
+        }
+        assert_eq!(block, MAX_UPLOAD_BLOCK);
+        assert_eq!(next_block(block, Duration::from_secs(5)), block);
+        for _ in 0..10 {
+            block = next_block(block, Duration::from_secs(20));
+            assert!(block.is_multiple_of(UPLOAD_UNIT));
+        }
+        assert_eq!(block, UPLOAD_UNIT);
+    }
 }

@@ -610,6 +610,84 @@ async fn resumable_content_update_uses_validator_and_bounded_chunks() {
     assert!(put.ends_with("replacement"));
 }
 
+/// A service may confirm only the beginning of a block; the rest is sent again.
+#[tokio::test]
+async fn a_partly_confirmed_upload_block_continues_from_the_confirmed_byte() {
+    let content = "abcdefgh".repeat(128 * 1024);
+    let sandbox = Sandbox::new();
+    let executor = setup(&sandbox);
+    std::fs::write(executor.config.local_root.join("file"), &content).unwrap();
+    let address = Arc::new(Mutex::new(String::new()));
+    let location = address.clone();
+    let blocks = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = blocks.clone();
+    let expected = content.clone();
+    let server = endpoint(move |r| {
+        if r.starts_with("PUT ") && r.contains("uploadType=resumable") {
+            let session = format!(
+                "{}/upload/drive/v2/files/remote?upload_id=session",
+                location.lock().unwrap()
+            );
+            return (200, "".into(), vec![("Location".into(), session)]);
+        }
+        if r.starts_with("PUT ") {
+            let range = r
+                .lines()
+                .find_map(|line| {
+                    line.to_ascii_lowercase()
+                        .strip_prefix("content-range: bytes ")
+                        .map(str::to_owned)
+                })
+                .unwrap();
+            let start: usize = range.split_once('-').unwrap().0.parse().unwrap();
+            assert!(expected[start..].starts_with(r.split_once("\r\n\r\n").unwrap().1));
+            let mut seen = seen.lock().unwrap();
+            seen.push(range);
+            let confirmed = match seen.len() {
+                1 => 262_143,
+                2 => 524_287,
+                _ => return (200, metadata("file", "remote-root", 2, &expected), vec![]),
+            };
+            return (
+                308,
+                "".into(),
+                vec![("Range".into(), format!("bytes=0-{confirmed}"))],
+            );
+        }
+        let complete = seen.lock().unwrap().len() == 3;
+        let (version, body) = if complete {
+            (2, &*expected)
+        } else {
+            (1, "old")
+        };
+        (
+            200,
+            metadata("file", "remote-root", version, body),
+            vec![("ETag".into(), "\"v1\"".into())],
+        )
+    })
+    .await;
+    *address.lock().unwrap() = server.base.clone();
+    let result = operator(&sandbox, server.client.clone())
+        .run(
+            &executor.config,
+            &request(&executor, OperationAction::UpdateRemoteContent),
+            &executor.filesystem,
+            &GoogleSession::new("test", "synthetic"),
+        )
+        .await
+        .unwrap();
+    assert!(result.verified);
+    assert_eq!(
+        *blocks.lock().unwrap(),
+        [
+            "0-262143/1048576",
+            "262144-786431/1048576",
+            "524288-1048575/1048576"
+        ]
+    );
+}
+
 #[tokio::test]
 async fn metadata_for_another_identity_is_rejected() {
     let sandbox = Sandbox::new();
