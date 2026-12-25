@@ -36,4 +36,4 @@ modules:
       # Release preparation updates this tag.
       - type: git
         url: https://github.com/drivesync-org/drivesync.git
-        tag: v0.1.2
+        tag: v0.1.3

@@ -123,6 +123,24 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
+    <release version="0.1.3" date="2026-12-25" type="stable">
+      <description>
+        <p>This version fixes the return of files whose deletion you refuse and uses less memory.</p>
+        <p xml:lang="pt_BR">Esta versão corrige a volta dos arquivos cuja exclusão você recusa e usa menos memória.</p>
+        <ul>
+          <li>Fix Dropbox folders that ended in an error, instead of coming back with their files, when you refused their deletion.</li>
+          <li xml:lang="pt_BR">Correção das pastas do Dropbox que terminavam em erro, em vez de voltar com seus arquivos, quando você recusava a exclusão.</li>
+          <li>Fix Dropbox Paper and Google documents that stayed pending forever after you refused their deletion.</li>
+          <li xml:lang="pt_BR">Correção dos documentos do Dropbox Paper e do Google que ficavam pendentes para sempre depois que você recusava a exclusão.</li>
+          <li>Fix warnings about unsupported files that stayed on the screen after the file was moved or deleted.</li>
+          <li xml:lang="pt_BR">Correção dos avisos de arquivos não compatíveis que continuavam na tela depois que o arquivo era movido ou apagado.</li>
+          <li>Fix files that could keep waiting for verification when changes on the computer and in the cloud arrived almost together.</li>
+          <li xml:lang="pt_BR">Correção de arquivos que podiam continuar aguardando a verificação quando alterações no computador e na nuvem chegavam quase juntas.</li>
+          <li>Use less memory in the background, when the file manager shows new or pending files, and after disconnecting a Dropbox account.</li>
+          <li xml:lang="pt_BR">Menos uso de memória em segundo plano, quando o gerenciador de arquivos mostra arquivos novos ou pendentes e depois de desconectar uma conta do Dropbox.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.2" date="2026-12-24" type="stable">
       <description>
         <p>DriveSync now synchronizes Dropbox accounts next to your Google Drive ones.</p>
