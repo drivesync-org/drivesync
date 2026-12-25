@@ -74,7 +74,7 @@ impl Preferences {
     }
 
     /// Maps every boolean preference to its stable GKeyFile key.
-    fn switches(&mut self) -> [(&'static str, &mut bool); 21] {
+    fn switches(&mut self) -> [(&'static str, &mut bool); 22] {
         [
             (
                 "activity-sidebar-visible",
@@ -106,6 +106,10 @@ impl Preferences {
                 &mut self.notifications.download_failed,
             ),
             ("notify-open-failed", &mut self.notifications.open_failed),
+            (
+                "notifications-skip-presented",
+                &mut self.notifications.skip_presented,
+            ),
             (
                 "notifications-show-file-names",
                 &mut self.notifications.show_file_names,

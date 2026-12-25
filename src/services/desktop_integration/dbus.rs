@@ -69,6 +69,7 @@ pub(crate) struct DbusService {
     name_lost: Option<gio::SignalSubscription>,
     dedicated: bool,
     transfers: super::transfers::Handle,
+    deletions: super::deletions::Handle,
     snapshot_signal: Rc<CoalescedSignal>,
     transfers_signal: Rc<CoalescedSignal>,
 }
@@ -199,6 +200,7 @@ impl DbusService {
             snapshot,
             super::files::empty(),
             Default::default(),
+            Default::default(),
             name,
             reconcile,
         )
@@ -209,6 +211,7 @@ impl DbusService {
         snapshot: Rc<RefCell<Snapshot>>,
         roots: super::files::Roots,
         transfers: super::transfers::Handle,
+        deletions: super::deletions::Handle,
         name: String,
         reconcile: impl FnOnce(),
     ) -> Result<Self, glib::Error> {
@@ -224,7 +227,7 @@ impl DbusService {
         // No await separates reconciliation from registration. The registration
         // guard takes over before the next cancellation point (RequestName).
         reconcile();
-        Self::register_on(bus, snapshot, roots, transfers, name, true).await
+        Self::register_on(bus, snapshot, roots, transfers, deletions, name, true).await
     }
 
     /// Exports the interface on an existing bus connection and requests the profile name.
@@ -239,6 +242,7 @@ impl DbusService {
             snapshot,
             super::files::empty(),
             Default::default(),
+            Default::default(),
             name,
             false,
         )
@@ -250,6 +254,7 @@ impl DbusService {
         snapshot: Rc<RefCell<Snapshot>>,
         roots: super::files::Roots,
         transfers: super::transfers::Handle,
+        deletions: super::deletions::Handle,
         name: String,
         dedicated: bool,
     ) -> Result<Self, glib::Error> {
@@ -313,6 +318,9 @@ impl DbusService {
                     move |_bus, _sender, _path, _interface, method, parameters, invocation| {
                         if method == "Cancel" {
                             super::transfers::cancel(&parameters, &targets, invocation);
+                        } else if method == "Present" {
+                            let presenters = targets.borrow().presenters.clone();
+                            presenters.present(&parameters, invocation);
                         } else {
                             invocation.return_dbus_error(
                                 "org.freedesktop.DBus.Error.UnknownMethod",
@@ -324,6 +332,46 @@ impl DbusService {
                 .build()
         })();
         match transfers_registration {
+            Ok(id) => registration.borrow_mut().push(id),
+            Err(error) => {
+                unregister(&bus, &registration);
+                return Err(error);
+            }
+        }
+        let deletions_registration = (|| {
+            let interface = node
+                .lookup_interface(super::deletions::INTERFACE)
+                .ok_or_else(|| {
+                    glib::Error::new(gio::IOErrorEnum::InvalidData, "missing deletions interface")
+                })?;
+            let current = deletions.clone();
+            let reviews = deletions.clone();
+            bus.register_object(OBJECT_PATH, &interface)
+                .property(
+                    move |_bus, _sender, _path, _interface, property| match property {
+                        "ApiVersion" => API_VERSION.to_variant(),
+                        "Reviews" => current.borrow().to_variant(),
+                        _ => false.to_variant(),
+                    },
+                )
+                .method_call(
+                    move |_bus, _sender, _path, _interface, method, parameters, invocation| {
+                        if method == "Answer" {
+                            super::deletions::answer(&parameters, &reviews, invocation);
+                        } else if method == "Present" {
+                            let presenters = reviews.borrow().presenters.clone();
+                            presenters.present(&parameters, invocation);
+                        } else {
+                            invocation.return_dbus_error(
+                                "org.freedesktop.DBus.Error.UnknownMethod",
+                                "Unknown method",
+                            );
+                        }
+                    },
+                )
+                .build()
+        })();
+        match deletions_registration {
             Ok(id) => registration.borrow_mut().push(id),
             Err(error) => {
                 unregister(&bus, &registration);
@@ -457,6 +505,7 @@ impl DbusService {
             name_lost,
             dedicated,
             transfers,
+            deletions,
             snapshot_signal: Rc::default(),
             transfers_signal: Rc::default(),
         })
@@ -498,6 +547,14 @@ impl DbusService {
             "Transfers",
             Box::new(move || transfers.borrow().to_variant()),
         )
+    }
+
+    /// Emits the deletions waiting for the user.
+    pub(super) fn emit_deletions(&self) -> Result<(), glib::Error> {
+        self.target()
+            .emit(super::deletions::INTERFACE, "Reviews", || {
+                self.deletions.borrow().to_variant()
+            })
     }
 
     /// Emits only the indicator presentation when its visible content changes.
@@ -563,7 +620,7 @@ impl DbusService {
         self.is_available()
     }
 
-    fn is_available(&self) -> bool {
+    pub(super) fn is_available(&self) -> bool {
         self.target().is_available()
     }
 

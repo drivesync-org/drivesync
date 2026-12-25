@@ -27,6 +27,7 @@ impl DesktopIntegration {
             transfers: Rc::new(RefCell::new(super::transfers::Published::new(
                 engine.clone(),
             ))),
+            deletions: Rc::new(RefCell::new(super::deletions::Reviews::new(engine.clone()))),
             metadata,
             details_shared,
             dbus: None,
@@ -82,14 +83,19 @@ pub(super) async fn initialize(
     bus_name: String,
     mut current: impl FnMut() -> Arc<EngineView>,
 ) -> Result<bool, glib::Error> {
-    let (roots, transfers) = {
+    let (roots, transfers, deletions) = {
         let shared = shared.borrow();
-        (shared.roots.clone(), shared.transfers.clone())
+        (
+            shared.roots.clone(),
+            shared.transfers.clone(),
+            shared.deletions.clone(),
+        )
     };
-    let service = DbusService::connect_with(snapshot, roots, transfers, bus_name, || {
-        shared.borrow_mut().apply_view(current());
-    })
-    .await?;
+    let service =
+        DbusService::connect_with(snapshot, roots, transfers, deletions, bus_name, || {
+            shared.borrow_mut().apply_view(current());
+        })
+        .await?;
     // Reconcile again after asynchronous name acquisition. A consumer may observe
     // the pre-acquisition sample until this continuation runs.
     let needs_metadata = {

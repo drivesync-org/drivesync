@@ -163,3 +163,46 @@ fn the_published_value_matches_the_declared_interface() {
     assert_eq!(transfer["cancellable"].get::<bool>(), Some(true));
     assert!(!transfer.contains_key("file_name"));
 }
+
+#[test]
+fn a_listed_failure_carries_its_reason_until_it_leaves() {
+    let path = std::path::Path::new("/home/user/Drive/folder/3.bin");
+    let failed = view(
+        vec![],
+        vec![
+            result(2, "Materialize", "Confirmed", 0),
+            result(3, "Materialize", "Failed", 0),
+        ],
+    );
+    let mut published = Published::default();
+    assert!(!published.lists(path) && !published.explain(path, "No space left."));
+    assert!(published.update(&failed, false));
+    assert!(published.lists(path));
+    let delivered = std::path::Path::new("/home/user/Drive/folder/2.bin");
+    assert!(!published.explain(delivered, "No space left."));
+    assert!(published.explain(path, "No space left."));
+    assert!(!published.update(&failed, false), "the reason is kept");
+    let messages = |published: &Published| {
+        let listed = published.to_variant();
+        let listed = listed.get::<Vec<HashMap<String, glib::Variant>>>().unwrap();
+        listed
+            .iter()
+            .filter_map(|transfer| transfer.get("message")?.get::<String>())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(messages(&published), ["No space left."]);
+    published.update(&view(vec![], vec![]), false);
+    published.update(&failed, false);
+    assert!(messages(&published).is_empty());
+}
+
+#[test]
+fn automatic_transfers_do_not_stand_for_an_opened_file() {
+    let view = view(
+        vec![action(1, "Download", "Transfer", "BytesReceived", false)],
+        vec![],
+    );
+    let mut published = Published::default();
+    published.update(&view, true);
+    assert!(!published.lists(std::path::Path::new("/home/user/Drive/folder/1.bin")));
+}

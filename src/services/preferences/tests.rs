@@ -19,6 +19,7 @@ fn round_trips_and_falls_back_to_defaults() {
             download_completed: true,
             download_failed: false,
             open_failed: false,
+            skip_presented: false,
             show_file_names: false,
             show_account_identity: false,
         },
@@ -74,6 +75,7 @@ fn new_options_preserve_existing_behavior_by_default() {
     assert!(notifications.deletion_confirmation && notifications.download_started);
     assert!(notifications.download_failed && notifications.open_failed);
     assert!(notifications.show_file_names && notifications.show_account_identity);
+    assert!(notifications.skip_presented);
     // Opening the file already shows completion.
     assert!(!notifications.download_completed);
 }

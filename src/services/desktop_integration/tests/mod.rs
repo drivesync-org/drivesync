@@ -27,6 +27,7 @@ use std::{
 
 use super::{lifecycle::initialize, metadata::refresh_metadata, DesktopIntegration};
 mod contract;
+mod deletions;
 mod integration;
 mod projection;
 mod publisher;
@@ -198,6 +199,7 @@ fn shared_with(
         store: publisher_impl::SnapshotStore::new(content),
         roots: super::files::empty(),
         transfers: Default::default(),
+        deletions: Default::default(),
         metadata,
         details_shared,
         dbus: None,

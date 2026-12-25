@@ -3,14 +3,17 @@
 //! The service is an adapter: it subscribes once to the global Engine view, projects
 //! the latest immutable sample into the versioned D-Bus contract and publishes only
 //! semantic changes. It never starts workers, requests audits or queries providers;
-//! the only control it forwards is the cancellation of a download the user requested.
+//! the only controls it forwards are the cancellation of a download the user requested
+//! and the answer to deletions waiting for the user.
 mod contract;
 mod dbus;
+mod deletions;
 mod file_states;
 mod files;
 mod lifecycle;
 pub(crate) use files::configured as configured_root;
 mod metadata;
+mod presenters;
 mod projection;
 mod publisher;
 mod subscription;
@@ -23,11 +26,12 @@ mod tests;
 use adw::gtk::glib;
 use contract::AccountMeta;
 use dbus::DbusService;
-use drivesync_engine::{sync_view::EngineView, Account, AccountId, Engine};
+use drivesync_engine::{sync_view::EngineView, Account, AccountId, DeletionRequest, Engine};
 use publisher::SnapshotStore;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
+    path::Path,
     rc::Rc,
     sync::Arc,
 };
@@ -59,6 +63,7 @@ struct Shared {
     store: SnapshotStore,
     roots: files::Roots,
     transfers: transfers::Handle,
+    deletions: deletions::Handle,
     metadata: BTreeMap<AccountId, AccountMeta>,
     details_shared: bool,
     dbus: Option<DbusService>,
@@ -103,7 +108,59 @@ pub(crate) fn set_share_details(slot: &Slot, value: bool) {
     }
 }
 
+/// Publishes the deletions waiting for the user in each account.
+pub(crate) fn publish_deletions(slot: &Slot, pending: Vec<(Account, Vec<DeletionRequest>)>) {
+    if let Some(service) = slot.borrow().as_ref() {
+        let shared = service.shared.borrow();
+        let changed = shared.deletions.borrow_mut().update(pending);
+        if changed {
+            shared.emit_deletions();
+        }
+    }
+}
+
+/// Whether a surface outside DriveSync shows the published deletions.
+pub(crate) fn presents_deletions(slot: &Slot) -> bool {
+    slot.borrow().as_ref().is_some_and(|service| {
+        let shared = service.shared.borrow();
+        let presented = shared.available() && shared.deletions.borrow().presenters.any();
+        presented
+    })
+}
+
+/// Whether a surface outside DriveSync shows the published transfers.
+pub(crate) fn presents_transfers(slot: &Slot) -> bool {
+    slot.borrow().as_ref().is_some_and(|service| {
+        let shared = service.shared.borrow();
+        let presented = shared.available() && shared.transfers.borrow().presenters.any();
+        presented
+    })
+}
+
+/// Whether the download requested by opening `path` is among the published transfers.
+pub(crate) fn lists_download(slot: &Slot, path: &Path) -> bool {
+    slot.borrow()
+        .as_ref()
+        .is_some_and(|service| service.shared.borrow().transfers.borrow().lists(path))
+}
+
+/// Publishes why the download of `path` failed; false when its failure is not listed.
+pub(crate) fn explain_failure(slot: &Slot, path: &Path, message: &str) -> bool {
+    slot.borrow().as_ref().is_some_and(|service| {
+        let shared = service.shared.borrow();
+        let explained = shared.transfers.borrow_mut().explain(path, message);
+        if explained {
+            shared.emit_transfers();
+        }
+        explained
+    })
+}
+
 impl Shared {
+    fn available(&self) -> bool {
+        self.dbus.as_ref().is_some_and(DbusService::is_available)
+    }
+
     fn indicator(&self) -> Indicator {
         let home = self.store.current().content.home_card;
         Indicator {

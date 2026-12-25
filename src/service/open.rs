@@ -1,14 +1,22 @@
 //! File activation in the service: materializes placeholders and opens them without
 //! a toolkit, through GIO, which uses the desktop portal inside the sandbox.
 use crate::application::activation::{document, named, report, sanitized, shortcut, Failure};
-use crate::services::notifications::{self, Event, Topic};
+use crate::services::{
+    desktop_integration::{self as desktop, Slot},
+    notifications::{self, Event, Topic},
+};
 use adw::{
     gtk::{gio, glib},
     prelude::*,
 };
 use drivesync_engine::{Engine, ListAccountsRequest};
 use gettextrs::gettext;
+use std::time::Duration;
 use tokio::sync::watch;
+
+/// How long a surface outside DriveSync has to list a download before it is notified.
+const LISTED_WITHIN: Duration = Duration::from_secs(3);
+const LISTING_CHECK: Duration = Duration::from_millis(100);
 
 /// Opens one activated file, reporting failures as the interface does.
 /// `context` carries the focus of the application that asked for it, and `restored` tells when
@@ -16,12 +24,13 @@ use tokio::sync::watch;
 pub(super) async fn open(
     app: gio::Application,
     engine: Engine,
+    desktop: Slot,
     file: gio::File,
     context: gio::AppLaunchContext,
     restored: watch::Receiver<bool>,
 ) {
     let _hold = app.hold();
-    if let Err(failure) = open_file(&app, &engine, &file, &context, restored).await {
+    if let Err(failure) = open_file(&app, &engine, &desktop, &file, &context, restored).await {
         report(&app, failure);
     }
 }
@@ -29,6 +38,7 @@ pub(super) async fn open(
 async fn open_file(
     app: &gio::Application,
     engine: &Engine,
+    desktop: &Slot,
     file: &gio::File,
     context: &gio::AppLaunchContext,
     mut restored: watch::Receiver<bool>,
@@ -66,12 +76,28 @@ async fn open_file(
             .await
             .map_err(|error| Failure::Open(named(error)));
     }
-    notifications::send(app, Event::DownloadStarted);
-    let target = engine
-        .materialize_path(path)
-        .await
-        .map_err(|error| Failure::download(&error))?;
-    if !notifications::send(app, Event::DownloadCompleted) {
+    let announcement =
+        glib::spawn_future_local(announce(app.clone(), desktop.clone(), path.clone()));
+    let result = engine.materialize_path(path.clone()).await;
+    announcement.abort();
+    let target = match result {
+        Ok(target) => target,
+        Err(error) => {
+            let failure = Failure::download(&error);
+            if let Failure::Download((message, _)) = &failure {
+                if listed(desktop, || {
+                    desktop::explain_failure(desktop, &path, message)
+                })
+                .await
+                {
+                    notifications::withdraw(app, Topic::Materialization);
+                    return Ok(());
+                }
+            }
+            return Err(failure);
+        }
+    };
+    if presented(desktop) || !notifications::send(app, Event::DownloadCompleted) {
         notifications::withdraw(app, Topic::Materialization);
     }
     // The reserved suffix has DriveSync as its default handler. Conventional content
@@ -85,6 +111,32 @@ async fn open_file(
     gio::AppInfo::launch_default_for_uri_future(&uri, Some(context))
         .await
         .map_err(|error| Failure::Open(named(error)))
+}
+
+/// Whether a surface outside DriveSync shows downloads instead of the notifications.
+fn presented(desktop: &Slot) -> bool {
+    notifications::replaced(desktop::presents_transfers(desktop))
+}
+
+/// Waits for `check` while a surface shows downloads. The Engine view that lists a
+/// download, or its failure, may arrive just after the operation it describes.
+async fn listed(desktop: &Slot, mut check: impl FnMut() -> bool) -> bool {
+    let mut waited = Duration::ZERO;
+    while presented(desktop) && waited < LISTED_WITHIN {
+        if check() {
+            return true;
+        }
+        glib::timeout_future(LISTING_CHECK).await;
+        waited += LISTING_CHECK;
+    }
+    false
+}
+
+/// Notifies the download, unless it is listed for a surface that shows downloads.
+async fn announce(app: gio::Application, desktop: Slot, path: std::path::PathBuf) {
+    if !listed(&desktop, || desktop::lists_download(&desktop, &path)).await {
+        notifications::send(&app, Event::DownloadStarted);
+    }
 }
 
 /// Asks the desktop portal to open `target` with an application the user chooses.

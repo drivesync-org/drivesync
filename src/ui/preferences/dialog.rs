@@ -254,6 +254,13 @@ fn build_with_context(
         notices.background,
     );
     notifications_general.add(&notify);
+    let skip_presented = switch(
+        "preferences-notifications-skip-presented",
+        &gettext("Avoid Repeated Notifications"),
+        &gettext("Skip what the GNOME Shell extension already shows"),
+        notices.skip_presented,
+    );
+    notifications_general.add(&skip_presented);
     notifications_page.add(&notifications_general);
     let notifications_sync = adw::PreferencesGroup::builder()
         .title(gettext("Synchronization"))
@@ -339,6 +346,7 @@ fn build_with_context(
     notifications_page.add(&notifications_privacy);
     // Individual choices stay stored while the master switch is off.
     for row in [
+        &skip_presented,
         &notify_sync_errors,
         &notify_conflicts,
         &notify_deletions,
@@ -580,7 +588,7 @@ fn build_with_context(
         value.color_scheme = scheme;
         save_theme(value.save());
     });
-    let fields: [(&adw::SwitchRow, Field); 18] = [
+    let fields: [(&adw::SwitchRow, Field); 19] = [
         (&activity, |p| &mut p.activity_sidebar_visible),
         (&confirm_quit, |p| &mut p.confirm_quit_while_synchronizing),
         (&restore_size, |p| &mut p.restore_window_size),
@@ -588,6 +596,7 @@ fn build_with_context(
         (&restore_page, |p| &mut p.restore_last_page),
         (&notifications_enabled, |p| &mut p.notifications.enabled),
         (&notify, |p| &mut p.notifications.background),
+        (&skip_presented, |p| &mut p.notifications.skip_presented),
         (&notify_sync_errors, |p| &mut p.notifications.sync_errors),
         (&notify_conflicts, |p| &mut p.notifications.sync_conflicts),
         (&notify_deletions, |p| {

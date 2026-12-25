@@ -151,7 +151,15 @@ fn open_activated(app: &gio::Application, running: &Rc<RefCell<Running>>, file: 
     match engine {
         Some(engine) => {
             let restored = running.borrow().restored.subscribe();
-            glib::spawn_future_local(open::open(app.clone(), engine, file, context, restored));
+            let desktop = running.borrow().desktop.clone();
+            glib::spawn_future_local(open::open(
+                app.clone(),
+                engine,
+                desktop,
+                file,
+                context,
+                restored,
+            ));
         }
         None => running.borrow_mut().waiting.push((file, context)),
     }
@@ -221,6 +229,7 @@ async fn start(app: gio::Application, running: Rc<RefCell<Running>>) {
         glib::spawn_future_local(open::open(
             app.clone(),
             engine.clone(),
+            running.borrow().desktop.clone(),
             file,
             context,
             restored,
@@ -261,6 +270,7 @@ async fn start(app: gio::Application, running: Rc<RefCell<Running>>) {
     glib::spawn_future_local(crate::application::deletions::monitor(
         app.clone(),
         client.clone(),
+        desktop.clone(),
     ));
     // Running without a window needs the Background permission; the request also
     // keeps the session startup registration in line with the stored choice.

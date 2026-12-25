@@ -1,6 +1,7 @@
 //! Account-scoped trash review on the GTK context.
 use super::Context;
 use crate::services::{
+    desktop_integration,
     notifications::{self, Event, Topic},
     service_name::named,
 };
@@ -10,7 +11,11 @@ use adw::{
 };
 use drivesync_engine::{DeletionRequest, DeletionTarget, ListAccountsRequest, ProviderId};
 use gettextrs::gettext;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cell::Cell,
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Context) {
     let app = app.downgrade();
@@ -61,7 +66,20 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
                         .or(account.display_name.as_deref())
                         .unwrap_or("DriveSync");
                     let dialog = build_dialog(identity, &account.provider, target, &batch);
+                    // Another surface may answer first, or the items may change.
+                    let expired = Rc::new(Cell::new(false));
+                    let watch = glib::spawn_future_local(close_when_expired(
+                        dialog.downgrade(),
+                        engine.clone(),
+                        account.id.clone(),
+                        batch.clone(),
+                        expired.clone(),
+                    ));
                     let response = dialog.choose_future(Some(&window)).await;
+                    watch.abort();
+                    if expired.get() {
+                        continue;
+                    }
                     let ids = batch.into_iter().map(|entry| entry.id).collect();
                     match engine
                         .answer_deletions(account.id.clone(), ids, response == "yes")
@@ -79,9 +97,38 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
     });
 }
 
+/// Closes the confirmation, without an answer, once any of its items stops waiting for one.
+async fn close_when_expired(
+    dialog: glib::WeakRef<adw::AlertDialog>,
+    engine: crate::client::EngineClient,
+    account: drivesync_engine::AccountId,
+    batch: Vec<DeletionRequest>,
+    expired: Rc<Cell<bool>>,
+) {
+    loop {
+        glib::timeout_future_seconds(1).await;
+        let Ok(pending) = engine.pending_deletions(account.clone()).await else {
+            continue;
+        };
+        if batch.iter().all(|entry| pending.contains(entry)) {
+            continue;
+        }
+        expired.set(true);
+        if let Some(dialog) = dialog.upgrade() {
+            dialog.force_close();
+        }
+        break;
+    }
+}
+
 /// Notifies deletions waiting for review, once per set of items, and withdraws the
 /// notice when nothing is pending, until `app` is gone. A visible window reviews them.
-pub(crate) async fn monitor(app: gio::Application, engine: crate::client::EngineClient) {
+/// Publishes them as well; a surface outside DriveSync that shows them replaces the notice.
+pub(crate) async fn monitor(
+    app: gio::Application,
+    engine: crate::client::EngineClient,
+    desktop: desktop_integration::Slot,
+) {
     let app = app.downgrade();
     let mut notified = BTreeMap::<drivesync_engine::AccountId, Vec<String>>::new();
     // Accounts whose notice left by an earlier run was already withdrawn.
@@ -95,7 +142,9 @@ pub(crate) async fn monitor(app: gio::Application, engine: crate::client::Engine
         else {
             continue;
         };
+        let presented = notifications::replaced(desktop_integration::presents_deletions(&desktop));
         let mut active = BTreeSet::new();
+        let mut published = Vec::new();
         for account in accounts.accounts {
             let key = account.id.clone();
             let topic = Topic::Deletions(&account.id);
@@ -103,7 +152,10 @@ pub(crate) async fn monitor(app: gio::Application, engine: crate::client::Engine
             let Ok(pending) = engine.pending_deletions(account.id.clone()).await else {
                 continue;
             };
-            if pending.is_empty() {
+            if !pending.is_empty() {
+                published.push((account.clone(), pending.clone()));
+            }
+            if pending.is_empty() || presented {
                 // Withdraw only what was sent, or once for a notice left by an earlier
                 // run; each withdrawal wakes the desktop.
                 if notified.remove(&key).is_some() | cleaned.insert(key.clone()) {
@@ -129,6 +181,7 @@ pub(crate) async fn monitor(app: gio::Application, engine: crate::client::Engine
                 notified.insert(key, ids);
             }
         }
+        desktop_integration::publish_deletions(&desktop, published);
         notified.retain(|key, _| {
             if active.contains(key) {
                 true

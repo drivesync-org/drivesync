@@ -1,7 +1,10 @@
 //! File transfers for a progress surface outside DriveSync, and the user's cancellation.
 //!
 //! The list follows the Engine's actions: nothing is measured or classified again here.
-use super::projection::{action_id, item_name};
+use super::{
+    presenters::Presenters,
+    projection::{action_id, item_name},
+};
 use adw::{gtk::gio, gtk::glib, prelude::*};
 use drivesync_engine::{
     models::ItemId,
@@ -11,6 +14,7 @@ use drivesync_engine::{
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap},
+    path::{Path, PathBuf},
     rc::Rc,
     time::Duration,
 };
@@ -33,9 +37,17 @@ pub(crate) struct Transfer {
     pub completed: Option<u64>,
     pub total: Option<u64>,
     pub bytes_per_second: Option<u64>,
+    /// Why a requested download failed, when the service knows. Never names an item.
+    pub message: Option<String>,
+    /// Location inside the account's folder; never published.
+    path: Option<PathBuf>,
 }
 
 impl Transfer {
+    fn requested_by(&self, path: &Path) -> bool {
+        self.requested && self.path.as_ref().is_some_and(|own| path.ends_with(own))
+    }
+
     fn as_dict(&self) -> HashMap<String, glib::Variant> {
         let mut dict = HashMap::from([
             ("id".to_owned(), self.id.to_variant()),
@@ -49,6 +61,9 @@ impl Transfer {
         }
         if let Some(name) = &self.file_name {
             dict.insert("file_name".to_owned(), name.to_variant());
+        }
+        if let Some(message) = &self.message {
+            dict.insert("message".to_owned(), message.to_variant());
         }
         for (key, value) in [
             ("completed", self.completed),
@@ -66,6 +81,7 @@ impl Transfer {
 /// Current transfers and what a cancellation of each one stands for.
 #[derive(Default)]
 pub(crate) struct Published {
+    pub(super) presenters: Presenters,
     transfers: Vec<Transfer>,
     targets: BTreeMap<String, (AccountId, ItemId)>,
     engine: Option<Engine>,
@@ -92,10 +108,40 @@ impl Published {
                 Some((action_id(action.id.parts()), (account.clone(), item)))
             })
             .collect();
-        let transfers = project(view, details_shared);
+        let mut transfers = project(view, details_shared);
+        for transfer in &mut transfers {
+            // The reason lasts as long as the result it explains.
+            transfer.message = self
+                .transfers
+                .iter()
+                .find(|known| known.id == transfer.id)
+                .and_then(|known| known.message.clone());
+        }
         let changed = transfers != self.transfers;
         self.transfers = transfers;
         changed
+    }
+
+    /// Whether the download the user requested by opening `path` is listed.
+    pub(super) fn lists(&self, path: &Path) -> bool {
+        self.transfers
+            .iter()
+            .any(|transfer| transfer.requested_by(path))
+    }
+
+    /// Adds the reason to the listed failure of `path`; false when none is listed.
+    pub(super) fn explain(&mut self, path: &Path, message: &str) -> bool {
+        let failure = self
+            .transfers
+            .iter_mut()
+            .find(|transfer| transfer.state == "failed" && transfer.requested_by(path));
+        match failure {
+            Some(failure) => {
+                failure.message = Some(message.to_owned());
+                true
+            }
+            None => false,
+        }
     }
 
     pub(super) fn to_variant(&self) -> glib::Variant {
@@ -152,6 +198,11 @@ pub(crate) fn project(view: &EngineView, details_shared: bool) -> Vec<Transfer> 
             completed: None,
             total: None,
             bytes_per_second: None,
+            message: None,
+            path: result
+                .item
+                .as_ref()
+                .and_then(|item| item.local_path.clone()),
         });
     }
     transfers
@@ -219,6 +270,11 @@ fn active(action: &Action, details_shared: bool) -> Option<Transfer> {
         completed: measured.map(|quantity| quantity.processed),
         total: measured.and_then(|quantity| quantity.total),
         bytes_per_second: current.and_then(|step| step.bytes_per_second),
+        message: None,
+        path: action
+            .item
+            .as_ref()
+            .and_then(|item| item.local_path.clone()),
     })
 }
 

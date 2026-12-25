@@ -227,6 +227,11 @@ impl Problems<'_> {
     }
 }
 
+/// Whether a surface that `presents` something replaces its notifications.
+pub(crate) fn replaced(presents: bool) -> bool {
+    presents && Preferences::load().notifications.skip_presented
+}
+
 /// Posts the event when the stored preferences allow it, replacing its topic's
 /// previous notice. Returns whether a notification was sent.
 pub(crate) fn send(app: &impl IsA<gio::Application>, event: Event) -> bool {

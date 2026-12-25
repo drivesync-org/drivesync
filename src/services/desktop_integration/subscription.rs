@@ -26,18 +26,46 @@ impl Shared {
         self.needs_metadata()
     }
 
-    fn publish_transfers(&self) {
+    fn publish_surfaces(&self) {
         let changed = self
             .transfers
             .borrow_mut()
             .update(&self.view, self.details_shared);
-        if let Some(dbus) = self.dbus.as_ref().filter(|_| changed) {
-            if dbus.emit_transfers().is_err() {
-                glib::g_debug!(
-                    "DriveSync",
-                    "Desktop integration could not publish transfers"
-                );
-            }
+        if changed {
+            self.emit_transfers();
+        }
+        let changed = self
+            .deletions
+            .borrow_mut()
+            .share_details(self.details_shared);
+        if changed {
+            self.emit_deletions();
+        }
+    }
+
+    pub(super) fn emit_transfers(&self) {
+        if self
+            .dbus
+            .as_ref()
+            .is_some_and(|dbus| dbus.emit_transfers().is_err())
+        {
+            glib::g_debug!(
+                "DriveSync",
+                "Desktop integration could not publish transfers"
+            );
+        }
+    }
+
+    pub(super) fn emit_deletions(&self) {
+        if self
+            .dbus
+            .as_ref()
+            .is_some_and(|dbus| dbus.emit_deletions().is_err())
+        {
+            glib::g_debug!(
+                "DriveSync",
+                "Desktop integration could not publish pending deletions"
+            );
         }
     }
 
@@ -45,7 +73,7 @@ impl Shared {
     /// emitted only while the object is actually registered and owns its name.
     pub(super) fn reproject(&mut self) {
         self.publish_roots();
-        self.publish_transfers();
+        self.publish_surfaces();
         let content = projection::project(&self.view, &self.metadata, self.details_shared);
         let indicator_changed = self.store.indicator_changed(&content);
         let Some(snapshot) = self.store.replace(content) else {

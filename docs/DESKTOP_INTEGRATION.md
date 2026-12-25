@@ -105,6 +105,7 @@ limited to one every 250 ms, and the last change is always sent.
 | `cancellable` | `b` | Whether `Cancel` can stop it. |
 | `completed`, `total` | `t` | Bytes of the current attempt. Absent before the transfer starts and in results. |
 | `bytes_per_second` | `t` | Current speed, when measured. |
+| `message` | `s` | Translated reason of a failed download the user requested, when known. Never names an item. |
 
 `done` and `failed` entries stay for at least ten seconds, until the next publication. A
 transfer that leaves the list without a result was cancelled, or its file changed and
@@ -114,6 +115,42 @@ DriveSync will plan it again.
 available on demand, and opening it again starts a new download. A file that automatic
 synchronization brings down is not cancellable: DriveSync would only download it again.
 A cancellation that arrives while the content is being put in place loses to it.
+
+## Deletions
+
+`com.rtosta.DriveSync.Deletions1` shares the object path. `Reviews` lists the deletions that
+wait for the user, as one review for each account and destination.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `id` | `s` | Opaque identity, accepted by `Answer`. |
+| `target` | `s` | `remote`: files removed here go to the cloud trash. `computer`: files removed in the cloud go to the local trash. |
+| `provider_name` | `s` | Name of the cloud service. |
+| `count` | `u` | How many items the review covers. |
+| `items` | `a(sb)` | Name and whether it is a folder, for at most 20 items. Only while the user shares synchronization details. |
+| `account_name` | `s` | Email or display name. Only while the user shares synchronization details. |
+
+An answer covers exactly the items of its review. When they change, the review gets another
+`id` and an answer to the old one is not accepted. Silence is never an answer: a review waits
+until the user decides, here or in the DriveSync window. Offer to move files to the trash only
+when the user can see all of them, that is, when `items` has `count` entries.
+
+## Surfaces that replace notifications
+
+A surface calls `Present(true)` on `Transfers1` or `Deletions1` once it is ready to show what
+that interface publishes, and `Present(false)` when it stops. Leaving the bus also withdraws
+it. While at least one surface is declared and **Avoid Repeated Notifications** is on, which
+is the default, the service does not notify:
+
+- the start and the end of a download the user requested, when it is listed in `Transfers`
+  within three seconds;
+- its failure, when it is listed as `failed`; the reason is then published as `message`;
+- deletions waiting for the user. A notification already shown is withdrawn, and a new one
+  is sent if the surface leaves while they still wait.
+
+Everything else is still notified: files that could not be opened, conflicts,
+synchronization errors and running in the background. A surface that does not call `Present`,
+such as an older extension, changes nothing.
 
 ## Snapshot model
 
@@ -407,8 +444,8 @@ nothing changed, so consumers must not poll. Queries and samples are processed o
 time, so a reply never overtakes a newer change. A root or privacy change clears the
 observed set; consumers query displayed items again after `SyncRootsChanged`. The set is
 also cleared when the last process that queried files leaves the bus. Installed or
-running extensions do not prove that a progress surface is visible. No current consumer
-acknowledges that capability, so activation retains native transfer notifications.
+running extensions do not prove that a progress surface is visible. Activation retains native
+transfer notifications unless [a surface declares itself](#surfaces-that-replace-notifications).
 
 See [file activation](FILE_ACTIVATION.md) for desktop opening, placeholder notifications and native-reference acceptance.
 

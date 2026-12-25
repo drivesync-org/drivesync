@@ -86,6 +86,9 @@ pub(crate) struct NotificationPreferences {
     pub download_failed: bool,
     /// A downloaded or native file could not be launched.
     pub open_failed: bool,
+    /// Leaves out what a surface outside DriveSync, such as the GNOME Shell extension,
+    /// already shows.
+    pub skip_presented: bool,
     /// Allows bodies that can contain file or folder names.
     pub show_file_names: bool,
     /// Allows the account email or display name.
@@ -104,6 +107,7 @@ impl Default for NotificationPreferences {
             download_completed: false,
             download_failed: true,
             open_failed: true,
+            skip_presented: true,
             show_file_names: true,
             show_account_identity: true,
         }

@@ -15,11 +15,13 @@ This page is the API reference. Value tables for the status interfaces are in
 | A status indicator or widget that only shows cards | [`Indicator1`](#indicator1) | Ready-made, translated cards. Smallest surface. |
 | A status widget with its own presentation | [`Desktop1`](#desktop1) | Complete read-only snapshot. Respects the user's privacy setting. |
 | A transfer progress surface | [`Transfers1`](#transfers1) | Uploads and downloads in progress. Can cancel a download the user requested. |
+| A surface that reviews deletions | [`Deletions1`](#deletions1) | Deletions waiting for the user. Can answer them. |
 | A file-manager extension | [`Files1`](#files1) | Managed folders, per-file states and navigation actions. |
 | A complete client: accounts, folders, conflicts, deletions | [`Engine1`](#engine1) | Full control of the Engine. Not filtered by the privacy setting. |
 
 `Desktop1`, `Indicator1`, `Transfers1` and `Files1` are safe to use from extensions that only
-display state. `Engine1` acts on the user's accounts and files; use it only for applications the
+display state. `Deletions1` moves files to the trash: call `Answer` only for a choice the user
+made after seeing what it covers. `Engine1` acts on the user's accounts and files; use it only for applications the
 user deliberately runs to manage DriveSync.
 
 ## Connecting
@@ -35,6 +37,7 @@ user deliberately runs to manage DriveSync.
 | `com.rtosta.DriveSync.Desktop1` | Status bus name | `/com/rtosta/DriveSync/Desktop` |
 | `com.rtosta.DriveSync.Indicator1` | Status bus name | `/com/rtosta/DriveSync/Desktop` |
 | `com.rtosta.DriveSync.Transfers1` | Status bus name | `/com/rtosta/DriveSync/Desktop` |
+| `com.rtosta.DriveSync.Deletions1` | Status bus name | `/com/rtosta/DriveSync/Desktop` |
 | `com.rtosta.DriveSync.Files1` | Status bus name | `/com/rtosta/DriveSync/Files` |
 
 - All interfaces live in one process, the DriveSync service. They exist only while it runs.
@@ -62,7 +65,7 @@ user deliberately runs to manage DriveSync.
 The session bus does not authenticate callers. Every process of the same user can call
 these methods.
 
-- `Desktop1`, `Indicator1`, `Transfers1` and `Files1` publish names and paths only while the user has
+- `Desktop1`, `Indicator1`, `Transfers1`, `Deletions1` and `Files1` publish names and paths only while the user has
   enabled **Share Synchronization Details**.
 - `Engine1` is not filtered by that setting. It returns account email addresses, folder
   paths and file names, and it can sign accounts in or out, start and stop
@@ -105,9 +108,24 @@ Files being uploaded or downloaded, for a progress surface outside DriveSync.
 | `ApiVersion` | property | `u` | Currently `0`. |
 | `Transfers` | property | `aa{sv}` | Every transfer in progress and recent results. Emits `PropertiesChanged`. |
 | `Cancel` | method | `(s id) → (b cancelled)` | Stops a `cancellable` download. `false` when it is no longer running. |
+| `Present` | method | `(b active) → ()` | Declares that you show these transfers, so they are not notified. See [Surfaces](DESKTOP_INTEGRATION.md#surfaces-that-replace-notifications). |
 
 Replace your copy on every change. The keys are specified in
 [Transfers](DESKTOP_INTEGRATION.md#transfers).
+
+## Deletions1
+
+Deletions that wait for the user, for a surface outside DriveSync that can answer them.
+
+| Member | Kind | Signature | Meaning |
+| --- | --- | --- | --- |
+| `ApiVersion` | property | `u` | Currently `0`. |
+| `Reviews` | property | `aa{sv}` | One entry for each account and destination. Emits `PropertiesChanged`. |
+| `Answer` | method | `(s id, b trash) → (b accepted)` | `true` moves the items to the trash, `false` keeps them. Not `accepted` when the review changed. |
+| `Present` | method | `(b active) → ()` | Declares that you show these reviews, so they are not notified. |
+
+Replace your copy on every change. The keys and rules are specified in
+[Deletions](DESKTOP_INTEGRATION.md#deletions).
 
 ## Files1
 
@@ -427,5 +445,6 @@ clients rarely need them.
 - One local and remote folder pair per account; Google Drive is the only provider.
 - The API exists only while the service runs. `Engine1` can start it; the status
   interfaces cannot.
-- Notifications are sent by the service according to the stored preferences.
+- Notifications are sent by the service according to the stored preferences, except for what
+  a declared surface shows.
 - `Engine1` has no per-client authorization; see [Security and privacy](#security-and-privacy).

@@ -953,6 +953,7 @@ fn files_methods_and_signals_use_the_same_native_namespace() {
             shared.borrow().store.handle(),
             roots.clone(),
             Default::default(),
+            Default::default(),
             "com.rtosta.DriveSync.Test.Files.Desktop".into(),
             || {},
         ))
@@ -1098,6 +1099,7 @@ fn observed_files_are_forgotten_when_the_last_consumer_leaves_the_bus() {
         .block_on(dbus::DbusService::connect_with(
             shared.borrow().store.handle(),
             shared.borrow().roots.clone(),
+            Default::default(),
             Default::default(),
             "com.rtosta.DriveSync.Test.Observed.Desktop".into(),
             || {},

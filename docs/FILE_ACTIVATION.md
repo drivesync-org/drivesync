@@ -10,7 +10,8 @@ service, which handles them without a window. Activation calls the public Engine
 materialization API and opens the resulting conventional file through GIO's default
 application, which uses the desktop portal inside Flatpak; when the windowed interface
 receives file arguments directly, it uses `GtkFileLauncher`. Errors preserve recoverable
-content and produce a native notification. No dedicated progress window is created.
+content and produce a native notification, unless [a surface outside DriveSync shows the
+download](DESKTOP_INTEGRATION.md#surfaces-that-replace-notifications). No dedicated progress window is created.
 
 A file may be what starts the service. It is then opened once the saved accounts were handed
 to the Engine, since no account can answer for it before that.

@@ -1395,6 +1395,14 @@ msgstr "Nada foi perdido. Verifique sua conexão e os problemas de sincronizaç�
 msgid "Show a notification when the window is closed"
 msgstr "Mostrar uma notificação ao fechar a janela"
 
+#: src/ui/preferences/dialog.rs:259
+msgid "Avoid Repeated Notifications"
+msgstr "Evitar notificações repetidas"
+
+#: src/ui/preferences/dialog.rs:260
+msgid "Skip what the GNOME Shell extension already shows"
+msgstr "Não notificar o que a extensão do GNOME Shell já mostra"
+
 #: src/ui/preferences/dialog.rs:267
 msgid "Preferences could not be saved"
 msgstr "Não foi possível salvar as preferências"

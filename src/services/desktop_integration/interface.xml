@@ -31,5 +31,24 @@
       <arg name="id" type="s" direction="in"/>
       <arg name="cancelled" type="b" direction="out"/>
     </method>
+    <method name="Present">
+      <arg name="active" type="b" direction="in"/>
+    </method>
+  </interface>
+  <interface name="com.rtosta.DriveSync.Deletions1">
+    <property name="ApiVersion" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="Reviews" type="aa{sv}" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
+    </property>
+    <method name="Answer">
+      <arg name="id" type="s" direction="in"/>
+      <arg name="trash" type="b" direction="in"/>
+      <arg name="accepted" type="b" direction="out"/>
+    </method>
+    <method name="Present">
+      <arg name="active" type="b" direction="in"/>
+    </method>
   </interface>
 </node>
