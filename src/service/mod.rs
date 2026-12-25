@@ -10,6 +10,7 @@ pub(crate) mod engine_bus;
 mod focus;
 pub(crate) mod interface;
 mod open;
+mod other_profile;
 mod tray;
 
 use crate::{

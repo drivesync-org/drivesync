@@ -16,6 +16,11 @@ The service passes the activation token of the request on to the opened applicat
 desktop can bring that application to the front. Without a valid token, for example after a
 long download, the desktop may only announce that the application is ready.
 
+The regular and Devel applications declare the same types, so the desktop may hand either one
+a file of the other. When none of its synchronized folders holds the file, the Devel service
+passes the request on to the regular application, with the token. The regular application
+never forwards, so a request cannot return, and only the Devel manifest has the permission.
+
 ## Internet shortcuts
 
 `.url` files and Dropbox `.web` files hold a web address and are ordinary content for
