@@ -74,6 +74,9 @@ pub(crate) trait Provider: Send + Sync {
     /// Aggregate transfer rates in bytes per second; `None` is unlimited.
     fn set_transfer_limits(&self, download: Option<NonZeroU64>, upload: Option<NonZeroU64>);
 
+    /// Drops what the provider keeps in memory about an account that was disconnected.
+    fn forget_account(&self, _: &AccountId) {}
+
     /// Concrete provider, for specialists compiled inside other Engine modules.
     fn as_any(&self) -> &dyn Any;
 }
@@ -185,6 +188,13 @@ impl Providers {
     /// The provider registered under `id`, if any.
     pub(crate) fn get(&self, id: &ProviderId) -> Option<Arc<dyn Provider>> {
         self.0.get(id).cloned()
+    }
+
+    /// Drops what any provider keeps in memory about a disconnected account.
+    pub(crate) fn forget_account(&self, account: &AccountId) {
+        for provider in self.0.values() {
+            provider.forget_account(account);
+        }
     }
 
     /// Applies Engine-wide transfer rates to every provider.

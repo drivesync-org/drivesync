@@ -249,6 +249,7 @@ impl Engine {
                     .map_err(EngineError::from);
                 if result.is_ok() {
                     sessions.remove(&account_id);
+                    inner.providers.forget_account(&account_id);
                     inner.views.remove(&account_id);
                     ownership.synchronization_changed.send_replace(None);
                 }
