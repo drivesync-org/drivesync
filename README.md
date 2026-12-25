@@ -25,6 +25,7 @@ DriveSync keeps folders on your computer and in the cloud up to date with each o
 - Use several Google Drive and Dropbox accounts at the same time.
 - Choose which folder to synchronize in each account.
 - Save disk space by downloading files only when you open them.
+- Download large files without starting over: if the connection drops, DriveSync continues from where it stopped.
 - Open Google Docs, Sheets and Slides in your browser, straight from your folder.
 - Choose which version to keep when a file changes in two places.
 - Leave it running in the background and check what is happening at any time.
@@ -69,8 +70,21 @@ If you have version 0.1.0 or 0.1.1, see [how to remove the old version](docs/USE
 
 These are optional. DriveSync works without them.
 
-- [GNOME Shell extension](https://github.com/drivesync-org/gnome-shell): shows the synchronization status in the top bar.
-- [Files (Nautilus) extension](https://github.com/drivesync-org/nautilus): shows the status of your files and folders in the file manager.
+### In the top bar
+
+The [GNOME Shell extension](https://github.com/drivesync-org/gnome-shell) shows the status of your accounts in the top bar. While a file downloads, a small panel shows the progress and lets you stop it. It can also ask you there before files go to the trash.
+
+<p align="center">
+  <img src="docs/images/gnome-shell-download.png" width="60%" alt="A small panel below the GNOME clock with the name of a file, its progress at 41% and the icons to stop the download or hide the panel">
+</p>
+
+### In the file manager
+
+The [Files (Nautilus) extension](https://github.com/drivesync-org/nautilus) shows the logo of Google Drive or Dropbox on your synchronized folders, in the colors of your theme. Small icons show what is synchronized, in progress, only online or in need of attention.
+
+<p align="center">
+  <img src="docs/images/nautilus-folders.png" width="80%" alt="Three DriveSync folders in the GNOME file manager: two with the Google Drive logo and one with the Dropbox logo, each with an icon that shows its status">
+</p>
 
 ## Need help?
 

@@ -156,8 +156,8 @@ DriveSync works without extensions. Optional integrations provide additional des
 
 | Integration | Description |
 | --- | --- |
-| [GNOME Shell](https://github.com/drivesync-org/gnome-shell) | Monitor global and per-account synchronization status from GNOME Quick Settings. |
-| [Nautilus](https://github.com/drivesync-org/nautilus) | Identify managed folders and synchronization states through file-manager emblems and access DriveSync from context actions. |
+| [GNOME Shell](https://github.com/drivesync-org/gnome-shell) | See the status of your accounts in the top bar, follow and stop downloads, and answer deletions. |
+| [Nautilus](https://github.com/drivesync-org/nautilus) | See the service of each synchronized folder and the status of your files, and open DriveSync from the menu of a folder. |
 
 Follow the installation instructions in each integration repository. GNOME Shell can show basic status without sharing details. Enable **Share Synchronization Details** under **Preferences → Desktop Integration** for account display names and Nautilus file and folder states. **Show Service Logos on Folders**, in the same place, controls the Google Drive or Dropbox logo that Nautilus shows on each synchronized folder. This makes names and local folder paths available to other applications in your session. Dolphin integration is not included yet.
 
