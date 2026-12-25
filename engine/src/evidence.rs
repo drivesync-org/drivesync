@@ -176,6 +176,51 @@ pub(crate) fn became_document(remote: &RemoteState, baseline: &Baseline) -> bool
         })
 }
 
+/// The remote item still is as it was confirmed. Its revision may advance, for example with its
+/// folder. A provider without a digest of its own for some files leaves it out,
+/// and the content of a file in the trash cannot be read to compute it: a digest that is missing
+/// does not tell of a change.
+pub(crate) fn confirmed_remote_matches(current: &RemoteState, confirmed: &RemoteState) -> bool {
+    if !matches!((&current.version, &confirmed.version), (Evidence::Known(now), Evidence::Known(before))
+        if crate::providers::valid_revision(*before)
+            && !crate::providers::revision_order(*now, *before).is_lt())
+    {
+        return false;
+    }
+    let mut comparable = current.clone();
+    comparable.version = confirmed.version.clone();
+    if current.state == FileState::Absent
+        && current.trashed == Evidence::Known(true)
+        && !matches!(current.checksum, Evidence::Known(_))
+    {
+        comparable.checksum = confirmed.checksum.clone();
+    }
+    crate::conflicts::remote_matches(&comparable, confirmed)
+}
+
+/// Digest of a file that went to the provider's trash without one, as described in
+/// [`confirmed_remote_matches`]. Deleting a file does not change when its content was modified, so
+/// a file last modified before its synchronization was confirmed still has the content of then.
+pub(crate) fn deleted_content(
+    remote: &RemoteState,
+    baseline: &Baseline,
+) -> Option<Evidence<Checksum>> {
+    let confirmed = baseline.remote.as_ref()?;
+    (baseline.state == BaselineState::Synced
+        && remote.state == FileState::Absent
+        && remote.trashed == Evidence::Known(true)
+        && !matches!(remote.checksum, Evidence::Known(_) | Evidence::NotApplicable)
+        && confirmed.state == FileState::Present
+        && matches!(confirmed.checksum, Evidence::Known(_))
+        && confirmed.id == remote.id
+        && confirmed.mime_type == remote.mime_type
+        && matches!(remote.size, Evidence::Known(_))
+        && confirmed.size == remote.size
+        && matches!((&remote.modified_time, &baseline.confirmed_at), (Evidence::Known(modified), Some(at))
+            if modified.unix_millis < at.unix_millis))
+    .then(|| confirmed.checksum.clone())
+}
+
 /// An item both replicas had confirmed is now gone from both: the user removed it here and in the
 /// provider. Nothing is left to propagate, whatever its last changes were. Callers establish that
 /// both absences come from complete observations.

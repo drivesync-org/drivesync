@@ -197,12 +197,8 @@ impl Context {
                         && l.identity == snapshot.identity.local_identity
                 })
             };
-            let mut remote_expected = old_remote.clone();
-            remote_expected.version = current_remote.version.clone();
-            let remote_matches = crate::conflicts::remote_matches(
-                &remote_expected,
-                &current_remote,
-            ) && matches!((&current_remote.version,&old_remote.version),(Evidence::Known(now),Evidence::Known(before)) if !crate::providers::revision_order(*now,*before).is_lt() && crate::providers::valid_revision(*before));
+            let remote_matches =
+                crate::evidence::confirmed_remote_matches(&current_remote, old_remote);
             let ignored = match preferences.direction {
                 crate::SynchronizationDirection::DownloadOnly => remote_matches && !local_matches,
                 crate::SynchronizationDirection::UploadOnly => local_matches && !remote_matches,
@@ -226,8 +222,12 @@ impl Context {
         })?;
         let mut checking = trace.batch(Work::Audit, local.len() + remote.len());
         let digest_valid = |checksum: &Evidence<crate::models::Checksum>| matches!(checksum,Evidence::Known(c) if crate::providers::valid_checksum(c));
+        // Nothing of a deleted file is kept here, so a digest the provider leaves out is no gap.
+        let deleted = |r: &RemoteObservation| {
+            r.state == FileState::Absent && r.trashed == Evidence::Known(true)
+        };
         let representable=local.values().inspect(|_| checking.advance()).all(|l| matches!(&l.name,Evidence::Known(n) if crate::projections::valid_name(n))&&matches!(l.kind,Evidence::Known(crate::models::FileKind::Regular|crate::models::FileKind::Directory))&&(l.kind!=Evidence::Known(crate::models::FileKind::Regular)||digest_valid(&l.checksum)))
-            && remote.values().inspect(|_| checking.advance()).all(|r| matches!((&r.name,&r.mime_type),(Evidence::Known(n),Evidence::Known(m)) if crate::projections::local_name(n,m).is_some()&&match crate::providers::kind(m) {crate::providers::RemoteKind::Binary=>r.remote_id.as_ref().is_some_and(|id| shortcuts.contains(id))||(digest_valid(&r.checksum)&&matches!(r.size,Evidence::Known(_))),crate::providers::RemoteKind::Directory|crate::providers::RemoteKind::NativeDocument=>true,_=>false}));
+            && remote.values().inspect(|_| checking.advance()).all(|r| matches!((&r.name,&r.mime_type),(Evidence::Known(n),Evidence::Known(m)) if crate::projections::local_name(n,m).is_some()&&match crate::providers::kind(m) {crate::providers::RemoteKind::Binary=>deleted(r)||r.remote_id.as_ref().is_some_and(|id| shortcuts.contains(id))||(digest_valid(&r.checksum)&&matches!(r.size,Evidence::Known(_))),crate::providers::RemoteKind::Directory|crate::providers::RemoteKind::NativeDocument=>true,_=>false}));
         checking.finish();
         // Every observed item must have exactly one proven replica owner; names never supply identity.
         let local_owned = preferences.direction == crate::SynchronizationDirection::DownloadOnly

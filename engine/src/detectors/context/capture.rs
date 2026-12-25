@@ -944,6 +944,10 @@ impl Context {
                     file.remote = unknown_remote_state();
                     file.remote.state = FileState::Unavailable;
                 }
+                if let Some(digest) = crate::evidence::deleted_content(&file.remote, &file.baseline)
+                {
+                    file.remote.checksum = digest;
+                }
             }
             if let Some(capture) = &captures.local {
                 let registered = file.baseline.local.as_ref().and_then(|s| s.path.as_ref());
@@ -1773,19 +1777,10 @@ impl<'a> View<'a> {
                 .values()
                 .any(|l| l.identity == snapshot.identity.local_identity)
             && self.remote.get(id).is_some_and(|r| {
-                let mut current = remote_state((*r).clone());
                 // Trashing a Google ancestor can advance an already-trashed child's
                 // revision. Only unchanged retained identity, structure and content
                 // may remain retired; restored or changed descendants still block.
-                if !matches!((&current.version, &remote.version),
-                    (Evidence::Known(now), Evidence::Known(previous))
-                    if crate::providers::valid_revision(*previous)
-                        && !crate::providers::revision_order(*now, *previous).is_lt())
-                {
-                    return false;
-                }
-                current.version = remote.version.clone();
-                crate::conflicts::remote_matches(remote, &current)
+                crate::evidence::confirmed_remote_matches(&remote_state((*r).clone()), remote)
             })
     }
 

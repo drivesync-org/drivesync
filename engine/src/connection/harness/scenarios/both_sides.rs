@@ -270,3 +270,62 @@ async fn document_deleted(
     assert!(h.remote_has("a", "kept.txt"));
     h.finish().await;
 }
+
+/// Google keeps no strong digest of some files that other applications sent. The Engine computes
+/// it from the content, which it cannot do for a file in the trash.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn files_without_a_provider_digest_can_be_deleted_suite_regular() {
+    run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::files_without_a_provider_digest_can_be_deleted_suite_regular"
+        ),
+        async {
+            for mode in [Mode::TrashPropagation, Mode::OnDemandTrash] {
+                for running in [true, false] {
+                    for (here, there) in [(true, false), (false, true), (true, true)] {
+                        eprintln!("CASE {mode:?} running={running} here={here} there={there}");
+                        deleted_without_digest(mode, running, here, there).await;
+                    }
+                }
+            }
+        },
+    )
+    .await;
+}
+
+async fn deleted_without_digest(mode: Mode, running: bool, here: bool, there: bool) {
+    let mut h = Scenario::new("deleted-without-digest")
+        .account("a", seed())
+        .prepare()
+        .await;
+    let paths = ["file.txt", "tree/first.txt", "tree/nested/second.txt"];
+    for path in paths {
+        h.remote("a").omit_sha256(&h.remote_id("a", path));
+    }
+    h.start("a", mode).await;
+    h.converge("a").await;
+    if !running {
+        h.stop("a").await;
+    }
+    if there {
+        h.remote("a").trash(&h.remote_id("a", "file.txt"));
+        h.remote("a").trash(&h.remote_id("a", "tree"));
+    }
+    if here {
+        let file = if mode == Mode::OnDemandTrash {
+            "file.txt.dsync"
+        } else {
+            "file.txt"
+        };
+        std::fs::remove_file(h.local("a").path(file)).unwrap();
+        std::fs::remove_dir_all(h.local("a").path("tree")).unwrap();
+    }
+    if !running {
+        h.start("a", mode).await;
+    }
+    h.converge("a").await;
+    assert!(!h.remote_has("a", "file.txt") && !h.remote_has("a", "tree"));
+    assert!(!h.local("a").exists("tree"));
+    h.finish().await;
+}
