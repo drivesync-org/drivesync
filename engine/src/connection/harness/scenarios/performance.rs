@@ -247,8 +247,10 @@ async fn on_demand_scale_measurement() {
 ///
 /// The simulated Drive and the Harness share the process, and the Harness keeps diagnostics
 /// that grow with run time, so the Engine's share is the live Rust heap at rest minus the
-/// heap still live once the account's session is stopped. RSS also includes the allocator's
-/// retained pages, the simulator and the test binary, never GTK. With
+/// heap still live once the account is disconnected. Stopping is not enough: a stopped
+/// session keeps its last readings. Rest starts when the assembled view was released; a
+/// scope that never converges or rests fails. RSS also includes the allocator's retained
+/// pages, the simulator and the test binary, never GTK. With
 /// `DRIVESYNC_SIM_HEAP_LIMIT_MB` the Engine's heap at rest is asserted against that budget.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "manual scale measurement"]
@@ -291,37 +293,71 @@ async fn memory_at_rest_measurement() {
     h.start("a", Mode::OnDemand).await;
     // Each convergence check audits the whole scope; checking rarely keeps the Harness's
     // own diagnostics out of the measurement.
-    while !h.converged("a") && started.elapsed() < Duration::from_secs(3600) {
+    while !h.converged("a") {
+        assert!(
+            started.elapsed() < Duration::from_secs(3600),
+            "the account never converged"
+        );
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
     let synchronization = started.elapsed();
     let first_pass = crate::performance::profile::end();
-    tokio::time::sleep(rest / 3).await;
+    let account = h.acct("a").account.id.clone();
+    let detectors = {
+        let sessions = h.engine.inner.synchronizations.lock().await;
+        std::sync::Arc::downgrade(&sessions[&account].detectors)
+    };
+    let holds_view = || detectors.upgrade().is_some_and(|held| held.holds_view());
+    let settled = std::time::Instant::now();
+    while holds_view() {
+        assert!(
+            settled.elapsed() < Duration::from_secs(300),
+            "the assembled view was never released"
+        );
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
     crate::performance::profile::begin();
     tokio::time::sleep(rest).await;
     let idle = crate::performance::profile::end();
     let rss = rss_mb();
     // Read before the convergence check: it audits the whole scope, which is not rest.
     let at_rest = crate::performance::profile::live_bytes();
-    let converged = h.converged("a");
+    assert!(!holds_view(), "the view was assembled again during rest");
+    assert!(h.converged("a"), "the account left convergence during rest");
     h.stop("a").await;
     tokio::time::sleep(Duration::from_secs(2)).await;
-    let engine = at_rest.saturating_sub(crate::performance::profile::live_bytes());
+    let stopped = crate::performance::profile::live_bytes();
+    h.engine
+        .disconnect_account(crate::RemoveAccountRequest {
+            account_id: account.clone(),
+        })
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(
+        detectors.upgrade().is_none() && !h.provider_remembers(&account),
+        "a disconnected account is still held"
+    );
+    let disconnected = crate::performance::profile::live_bytes();
+    let freed = |from: u64, to: u64| (from as f64 - to as f64) / (1024.0 * 1024.0);
+    let engine = freed(at_rest, disconnected);
     eprintln!(
-        "memory-at-rest files={files} converged={} sync_s={:.1} engine_heap_mb={:.1} \
-         engine_heap_kb_per_item={:.1} peak_heap_growth_mb={:.1} rss_mb={:.1} \
+        "memory-at-rest files={files} sync_s={:.1} engine_heap_mb={:.1} \
+         engine_heap_kb_per_item={:.1} freed_by_stop_mb={:.1} freed_by_disconnect_mb={:.1} \
+         peak_heap_growth_mb={:.1} rss_mb={:.1} \
          idle_alloc_mb_per_min={:.1} idle_allocations_per_min={:.0}",
-        converged,
         synchronization.as_secs_f64(),
-        mb(engine),
-        engine as f64 / 1024.0 / files.max(1) as f64,
+        engine,
+        engine * 1024.0 / files.max(1) as f64,
+        freed(at_rest, stopped),
+        freed(stopped, disconnected),
         mb(first_pass.peak_heap_growth_bytes),
         rss,
         mb(idle.requested_bytes) * 60.0 / rest.as_secs_f64(),
         idle.allocations as f64 * 60.0 / rest.as_secs_f64(),
     );
     if let Some(limit) = env::<f64>("DRIVESYNC_SIM_HEAP_LIMIT_MB") {
-        assert!(mb(engine) <= limit, "Engine heap at rest above {limit} MB");
+        assert!(engine <= limit, "Engine heap at rest above {limit} MB");
     }
     h.finish().await;
 }

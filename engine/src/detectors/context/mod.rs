@@ -514,6 +514,10 @@ impl Context {
         let _round = self.rounds.lock().unwrap();
         self.captures.lock().unwrap().consolidated = None;
     }
+    #[cfg(test)]
+    pub(super) fn holds_view(&self) -> bool {
+        self.captures.lock().unwrap().consolidated.is_some()
+    }
     pub(super) fn on_demand(&self) -> bool {
         self.on_demand.load(std::sync::atomic::Ordering::Acquire)
     }

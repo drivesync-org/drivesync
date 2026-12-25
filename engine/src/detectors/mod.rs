@@ -89,6 +89,12 @@ impl Detectors {
         self.context.discard_retained_capture();
     }
 
+    /// Whether the Context holds an assembled view.
+    #[cfg(test)]
+    pub(crate) fn holds_view(&self) -> bool {
+        self.context.holds_view()
+    }
+
     /// One item of the current view; see `Context::current_item`.
     pub(crate) fn current_item(
         &self,
