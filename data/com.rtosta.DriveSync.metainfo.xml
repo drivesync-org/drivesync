@@ -123,6 +123,34 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
+    <release version="0.1.4" date="2026-12-25" type="stable">
+      <description>
+        <p>This version makes synchronization more stable and handles large files better.</p>
+        <p xml:lang="pt_BR">Esta versão deixa a sincronização mais estável e lida melhor com arquivos grandes.</p>
+        <ul>
+          <li>Continue the download of a large file from where it stopped when the connection drops or DriveSync closes.</li>
+          <li xml:lang="pt_BR">Continue o download de um arquivo grande de onde ele parou quando a conexão cai ou o DriveSync é fechado.</li>
+          <li>Send large files to Google Drive faster on good connections.</li>
+          <li xml:lang="pt_BR">Envie arquivos grandes para o Google Drive mais rápido em boas conexões.</li>
+          <li>Keep using your other accounts while one of them starts, stops or is being disconnected.</li>
+          <li xml:lang="pt_BR">Continue usando as outras contas enquanto uma delas inicia, para ou é desconectada.</li>
+          <li>Follow and cancel downloads, and answer deletions, from the GNOME top bar with version 0.1.3 of the GNOME Shell extension, without repeated notifications.</li>
+          <li xml:lang="pt_BR">Acompanhe e cancele downloads e responda a exclusões na barra superior do GNOME com a versão 0.1.3 da extensão do GNOME Shell, sem notificações repetidas.</li>
+          <li>See the logo of Google Drive or Dropbox on your synchronized folders with version 0.1.2 of the Files (Nautilus) extension.</li>
+          <li xml:lang="pt_BR">Veja o logo do Google Drive ou do Dropbox nas suas pastas sincronizadas com a versão 0.1.2 da extensão do Arquivos (Nautilus).</li>
+          <li>Go straight back to the DriveSync window after signing in with the browser.</li>
+          <li xml:lang="pt_BR">Volte direto para a janela do DriveSync depois de entrar na conta pelo navegador.</li>
+          <li>Find out why an account did not start or takes long to disconnect.</li>
+          <li xml:lang="pt_BR">Saiba por que uma conta não iniciou ou demora para ser desconectada.</li>
+          <li>Fix accounts that never finished checking after files or documents were deleted.</li>
+          <li xml:lang="pt_BR">Correção das contas que nunca terminavam a verificação depois que arquivos ou documentos eram apagados.</li>
+          <li>Fix conflicts without a solution when Dropbox started to treat a file as an online document.</li>
+          <li xml:lang="pt_BR">Correção dos conflitos sem solução quando o Dropbox passava a tratar um arquivo como documento on-line.</li>
+          <li>Fix files on demand that did not open when DriveSync was closed.</li>
+          <li xml:lang="pt_BR">Correção dos arquivos sob demanda que não abriam quando o DriveSync estava fechado.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.3" date="2026-12-25" type="stable">
       <description>
         <p>This version fixes the return of files whose deletion you refuse and uses less memory.</p>
