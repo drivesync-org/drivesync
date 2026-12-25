@@ -1758,3 +1758,35 @@ msgstr ""
 "Você será redirecionado ao %1 para autorizar o acesso.\n"
 "O DriveSync não tem acesso à sua senha. Os tokens ficam armazenados no seu "
 "dispositivo."
+
+#: qml/MixedFoldersDialog.qml
+msgctxt "@info"
+msgid "This folder still has %1 item that was synchronized with another cloud folder."
+msgid_plural "This folder still has %1 items that were synchronized with another cloud folder."
+msgstr[0] "Esta pasta ainda tem %1 item que era sincronizado com outra pasta da nuvem."
+msgstr[1] "Esta pasta ainda tem %1 itens que eram sincronizados com outra pasta da nuvem."
+
+#: qml/MixedFoldersDialog.qml
+msgctxt "@info"
+msgid "If you continue, the contents of the two folders are mixed: files can be uploaded again as duplicates, and shortcuts to online files can stop opening. No file is deleted."
+msgstr "Se você continuar, o conteúdo das duas pastas será misturado: arquivos podem ser enviados de novo, duplicados, e atalhos para arquivos on-line podem deixar de abrir. Nenhum arquivo é excluído."
+
+#: qml/MixedFoldersDialog.qml
+msgctxt "@info"
+msgid "To keep them apart, choose an empty folder."
+msgstr "Para mantê-las separadas, escolha uma pasta vazia."
+
+#: qml/MixedFoldersDialog.qml
+msgctxt "@title:dialog"
+msgid "Mix Two Cloud Folders?"
+msgstr "Misturar duas pastas da nuvem?"
+
+#: qml/MixedFoldersDialog.qml
+msgctxt "@action:button"
+msgid "Use Anyway"
+msgstr "Usar mesmo assim"
+
+#: qml/MixedFoldersDialog.qml
+msgctxt "@action:button"
+msgid "Choose Another Folder"
+msgstr "Escolher outra pasta"

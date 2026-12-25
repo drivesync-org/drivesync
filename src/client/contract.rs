@@ -33,6 +33,7 @@ pub(crate) const PREFERENCES: &str = "Preferences";
 pub(crate) const SET_PREFERENCES: &str = "SetPreferences";
 pub(crate) const SAVED_CONFIGURATION: &str = "SavedConfiguration";
 pub(crate) const SAVE_CONFIGURATION: &str = "SaveConfiguration";
+pub(crate) const LEFTOVER_ITEMS: &str = "LeftoverItems";
 pub(crate) const REMOVE_CONFIGURATION: &str = "RemoveConfiguration";
 pub(crate) const PREPARE_DEFAULT_FOLDER: &str = "PrepareDefaultFolder";
 /// Published version that replaces the running one, or null.
@@ -43,6 +44,7 @@ pub(crate) const APPLICATION_METHODS: &[&str] = &[
     SET_PREFERENCES,
     SAVED_CONFIGURATION,
     SAVE_CONFIGURATION,
+    LEFTOVER_ITEMS,
     REMOVE_CONFIGURATION,
     PREPARE_DEFAULT_FOLDER,
     AVAILABLE_VERSION,
@@ -60,6 +62,7 @@ pub(crate) const METHODS: &[&str] = &[
     SET_PREFERENCES,
     SAVED_CONFIGURATION,
     SAVE_CONFIGURATION,
+    LEFTOVER_ITEMS,
     REMOVE_CONFIGURATION,
     PREPARE_DEFAULT_FOLDER,
     AVAILABLE_VERSION,

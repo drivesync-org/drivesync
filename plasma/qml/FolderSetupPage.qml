@@ -85,6 +85,11 @@ FormCard.FormCardPage {
             on_demand: options.onDemand,
             preferences: options.preferences()
         };
+        mixedFolders.check(configuration, () => saving = false, () => store(configuration));
+    }
+
+    function store(configuration) {
+        saving = true;
         Engine.call("SaveConfiguration", [configuration, nickname.text.trim() || null], (result, failure) => {
             saving = false;
             if (failure || result.Err !== undefined) {
@@ -167,6 +172,11 @@ FormCard.FormCardPage {
             enabled: page.ready
             onClicked: page.save()
         }
+    }
+
+    MixedFoldersDialog {
+        id: mixedFolders
+        onChooseAnother: folderDialog.open()
     }
 
     FolderDialog {

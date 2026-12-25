@@ -261,6 +261,7 @@ same ones.
 | `SetPreferences` | `Preferences` | → `null`. Saves the complete object returned by `Preferences` with your changes, then applies performance, detail sharing and session startup. |
 | `SavedConfiguration` | `account_id` | → the account's completed `Configuration` or `null`. |
 | `SaveConfiguration` | `Configuration`, `nickname` or `null` | → `Configuration` plus `start`. Checks the account, the local folder and the Drive folder, saves, and starts synchronization. The error is a translated message and means that nothing was saved. |
+| `LeftoverItems` | `Configuration` | Number of items directly inside the local folder that DriveSync synchronized with another cloud folder or account; not wrapped in `Ok`. Call it before `SaveConfiguration` and ask the user when it is not zero, because saving would mix both folders. Zero when nothing is left, when the pair of folders is already the saved one, or when it cannot be told. Changes nothing. |
 | `RemoveConfiguration` | `account_id` | → `null`. Call after `DisconnectAccount`. |
 | `PrepareDefaultFolder` | `label` | URI of `~/DriveSync/<label>`, created when missing, or `null`; not wrapped in `Ok`. |
 | `AvailableVersion` | `null` | Published version that replaces the running one, such as `"0.1.2"`, or `null`; not wrapped in `Ok`. Asks GitHub at most once a day, and never in installations that a store updates. |

@@ -125,6 +125,7 @@ pub(super) fn editor(
         let render = render.clone();
         let feedback = feedback.downgrade();
         let toasts = toasts.downgrade();
+        let choose_local = choose_local.downgrade();
         move |_| {
             if busy.replace(true) {
                 return;
@@ -141,7 +142,28 @@ pub(super) fn editor(
             let render = render.clone();
             let feedback = feedback.clone();
             let toasts = toasts.clone();
+            let choose_local = choose_local.clone();
             gtk::glib::spawn_future_local(async move {
+                let left = engine.leftover_items(&value).await;
+                if left > 0 {
+                    use crate::ui::components::confirmation::{mixed_folders, MixedFolders};
+                    let folder = value.local_display_path.clone();
+                    let answer = match choose_local.upgrade().filter(|b| b.is_mapped()) {
+                        Some(parent) => mixed_folders(&parent, &folder, left).await,
+                        None => MixedFolders::Cancel,
+                    };
+                    if answer != MixedFolders::UseAnyway {
+                        busy.set(false);
+                        render();
+                        if let Some(choose) = choose_local
+                            .upgrade()
+                            .filter(|_| answer == MixedFolders::ChooseAnother)
+                        {
+                            choose.emit_clicked();
+                        }
+                        return;
+                    }
+                }
                 let result = configuration::save_checked(&engine, value).await;
                 busy.set(false);
                 match result {

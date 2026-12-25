@@ -891,6 +891,8 @@ impl Demo {
                     Err(problem) => encode(&json!({ "Err": problem.to_string() })),
                 }
             }
+            // The fictional folders were never synchronized with anything else.
+            contract::LEFTOVER_ITEMS => encode(&0),
             contract::REMOVE_CONFIGURATION => {
                 let (account,) = args!(AccountId);
                 let _ = configuration::remove(&account).await;

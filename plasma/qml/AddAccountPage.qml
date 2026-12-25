@@ -324,6 +324,15 @@ FormCard.FormCardPage {
             on_demand: options.onDemand,
             preferences: options.preferences()
         };
+        mixedFolders.check(configuration, () => {
+            busy = false;
+            say("");
+        }, () => store(configuration));
+    }
+
+    function store(configuration) {
+        busy = true;
+        say(KI18n.i18nc("@info:status", "Checking and saving configuration…"));
         Engine.call("SaveConfiguration", [configuration, nickname.text.trim() || null], (result, failure) => {
             busy = false;
             if (failure || result.Err !== undefined) {
@@ -790,6 +799,14 @@ FormCard.FormCardPage {
         nameFilters: [KI18n.i18nc("@item:inlistbox file filter", "JSON credentials (*.json)")]
         currentFolder: StandardPaths.writableLocation(StandardPaths.DownloadLocation)
         onAccepted: page.importCredentials(page.localPath(selectedFile))
+    }
+
+    MixedFoldersDialog {
+        id: mixedFolders
+        onChooseAnother: {
+            page.goTo(AddAccountPage.Step.Folders);
+            folderDialog.open();
+        }
     }
 
     FolderDialog {

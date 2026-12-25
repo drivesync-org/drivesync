@@ -33,6 +33,9 @@ pub(super) struct Controller {
     remote_picker: RefCell<Option<crate::ui::components::remote_folder_picker::RemoteFolderPicker>>,
     #[cfg(test)]
     remote_fixture: Cell<bool>,
+    /// Leftover items that the next save of a fixture finds.
+    #[cfg(test)]
+    leftover_fixture: Cell<usize>,
     /// Result of the next fixture save; the following ones start.
     #[cfg(test)]
     start_fixture: RefCell<crate::services::configuration::Start>,
@@ -179,6 +182,8 @@ impl Controller {
             remote_picker: RefCell::new(None),
             #[cfg(test)]
             remote_fixture: Cell::new(false),
+            #[cfg(test)]
+            leftover_fixture: Cell::new(0),
             #[cfg(test)]
             start_fixture: RefCell::new(crate::services::configuration::Start::Started),
         });
@@ -344,9 +349,10 @@ impl Controller {
         uri: String,
     ) -> gtk::Window {
         let started = crate::services::configuration::Start::Started;
-        Self::with_first_start(context, navigation, toasts, account, uri, started)
+        Self::with_first_start(context, navigation, toasts, account, uri, started, 0)
     }
-    /// Like [`Self::with_local_choice`], but the first save reports `start`.
+    /// Like [`Self::with_local_choice`], but the first save finds `leftover` items and
+    /// reports `start`.
     #[cfg(test)]
     pub(super) fn with_first_start(
         context: &Context,
@@ -355,6 +361,7 @@ impl Controller {
         account: Account,
         uri: String,
         start: crate::services::configuration::Start,
+        leftover: usize,
     ) -> gtk::Window {
         let separate = navigation
             .root()
@@ -364,6 +371,7 @@ impl Controller {
         owner.state.borrow_mut().draft.local_uri = Some(uri);
         owner.remote_fixture.set(true);
         owner.start_fixture.replace(start);
+        owner.leftover_fixture.set(leftover);
         owner.render();
         window.present();
         window

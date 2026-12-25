@@ -2641,3 +2641,29 @@ msgstr "A verificação parou e foi reiniciada"
 
 msgid "DriveSync read the account again. The details help to find the cause."
 msgstr "O DriveSync leu a conta de novo. Os detalhes ajudam a encontrar a causa."
+
+#: src/ui/components/confirmation.rs
+msgid "This folder still has {count} item that was synchronized with another cloud folder."
+msgid_plural "This folder still has {count} items that were synchronized with another cloud folder."
+msgstr[0] "Esta pasta ainda tem {count} item que era sincronizado com outra pasta da nuvem."
+msgstr[1] "Esta pasta ainda tem {count} itens que eram sincronizados com outra pasta da nuvem."
+
+#: src/ui/components/confirmation.rs
+msgid "If you continue, the contents of the two folders are mixed: files can be uploaded again as duplicates, and shortcuts to online files can stop opening. No file is deleted."
+msgstr "Se você continuar, o conteúdo das duas pastas será misturado: arquivos podem ser enviados de novo, duplicados, e atalhos para arquivos on-line podem deixar de abrir. Nenhum arquivo é excluído."
+
+#: src/ui/components/confirmation.rs
+msgid "To keep them apart, choose an empty folder."
+msgstr "Para mantê-las separadas, escolha uma pasta vazia."
+
+#: src/ui/components/confirmation.rs
+msgid "Mix two cloud folders?"
+msgstr "Misturar duas pastas da nuvem?"
+
+#: src/ui/components/confirmation.rs
+msgid "Use Anyway"
+msgstr "Usar mesmo assim"
+
+#: src/ui/components/confirmation.rs
+msgid "Choose Another Folder"
+msgstr "Escolher outra pasta"
