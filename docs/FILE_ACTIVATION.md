@@ -16,6 +16,11 @@ The service passes the activation token of the request on to the opened applicat
 desktop can bring that application to the front. Without a valid token, for example after a
 long download, the desktop may only announce that the application is ready.
 
+The regular and Devel applications declare the same types, so the desktop may hand either one
+a file of the other. When none of its synchronized folders holds the file, the Devel service
+passes the request on to the regular application, with the token. The regular application
+never forwards, so a request cannot return, and only the Devel manifest has the permission.
+
 ## Internet shortcuts
 
 `.url` files and Dropbox `.web` files hold a web address and are ordinary content for
@@ -83,7 +88,9 @@ gives none, the browser shows the folder of the document with it selected.
 Dropbox turns a `.web`, `.paper`, `.gdoc`, `.gsheet` or `.gslides` file sent from the computer
 into such a document. When its answer confirms the same content and synchronization is
 bidirectional, the local file goes to the desktop trash and the reference takes its place.
-Otherwise the file stays and is reported; deleting it also brings the reference.
+Otherwise the file stays and is reported; deleting it also brings the reference. The same
+happens when Dropbox starts to describe as a document an item already synchronized as a file:
+an unchanged local copy goes to the trash, and an edited one stays until the user removes it.
 
 HTML artifacts are preserved without conversion into native references. Interrupted
 current operations retain their ordinary durable staging and recovery checks.

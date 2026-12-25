@@ -203,6 +203,19 @@ impl Operation<'_> {
             return Ok(not_applied());
         }
         let remote = self.recorded(record).await?;
+        if action == OperationAction::UpdateLocalContent
+            && crate::projections::workspace(&record.remote)
+        {
+            let trashed = match &record.local_trash {
+                Some(_) => self.fs.trashed(record),
+                None => Ok(None),
+            };
+            return match trashed {
+                Ok(Some(absent)) => Ok(applied(Some(absent), remote)),
+                Ok(None) => Ok(not_applied()),
+                Err(_) => Err(unknown(RecoveryIssue::DestinationChanged)),
+            };
+        }
         let same = if action == OperationAction::UpdateLocalContent {
             crate::evidence::unchanged_binary(&remote, &record.remote)
         } else {

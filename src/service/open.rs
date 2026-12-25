@@ -45,6 +45,9 @@ async fn open_file(
             roots.push(config.local_uri);
         }
     }
+    if super::other_profile::take(file, &roots, context).await {
+        return Ok(());
+    }
     let path = crate::services::local_folder::activation_path(file, &roots)
         .await
         .map_err(|error| Failure::Open(named(error)))?;

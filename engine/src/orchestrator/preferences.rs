@@ -1,12 +1,18 @@
 //! Admission policy. Consent is bounded, session-local and tied to exact current evidence.
 use super::*;
-use crate::models::Operation;
+use crate::models::{FileState, Operation};
 use sha2::{Digest, Sha256};
 use std::sync::Mutex;
 
 #[derive(Default)]
-pub(crate) struct Consent(Mutex<BTreeMap<SynchronizationItem, Entry>>);
+pub(crate) struct Consent {
+    entries: Mutex<BTreeMap<SynchronizationItem, Entry>>,
+    /// References whose refused deletion is not undone yet.
+    returning: tokio::sync::watch::Sender<BTreeSet<SynchronizationItem>>,
+}
 struct Entry {
+    /// Whether the local item only refers to the remote one, and so holds nothing without it.
+    reference: bool,
     proof: String,
     refusal_proof: String,
     request: DeletionRequest,
@@ -33,7 +39,7 @@ impl Consent {
             local_path: file.local.path.clone(),
             display_name: None,
         });
-        self.0
+        self.entries
             .lock()
             .unwrap()
             .iter()
@@ -53,7 +59,7 @@ impl Consent {
             local_path: file.local.path.clone(),
             display_name: None,
         });
-        let mut entries = self.0.lock().unwrap();
+        let mut entries = self.entries.lock().unwrap();
         if entries.get(&item).is_some_and(|entry| {
             entry.proof != Self::proof(file)
                 && !(entry.answer == Some(false)
@@ -62,8 +68,42 @@ impl Consent {
             entries.remove(&item);
         }
     }
+    /// Follows a reference until its refused deletion is undone.
+    pub(super) fn follow(&self, file: &File, returning: bool) {
+        let item = key(&SynchronizationItem {
+            item_id: file.identity.item_id.clone(),
+            remote_id: file.identity.remote_id.clone(),
+            local_path: file.local.path.clone(),
+            display_name: None,
+        });
+        let returning = returning && crate::placeholder::descriptor(&file.local).is_some();
+        // Missing evidence, as in an outage, tells nothing about the return.
+        let settled =
+            file.local.state == FileState::Absent || file.remote.state == FileState::Present;
+        self.returning.send_if_modified(|items| {
+            if returning {
+                items.insert(item)
+            } else {
+                settled && items.remove(&item)
+            }
+        });
+    }
+    /// Waits until no reference depends on a refused deletion, or until `patience` passes
+    /// without one of them coming back.
+    pub(crate) async fn references_returned(&self, patience: std::time::Duration) {
+        let mut returning = self.returning.subscribe();
+        loop {
+            let remaining = returning.borrow_and_update().len();
+            let progress = returning.wait_for(|items| items.is_empty() || items.len() < remaining);
+            if remaining == 0
+                || !matches!(tokio::time::timeout(patience, progress).await, Ok(Ok(_)))
+            {
+                return;
+            }
+        }
+    }
     pub(super) fn permits(&self, file: &File, action: OperationAction) -> bool {
-        let mut entries = self.0.lock().unwrap();
+        let mut entries = self.entries.lock().unwrap();
         let item = key(&SynchronizationItem {
             item_id: file.identity.item_id.clone(),
             remote_id: file.identity.remote_id.clone(),
@@ -91,6 +131,7 @@ impl Consent {
             entries.insert(
                 item.clone(),
                 Entry {
+                    reference: crate::placeholder::descriptor(&file.local).is_some(),
                     proof: Self::proof(file),
                     refusal_proof: Self::refusal_proof(file),
                     request: DeletionRequest {
@@ -123,14 +164,14 @@ impl Consent {
             local_path: file.local.path.clone(),
             display_name: None,
         });
-        self.0
+        self.entries
             .lock()
             .unwrap()
             .get(&item)
             .is_some_and(|entry| entry.answer == Some(false))
     }
     pub(crate) fn pending(&self) -> Vec<DeletionRequest> {
-        self.0
+        self.entries
             .lock()
             .unwrap()
             .values()
@@ -139,7 +180,7 @@ impl Consent {
             .collect()
     }
     pub(crate) fn answer(&self, ids: &[String], allow: bool) -> bool {
-        let mut entries = self.0.lock().unwrap();
+        let mut entries = self.entries.lock().unwrap();
         let requested: BTreeSet<_> = ids.iter().collect();
         if requested.is_empty()
             || requested.len() != ids.len()
@@ -152,10 +193,17 @@ impl Consent {
         {
             return false;
         }
-        for entry in entries.values_mut() {
+        let mut returning = Vec::new();
+        for (item, entry) in entries.iter_mut() {
             if requested.contains(&entry.request.id) {
                 entry.answer = Some(allow);
+                if entry.reference && !allow {
+                    returning.push(item.clone());
+                }
             }
+        }
+        if !returning.is_empty() {
+            self.returning.send_modify(|items| items.extend(returning));
         }
         true
     }

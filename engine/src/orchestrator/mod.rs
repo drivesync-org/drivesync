@@ -262,6 +262,16 @@ impl OrchestratorHandle {
         self.request_refresh();
         true
     }
+    /// Waits for the references whose deletion the user refused: without their remote item they
+    /// open nothing, and only this session knows that they must come back.
+    pub(crate) async fn refused_references(&self) {
+        const PATIENCE: std::time::Duration = std::time::Duration::from_secs(20);
+        let mut finished = self.finished.clone();
+        tokio::select! {
+            _ = self.consent.references_returned(PATIENCE) => {}
+            _ = finished.wait_for(|finished| *finished) => {}
+        }
+    }
     pub(crate) fn config(&self) -> &OrchestratorConfig {
         &self.config
     }
@@ -1589,6 +1599,7 @@ impl Orchestrator {
             })
             .flatten()
             .map(Arc::new);
+        self.consent.follow(&file, restore_deletion.is_some());
         // Copy the shared File only when the worker's own facts change it.
         if file.environment.restore_deletion != restore_deletion {
             Arc::make_mut(&mut file).environment.restore_deletion = restore_deletion;

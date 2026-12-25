@@ -25,6 +25,8 @@ finish-args:
   - --filesystem=xdg-config/kdeglobals:ro
   # Status icon in panels that host StatusNotifierItems, such as Plasma.
   - --talk-name=org.kde.StatusNotifierWatcher
+  # Both applications declare the same file types: files of the regular one go to it.
+  - --talk-name=com.rtosta.DriveSync
 # Alternative interfaces are optional extensions mounted under /app/ui/<name>, each
 # built from its own manifest. The service starts one only in its desktop and falls
 # back to GTK otherwise.

@@ -385,6 +385,13 @@ pub(crate) async fn activation_path(
     operational_path(file).await
 }
 
+/// The host path of an activated item that none of the synchronized folders holds.
+pub(crate) fn outside_roots(file: &gio::File, configured_roots: &[String]) -> Option<PathBuf> {
+    let native = native_path(file.uri().as_str())?;
+    let mut roots = configured_roots.iter().filter_map(|uri| native_path(uri));
+    (!roots.any(|root| activation_in_root(&native, &root, &root).is_some())).then_some(native)
+}
+
 // A per-file desktop grant selects the item, never a new synchronization scope.
 // Engine association and descriptor verification still authorize the requested action.
 fn activation_in_root(native: &Path, host_root: &Path, root: &Path) -> Option<PathBuf> {
@@ -397,6 +404,16 @@ fn activation_in_root(native: &Path, host_root: &Path, root: &Path) -> Option<Pa
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn an_activated_item_belongs_only_to_the_folder_that_holds_it() {
+        let roots = ["file:///home/user/DriveSync/a%20b".to_owned()];
+        let holds = |path: &str| outside_roots(&gio::File::for_path(path), &roots).is_none();
+        assert!(holds("/home/user/DriveSync/a b/x/file.txt.dsync"));
+        assert!(!holds("/home/user/DriveSync/a b2/file.txt.dsync"));
+        assert!(!holds("/home/user/DriveSync/other/file.txt.dsync"));
+        assert!(outside_roots(&gio::File::for_path("/x"), &[]).is_some());
+    }
+
     #[test]
     #[ignore = "requires isolated directory and file grants in the production Flatpak"]
     fn installed_portal_file_activation_uses_directory_grant() {

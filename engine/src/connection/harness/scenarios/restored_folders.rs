@@ -256,3 +256,63 @@ async fn declining_the_deletion_of_documents_brings_them_back_suite_regular() {
         }
     }
 }
+
+/// A reference opens nothing without its document, and the next connection of the account does
+/// not know that the user refused the deletion.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn disconnecting_waits_for_refused_references_suite_regular() {
+    for service in SERVICES {
+        let mut h = Scenario::new("disconnect-while-returning")
+            .service(service)
+            .account("a", tree())
+            .launch(Mode::OnDemand)
+            .await;
+        h.converge("a").await;
+        let mut request = h.acct("a").request();
+        request.on_demand = true;
+        h.engine.configure_synchronization(request).await.unwrap();
+        h.converge("a").await;
+        let paths = ["tree/a.txt", "tree/nested/b.txt"];
+        let ids = paths.map(|path| h.remote_id("a", path));
+        let tree = h.remote_id("a", "tree");
+        h.remote("a").trash_marked(&tree);
+        h.refresh("a").await;
+        answer(&h, proposals(&h, "a", 2).await, false).await;
+        h.reconnect("a").await;
+        assert!(ids.iter().all(|id| !h.remote("a").is_trashed(id)));
+        h.start("a", Mode::OnDemand).await;
+        h.converge("a").await;
+        assert_eq!(paths.map(|path| h.remote_id("a", path)), ids);
+        assert!(h.local("a").exists("tree/nested/b.txt.dsync"));
+        h.finish().await;
+    }
+}
+
+/// An unreachable service does not hold the account.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn disconnecting_gives_up_on_references_that_cannot_return_suite_extended() {
+    let h = Scenario::new("disconnect-without-return")
+        .service(Service::Dropbox)
+        .account("a", tree())
+        .launch(Mode::OnDemand)
+        .await;
+    h.converge("a").await;
+    let mut request = h.acct("a").request();
+    request.on_demand = true;
+    h.engine.configure_synchronization(request).await.unwrap();
+    h.converge("a").await;
+    let tree = h.remote_id("a", "tree");
+    h.remote("a").trash_marked(&tree);
+    h.refresh("a").await;
+    let requests = proposals(&h, "a", 2).await;
+    h.set_unavailable("a", true);
+    answer(&h, requests, false).await;
+    let account = h.acct("a").account.id.clone();
+    let removal = h.engine.disconnect_account(crate::RemoveAccountRequest {
+        account_id: account,
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(60), removal)
+        .await
+        .expect("the account leaves without its references")
+        .unwrap();
+}

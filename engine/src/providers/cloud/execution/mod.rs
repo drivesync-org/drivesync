@@ -546,6 +546,15 @@ impl Operation<'_> {
                     .map_err(OperatorError::uncertain)?
                     .state
             }
+            // The file became a document, whose reference takes the place of the local copy.
+            OperationAction::UpdateLocalContent if crate::projections::workspace(known()?) => {
+                return Ok(AppliedEffect {
+                    remote_id: op.remote_id.clone(),
+                    local: Some(fs.remove_to_trash(r, journal)?),
+                    remote: Some(known()?.clone()),
+                    verified: true,
+                });
+            }
             OperationAction::Download
             | OperationAction::UpdateLocalContent
             | OperationAction::Materialize => {

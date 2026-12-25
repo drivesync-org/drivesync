@@ -151,6 +151,16 @@ impl PersistingOperator {
         {
             return Ok(());
         }
+        // Neither version of a file that became a document can replace the other any more.
+        if r.operation.conflict_id.is_none()
+            && matches!(
+                r.operation.action,
+                OperationAction::UpdateLocalContent | OperationAction::CreateLocalShortcut
+            )
+            && crate::evidence::became_document(&r.remote, &snapshot.baseline)
+        {
+            return Ok(());
+        }
         let resolution = conflict.resolution.as_ref().ok_or_else(filesystem::stale)?;
         if r.operation.conflict_id.as_ref() != Some(&conflict.id)
             || !conflicts::local_matches(&resolution.expected_local, &r.local)

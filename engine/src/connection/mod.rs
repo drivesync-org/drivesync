@@ -237,6 +237,14 @@ impl Engine {
         let inner = self.inner.clone();
         self.runtime()
             .spawn(async move {
+                let worker = {
+                    let sessions = inner.synchronizations.lock().await;
+                    let session = sessions.get(&request.account_id);
+                    session.map(|session| session.orchestrator.clone())
+                };
+                if let Some(worker) = worker.filter(|worker| !worker.stopping()) {
+                    worker.refused_references().await;
+                }
                 // Serialize removal against scope replacement, and release operation leases first.
                 let account_id = request.account_id.clone();
                 let ownership = inner.ownership.account(&account_id);

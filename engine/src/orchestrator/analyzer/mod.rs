@@ -81,6 +81,20 @@ fn analyze_item(file: &File) -> Decision {
     let _sample = crate::performance::Sample::begin("analysis");
     let validation = validate(file);
     let changeset = compare(file);
+    // Gone from both sides, so its name and representation no longer matter.
+    if validation.status == ValidationStatus::Valid
+        && complete(file)
+        && crate::evidence::deleted_on_both_sides(&file.local, &file.remote, &file.baseline)
+    {
+        return metadata_plan(
+            file,
+            &file.local,
+            &file.remote,
+            OperationAction::ConfirmBaseline,
+            validation,
+            changeset,
+        );
+    }
     if file.environment.projection_issue
         == Some(crate::SynchronizationProjectionIssue::NameCollision)
     {
@@ -136,6 +150,9 @@ fn analyze_item(file: &File) -> Decision {
     }
     if restoration::returned(file) {
         return restoration::analyze_returned(file, validation, changeset);
+    }
+    if crate::evidence::became_document(&file.remote, &file.baseline) {
+        return projections::analyze_converted(file, validation, changeset);
     }
     if let Some(decision) = trash::analyze(file, validation.clone(), changeset.clone()) {
         return decision;
@@ -438,6 +455,7 @@ fn validate(file: &File) -> Validation {
             })
             && !conflicts::authorized(file)
             && !restoration::returned(file)
+            && !crate::evidence::became_document(&file.remote, &file.baseline)
             && !(complete(file)
                 && parents_correspond(file)
                 && crate::evidence::equivalent(&file.local, &file.remote))
