@@ -95,7 +95,7 @@ fn run_with(demonstration: bool) -> glib::ExitCode {
             glib::spawn_future_local(start(app.clone(), started.clone()));
         }
     });
-    app.connect_activate(|_| interface::launch(&[]));
+    app.connect_activate(|app| interface::launch(&[], focus::token(app)));
     let opened = running.clone();
     app.connect_open(move |app, files, _| {
         for file in files {
@@ -143,7 +143,7 @@ fn run_with(demonstration: bool) -> glib::ExitCode {
 fn open_activated(app: &gio::Application, running: &Rc<RefCell<Running>>, file: gio::File) {
     let uri = file.uri();
     if uri.starts_with("drivesync:") || uri.starts_with("drivesync-devel:") {
-        interface::launch(&[uri.to_string()]);
+        interface::launch(&[uri.to_string()], focus::token(app));
         return;
     }
     let context = focus::context(app);
@@ -169,14 +169,22 @@ fn open_activated(app: &gio::Application, running: &Rc<RefCell<Running>>, file: 
 /// carried out by the interface.
 fn install_actions(app: &gio::Application, running: &Rc<RefCell<Running>>) {
     let show = gio::SimpleAction::new("show", None);
-    show.connect_activate(|_, _| {
-        glib::spawn_future_local(interface::activate_action("show", None));
+    let weak = app.downgrade();
+    show.connect_activate(move |_, _| {
+        let token = weak.upgrade().as_ref().and_then(focus::token);
+        glib::spawn_future_local(interface::activate_action("show", None, token));
     });
     app.add_action(&show);
     let problems = gio::SimpleAction::new("show-problems", Some(glib::VariantTy::STRING));
-    problems.connect_activate(|_, parameter| {
+    let weak = app.downgrade();
+    problems.connect_activate(move |_, parameter| {
         let parameter = parameter.cloned();
-        glib::spawn_future_local(interface::activate_action("show-problems", parameter));
+        let token = weak.upgrade().as_ref().and_then(focus::token);
+        glib::spawn_future_local(interface::activate_action(
+            "show-problems",
+            parameter,
+            token,
+        ));
     });
     app.add_action(&problems);
     // An open interface confirms and quits both processes; otherwise stop here.
@@ -191,7 +199,7 @@ fn install_actions(app: &gio::Application, running: &Rc<RefCell<Running>>) {
                 return;
             };
             if interface::running(&connection).await {
-                interface::activate_action("quit", None).await;
+                interface::activate_action("quit", None, None).await;
             } else {
                 if let Some(engine) = engine {
                     stop(&engine).await;
@@ -297,7 +305,7 @@ async fn start_demo(app: gio::Application, running: Rc<RefCell<Running>>) {
     match demo::export(&connection, quit).await {
         Ok(bus) => {
             running.borrow_mut().demo = Some(bus);
-            interface::launch(&[]);
+            interface::launch(&[], None);
         }
         Err(error) => {
             glib::g_warning!("DriveSync", "Cannot export the demonstration: {error}");

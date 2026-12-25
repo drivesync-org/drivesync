@@ -64,13 +64,16 @@ impl ServiceApplication {
     }
 }
 
+/// Token of the request that `app` is handling now.
+pub(super) fn token(app: &gio::Application) -> Option<String> {
+    app.downcast_ref::<ServiceApplication>()
+        .and_then(|app| app.imp().token.borrow().clone())
+}
+
 /// Launch context for the files of the request that `app` is handling now.
 pub(super) fn context(app: &gio::Application) -> gio::AppLaunchContext {
     let context: LaunchContext = glib::Object::new();
-    let token = app
-        .downcast_ref::<ServiceApplication>()
-        .and_then(|app| app.imp().token.borrow().clone());
-    context.imp().token.replace(token);
+    context.imp().token.replace(token(app));
     context.upcast()
 }
 
@@ -147,6 +150,7 @@ mod tests {
             app.imp().after_emit(&data);
             assert_eq!(token(&held).as_deref(), Some("token-1"), "{key}");
             assert_eq!(token(&context(app.upcast_ref())), None);
+            assert_eq!(super::token(app.upcast_ref()), None);
         }
         let empty = request("activation-token", "");
         app.imp().before_emit(&empty);

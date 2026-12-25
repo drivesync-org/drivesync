@@ -171,14 +171,26 @@ fn release(mut child: Child) {
     std::thread::spawn(move || child.wait());
 }
 
+/// Lets the window that `command` opens come to the front. The toolkits read the token of a
+/// request from these variables.
+fn pass_focus(command: &mut Command, token: Option<&str>) {
+    for variable in ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"] {
+        match token {
+            Some(token) => command.env(variable, token),
+            None => command.env_remove(variable),
+        };
+    }
+}
+
 /// Starts the GTK interface, part of this executable.
-fn launch_default(arguments: &[String]) {
+fn launch_default(arguments: &[String], token: Option<&str>) {
     let Ok(executable) = std::env::current_exe() else {
         glib::g_warning!("DriveSync", "Cannot locate the interface executable");
         return;
     };
     let mut command = Command::new(executable);
     command.args(arguments).env(FALLBACK, "1");
+    pass_focus(&mut command, token);
     if let Some(child) = spawn(command) {
         release(child);
     }
@@ -207,30 +219,89 @@ pub(crate) fn hand_over(arguments: &[String]) {
     }
 }
 
-/// Starts the interface for this desktop with `arguments`; a running one receives
-/// them instead.
-pub(crate) fn launch(arguments: &[String]) {
+/// Presents the running interface, or starts the one for this desktop, with the return
+/// addresses in `uris`. `token` is the activation token of the request behind the launch;
+/// without it the desktop only announces that the window is ready.
+pub(crate) fn launch(uris: &[String], token: Option<String>) {
+    let uris = uris.to_vec();
+    glib::spawn_future_local(async move {
+        if !present(&uris, token.as_deref()).await {
+            start(&uris, token.as_deref()).await;
+        }
+    });
+}
+
+/// Reaches the running interface directly: a second process would have to pass the token on,
+/// which GTK does not do. Returns whether an interface took the request.
+async fn present(uris: &[String], token: Option<&str>) -> bool {
+    let Ok(connection) = gio::bus_get_future(gio::BusType::Session).await else {
+        return false;
+    };
+    if !running(&connection).await {
+        return false;
+    }
+    let data = platform_data(token);
+    let (method, parameters) = if uris.is_empty() {
+        ("Activate", glib::Variant::tuple_from_iter([data]))
+    } else {
+        (
+            "Open",
+            glib::Variant::tuple_from_iter([uris.to_variant(), data]),
+        )
+    };
+    call(&connection, method, &parameters).await.is_ok()
+}
+
+/// Starts the interface for this desktop.
+async fn start(arguments: &[String], token: Option<&str>) {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
     let Some(executable) = plasma_interface(Path::new(EXTENSIONS), desktop.as_deref()) else {
-        launch_default(arguments);
+        launch_default(arguments, token);
         return;
     };
     let mut command = Command::new(executable);
     command.args(arguments);
+    pass_focus(&mut command, token);
     let Some(child) = spawn(command) else {
-        launch_default(arguments);
+        launch_default(arguments, token);
         return;
     };
-    let arguments = arguments.to_vec();
-    glib::spawn_future_local(async move {
-        if !await_interface(child).await {
-            glib::g_warning!(
-                "DriveSync",
-                "The Plasma interface did not start; using the GTK interface"
-            );
-            launch_default(&arguments);
-        }
-    });
+    if !await_interface(child).await {
+        glib::g_warning!(
+            "DriveSync",
+            "The Plasma interface did not start; using the GTK interface"
+        );
+        launch_default(arguments, token);
+    }
+}
+
+/// Platform data of an `org.freedesktop.Application` call, as the desktop sends it.
+fn platform_data(token: Option<&str>) -> glib::Variant {
+    let data = glib::VariantDict::new(None);
+    if let Some(token) = token {
+        data.insert("activation-token", token);
+    }
+    data.end()
+}
+
+/// Calls a method of `org.freedesktop.Application` on the running interface.
+async fn call(
+    connection: &gio::DBusConnection,
+    method: &str,
+    parameters: &glib::Variant,
+) -> Result<glib::Variant, glib::Error> {
+    connection
+        .call_future(
+            Some(&name()),
+            &format!("/{}", name().replace('.', "/")),
+            "org.freedesktop.Application",
+            method,
+            Some(parameters),
+            None,
+            gio::DBusCallFlags::NONE,
+            -1,
+        )
+        .await
 }
 
 /// Waits until an alternative interface owns the interface name. Returns `false`
@@ -300,12 +371,17 @@ pub(crate) async fn running(connection: &gio::DBusConnection) -> bool {
 }
 
 /// Starts the interface when needed and activates one of its application actions.
-pub(crate) async fn activate_action(action: &str, parameter: Option<glib::Variant>) {
+/// `token` works once: a new window uses it when it opens, an open one with the action.
+pub(crate) async fn activate_action(
+    action: &str,
+    parameter: Option<glib::Variant>,
+    mut token: Option<String>,
+) {
     let Ok(connection) = gio::bus_get_future(gio::BusType::Session).await else {
         return;
     };
     if !running(&connection).await {
-        launch(&[]);
+        launch(&[], token.take());
         let deadline = Instant::now() + START_WAIT;
         while !running(&connection).await {
             if Instant::now() >= deadline {
@@ -314,21 +390,9 @@ pub(crate) async fn activate_action(action: &str, parameter: Option<glib::Varian
             glib::timeout_future(Duration::from_millis(100)).await;
         }
     }
-    let path = format!("/{}", name().replace('.', "/"));
     let parameters: Vec<glib::Variant> = parameter.into_iter().collect();
-    let arguments = (action, parameters, glib::VariantDict::new(None).end()).to_variant();
-    let _ = connection
-        .call_future(
-            Some(&name()),
-            &path,
-            "org.freedesktop.Application",
-            "ActivateAction",
-            Some(&arguments),
-            None,
-            gio::DBusCallFlags::NONE,
-            -1,
-        )
-        .await;
+    let arguments = (action, parameters, platform_data(token.as_deref())).to_variant();
+    let _ = call(&connection, "ActivateAction", &arguments).await;
 }
 
 #[cfg(test)]
@@ -342,6 +406,27 @@ mod tests {
         assert!(!plasma_session(Some("GNOME")));
         assert!(!plasma_session(Some("ubuntu:GNOME")));
         assert!(!plasma_session(None));
+    }
+
+    #[test]
+    fn a_launched_interface_receives_the_token_of_its_request() {
+        let variables = |token| {
+            let mut command = Command::new("true");
+            pass_focus(&mut command, token);
+            command
+                .get_envs()
+                .map(|(name, value)| (name.to_owned(), value.map(ToOwned::to_owned)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            variables(Some("token-1")),
+            [
+                ("DESKTOP_STARTUP_ID".into(), Some("token-1".into())),
+                ("XDG_ACTIVATION_TOKEN".into(), Some("token-1".into())),
+            ]
+        );
+        // A token the service itself was started with belongs to an older request.
+        assert!(variables(None).iter().all(|(_, value)| value.is_none()));
     }
 
     #[test]

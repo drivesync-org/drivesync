@@ -11,6 +11,15 @@ namespace
 {
 Application *s_instance = nullptr;
 
+/// Qt takes the token of the next window activation from the environment.
+void useActivationToken(const QVariantMap &platformData)
+{
+    const QByteArray token = platformData.value(QStringLiteral("activation-token")).toString().toUtf8();
+    if (!token.isEmpty()) {
+        qputenv("XDG_ACTIVATION_TOKEN", token);
+    }
+}
+
 QString objectPath()
 {
     return QLatin1Char('/') + Application::interfaceName().replace(QLatin1Char('.'), QLatin1Char('/'));
@@ -100,18 +109,21 @@ ApplicationAdaptor::ApplicationAdaptor(QObject *parent)
 {
 }
 
-void ApplicationAdaptor::Activate(const QVariantMap &)
+void ApplicationAdaptor::Activate(const QVariantMap &platformData)
 {
+    useActivationToken(platformData);
     Q_EMIT Application::instance()->activated();
 }
 
-void ApplicationAdaptor::Open(const QStringList &, const QVariantMap &)
+void ApplicationAdaptor::Open(const QStringList &, const QVariantMap &platformData)
 {
+    useActivationToken(platformData);
     // Return addresses after a sign-in only bring the window back.
     Q_EMIT Application::instance()->activated();
 }
 
-void ApplicationAdaptor::ActivateAction(const QString &action, const QVariantList &parameters, const QVariantMap &)
+void ApplicationAdaptor::ActivateAction(const QString &action, const QVariantList &parameters, const QVariantMap &platformData)
 {
+    useActivationToken(platformData);
     Application::instance()->activateAction(action, parameters);
 }
