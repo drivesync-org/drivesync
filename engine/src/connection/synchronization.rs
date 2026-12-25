@@ -458,18 +458,24 @@ impl Engine {
                                 error(SynchronizationErrorKind::InventoryUnavailable),
                             )
                         })?;
-                        let has_inventory = !inventory
-                            .enumerate(crate::inventory::models::InventoryScopeQuery {
-                                account_id: request.account_id.clone(),
-                                sync_root_id: scope.clone(),
-                            })
+                        // Every record is still read, so a damaged one refuses the scope,
+                        // but only one is held at a time.
+                        let mut has_inventory = false;
+                        inventory
+                            .visit_with_context(
+                                crate::inventory::models::InventoryScopeQuery {
+                                    account_id: request.account_id.clone(),
+                                    sync_root_id: scope.clone(),
+                                },
+                                None,
+                                |_| has_inventory = true,
+                            )
                             .map_err(|_| {
                                 initialization_error(
                                     "Enumerate admitted scope Inventory",
                                     error(SynchronizationErrorKind::InventoryUnavailable),
                                 )
-                            })?
-                            .is_empty();
+                            })?;
                         writer
                             .bind(&directory, &scope, has_inventory)
                             .map_err(|error| {
