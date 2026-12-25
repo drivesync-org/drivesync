@@ -219,12 +219,19 @@ def committed_session(client, folder):
     first = client.content("files/upload_session/finish", finish, b"content")
     again = client.content("files/upload_session/finish", finish, b"content")
     same = again["id"] == first["id"]
-    more = {"cursor": finish["cursor"], "close": False}
-    summary = refusal(lambda: client.content("files/upload_session/append_v2", more, b""))
-    closed = summary is not None and summary.startswith("closed")
-    return same and closed, (
+
+    def part(offset):
+        cursor = {"session_id": started["session_id"], "offset": offset}
+        more = {"cursor": cursor, "close": False}
+        return refusal(lambda: client.content("files/upload_session/append_v2", more, b""))
+
+    # At the start the service answers with the offset that follows what it stored.
+    start, end = part(0), part(len(b"content"))
+    refused = (start or "").startswith("incorrect_offset") and (end or "").startswith("closed")
+    return same and refused, (
         f"repetir a conclusão dá {'o mesmo arquivo' if same else 'OUTRO arquivo'}; "
-        f"nova parte: {f'recusada ({summary})' if summary else 'ACEITA'}"
+        f"nova parte no início: {f'recusada ({start})' if start else 'ACEITA'}; "
+        f"no fim: {f'recusada ({end})' if end else 'ACEITA'}"
     )
 
 

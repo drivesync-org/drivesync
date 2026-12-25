@@ -92,7 +92,9 @@ class Service:
             path = arguments["commit"]["path"]
             return self.write(path if self.agrees else path + self.next(), data)
         if route == "files/upload_session/append_v2":
-            return "closed/" if self.agrees else None
+            if not self.agrees:
+                return None
+            return "closed/" if arguments["cursor"]["offset"] else "incorrect_offset/"
         raise AssertionError(route)
 
 

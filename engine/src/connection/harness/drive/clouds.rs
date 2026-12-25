@@ -6,18 +6,20 @@
 //! `scripts/harness/dropbox-assumptions.py`:
 //!
 //! - restoring a file keeps its identity;
+//! - a file deleted with its folder keeps its revisions and identity when it is restored into
+//!   another folder with the same path;
 //! - a revision changes when the file moves, and restoring creates a new one;
 //! - deleting a folder also reports each path that was inside it;
 //! - a letter and its accent, written apart or together, are one name;
 //! - changing only the letter case of a name is refused;
-//! - finishing an upload again is accepted.
+//! - finishing an upload again is accepted, and a new part at its start is refused with
+//!   another offset.
 //!
 //! The rest is an assumption, to be confirmed with the real services:
 //!
-//! - a file deleted with its Dropbox folder keeps its revisions and identity when it is restored
-//!   into another folder with the same path;
-//! - a finished Dropbox session is closed to new parts, and finishing it again commits the
-//!   same content under the same conditions;
+//! - the offset that a finished Dropbox session reports counts its last part, a part there is
+//!   refused because the session is closed, and only the same request finishes it again, under
+//!   the same conditions;
 //! - the Graph feed does not report the contents of a folder that moved or was deleted;
 //! - a Graph session does not compare the replaced state when its last fragment arrives;
 //! - restoring a Graph item keeps its identity, and Graph also takes both forms of an accent
@@ -124,8 +126,8 @@ struct Session {
     target: Option<Target>,
     total: Option<usize>,
     bytes: Vec<u8>,
-    /// Dropbox keeps a session after its upload was committed.
-    committed: bool,
+    /// What Dropbox stores in a session once its upload was committed, last part included.
+    committed: Option<usize>,
 }
 
 fn segments(request: &Request) -> Vec<&str> {
@@ -665,7 +667,7 @@ fn dropbox(
                     target: None,
                     total: None,
                     bytes: request.body.clone(),
-                    committed: false,
+                    committed: None,
                 },
             );
             ok(json!({ "session_id": id }))
@@ -690,8 +692,18 @@ fn dropbox(
                 .sessions
                 .get_mut(id)
                 .ok_or_else(|| error("not_found", json!({})))?;
-            if stored.committed && !finish {
-                return Err(error("closed", json!({})));
+            // Only the request that committed the upload may be repeated.
+            if let Some(total) = stored.committed {
+                let offset = arguments["cursor"]["offset"].as_u64();
+                if !finish && offset != Some(total as u64) {
+                    return Err(error(
+                        "incorrect_offset",
+                        json!({ "correct_offset": total }),
+                    ));
+                }
+                if !finish || offset != Some(stored.bytes.len() as u64) {
+                    return Err(error("closed", json!({})));
+                }
             }
             if arguments["cursor"]["offset"].as_u64() != Some(stored.bytes.len() as u64) {
                 return Err(error(
@@ -705,8 +717,9 @@ fn dropbox(
             }
             let mut bytes = stored.bytes.clone();
             bytes.extend_from_slice(&request.body);
+            let total = bytes.len();
             let written = commit(drive, &arguments["commit"], bytes)?;
-            drive.clouds.sessions.get_mut(id).unwrap().committed = true;
+            drive.clouds.sessions.get_mut(id).unwrap().committed = Some(total);
             ok(dropbox_entry(drive, &written, false))
         }
         _ => Err(Reply::error(404)),
@@ -1036,7 +1049,7 @@ fn graph(
                     target: Some(target),
                     total: None,
                     bytes: Vec::new(),
-                    committed: false,
+                    committed: None,
                 },
             );
             ok(json!({ "uploadUrl": url, "expirationDateTime": timestamp(drive.clock + 86_400) }))
