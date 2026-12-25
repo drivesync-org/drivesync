@@ -2,7 +2,8 @@
 """Run the tests that need their own D-Bus daemon, each one in its own process.
 
 GLib's test bus is not reliable when several start in one process, so an ordinary
-`cargo test` ignores them. Requires `dbus-daemon`, present in the GNOME SDK.
+`cargo test` ignores them. Tests that use the default session bus instead get a private
+one, never the user's. Requires `dbus-run-session`, present in the GNOME SDK.
 """
 
 import json
@@ -56,7 +57,7 @@ def main():
     for test in tests:
         try:
             result = subprocess.run(
-                [binary, test, "--exact", "--ignored", "--nocapture"],
+                ["dbus-run-session", "--", binary, test, "--exact", "--ignored", "--nocapture"],
                 text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=TIMEOUT)
             passed = result.returncode == 0 and "test result: ok. 1 passed" in result.stdout
             output = result.stdout
