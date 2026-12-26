@@ -42,6 +42,8 @@ pub(super) struct Seeds {
     moved: HashSet<u64>,
     /// Folders where a record no longer has its item.
     left: HashSet<u64>,
+    /// Remote folders that a record no longer names as its own.
+    left_remote: HashSet<u64>,
     /// Records whose remote item may decide something about the rest of its folder.
     beside: HashSet<u64>,
 }
@@ -154,6 +156,10 @@ impl Seeds {
         self.left.extend(
             old.filter(|old| old.path != new.path || new.ignored)
                 .map(|old| old.parent),
+        );
+        self.left_remote.extend(
+            old.filter(|old| old.baseline_parent != new.baseline_parent || new.ignored)
+                .map(|old| old.baseline_parent),
         );
         let Some(path) = record.and_then(|record| record.local_path.as_ref()) else {
             return;
@@ -773,6 +779,14 @@ impl Context {
                         .remote_folders
                         .extend(index.remotes[*position].remote_id.clone());
                 }
+            }
+        }
+        for folder in &seeds.left_remote {
+            left.extend(found(&index.by_remote, *folder));
+            if let Some(position) = index.remote_at.get(folder) {
+                seeds
+                    .remote_folders
+                    .extend(index.remotes[*position].remote_id.clone());
             }
         }
         index.pair(&mut seeds.folders, &mut seeds.remote_folders);
