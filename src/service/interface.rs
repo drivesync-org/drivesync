@@ -169,9 +169,25 @@ pub(crate) async fn activate_action(
             glib::timeout_future(Duration::from_millis(100)).await;
         }
     }
+    let arguments = action_arguments(action, parameter, token.as_deref());
+    if let Err(error) = call(&connection, "ActivateAction", &arguments).await {
+        glib::g_warning!("DriveSync", "The interface refused {action}: {error}");
+    }
+}
+
+/// Arguments of `ActivateAction`. Converting a tuple would wrap the platform data in another
+/// variant, which the interface refuses.
+fn action_arguments(
+    action: &str,
+    parameter: Option<glib::Variant>,
+    token: Option<&str>,
+) -> glib::Variant {
     let parameters: Vec<glib::Variant> = parameter.into_iter().collect();
-    let arguments = (action, parameters, platform_data(token.as_deref())).to_variant();
-    let _ = call(&connection, "ActivateAction", &arguments).await;
+    glib::Variant::tuple_from_iter([
+        action.to_variant(),
+        parameters.to_variant(),
+        platform_data(token),
+    ])
 }
 
 #[cfg(test)]
@@ -197,5 +213,16 @@ mod tests {
         );
         // A token the service itself was started with belongs to an older request.
         assert!(variables(None).iter().all(|(_, value)| value.is_none()));
+    }
+
+    #[test]
+    fn an_action_has_the_signature_the_interface_accepts() {
+        for (parameter, token) in [
+            (None, None),
+            (Some("account".to_variant()), Some("token-1")),
+        ] {
+            let arguments = action_arguments("show", parameter, token);
+            assert_eq!(arguments.type_().as_str(), "(sava{sv})");
+        }
     }
 }
