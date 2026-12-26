@@ -123,6 +123,22 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
+    <release version="0.1.5" date="2026-12-26" type="stable">
+      <description>
+        <p>This version makes accounts with many files faster and avoids mixing two cloud folders by mistake.</p>
+        <p xml:lang="pt_BR">Esta versão deixa mais rápidas as contas com muitos arquivos e evita misturar duas pastas da nuvem por engano.</p>
+        <ul>
+          <li>See changes synchronize sooner, with less processor and memory use, in accounts with thousands of files.</li>
+          <li xml:lang="pt_BR">Veja as alterações sincronizarem mais cedo, com menos uso de processador e memória, em contas com milhares de arquivos.</li>
+          <li>Connect large accounts while synchronization is paused without a long wait.</li>
+          <li xml:lang="pt_BR">Conecte contas grandes com a sincronização pausada sem uma longa espera.</li>
+          <li>See the emblems of new files in the file manager with less memory use.</li>
+          <li xml:lang="pt_BR">Veja os emblemas dos arquivos novos no gerenciador de arquivos com menos uso de memória.</li>
+          <li>Get a warning before you use, for another cloud folder, a local folder that still has files from the previous one.</li>
+          <li xml:lang="pt_BR">Receba um aviso antes de usar, com outra pasta da nuvem, uma pasta local que ainda tem arquivos da anterior.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.4" date="2026-12-25" type="stable">
       <description>
         <p>This version makes synchronization more stable and handles large files better.</p>

@@ -2,7 +2,7 @@
 # Flatpak extension. It reaches synchronization only through the service's Engine1
 # D-Bus interface.
 cmake_minimum_required(VERSION 3.22)
-project(drivesync-plasma VERSION 0.1.4 LANGUAGES CXX)
+project(drivesync-plasma VERSION 0.1.5 LANGUAGES CXX)
 
 set(KF_MIN_VERSION "6.8.0")
 set(QT_MIN_VERSION "6.7.0")
