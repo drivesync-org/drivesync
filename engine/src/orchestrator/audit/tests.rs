@@ -72,16 +72,20 @@ async fn fixture() -> (Orchestrator, watch::Sender<bool>, Arc<TestPause>) {
         };
         detectors
             .clone()
-            .contextualize_batch(Observation::Capture(Box::new(capture)), None)
+            .contextualize_batch(
+                Observation::Capture(Box::new(capture)),
+                crate::detectors::Owed::Everything,
+                None,
+            )
             .await
             .unwrap();
         worker.sources.insert(source, None);
         worker.record_capture(source, Some(0));
         worker.reconciliation.complete(pending::CompletedRound {
-            retained_items: Default::default(),
             source,
             epoch: Some(0),
-            retained_paths: Default::default(),
+            members: Default::default(),
+            view: None,
         });
     }
     let pause = Arc::new(TestPause::default());
@@ -207,10 +211,10 @@ async fn eligibility_requires_delivered_rounds_coverage_and_no_functional_blocke
     worker.reconciliation.invalidate(Source::Remote);
     assert!(!worker.audit_eligible());
     worker.reconciliation.complete(pending::CompletedRound {
-        retained_items: Default::default(),
         source: Source::Remote,
         epoch: Some(0),
-        retained_paths: Default::default(),
+        members: Default::default(),
+        view: None,
     });
     worker.recovery_failed = true;
     assert!(!worker.audit_eligible());

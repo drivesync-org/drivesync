@@ -320,6 +320,58 @@ impl Database {
         Ok(())
     }
 
+    /// Revision of every record of the scope, in item order, read from its index alone. Every
+    /// write to a record raises its revision.
+    pub(super) fn revisions(
+        &self,
+        query: &models::InventoryScopeQuery,
+    ) -> Result<Vec<(crate::models::ItemId, u64)>, InventoryError> {
+        let read = || {
+            self.connection
+                .prepare_cached(
+                    "SELECT item_id, revision FROM inventory_items WHERE account_id = ?1 AND sync_root_id = ?2 ORDER BY item_id",
+                )?
+                .query_map(
+                    rusqlite::params![query.account_id.0, query.sync_root_id.0],
+                    |row| Ok((crate::models::ItemId(row.get(0)?), row.get::<_, u64>(1)?)),
+                )?
+                .collect::<rusqlite::Result<Vec<_>>>()
+        };
+        read().map_err(|_| InventoryError::Unavailable)
+    }
+
+    /// The record of one item, or `None` when the scope has none.
+    pub(super) fn record(
+        &self,
+        query: &models::InventoryScopeQuery,
+        item: &crate::models::ItemId,
+    ) -> Result<Option<models::InventorySnapshot>, InventoryError> {
+        let read = || {
+            self.connection
+                .prepare_cached(
+                    "SELECT snapshot_json, revision FROM inventory_items WHERE account_id = ?1 AND sync_root_id = ?2 AND item_id = ?3",
+                )?
+                .query_row(
+                    rusqlite::params![query.account_id.0, query.sync_root_id.0, item.0],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, u64>(1)?)),
+                )
+                .optional()
+        };
+        let Some((json, revision)) = read().map_err(|_| InventoryError::Unavailable)? else {
+            return Ok(None);
+        };
+        let mut record: models::InventorySnapshot =
+            serde_json::from_str(&json).map_err(|_| InventoryError::Unavailable)?;
+        if record.identity.account_id != query.account_id
+            || record.identity.sync_root_id != query.sync_root_id
+            || record.identity.item_id.as_ref() != Some(item)
+        {
+            return Err(InventoryError::Unavailable);
+        }
+        record.revision = revision;
+        Ok(Some(record))
+    }
+
     /// Applies one write in an immediate SQLite transaction.
     #[cfg(test)]
     pub(super) fn write(&mut self, request: InventoryWrite) -> InventoryWriteResult {

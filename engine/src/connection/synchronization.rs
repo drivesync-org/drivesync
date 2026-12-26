@@ -877,10 +877,10 @@ impl Engine {
                     (session.detectors.clone(), session.orchestrator.clone())
                 };
                 let files = detectors
-                    .contextualize_batch(observation, None)
+                    .contextualize_batch(observation, crate::detectors::Owed::Everything, None)
                     .await
                     .map_err(|_| error(SynchronizationErrorKind::InvalidObservation))?;
-                for file in files {
+                for file in files.files {
                     orchestrator
                         .submit_correlated(file, None)
                         .await

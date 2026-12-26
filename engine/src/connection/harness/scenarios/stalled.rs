@@ -99,12 +99,15 @@ async fn a_verification_that_stops_again_waits_for_the_user_suite_regular() {
     let sent = h.sim.mutations(&h.acct("a").subject);
     let files = h.local("a").tree();
     let orchestrator = shorten(&h).await;
-    let outdating = tokio::spawn({
-        let orchestrator = orchestrator.clone();
-        async move {
-            loop {
+    // A thread of its own: a reading takes a few milliseconds and must not finish in between
+    // because the runtime was busy.
+    let outdated = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let outdating = std::thread::spawn({
+        let (orchestrator, outdated) = (orchestrator.clone(), outdated.clone());
+        move || {
+            while outdated.load(std::sync::atomic::Ordering::SeqCst) {
                 orchestrator.outdate_readings();
-                tokio::time::sleep(Duration::from_millis(5)).await;
+                std::thread::sleep(Duration::from_micros(200));
             }
         }
     });
@@ -131,8 +134,8 @@ async fn a_verification_that_stops_again_waits_for_the_user_suite_regular() {
     assert_eq!(h.local("a").tree(), files);
 
     // Once readings stay current, the same request finishes the verification.
-    outdating.abort();
-    let _ = outdating.await;
+    outdated.store(false, std::sync::atomic::Ordering::SeqCst);
+    outdating.join().unwrap();
     h.engine.retry_verification(account).await.unwrap();
     h.wait_until("the verification finishes", |h| {
         h.converged("a") && !stalled(h)

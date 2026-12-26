@@ -333,28 +333,20 @@ async fn deliver_now(
                 };
                 let complete_epoch = (capture.coverage == ObservationCoverage::Complete)
                     .then_some(capture.collect_epoch);
-                let retained_paths = match &capture.entries {
-                    CaptureEntries::Local(entries) => entries
-                        .iter()
-                        .filter_map(|entry| entry.path.clone())
-                        .collect(),
-                    CaptureEntries::Remote(_) => Default::default(),
-                };
-                Some(crate::orchestrator::pending::CompletedRound {
-                    retained_items: Default::default(),
-                    source,
-                    epoch: complete_epoch,
-                    retained_paths,
-                })
+                Some((source, complete_epoch))
             }
             _ => None,
         };
-        let files = match detectors
+        let super::Round {
+            files,
+            members,
+            view,
+        } = match detectors
             .clone()
-            .contextualize_batch(observation, Some(&delivery))
+            .contextualize_batch(observation, handle.owed(), Some(&delivery))
             .await
         {
-            Ok(file) => file,
+            Ok(round) => round,
             Err(_) => {
                 delivery.finish(State::Failed);
                 worker.health(Source::Local, false, true).await;
@@ -362,32 +354,7 @@ async fn deliver_now(
                 return true;
             }
         };
-        let mut capture = capture;
-        if let Some(round) = &mut capture {
-            round.retained_items = files
-                .iter()
-                .map(|file| crate::SynchronizationItem {
-                    item_id: file.identity.item_id.clone(),
-                    remote_id: file.identity.remote_id.clone(),
-                    local_path: file.local.path.clone(),
-                    display_name: None,
-                })
-                .collect();
-            if round.source == Source::Local {
-                for file in &files {
-                    if file.identity.item_id.is_some() {
-                        round.retained_paths.extend(file.local.path.clone());
-                        round.retained_paths.extend(
-                            file.baseline
-                                .local
-                                .as_ref()
-                                .and_then(|local| local.path.clone()),
-                        );
-                    }
-                }
-            }
-            let source = round.source;
-            let complete_epoch = round.epoch;
+        if let Some((source, complete_epoch)) = capture {
             tokio::select! {
                 biased;
                 _ = cancelled(cancel) => return false,
@@ -401,7 +368,13 @@ async fn deliver_now(
         if !deliver_files(handle, files, cancel, &delivery).await {
             return false;
         }
-        if let Some(round) = capture {
+        if let Some((source, epoch)) = capture {
+            let round = crate::orchestrator::pending::CompletedRound {
+                source,
+                epoch,
+                members,
+                view,
+            };
             tokio::select! {
                 biased;
                 _ = cancelled(cancel) => return false,

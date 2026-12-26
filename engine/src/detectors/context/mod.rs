@@ -4,7 +4,10 @@ mod activity;
 mod audit;
 mod cache;
 mod capture;
+mod facts;
 mod models;
+mod records;
+mod region;
 
 use crate::{
     detectors::activity::ActivityGuard,
@@ -21,7 +24,10 @@ use crate::{
 use activity::{Resource, Trace, Work};
 use std::path::Component;
 
-pub(crate) use capture::RemoteRoundInputs;
+#[cfg(test)]
+pub(crate) use capture::VERIFY_PARTS;
+pub(crate) use capture::{Owed, RemoteRoundInputs, Round};
+pub(crate) use facts::Members;
 #[allow(unused_imports)]
 // Environment is part of the File contract constructed by Context callers.
 pub(crate) use models::Environment;
@@ -111,16 +117,18 @@ impl Context {
     pub(super) fn consolidate_observed(
         &self,
         observation: Observation,
+        owed: &Owed,
         activity: &ActivityGuard,
-    ) -> Result<Vec<std::sync::Arc<File>>, ContextError> {
-        self.consolidate_with(observation, Trace::new(activity))
+    ) -> Result<Round, ContextError> {
+        self.consolidate_with(observation, owed, Trace::new(activity))
     }
 
     #[cfg(test)]
     pub(crate) fn consolidate(&self, observation: Observation) -> Result<Vec<File>, ContextError> {
-        self.consolidate_with(observation, Trace::default())
-            .map(|files| {
-                files
+        self.consolidate_with(observation, &Owed::Everything, Trace::default())
+            .map(|round| {
+                round
+                    .files
                     .into_iter()
                     .map(std::sync::Arc::unwrap_or_clone)
                     .collect()
@@ -130,14 +138,20 @@ impl Context {
     fn consolidate_with(
         &self,
         observation: Observation,
+        owed: &Owed,
         trace: Trace<'_>,
-    ) -> Result<Vec<std::sync::Arc<File>>, ContextError> {
+    ) -> Result<Round, ContextError> {
         let _sample = crate::performance::Sample::begin("context");
         match observation {
-            Observation::Capture(capture) => self.build_capture_with(*capture, trace),
-            observation => self
-                .build_with(observation, trace)
-                .map(|file| vec![std::sync::Arc::new(file)]),
+            Observation::Capture(capture) => self.build_capture_with(*capture, owed, trace),
+            observation => self.build_with(observation, trace).map(|file| {
+                let files = vec![std::sync::Arc::new(file)];
+                Round {
+                    members: Members::of(&files, None).into(),
+                    files,
+                    view: None,
+                }
+            }),
         }
     }
 
@@ -153,66 +167,14 @@ impl Context {
         Ok(file)
     }
 
+    /// Builds one item from its observation and an Inventory query for its keys.
     fn build_item(&self, observation: Observation, trace: Trace<'_>) -> Result<File, ContextError> {
-        let (sync_root_id, local, remote, observations, remote_id, lookup_local_identity, path) =
-            match observation {
-                Observation::Capture(_) => return Err(ContextError::InvalidCapture),
-                Observation::Local { source, data } => {
-                    self.validate_scope(&data.sync_root_id)?;
-                    validate_local_paths(&data)?;
-                    let origin = match source {
-                        LocalObservationSource::Scanner => ObservationOrigin::Scanner,
-                        LocalObservationSource::Watcher => ObservationOrigin::Local,
-                    };
-                    let observations = Observations {
-                        local_epoch: None,
-                        remote_epoch: None,
-                        remote_generation: None,
-                        latest_origin: origin,
-                        local_coverage: data.coverage,
-                        remote_coverage: ObservationCoverage::Unavailable,
-                        local_generation: None,
-                        observed_at: data.observed_at,
-                    };
-                    let path = data.path.clone();
-                    let lookup_local_identity = data.identity.clone();
-                    let local = local_state(data);
-                    (
-                        self.config.sync_root_id.clone(),
-                        local,
-                        unknown_remote_state(),
-                        observations,
-                        None,
-                        lookup_local_identity,
-                        path,
-                    )
-                }
-                Observation::Remote(data) => {
-                    self.validate_remote_scope(&data)?;
-                    let observations = Observations {
-                        local_epoch: None,
-                        remote_epoch: None,
-                        remote_generation: None,
-                        latest_origin: ObservationOrigin::Remote,
-                        local_coverage: ObservationCoverage::Unavailable,
-                        remote_coverage: data.coverage,
-                        local_generation: None,
-                        observed_at: data.observed_at,
-                    };
-                    let remote_id = data.remote_id.clone();
-                    let remote = remote_state(data);
-                    (
-                        self.config.sync_root_id.clone(),
-                        unknown_local_state(),
-                        remote,
-                        observations,
-                        remote_id,
-                        Evidence::NotCollected,
-                        None,
-                    )
-                }
-            };
-
+        let (remote_id, lookup_local_identity, path) = match &observation {
+            Observation::Capture(_) => return Err(ContextError::InvalidCapture),
+            Observation::Local { data, .. } => (None, data.identity.clone(), data.path.clone()),
+            Observation::Remote(data) => (data.remote_id.clone(), Evidence::NotCollected, None),
+        };
+        let sync_root_id = self.config.sync_root_id.clone();
         let lookup = match (&remote_id, &lookup_local_identity, &path) {
             (Some(remote_id), local_identity, local_path) => Some(InventoryLookup {
                 account_id: self.config.account_id.clone(),
@@ -257,6 +219,76 @@ impl Context {
                 (InventoryLookupStatus::NotFound, None) => (InventoryLookupStatus::NotFound, None),
                 (status, None) if status != InventoryLookupStatus::Found => (status, None),
                 _ => (InventoryLookupStatus::Error, None),
+            };
+
+        let mut file = self.compose(observation, lookup_status, snapshot)?;
+        if let Ok(mut cache) = trace.wait(Resource::Context, || self.cache.lock()) {
+            cache.consolidate(&mut file);
+        }
+        Ok(file)
+    }
+
+    /// Joins an observation with the record its keys name, if they name exactly one.
+    fn compose(
+        &self,
+        observation: Observation,
+        lookup_status: InventoryLookupStatus,
+        snapshot: Option<crate::inventory::models::InventorySnapshot>,
+    ) -> Result<File, ContextError> {
+        let (sync_root_id, local, remote, observations, remote_id, lookup_local_identity) =
+            match observation {
+                Observation::Capture(_) => return Err(ContextError::InvalidCapture),
+                Observation::Local { source, data } => {
+                    self.validate_scope(&data.sync_root_id)?;
+                    validate_local_paths(&data)?;
+                    let origin = match source {
+                        LocalObservationSource::Scanner => ObservationOrigin::Scanner,
+                        LocalObservationSource::Watcher => ObservationOrigin::Local,
+                    };
+                    let observations = Observations {
+                        local_epoch: None,
+                        remote_epoch: None,
+                        remote_generation: None,
+                        latest_origin: origin,
+                        local_coverage: data.coverage,
+                        remote_coverage: ObservationCoverage::Unavailable,
+                        local_generation: None,
+                        observed_at: data.observed_at,
+                    };
+                    let lookup_local_identity = data.identity.clone();
+                    let local = local_state(data);
+                    (
+                        self.config.sync_root_id.clone(),
+                        local,
+                        unknown_remote_state(),
+                        observations,
+                        None,
+                        lookup_local_identity,
+                    )
+                }
+                Observation::Remote(data) => {
+                    self.validate_remote_scope(&data)?;
+                    let observations = Observations {
+                        local_epoch: None,
+                        remote_epoch: None,
+                        remote_generation: None,
+                        latest_origin: ObservationOrigin::Remote,
+                        local_coverage: ObservationCoverage::Unavailable,
+                        remote_coverage: data.coverage,
+                        local_generation: None,
+                        observed_at: data.observed_at,
+                    };
+                    let remote_id = data.remote_id.clone();
+                    let remote = remote_state(data);
+                    (
+                        self.config.sync_root_id.clone(),
+                        unknown_local_state(),
+                        remote,
+                        observations,
+                        remote_id,
+                        Evidence::NotCollected,
+                    )
+                }
             };
 
         let registered_path = snapshot
@@ -309,7 +341,7 @@ impl Context {
         } else {
             None
         };
-        let mut file = File {
+        Ok(File {
             identity,
             registration_id,
             local,
@@ -323,11 +355,7 @@ impl Context {
             initial_association_authorized: self.config.initial_association_authorized,
             inventory_revision,
             association_candidates: Vec::new(),
-        };
-        if let Ok(mut cache) = trace.cache(|| self.cache.lock()) {
-            cache.consolidate(&mut file);
-        }
-        Ok(file)
+        })
     }
 
     fn validate_scope(&self, sync_root_id: &SyncRootId) -> Result<(), ContextError> {
@@ -467,13 +495,15 @@ pub(crate) mod tests;
 
 #[cfg(test)]
 mod capture_tests;
+#[cfg(test)]
+mod region_tests;
 
 impl Context {
     pub(super) fn set_on_demand(&self, enabled: bool) {
         let _round = self.rounds.lock().unwrap();
         self.on_demand
             .store(enabled, std::sync::atomic::Ordering::Release);
-        self.captures.lock().unwrap().consolidated = None;
+        self.captures.lock().unwrap().forget();
         *self.cache.lock().unwrap() = cache::Cache::default();
         self.horizon
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -561,7 +591,7 @@ impl Context {
     #[cfg(test)]
     pub(super) fn discard_retained_capture(&self) {
         let _round = self.rounds.lock().unwrap();
-        self.captures.lock().unwrap().consolidated = None;
+        self.captures.lock().unwrap().forget();
     }
     #[cfg(test)]
     pub(super) fn holds_view(&self) -> bool {
