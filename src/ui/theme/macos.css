@@ -1,0 +1,39 @@
+/* The style of macOS: large corners, a bar without a line and round colored window buttons,
+ * whose symbols appear under the pointer. */
+:root { --theme-corner: 7px; }
+window.csd { border-radius: 12px; }
+headerbar { background-color: var(--headerbar-bg-color); box-shadow: none; }
+headerbar .title, preferencesgroup > box > box.header .heading { font-weight: 600; }
+
+windowcontrols { border-spacing: 0; }
+windowcontrols > button, windowcontrols > button:hover, windowcontrols > button:active {
+    min-width: 14px;
+    padding: 0 4px;
+    background: none;
+}
+windowcontrols > button > image {
+    -gtk-icon-size: 10px;
+    padding: 2px;
+    border-radius: 99px;
+    color: transparent;
+    box-shadow: inset 0 0 0 1px alpha(black, 0.12);
+}
+windowcontrols > button.close > image { background-color: #ff5f57; }
+windowcontrols > button.minimize > image { background-color: #febc2e; }
+windowcontrols > button.maximize > image { background-color: #28c840; }
+windowcontrols:hover > button > image { color: alpha(black, 0.6); }
+windowcontrols:backdrop:not(:hover) > button > image { background-color: alpha(var(--window-fg-color), 0.18); }
+
+.boxed-list, .card { --theme-corner: 10px; }
+.boxed-list button, .card button, .boxed-list entry, .card entry { border-radius: 7px; }
+button:not(.flat):not(.image-button):not(.circular):not(.suggested-action):not(.destructive-action):not(.opaque) {
+    box-shadow: 0 0 0 1px alpha(black, 0.08), 0 1px 1px alpha(black, 0.12);
+}
+popover > contents, floating-sheet > sheet { border-radius: 12px; }
+popover.menu modelbutton:hover { background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
+switch { padding: 2px; }
+switch > slider { min-width: 20px; min-height: 20px; }
+progressbar > trough, progressbar > trough > progress { min-height: 6px; border-radius: 3px; }
+
+/* The sidebar reaches the top of the window. */
+.sidebar-pane headerbar { background-color: var(--sidebar-bg-color); }

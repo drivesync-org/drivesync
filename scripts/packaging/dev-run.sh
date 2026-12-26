@@ -7,10 +7,10 @@ set -eu
 usage() {
     printf 'Uso:\n'
     printf '  %s install normal|devel\n' "$0"
-    printf '  %s preview normal|devel [gnome|plasma|auto] [demo|no-demo]\n' "$0"
-    printf '  %s run normal|devel [gnome|plasma|auto] [demo|no-demo]\n' "$0"
-    printf 'preview compila a cópia local sem instalar. gnome e plasma abrem o DriveSync como\n'
-    printf 'nesses ambientes, com o tema de cada um. O modo de demonstração existe só na Devel.\n'
+    printf '  %s preview normal|devel [gnome|plasma|xfce|mint|auto] [demo|no-demo]\n' "$0"
+    printf '  %s run normal|devel [gnome|plasma|xfce|mint|auto] [demo|no-demo]\n' "$0"
+    printf 'preview compila a cópia local sem instalar. O ambiente faz o DriveSync abrir como\n'
+    printf 'nele, com o tema correspondente. O modo de demonstração existe só na Devel.\n'
 }
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
@@ -33,13 +33,15 @@ case "$profile" in
     devel) app_id=com.rtosta.DriveSync.Devel ;;
     *) usage >&2; exit 2 ;;
 esac
-case "$desktop" in auto|gnome|plasma) ;; *) usage >&2; exit 2 ;; esac
+case "$desktop" in auto|gnome|plasma|xfce|mint) ;; *) usage >&2; exit 2 ;; esac
 case "$demo" in demo|no-demo) ;; *) usage >&2; exit 2 ;; esac
 
 # Unless the preferences fix a theme, DriveSync takes the one of this desktop.
 case "$desktop" in
     gnome) export XDG_CURRENT_DESKTOP=GNOME ;;
     plasma) export XDG_CURRENT_DESKTOP=KDE ;;
+    xfce) export XDG_CURRENT_DESKTOP=XFCE ;;
+    mint) export XDG_CURRENT_DESKTOP=X-Cinnamon ;;
 esac
 set --
 if [ "$demo" = demo ]; then

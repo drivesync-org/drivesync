@@ -43,7 +43,9 @@
             "options": [
                 { "label": "O da sessão", "value": "auto" },
                 { "label": "GNOME", "value": "gnome" },
-                { "label": "KDE Plasma", "value": "plasma" }
+                { "label": "KDE Plasma", "value": "plasma" },
+                { "label": "Xfce", "value": "xfce" },
+                { "label": "Linux Mint", "value": "mint" }
             ],
             "default": "auto"
         },

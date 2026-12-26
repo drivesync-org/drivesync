@@ -1309,6 +1309,15 @@ msgstr "GNOME"
 msgid "KDE Plasma"
 msgstr "KDE Plasma"
 
+msgid "Xfce"
+msgstr "Xfce"
+
+msgid "Linux Mint"
+msgstr "Linux Mint"
+
+msgid "macOS Style"
+msgstr "Estilo macOS"
+
 #: src/services/preferences/models.rs:16
 msgid "Follow System"
 msgstr "Seguir o sistema"

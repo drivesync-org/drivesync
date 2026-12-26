@@ -27,16 +27,29 @@ pub(crate) enum Theme {
     Automatic,
     Gnome,
     Plasma,
+    Xfce,
+    Mint,
+    Macos,
 }
 
 impl Theme {
-    pub(crate) const ALL: [Theme; 3] = [Self::Automatic, Self::Gnome, Self::Plasma];
+    pub(crate) const ALL: [Theme; 6] = [
+        Self::Automatic,
+        Self::Gnome,
+        Self::Plasma,
+        Self::Xfce,
+        Self::Mint,
+        Self::Macos,
+    ];
 
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Automatic => "Follow Desktop",
             Self::Gnome => "GNOME",
             Self::Plasma => "KDE Plasma",
+            Self::Xfce => "Xfce",
+            Self::Mint => "Linux Mint",
+            Self::Macos => "macOS Style",
         }
     }
 }

@@ -36,7 +36,7 @@ You can also launch DriveSync from your desktop's application menu. The Flathub 
 
 ### Theme
 
-DriveSync takes the look of your desktop: the GNOME one, or on KDE Plasma one with the colors of your session. To choose another, open **Preferences** and change **Theme** under **Appearance**. The change applies at once.
+DriveSync takes the look of your desktop: GNOME, KDE Plasma with the colors of your session, Xfce or Linux Mint. There is also a macOS style. To choose another, open **Preferences** and change **Theme** under **Appearance**. The change applies at once.
 
 ### Update or uninstall
 

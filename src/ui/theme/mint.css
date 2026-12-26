@@ -1,0 +1,21 @@
+/* Linux Mint, after Mint-Y as of Linux Mint 27: a bar apart from the content, slightly
+ * rounded frames and a close button in the accent color. */
+:root { --theme-corner: 4px; }
+window.csd { border-radius: 8px 8px 2px 2px; }
+headerbar {
+    min-height: 42px;
+    background-color: var(--headerbar-bg-color);
+    box-shadow: inset 0 -1px var(--theme-line);
+}
+windowcontrols > button > image { padding: 3px; border-radius: 99px; }
+windowcontrols > button:hover > image { background-color: alpha(currentColor, 0.12); }
+windowcontrols > button.close > image {
+    background-color: var(--accent-bg-color);
+    color: var(--accent-fg-color);
+}
+windowcontrols > button.close:hover > image { background-image: image(alpha(white, 0.2)); }
+windowcontrols > button.close:backdrop > image { background-color: alpha(currentColor, 0.3); }
+switch { padding: 2px; }
+switch > slider { min-width: 18px; min-height: 18px; }
+checkbutton > check { border-radius: 3px; }
+progressbar > trough, progressbar > trough > progress { min-height: 6px; border-radius: 3px; }

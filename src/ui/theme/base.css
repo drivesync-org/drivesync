@@ -1,0 +1,58 @@
+/* Shapes that every theme but the GNOME one shares. palette.rs declares the colors before
+ * this, and the stylesheet of the theme comes after it with the size of the corners. */
+
+/* Cards have an outline instead of a shadow. */
+.boxed-list, .boxed-list-separate > row, .card {
+    border-radius: var(--theme-corner);
+    border: 1px solid var(--theme-line);
+    box-shadow: none;
+}
+.boxed-list > row { border-bottom-color: var(--theme-line); }
+.boxed-list > row:first-child {
+    border-top-left-radius: calc(var(--theme-corner) - 1px);
+    border-top-right-radius: calc(var(--theme-corner) - 1px);
+}
+.boxed-list > row:last-child {
+    border-bottom-left-radius: calc(var(--theme-corner) - 1px);
+    border-bottom-right-radius: calc(var(--theme-corner) - 1px);
+}
+
+button, menubutton > button, button.pill { border-radius: var(--theme-corner); font-weight: normal; }
+button.circular, windowcontrols > button { border-radius: 99px; }
+button:not(.flat):not(.image-button):not(.circular):not(.suggested-action):not(.destructive-action):not(.opaque) {
+    background-color: var(--theme-button);
+    box-shadow: inset 0 0 0 1px var(--theme-line);
+}
+
+.navigation-sidebar > row { border-radius: var(--theme-corner); min-height: 32px; }
+.navigation-sidebar > row:selected {
+    background-color: var(--accent-bg-color);
+    color: var(--accent-fg-color);
+}
+.navigation-sidebar > row:selected label { opacity: 1; }
+
+entry, spinbutton { border-radius: var(--theme-corner); box-shadow: inset 0 0 0 1px var(--theme-line); }
+checkbutton > check { border-radius: 4px; }
+banner > revealer > widget {
+    background-color: var(--headerbar-bg-color);
+    color: var(--window-fg-color);
+    box-shadow: inset 0 1px var(--theme-line);
+}
+popover > contents, popover.menu modelbutton, floating-sheet > sheet { border-radius: var(--theme-corner); }
+
+windowcontrols > button > image { background: none; box-shadow: none; }
+
+/* Keyboard focus. */
+button:focus-visible, row:focus-visible, entry:focus-within, spinbutton:focus-within {
+    outline: 2px solid alpha(var(--accent-bg-color), 0.3);
+    box-shadow: inset 0 0 0 1px var(--accent-bg-color);
+}
+button:focus-visible, entry:focus-within, spinbutton:focus-within { outline-offset: 0; }
+row:focus-visible { outline-offset: -3px; }
+/* The accent does not stand out over itself. */
+row:selected:focus-visible { outline-color: alpha(var(--accent-fg-color), 0.7); box-shadow: none; }
+button.suggested-action:focus-visible, button.destructive-action:focus-visible {
+    outline: 2px solid alpha(currentColor, 0.7);
+    outline-offset: -4px;
+    box-shadow: none;
+}

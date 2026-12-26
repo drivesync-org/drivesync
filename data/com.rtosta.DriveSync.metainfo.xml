@@ -37,8 +37,8 @@
       <li xml:lang="pt_BR">Mantenha seus arquivos sincronizados em segundo plano quando as permissões do ambiente de trabalho permitirem.</li>
       <li>Extend desktop integration with optional GNOME Shell and Nautilus extensions.</li>
       <li xml:lang="pt_BR">Amplie a integração com o ambiente de trabalho usando extensões opcionais para o GNOME Shell e o Nautilus.</li>
-      <li>Use the GNOME or the KDE Plasma look, which follows your desktop.</li>
-      <li xml:lang="pt_BR">Use a aparência do GNOME ou do KDE Plasma, que segue o seu ambiente.</li>
+      <li>Use the look of GNOME, KDE Plasma, Xfce or Linux Mint, which follows your desktop.</li>
+      <li xml:lang="pt_BR">Use a aparência do GNOME, do KDE Plasma, do Xfce ou do Linux Mint, que segue o seu ambiente.</li>
     </ul>
     <p>Setup required for Google accounts: DriveSync does not include a shared Google sign-in. Each Google account needs its own personal OAuth credentials, created once for free in Google Cloud. The setup assistant guides you through every step, and a step-by-step guide is linked in the Help section of this page. Dropbox accounts only need a sign-in in the browser.</p>
     <p xml:lang="pt_BR">Configuração necessária para contas do Google: o DriveSync não inclui um login compartilhado do Google. Cada conta do Google precisa de credenciais pessoais do OAuth, criadas uma única vez e gratuitamente no Google Cloud. O assistente de configuração guia você em cada etapa, e um guia passo a passo está no link de Ajuda desta página. Contas do Dropbox só precisam do login no navegador.</p>
@@ -100,13 +100,13 @@
   <releases>
     <release version="0.1.5" date="2026-12-26" type="stable">
       <description>
-        <p>This version brings the look of KDE Plasma to the application itself, makes accounts with many files faster and avoids mixing two cloud folders by mistake.</p>
-        <p xml:lang="pt_BR">Esta versão traz a aparência do KDE Plasma para o próprio aplicativo, deixa mais rápidas as contas com muitos arquivos e evita misturar duas pastas da nuvem por engano.</p>
+        <p>This version brings the look of KDE Plasma and other desktops to the application itself, makes accounts with many files faster and avoids mixing two cloud folders by mistake.</p>
+        <p xml:lang="pt_BR">Esta versão traz a aparência do KDE Plasma e de outros ambientes para o próprio aplicativo, deixa mais rápidas as contas com muitos arquivos e evita misturar duas pastas da nuvem por engano.</p>
         <p>The separate KDE Plasma version is discontinued: there is now one download for every desktop.</p>
         <p xml:lang="pt_BR">A versão separada para o KDE Plasma foi descontinuada: agora há um único download para todos os ambientes.</p>
         <ul>
-          <li>Choose a theme in the preferences: GNOME, KDE Plasma or the one of your desktop. The Plasma theme uses the colors of your session.</li>
-          <li xml:lang="pt_BR">Escolha um tema nas preferências: GNOME, KDE Plasma ou o do seu ambiente. O tema do Plasma usa as cores da sua sessão.</li>
+          <li>Choose a theme in the preferences: GNOME, KDE Plasma, Xfce, Linux Mint, a macOS style or the one of your desktop. Each has light and dark colors, and the Plasma theme uses the ones of your session.</li>
+          <li xml:lang="pt_BR">Escolha um tema nas preferências: GNOME, KDE Plasma, Xfce, Linux Mint, um estilo macOS ou o do seu ambiente. Cada um tem cores claras e escuras, e o do Plasma usa as da sua sessão.</li>
           <li>Fix online-only files that did not open on KDE Plasma.</li>
           <li xml:lang="pt_BR">Correção dos arquivos sob demanda que não abriam no KDE Plasma.</li>
           <li>New status icon for the panel, whose menu shows the status of each account.</li>

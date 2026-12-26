@@ -19,7 +19,7 @@ Rust, GTK4, Libadwaita and GLib. Follow the GNOME Human Interface Guidelines, ac
 
 ## Themes
 
-One interface serves every desktop. A theme changes colors, shapes and icons, never the layout or the components: GNOME is Libadwaita unchanged, and KDE Plasma is a stylesheet over it that takes the colors, icons and font of the session from the Settings portal. By default the theme follows the desktop; the user can fix either one in the preferences.
+One interface serves every desktop. A theme changes colors, shapes and icons, never the layout or the components: GNOME is Libadwaita unchanged, and each other one (KDE Plasma, Xfce, Linux Mint and macOS Style) is a stylesheet over it, in light and dark, with the accent color of the desktop. KDE Plasma also takes the colors, icons and font of the session from the Settings portal. By default the theme follows the desktop, with GNOME for the ones without a theme; the user can fix any of them in the preferences. macOS Style is only a choice.
 
 ## Processes
 

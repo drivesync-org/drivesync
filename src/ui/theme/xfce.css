@@ -1,0 +1,34 @@
+/* Xfce, after Greybird: raised gray controls, small corners and bold titles. */
+:root { --theme-corner: 3px; }
+window.csd { border-radius: 7px 7px 0 0; }
+headerbar {
+    min-height: 38px;
+    background-color: var(--headerbar-bg-color);
+    background-image: linear-gradient(to bottom, transparent, alpha(black, 0.12));
+    box-shadow: inset 0 -1px var(--theme-line), inset 0 1px alpha(white, 0.15);
+}
+headerbar:backdrop { background-image: none; }
+headerbar .title, preferencesgroup > box > box.header .heading { font-weight: bold; }
+windowcontrols > button > image { padding: 4px; border-radius: 3px; }
+windowcontrols > button:hover > image {
+    background-color: var(--theme-button);
+    box-shadow: inset 0 0 0 1px var(--theme-line);
+}
+windowcontrols > button.close:hover > image { background-color: #cc0000; color: white; }
+button:not(.flat):not(.image-button):not(.circular):not(.suggested-action):not(.destructive-action):not(.opaque) {
+    background-image: linear-gradient(to bottom, alpha(white, 0.1), alpha(black, 0.08));
+}
+button:not(.flat):not(.image-button):not(.circular):not(.suggested-action):not(.destructive-action):not(.opaque):hover {
+    background-image: linear-gradient(to bottom, alpha(white, 0.25), alpha(white, 0.05));
+}
+button:not(.flat):not(.image-button):not(.circular):not(.suggested-action):not(.destructive-action):not(.opaque):active {
+    background-image: image(alpha(black, 0.15));
+}
+button.suggested-action, .navigation-sidebar > row:selected {
+    background-image: linear-gradient(to bottom, alpha(white, 0.12), alpha(black, 0.06));
+}
+switch { padding: 0; box-shadow: inset 0 0 0 1px alpha(black, 0.25); }
+switch > slider { min-width: 22px; min-height: 22px; box-shadow: inset 0 0 0 1px alpha(black, 0.3); }
+checkbutton > check { border-radius: 2px; }
+progressbar > trough { box-shadow: inset 0 0 0 1px var(--theme-line); }
+progressbar > trough, progressbar > trough > progress { min-height: 8px; border-radius: 3px; }

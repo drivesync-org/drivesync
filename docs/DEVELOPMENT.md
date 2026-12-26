@@ -23,9 +23,9 @@ The script prepares the required Flatpak build environment. Production and devel
 
 ### Themes
 
-The theme follows the desktop unless the preferences fix one, so either can be seen from any
+The theme follows the desktop unless the preferences fix one, so each can be seen from any
 session: choose it in the preferences, or start DriveSync as if in the other desktop with
-`scripts/packaging/dev-run.sh run devel plasma demo` (or `gnome`).
+`scripts/packaging/dev-run.sh run devel plasma demo` (or `gnome`, `xfce`, `mint`).
 
 ### Demonstration
 

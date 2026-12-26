@@ -1,33 +1,19 @@
-/* Shapes of the Plasma theme. palette.rs declares the colors before this. Corners, hover and
- * focus take the values of the Breeze style of Union (plasma/union, src/input/css/styles/breeze):
- * corners of 5px, an accent outline on hovered items, a 2px focus ring. */
+/* KDE Plasma. Corners, hover and focus take the values of the Breeze style of Union
+ * (plasma/union, src/input/css/styles/breeze): corners of 5px, an accent outline on hovered
+ * items, a 2px focus ring. */
+:root { --theme-corner: 5px; }
 window.csd { border-radius: 5px; }
 headerbar {
     min-height: 40px;
     background-color: var(--headerbar-bg-color);
     background-image: linear-gradient(to bottom, alpha(var(--window-bg-color), 0), alpha(var(--window-bg-color), 0.35));
-    box-shadow: inset 0 -1px var(--plasma-line);
+    box-shadow: inset 0 -1px var(--theme-line);
 }
 headerbar:backdrop { background-color: var(--headerbar-backdrop-color); }
 headerbar .title { font-weight: 500; }
-windowcontrols > button > image {
-    padding: 4px;
-    border-radius: 5px;
-    background: none;
-    box-shadow: none;
-}
+windowcontrols > button > image { padding: 4px; border-radius: 5px; }
 windowcontrols > button:hover > image { background-color: alpha(currentColor, 0.12); }
 windowcontrols > button.close:hover > image { background-color: #da4453; color: white; }
-
-/* Cards have an outline instead of a shadow. */
-.boxed-list, .boxed-list-separate > row, .card {
-    border-radius: 5px;
-    border: 1px solid var(--plasma-line);
-    box-shadow: none;
-}
-.boxed-list > row { border-bottom-color: var(--plasma-line); }
-.boxed-list > row:first-child { border-top-left-radius: 4px; border-top-right-radius: 4px; }
-.boxed-list > row:last-child { border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; }
 
 /* Section titles, small as in the sidebars of Plasma. Other headings can be file names. */
 preferencesgroup > box > box.header .heading, .section-title {
@@ -37,42 +23,17 @@ preferencesgroup > box > box.header .heading, .section-title {
     text-transform: uppercase;
     opacity: 0.75;
 }
-button, menubutton > button { border-radius: 5px; font-weight: normal; }
-button.circular, windowcontrols > button { border-radius: 99px; }
-button.pill { border-radius: 5px; }
-button:not(.flat):not(.image-button):not(.circular):not(.suggested-action):not(.destructive-action):not(.opaque) {
-    background-color: var(--plasma-button);
-    box-shadow: inset 0 0 0 1px var(--plasma-line);
-}
-button:not(.flat):not(.image-button):not(.circular):not(.suggested-action):not(.destructive-action):not(.opaque):hover {
-    box-shadow: inset 0 0 0 1px var(--accent-bg-color);
-}
-
-.navigation-sidebar > row { border-radius: 5px; min-height: 32px; }
 .navigation-sidebar > row:selected {
-    background-color: var(--accent-bg-color);
     background-image: linear-gradient(to bottom, alpha(white, 0.1), alpha(white, 0));
-    color: var(--accent-fg-color);
 }
-.navigation-sidebar > row:selected label { opacity: 1; }
-
-entry, spinbutton { border-radius: 5px; box-shadow: inset 0 0 0 1px var(--plasma-line); }
 switch { padding: 2px; }
 switch > slider { min-width: 16px; min-height: 16px; }
-checkbutton > check { border-radius: 4px; }
 progressbar > trough, progressbar > trough > progress { min-height: 6px; border-radius: 3px; }
 
-banner > revealer > widget {
-    background-color: var(--headerbar-bg-color);
-    color: var(--window-fg-color);
-    box-shadow: inset 0 1px var(--plasma-line);
-}
-
-popover > contents { border-radius: 5px; }
-popover.menu modelbutton { border-radius: 5px; }
-floating-sheet > sheet { border-radius: 5px; }
-
 /* Items under the pointer; Union colors large cards less. */
+button:not(.flat):not(.image-button):not(.circular):not(.suggested-action):not(.destructive-action):not(.opaque):hover:not(:focus-visible) {
+    box-shadow: inset 0 0 0 1px var(--accent-bg-color);
+}
 .navigation-sidebar > row:hover:not(:selected),
 popover.menu modelbutton:hover {
     background-color: alpha(var(--accent-bg-color), 0.3);
@@ -86,19 +47,4 @@ popover.menu modelbutton:hover {
 .navigation-sidebar > row:active:not(:selected),
 popover.menu modelbutton:active {
     background-color: alpha(var(--accent-bg-color), 0.45);
-}
-
-/* Keyboard focus. */
-button:focus-visible, row:focus-visible, entry:focus-within, spinbutton:focus-within {
-    outline: 2px solid alpha(var(--accent-bg-color), 0.3);
-    box-shadow: inset 0 0 0 1px var(--accent-bg-color);
-}
-button:focus-visible, entry:focus-within, spinbutton:focus-within { outline-offset: 0; }
-row:focus-visible { outline-offset: -3px; }
-/* The accent does not stand out over itself. */
-row:selected:focus-visible { outline-color: alpha(var(--accent-fg-color), 0.7); box-shadow: none; }
-button.suggested-action:focus-visible, button.destructive-action:focus-visible {
-    outline: 2px solid alpha(currentColor, 0.7);
-    outline-offset: -4px;
-    box-shadow: none;
 }

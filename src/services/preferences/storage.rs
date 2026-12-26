@@ -30,6 +30,9 @@ impl Theme {
             Self::Automatic => "automatic",
             Self::Gnome => "gnome",
             Self::Plasma => "plasma",
+            Self::Xfce => "xfce",
+            Self::Mint => "mint",
+            Self::Macos => "macos",
         }
     }
 
