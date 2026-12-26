@@ -21,7 +21,7 @@ impl AccountsGroup {
         let title = gtk::Label::builder()
             .label(gettext("My accounts"))
             .xalign(0.0)
-            .css_classes(["heading"])
+            .css_classes(["heading", "section-title"])
             .build();
         widget.append(&title);
         let list = gtk::ListBox::builder()

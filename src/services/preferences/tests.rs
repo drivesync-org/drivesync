@@ -5,6 +5,7 @@ use adw::gtk::glib;
 #[test]
 fn round_trips_and_falls_back_to_defaults() {
     let value = Preferences {
+        theme: Theme::Plasma,
         color_scheme: ColorScheme::Dark,
         activity_sidebar_visible: true,
         show_extensions_banner: false,
@@ -56,6 +57,7 @@ fn round_trips_and_falls_back_to_defaults() {
     };
     assert_eq!(Preferences::from_key_file(&value.to_key_file()), value);
     let invalid = glib::KeyFile::new();
+    invalid.set_string(GROUP, "theme", "neon");
     invalid.set_string(GROUP, "color-scheme", "neon");
     invalid.set_string(GROUP, "notify-on-close", "maybe");
     invalid.set_string(GROUP, "keep-running", "maybe");

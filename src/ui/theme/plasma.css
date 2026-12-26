@@ -1,0 +1,71 @@
+/* Shapes of the Plasma theme. palette.rs declares the colors before this. */
+window.csd { border-radius: 8px; }
+headerbar {
+    min-height: 40px;
+    background-color: var(--headerbar-bg-color);
+    background-image: linear-gradient(to bottom, alpha(var(--window-bg-color), 0), alpha(var(--window-bg-color), 0.35));
+    box-shadow: inset 0 -1px var(--plasma-line);
+}
+headerbar:backdrop { background-color: var(--headerbar-backdrop-color); }
+headerbar .title { font-weight: 500; }
+windowcontrols > button > image {
+    padding: 4px;
+    border-radius: 5px;
+    background: none;
+    box-shadow: none;
+}
+windowcontrols > button:hover > image { background-color: alpha(currentColor, 0.12); }
+windowcontrols > button.close:hover > image { background-color: #da4453; color: white; }
+
+/* Cards have an outline instead of a shadow. */
+.boxed-list, .boxed-list-separate > row, .card {
+    border-radius: 7px;
+    border: 1px solid var(--plasma-line);
+    box-shadow: none;
+}
+.boxed-list > row { border-bottom-color: var(--plasma-line); }
+.boxed-list > row:first-child { border-top-left-radius: 6px; border-top-right-radius: 6px; }
+.boxed-list > row:last-child { border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
+
+/* Section titles, small as in the sidebars of Plasma. Other headings can be file names. */
+preferencesgroup > box > box.header .heading, .section-title {
+    font-size: 0.82em;
+    font-weight: bold;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    opacity: 0.75;
+}
+button, menubutton > button { border-radius: 6px; font-weight: normal; }
+button.circular, windowcontrols > button { border-radius: 99px; }
+button.pill { border-radius: 8px; }
+button:not(.flat):not(.image-button):not(.circular):not(.suggested-action):not(.destructive-action):not(.opaque) {
+    background-color: var(--plasma-button);
+    box-shadow: inset 0 0 0 1px var(--plasma-line);
+}
+button:not(.flat):not(.image-button):not(.circular):not(.suggested-action):not(.destructive-action):not(.opaque):hover {
+    box-shadow: inset 0 0 0 1px var(--accent-bg-color);
+}
+
+.navigation-sidebar > row { border-radius: 5px; min-height: 32px; }
+.navigation-sidebar > row:selected {
+    background-color: var(--accent-bg-color);
+    background-image: linear-gradient(to bottom, alpha(white, 0.1), alpha(white, 0));
+    color: var(--accent-fg-color);
+}
+.navigation-sidebar > row:selected label { opacity: 1; }
+
+entry, spinbutton { border-radius: 6px; box-shadow: inset 0 0 0 1px var(--plasma-line); }
+switch { padding: 2px; }
+switch > slider { min-width: 16px; min-height: 16px; }
+checkbutton > check { border-radius: 4px; }
+progressbar > trough, progressbar > trough > progress { min-height: 6px; border-radius: 3px; }
+
+banner > revealer > widget {
+    background-color: var(--headerbar-bg-color);
+    color: var(--window-fg-color);
+    box-shadow: inset 0 1px var(--plasma-line);
+}
+
+popover > contents { border-radius: 7px; }
+popover.menu modelbutton { border-radius: 5px; }
+floating-sheet > sheet { border-radius: 8px; }

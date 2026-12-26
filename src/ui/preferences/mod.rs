@@ -1,5 +1,5 @@
 //! Presentation and application action for global preferences.
-pub(crate) use crate::services::preferences::{ColorScheme, Preferences};
+pub(crate) use crate::services::preferences::{ColorScheme, Preferences, Theme};
 mod desktop;
 mod dialog;
 mod performance;

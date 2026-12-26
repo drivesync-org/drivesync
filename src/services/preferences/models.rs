@@ -20,9 +20,31 @@ impl ColorScheme {
     }
 }
 
+/// Appearance of the widgets. `Automatic` follows the desktop.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum Theme {
+    #[default]
+    Automatic,
+    Gnome,
+    Plasma,
+}
+
+impl Theme {
+    pub(crate) const ALL: [Theme; 3] = [Self::Automatic, Self::Gnome, Self::Plasma];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Automatic => "Follow Desktop",
+            Self::Gnome => "GNOME",
+            Self::Plasma => "KDE Plasma",
+        }
+    }
+}
+
 /// Persisted application preferences.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Preferences {
+    pub theme: Theme,
     pub color_scheme: ColorScheme,
     pub activity_sidebar_visible: bool,
     /// Shows the extensions suggestion in the Home footer.
@@ -53,6 +75,7 @@ pub(crate) struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            theme: Theme::default(),
             color_scheme: ColorScheme::default(),
             activity_sidebar_visible: false,
             show_extensions_banner: true,

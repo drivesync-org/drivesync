@@ -1,6 +1,7 @@
 //! GKeyFile conversion and atomic preference storage.
 use super::{
-    ColorScheme, PerformanceMode, PerformancePreferences, Preferences, RateUnit, TransferLimit,
+    ColorScheme, PerformanceMode, PerformancePreferences, Preferences, RateUnit, Theme,
+    TransferLimit,
 };
 use adw::gtk::glib;
 use std::path::PathBuf;
@@ -19,6 +20,23 @@ impl ColorScheme {
         Self::ALL
             .into_iter()
             .find(|scheme| scheme.key() == key)
+            .unwrap_or_default()
+    }
+}
+
+impl Theme {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Automatic => "automatic",
+            Self::Gnome => "gnome",
+            Self::Plasma => "plasma",
+        }
+    }
+
+    fn from_key(key: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|theme| theme.key() == key)
             .unwrap_or_default()
     }
 }
@@ -51,6 +69,9 @@ impl Preferences {
 
     pub(crate) fn from_key_file(file: &glib::KeyFile) -> Self {
         let mut value = Self::default();
+        if let Ok(theme) = file.string(GROUP, "theme") {
+            value.theme = Theme::from_key(&theme);
+        }
         if let Ok(scheme) = file.string(GROUP, "color-scheme") {
             value.color_scheme = ColorScheme::from_key(&scheme);
         }
@@ -65,6 +86,7 @@ impl Preferences {
 
     pub(crate) fn to_key_file(mut self) -> glib::KeyFile {
         let file = glib::KeyFile::new();
+        file.set_string(GROUP, "theme", self.theme.key());
         file.set_string(GROUP, "color-scheme", self.color_scheme.key());
         for (key, field) in self.switches() {
             file.set_boolean(GROUP, key, *field);

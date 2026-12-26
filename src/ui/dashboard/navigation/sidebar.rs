@@ -50,7 +50,7 @@ impl AccountSidebar {
         let heading = gtk::Label::builder()
             .label(account_count_label(0))
             .xalign(0.0)
-            .css_classes(["heading"])
+            .css_classes(["heading", "section-title"])
             .margin_top(12)
             .margin_bottom(4)
             .margin_start(12)

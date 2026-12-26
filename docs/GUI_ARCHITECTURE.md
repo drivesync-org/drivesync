@@ -17,6 +17,10 @@ Rust, GTK4, Libadwaita and GLib. Follow the GNOME Human Interface Guidelines, ac
 - Shared presentation adapters translate public contracts into visual models without implementing synchronization policy.
 - Keep reusable components independent of their consumers. Keep page-specific elements private to their owner and avoid speculative abstractions.
 
+## Themes
+
+One interface serves every desktop. A theme changes colors, shapes and icons, never the layout or the components: GNOME is Libadwaita unchanged, and KDE Plasma is a stylesheet over it that takes the colors, icons and font of the session from the Settings portal. By default the theme follows the desktop; the user can fix either one in the preferences.
+
 ## Processes
 
 DriveSync runs as two processes. The background synchronization service (`drivesync --service`) owns the application identity and its D-Bus activation, opens the Engine without initializing GTK, restores saved scopes, publishes desktop integration, applies system conditions and opens managed files. Login autostart starts only this service. The windowed interface runs under its own `<application-id>.Gui` identity, so a second launch presents the open window, and reaches the Engine only through the `Engine1` session-bus interface described in the [D-Bus API](DBUS_API.md); it starts the service when it is not running. Closing the window ends the interface process; the service keeps synchronizing when the user allows background execution, and quitting stops both.

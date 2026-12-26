@@ -72,14 +72,17 @@ struct ActivityRow {
     last: Rc<Cell<Option<ActivityStatus>>>,
 }
 impl ActivityRow {
-    fn new(title: &str, icon: &str) -> Self {
+    /// `icons` are names in order of preference.
+    fn new(title: &str, icons: &[&str]) -> Self {
         let row = adw::ActionRow::builder()
             .title(title)
             .use_markup(false)
             .title_lines(1)
             .subtitle_lines(1)
             .build();
-        row.add_prefix(&gtk::Image::from_icon_name(icon));
+        row.add_prefix(&gtk::Image::from_gicon(&gtk::gio::ThemedIcon::from_names(
+            icons,
+        )));
         let indicator = gtk::Stack::new();
         indicator.set_valign(gtk::Align::Center);
         indicator.set_size_request(16, 16);
@@ -158,9 +161,13 @@ impl SyncActivitiesGroup {
         let widget = adw::PreferencesGroup::builder()
             .title(gettext("Synchronization activities"))
             .build();
-        let remote = ActivityRow::new(&gettext("Files on Drive"), "weather-overcast-symbolic");
+        let remote = ActivityRow::new(
+            &gettext("Files on Drive"),
+            // Breeze draws the second one as a solid shape and has the first one instead.
+            &["cloudstatus-symbolic", "weather-overcast-symbolic"],
+        );
         let synchronized =
-            ActivityRow::new(&gettext("Synchronized files"), "object-select-symbolic");
+            ActivityRow::new(&gettext("Synchronized files"), &["object-select-symbolic"]);
         widget.add(&remote.row);
         widget.add(&synchronized.row);
         let group = Self {

@@ -1289,6 +1289,26 @@ msgstr "Esquema de cores"
 msgid "Choose between the system setting, light or dark"
 msgstr "Escolha entre a configuração do sistema, claro ou escuro"
 
+#: src/ui/preferences/dialog.rs:141
+msgid "Theme"
+msgstr "Tema"
+
+#: src/ui/preferences/dialog.rs:142
+msgid "Choose the look of DriveSync"
+msgstr "Escolha a aparência do DriveSync"
+
+#: src/services/preferences/models.rs:35
+msgid "Follow Desktop"
+msgstr "Seguir o ambiente"
+
+#: src/services/preferences/models.rs:36
+msgid "GNOME"
+msgstr "GNOME"
+
+#: src/services/preferences/models.rs:37
+msgid "KDE Plasma"
+msgstr "KDE Plasma"
+
 #: src/services/preferences/models.rs:16
 msgid "Follow System"
 msgstr "Seguir o sistema"

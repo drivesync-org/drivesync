@@ -55,7 +55,7 @@ impl ProviderPage {
                 .label(gettextrs::gettext("Choose a provider to get started:"))
                 .xalign(0.0)
                 .wrap(true)
-                .css_classes(["heading"])
+                .css_classes(["heading", "section-title"])
                 .margin_top(4)
                 .build(),
         );

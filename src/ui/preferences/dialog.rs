@@ -1,10 +1,10 @@
 //! In-window preferences navigation built with libadwaita components.
-use super::{ColorScheme, Preferences};
+use super::{ColorScheme, Preferences, Theme};
 use adw::{gtk, prelude::*};
 use gettextrs::gettext;
 use std::{cell::Cell, rc::Rc};
 
-/// Applies the stored color scheme and registers `app.preferences` (Ctrl+,).
+/// Applies the stored color scheme and theme and registers `app.preferences` (Ctrl+,).
 pub(crate) fn install(
     app: &adw::Application,
     navigation: &adw::NavigationView,
@@ -13,6 +13,7 @@ pub(crate) fn install(
 ) {
     adw::StyleManager::default()
         .set_color_scheme(super::appearance(Preferences::load().color_scheme));
+    crate::ui::theme::install();
     for (name, section) in [
         ("preferences", "general"),
         ("desktop-integration", "desktop"),
@@ -135,21 +136,24 @@ fn build_with_context(
     let appearance = adw::PreferencesGroup::builder()
         .title(gettext("Appearance"))
         .build();
-    let labels = ColorScheme::ALL.map(|scheme| gettext(scheme.label()));
-    let schemes = gtk::StringList::new(&labels.each_ref().map(String::as_str));
-    let theme = adw::ComboRow::builder()
-        .title(gettext("Color Scheme"))
-        .subtitle(gettext("Choose between the system setting, light or dark"))
-        .model(&schemes)
-        .build();
-    theme.set_widget_name("preferences-theme");
-    theme.set_selected(
-        ColorScheme::ALL
-            .iter()
-            .position(|scheme| *scheme == current.color_scheme)
-            .unwrap_or(0) as u32,
+    let theme = choice(
+        "preferences-theme",
+        &gettext("Theme"),
+        &gettext("Choose the look of DriveSync"),
+        &Theme::ALL.map(|theme| gettext(theme.label())),
+        Theme::ALL.iter().position(|theme| *theme == current.theme),
     );
     appearance.add(&theme);
+    let scheme = choice(
+        "preferences-color-scheme",
+        &gettext("Color Scheme"),
+        &gettext("Choose between the system setting, light or dark"),
+        &ColorScheme::ALL.map(|scheme| gettext(scheme.label())),
+        ColorScheme::ALL
+            .iter()
+            .position(|scheme| *scheme == current.color_scheme),
+    );
+    appearance.add(&scheme);
     let activity = switch(
         "preferences-activity-sidebar",
         &gettext("Show Recent Activity"),
@@ -608,7 +612,18 @@ fn build_with_context(
         }
         save_banner(result);
     });
+    let save_scheme = report.clone();
     theme.connect_selected_notify(move |row| {
+        let theme = Theme::ALL
+            .get(row.selected() as usize)
+            .copied()
+            .unwrap_or_default();
+        crate::ui::theme::apply(theme);
+        let mut value = Preferences::load();
+        value.theme = theme;
+        save_theme(value.save());
+    });
+    scheme.connect_selected_notify(move |row| {
         let scheme = ColorScheme::ALL
             .get(row.selected() as usize)
             .copied()
@@ -616,7 +631,7 @@ fn build_with_context(
         adw::StyleManager::default().set_color_scheme(super::appearance(scheme));
         let mut value = Preferences::load();
         value.color_scheme = scheme;
-        save_theme(value.save());
+        save_scheme(value.save());
     });
     let fields: [(&adw::SwitchRow, Field); 19] = [
         (&activity, |p| &mut p.activity_sidebar_visible),
@@ -762,6 +777,25 @@ fn switch(name: &str, title: &str, subtitle: &str, active: bool) -> adw::SwitchR
         .active(active)
         .build();
     row.set_widget_name(name);
+    row
+}
+
+/// A row that chooses one of `labels`, starting at `selected`.
+fn choice(
+    name: &str,
+    title: &str,
+    subtitle: &str,
+    labels: &[String],
+    selected: Option<usize>,
+) -> adw::ComboRow {
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let row = adw::ComboRow::builder()
+        .title(title)
+        .subtitle(subtitle)
+        .model(&gtk::StringList::new(&labels))
+        .build();
+    row.set_widget_name(name);
+    row.set_selected(selected.unwrap_or(0) as u32);
     row
 }
 
