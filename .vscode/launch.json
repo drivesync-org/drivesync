@@ -8,14 +8,14 @@
             "type": "node-terminal",
             "request": "launch",
             "cwd": "${workspaceFolder}",
-            "command": "./scripts/packaging/dev-run.sh preview ${input:profile} ${input:interface} ${input:demo}"
+            "command": "./scripts/packaging/dev-run.sh preview ${input:profile} ${input:desktop} ${input:demo}"
         },
         {
             "name": "DriveSync: executar o instalado",
             "type": "node-terminal",
             "request": "launch",
             "cwd": "${workspaceFolder}",
-            "command": "./scripts/packaging/dev-run.sh run ${input:profile} ${input:interface} ${input:demo}"
+            "command": "./scripts/packaging/dev-run.sh run ${input:profile} ${input:desktop} ${input:demo}"
         },
         {
             "name": "DriveSync: instalar",
@@ -37,13 +37,13 @@
             "default": "devel"
         },
         {
-            "id": "interface",
+            "id": "desktop",
             "type": "pickString",
-            "description": "Qual interface?",
+            "description": "Como em qual ambiente?",
             "options": [
-                { "label": "Automática (pela sessão)", "value": "auto" },
-                { "label": "GTK", "value": "gtk" },
-                { "label": "Plasma (Qt)", "value": "plasma" }
+                { "label": "O da sessão", "value": "auto" },
+                { "label": "GNOME", "value": "gnome" },
+                { "label": "KDE Plasma", "value": "plasma" }
             ],
             "default": "auto"
         },
@@ -63,9 +63,7 @@
             "description": "O que instalar?",
             "options": [
                 { "label": "Normal (produção)", "value": "normal" },
-                { "label": "Devel", "value": "devel" },
-                { "label": "Só a interface Plasma da normal", "value": "plasma" },
-                { "label": "Só a interface Plasma da Devel", "value": "plasma-devel" }
+                { "label": "Devel", "value": "devel" }
             ],
             "default": "devel"
         }

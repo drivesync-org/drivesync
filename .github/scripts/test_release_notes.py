@@ -34,17 +34,16 @@ class ReleaseNotesTests(unittest.TestCase):
     def test_separates_the_languages_of_the_requested_release(self):
         older = '<release version="1.2.2"><description><p>Older.</p></description></release>'
         english, portuguese = self.notes(RELEASE + older).split("## Em português")
-        self.assertTrue(english.startswith("One summary.\n\n## Which file to download"))
+        self.assertTrue(english.startswith("One summary.\n\n## Installation"))
         self.assertIn("## What's new\n\n- First change.\n", english)
         self.assertIn("Um resumo.", portuguese)
         self.assertIn("- Primeira mudança.\n", portuguese)
         self.assertNotIn("mudança", english)
         self.assertNotIn("Older", english + portuguese)
 
-    def test_explains_the_downloads_without_a_description(self):
+    def test_explains_the_installation_without_a_description(self):
         text = self.notes('<release version="1.2.3"/>')
-        self.assertIn("| KDE Plasma | `DriveSync-KDE-Plasma-1.2.3-x86_64.zip` |", text)
-        self.assertIn("| GNOME and others | `DriveSync-1.2.3-x86_64.flatpak` |", text)
+        self.assertIn("flatpak install --user ./DriveSync-1.2.3-x86_64.flatpak", text)
         self.assertNotIn("What's new", text)
 
     def test_requires_the_release(self):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive local/CI manifests for the application or its Plasma extension without editing the originals."""
+"""Derive local/CI manifests without editing the originals."""
 
 import argparse
 import json
@@ -14,8 +14,6 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFESTS = {
     "normal": "com.rtosta.DriveSync.yml",
     "devel": "com.rtosta.DriveSync.Devel.yml",
-    "plasma": "com.rtosta.DriveSync.Extension.Plasma.yml",
-    "plasma-devel": "com.rtosta.DriveSync.Extension.Plasma.yml",
 }
 CHECKS = [
     "cargo fmt --all --check",
@@ -77,39 +75,16 @@ def prepare(manifest, root, *, local, tag=None, commit=None, validate=False, che
     manifest["separate-locales"] = False
     # The branch that Flathub gives to applications; flatpak-builder defaults to "master".
     manifest["default-branch"] = "stable"
-    for extension in manifest.get("add-extensions", {}).values():
-        # flatpak-builder --show-manifest reports "autodelete" as "subdirectories" too,
-        # which would make Flatpak look for extensions below this one.
-        extension.pop("subdirectories", None)
     module = next(m for m in manifest["modules"] if m["name"] == "drivesync")
     revision = pin_source(module, root, local=local, tag=tag, commit=commit)
     module["build-options"]["env"]["DRIVESYNC_BUILD_REVISION"] = revision
     if not manifest.get("id", manifest.get("app-id", "")).endswith(".Devel"):
         # No store updates these bundles, so the application announces new releases itself.
         module["build-options"]["env"]["DRIVESYNC_RELEASE_NOTICE"] = "1"
-    if local:
-        # The Plasma interface has its own manifest, so editing it keeps the compiled application.
-        module["sources"][0]["skip"].append("plasma")
     if checks_only:
         module["build-commands"] = CHECKS.copy()
     elif validate:
         module["build-commands"] = CHECKS + module["build-commands"]
-    return manifest
-
-
-def prepare_extension(manifest, root, *, local, tag=None, commit=None, devel=False):
-    """The Plasma interface, built for the installed application of either identity."""
-    module = next(m for m in manifest["modules"] if m["name"] == "drivesync-plasma")
-    pin_source(module, root, local=local, tag=tag, commit=commit)
-    if devel:
-        application = manifest["runtime"]
-        manifest["runtime"] = application + ".Devel"
-        manifest["id"] = manifest["id"].replace(application, manifest["runtime"], 1)
-        option = "-DDRIVESYNC_APP_ID="
-        module["config-opts"] = [
-            option + manifest["runtime"] if value.startswith(option) else value
-            for value in module["config-opts"]
-        ]
     return manifest
 
 
@@ -127,19 +102,13 @@ def main():
     args = parser.parse_args()
     if args.local and args.commit:
         parser.error("--commit is only valid with --tag")
-    extension = args.profile.startswith("plasma")
-    if extension and (args.validate or args.checks_only):
-        parser.error("SDK checks only apply to the application")
     try:
         check_cargo_sources(ROOT)
         builder = ["flatpak-builder"] if shutil.which("flatpak-builder") else ["flatpak", "run", "org.flatpak.Builder"]
         manifest = json.loads(subprocess.check_output(
             builder + ["--show-manifest", str(ROOT / "flatpak" / MANIFESTS[args.profile])], text=True
         ))
-        if extension:
-            manifest = prepare_extension(manifest, ROOT, local=args.local, tag=args.tag, commit=args.commit, devel=args.profile == "plasma-devel")
-        else:
-            manifest = prepare(manifest, ROOT, local=args.local, tag=args.tag, commit=args.commit, validate=args.validate, checks_only=args.checks_only)
+        manifest = prepare(manifest, ROOT, local=args.local, tag=args.tag, commit=args.commit, validate=args.validate, checks_only=args.checks_only)
     except (ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Manifest preparation failed: {error}\n")
     args.output.parent.mkdir(parents=True, exist_ok=True)

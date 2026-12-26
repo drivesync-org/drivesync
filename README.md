@@ -17,7 +17,7 @@ DriveSync keeps folders on your computer and in the cloud up to date with each o
 
 <p align="center">
   <img src="data/screenshots/en_US/01-dashboard-synchronized.png" width="45%" alt="DriveSync on GNOME, showing four synchronized accounts">
-  <img src="data/screenshots/plasma/en_US/01-overview.png" width="53%" alt="DriveSync on KDE Plasma, showing two file transfers and five accounts">
+  <img src="data/screenshots/kde-plasma.png" width="45%" alt="DriveSync with the KDE Plasma theme, showing the Home page and five accounts">
 </p>
 
 ## What you can do
@@ -35,14 +35,6 @@ DriveSync keeps folders on your computer and in the cloud up to date with each o
 ## Install
 
 You need a 64-bit Intel or AMD computer with [Flatpak](https://flatpak.org/setup/).
-
-### KDE Plasma
-
-1. Open the [download page](https://github.com/drivesync-org/drivesync/releases/latest) and get the file that starts with **DriveSync-KDE-Plasma** and ends with **.zip**.
-2. Extract the whole ZIP file.
-3. Open **install.sh** in the extracted folder. If you are asked, choose to execute it.
-
-### GNOME and other desktops
 
 1. Open the [download page](https://github.com/drivesync-org/drivesync/releases/latest) and get the file that ends with **.flatpak**.
 2. Open a terminal in the folder where you saved it.
@@ -64,7 +56,7 @@ Open DriveSync from the application menu, add an account and follow the steps on
 
 DriveSync tells you when there is a new version. Choose **Quit** in DriveSync, download the new file and install it the same way. Your accounts and settings are kept.
 
-If you have version 0.1.0 or 0.1.1, see [how to remove the old version](docs/USER_GUIDE.md#update-or-uninstall) after updating.
+If you have version 0.1.0 or 0.1.1, see [how to remove the old version](docs/USER_GUIDE.md#update-or-uninstall) after updating. The separate download for KDE Plasma no longer exists: the same file now works on every desktop.
 
 ## Extras for GNOME
 

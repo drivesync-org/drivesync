@@ -10,16 +10,9 @@ LANGUAGE = "{http://www.w3.org/XML/1998/namespace}lang"
 
 # Release pages keep every line break, so each paragraph stays on one line.
 DOWNLOADS = """\
-## Which file to download
+## Installation
 
-| Your desktop | File |
-| --- | --- |
-| KDE Plasma | `{plasma}` |
-| GNOME and others | `{app}` |
-
-**KDE Plasma:** extract the whole ZIP file and open `install.sh`. It installs DriveSync and its Plasma interface.
-
-**GNOME and others:** install the file with Flatpak:
+Download `{app}` and install it with Flatpak, on any desktop:
 
 ```sh
 flatpak install --user ./{app}
@@ -29,7 +22,7 @@ See the [installation guide]({repository}/blob/{tag}/docs/USER_GUIDE.md#download
 """
 
 DOWNLOADS_PT_BR = """\
-**Qual arquivo baixar:** no KDE Plasma, baixe o `{plasma}`, extraia o ZIP inteiro e abra o `install.sh`, que instala o DriveSync e a interface Plasma. No GNOME e nos demais ambientes, baixe o `{app}`.
+**Instalação:** em qualquer ambiente, baixe o `{app}` e execute `flatpak install --user ./{app}`.
 """
 
 
@@ -48,7 +41,6 @@ def notes(root, version):
         raise ValueError(f"MetaInfo has no release {version}")
     values = {
         "app": f"DriveSync-{version}-x86_64.flatpak",
-        "plasma": f"DriveSync-KDE-Plasma-{version}-x86_64.zip",
         "repository": REPOSITORY,
         "tag": f"v{version}",
     }

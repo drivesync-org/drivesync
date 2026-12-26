@@ -1,4 +1,4 @@
-//! Demonstration service of the Devel profile, for exploring the interfaces.
+//! Demonstration service of the Devel profile, for exploring the interface.
 //!
 //! `flatpak run com.rtosta.DriveSync.Devel --demo` stops the profile's service, moves
 //! this process into a separate home and configuration ([`enter`]) and serves
@@ -32,16 +32,12 @@ use std::{
 /// Command-line option of the Devel profile that starts the demonstration.
 pub(crate) const DEMO_ARGUMENT: &str = "--demo";
 
-/// Configuration directory of the profile before [`enter`], where the Devel
-/// interface choice stays shared with normal runs.
-pub(crate) const PROFILE_CONFIG: &str = "DRIVESYNC_PROFILE_CONFIG";
-
 /// How long a fictional sign-in takes, so that the waiting screens can be seen.
 const SIGN_IN_DELAY: Duration = Duration::from_secs(3);
 
 /// Removes [`DEMO_ARGUMENT`] from `arguments`; true when the Devel profile asked for it.
 pub(crate) fn requested(arguments: &mut Vec<String>) -> bool {
-    if !interface::devel() {
+    if !APP_ID.ends_with(".Devel") {
         return false;
     }
     let before = arguments.len();
@@ -58,7 +54,7 @@ fn variable_directory(name: &str, fallback: &str) -> PathBuf {
         })
 }
 
-/// Stops the profile's service and gives this process, and the interfaces it
+/// Stops the profile's service and gives this process, and the interface it
 /// starts, a home and configuration of their own. Must run before anything reads
 /// the user directories, which GLib remembers on first use.
 pub(crate) fn enter() {
@@ -82,7 +78,6 @@ pub(crate) fn enter() {
         "XDG_CONFIG_DIRS",
         format!("{}:{directories}", configuration.display()),
     );
-    std::env::set_var(PROFILE_CONFIG, configuration);
     eprintln!("DriveSync demonstration: fictional accounts, nothing is synchronized.");
 }
 
