@@ -1382,14 +1382,15 @@ impl Orchestrator {
     /// The first blocked item, in item order, whose attention is a wait.
     fn published_wait(&self) -> Option<SynchronizationPending> {
         self.pending()
-            .with_kinds(&[
-                SynchronizationIssueKind::Deferred,
-                SynchronizationIssueKind::DeferredFor(SynchronizationWait::LocalObservation),
-                SynchronizationIssueKind::PreconditionFailed,
-            ])
-            .filter(|(key, _)| self.blockers.contains_key(key))
-            .min_by_key(|(key, _)| *key)
-            .map(|(_, pending)| pending.clone())
+            .first_with_kinds(
+                &[
+                    SynchronizationIssueKind::Deferred,
+                    SynchronizationIssueKind::DeferredFor(SynchronizationWait::LocalObservation),
+                    SynchronizationIssueKind::PreconditionFailed,
+                ],
+                |key| self.blockers.contains_key(key),
+            )
+            .cloned()
     }
     fn publish_execution(
         &self,
