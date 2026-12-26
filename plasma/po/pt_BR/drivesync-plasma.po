@@ -886,11 +886,6 @@ msgctxt "@title:group"
 msgid "Not Synchronized"
 msgstr "Não sincronizados"
 
-#: qml/ProblemsPage.qml:85
-msgctxt "@info"
-msgid "DriveSync retries these items automatically."
-msgstr "O DriveSync tenta estes itens de novo automaticamente."
-
 #: qml/ProblemsPage.qml:94
 msgctxt "@info"
 msgid "Unknown item"
@@ -1660,12 +1655,6 @@ msgstr "O DriveSync leu a conta de novo e ainda não conseguiu confirmá-la. Nen
 #: qml/ProblemsPage.qml
 #, kde-format
 msgctxt "@info:status"
-msgid "Reading the account again…"
-msgstr "Lendo a conta de novo…"
-
-#: qml/ProblemsPage.qml
-#, kde-format
-msgctxt "@info:status"
 msgid "The verification stopped and was started again"
 msgstr "A verificação parou e foi reiniciada"
 
@@ -1698,12 +1687,6 @@ msgstr "Tentar novamente"
 msgctxt "@action:button"
 msgid "Copy Details"
 msgstr "Copiar detalhes"
-
-#: qml/ProblemsPage.qml
-#, kde-format
-msgctxt "@info"
-msgid "The account could not be verified again."
-msgstr "Não foi possível verificar a conta de novo."
 
 #: qml/AddAccountPage.qml
 #, kde-format
@@ -1790,3 +1773,174 @@ msgstr "Usar mesmo assim"
 msgctxt "@action:button"
 msgid "Choose Another Folder"
 msgstr "Escolher outra pasta"
+
+#: qml/Presentation.qml:272
+msgctxt "@info"
+msgid ""
+"This kind of file cannot be synchronized. It stays only on this computer."
+msgstr "Este tipo de arquivo não pode ser sincronizado. Ele fica somente neste computador."
+
+#: qml/Presentation.qml:274
+msgctxt "@info"
+msgid "Rename the item on this computer so DriveSync can try again."
+msgstr "Renomeie o item neste computador para que o DriveSync possa tentar de novo."
+
+#: qml/Presentation.qml:276
+msgctxt "@info"
+msgid "Rename the item on Drive so it can be saved on this computer."
+msgstr "Renomeie o item no Drive para que ele possa ser salvo neste computador."
+
+#: qml/Presentation.qml:279
+msgctxt "@info"
+msgid "Another item uses the same name. Rename one of them."
+msgstr "Outro item usa o mesmo nome. Renomeie um deles."
+
+#: qml/Presentation.qml:282
+msgctxt "@info"
+msgid ""
+"This kind of item cannot be saved on this computer. It stays only in Drive."
+msgstr "Este tipo de item não pode ser salvo neste computador. Ele fica somente no Drive."
+
+#: qml/Presentation.qml:284
+msgctxt "@info"
+msgid "The item could not be synchronized."
+msgstr "Não foi possível sincronizar o item."
+
+#: qml/Presentation.qml:286
+msgctxt "@info"
+msgid "Matching copies need confirmation."
+msgstr "Cópias iguais precisam de confirmação."
+
+#: qml/Presentation.qml:288
+msgctxt "@info"
+msgid "The information about the file does not match."
+msgstr "As informações do arquivo não coincidem."
+
+#: qml/Presentation.qml:290
+msgctxt "@info"
+msgid "A change could not be synchronized."
+msgstr "Não foi possível sincronizar uma alteração."
+
+#: qml/Presentation.qml:292
+msgctxt "@info"
+msgid "Synchronization was interrupted."
+msgstr "A sincronização foi interrompida."
+
+#: qml/Presentation.qml:294
+msgctxt "@info"
+msgid "An interrupted change needs checking."
+msgstr "Uma alteração interrompida precisa ser verificada."
+
+#: qml/Presentation.qml:296
+msgctxt "@info"
+msgid "The item could not be moved to the trash."
+msgstr "Não foi possível mover o item para a lixeira."
+
+#: qml/Presentation.qml:298
+msgctxt "@info"
+msgid "A move to the trash needs checking."
+msgstr "Um envio para a lixeira precisa ser verificado."
+
+#: qml/Presentation.qml:301
+msgctxt "@info"
+msgid "The item is not synchronized, and DriveSync could not tell why."
+msgstr "O item não está sincronizado, e o DriveSync não conseguiu identificar o motivo."
+
+#: qml/ProblemDelegate.qml:88
+msgctxt "@action:button Compare the local and the cloud copy"
+msgid "Compare Again"
+msgstr "Comparar de novo"
+
+#: qml/ProblemDelegate.qml:94
+msgctxt "@action:button Put a notice aside"
+msgid "Dismiss"
+msgstr "Dispensar"
+
+#: qml/ProblemsPage.qml:78
+msgctxt "@info:status"
+msgid "Trying again…"
+msgstr "Tentando de novo…"
+
+#: qml/ProblemsPage.qml:82
+msgctxt "@info:status"
+msgid "Comparing the copies again…"
+msgstr "Comparando as cópias de novo…"
+
+#: qml/ProblemsPage.qml:100
+msgctxt "@info:status"
+msgid "Starting synchronization…"
+msgstr "Iniciando a sincronização…"
+
+#: qml/ProblemsPage.qml:146
+msgctxt "@info"
+msgid "DriveSync is still working on it. You can close this page."
+msgstr "O DriveSync ainda está trabalhando nisso. Você pode fechar esta página."
+
+#: qml/ProblemsPage.qml:148
+msgctxt "@info"
+msgid "It did not work. Try again later."
+msgstr "Não funcionou. Tente novamente mais tarde."
+
+#: qml/ProblemsPage.qml:150
+msgctxt "@info"
+msgid ""
+"It did not work either. You can dismiss this notice. The item stays "
+"unsynchronized, and the notice returns if something changes or DriveSync "
+"starts again."
+msgstr "Também não funcionou. Você pode dispensar este aviso. O item continua sem sincronizar, e o aviso volta se algo mudar ou quando o DriveSync for iniciado de novo."
+
+#: qml/ProblemsPage.qml:151
+msgctxt "@info"
+msgid ""
+"It did not work. DriveSync can forget what it recorded about this item and "
+"compare both copies as if they were new. No version is discarded, but an "
+"item deleted on one side can come back."
+msgstr "Não funcionou. O DriveSync pode esquecer o que registrou sobre este item e comparar as duas cópias como se fossem novas. Nenhuma versão é descartada, mas um item apagado de um dos lados pode voltar."
+
+#: qml/ProblemsPage.qml:172
+msgctxt "@action:button"
+msgid "Open Google Drive"
+msgstr "Abrir o Google Drive"
+
+#: qml/ProblemsPage.qml:222
+msgctxt "@info:status"
+msgid "Synchronization did not start"
+msgstr "A sincronização não começou"
+
+#: qml/ProblemsPage.qml:223
+msgctxt "@info"
+msgid ""
+"Nothing is synchronized until it starts. Your files are kept as they are."
+msgstr "Nada é sincronizado até ela começar. Seus arquivos ficam como estão."
+
+#: qml/ProblemsPage.qml:225 qml/ProblemsPage.qml:345
+msgctxt "@action:button"
+msgid "Restart Synchronization"
+msgstr "Reiniciar a sincronização"
+
+#: qml/ProblemsPage.qml:236
+msgctxt "@info:status"
+msgid "Google Drive could not be read"
+msgstr "Não foi possível ler o Google Drive"
+
+#: qml/ProblemsPage.qml:237
+msgctxt "@info"
+msgid "DriveSync will try again automatically."
+msgstr "O DriveSync tentará de novo automaticamente."
+
+#: qml/ProblemsPage.qml:243
+msgctxt "@info:status"
+msgid "Something is not synchronized"
+msgstr "Algo não está sincronizado"
+
+#: qml/ProblemsPage.qml:244
+msgctxt "@info"
+msgid "The details are not available yet."
+msgstr "Os detalhes ainda não estão disponíveis."
+
+#: qml/ProblemsPage.qml:315
+msgctxt "@info"
+msgid ""
+"DriveSync cannot replace one version with the other. Rename or move one of "
+"them, and both are kept."
+msgstr "O DriveSync não consegue trocar uma versão pela outra. Renomeie ou mova uma delas, e as duas são mantidas."
