@@ -55,6 +55,12 @@ fn unsupported(kind: SynchronizationIssueKind) -> bool {
     matches!(kind, SynchronizationIssueKind::Unsupported(_))
 }
 
+/// A failure of an item that was not registered yet. Nothing but its path names it, so it ends
+/// once no complete round finds a file or a record there: the file was moved or deleted.
+fn unregistered_failure(pending: &SynchronizationPending) -> bool {
+    pending.issue.kind == SynchronizationIssueKind::OperationFailed && local_only(&pending.item)
+}
+
 #[derive(Default)]
 pub(super) struct Reconciliation {
     unbound_ambiguities: BTreeSet<SynchronizationItem>,
@@ -116,6 +122,7 @@ impl Reconciliation {
             && remote_epoch >= remote
             && (transient(pending.issue.kind)
                 || unsupported(pending.issue.kind)
+                || unregistered_failure(pending)
                 || (pending.issue.kind == SynchronizationIssueKind::Conflict
                     && self.unbound_ambiguities.contains(&key(&pending.item))))
             && !contains(&self.local_items, &pending.item)
