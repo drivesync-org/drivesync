@@ -316,7 +316,9 @@ service; the [Google credentials guide](GOOGLE_CREDENTIALS.md) explains how user
 | `SetPerformance` | `PerformanceSettings` | → `null`. Applies to all accounts immediately. |
 | `RecentSynchronizationActivity` | `account_id`, `limit` | → list of `{"kind", "name", "size", "confirmed_at"}`: the newest confirmed effects, at most `limit`. |
 | `SynchronizationFailureDetails` | `account_id` | List of `{"item", "code", "message"}`, not wrapped in `Ok`. |
-| `RetryVerification` | `account_id` | → `null`. Reads both sides completely and verifies the account again. It approves nothing: deletions and conflicts still wait for their answers. |
+| `RetryVerification` | `account_id` | → `null`. Reads both sides completely, verifies the account again and tries every item that failed once more, including those that DriveSync no longer retries by itself. It approves nothing: deletions and conflicts still wait for their answers. |
+| `CompareAgain` | `account_id`, `item` | → `null`. For an item that keeps failing: forgets what DriveSync recorded about `item`, an item as it appears in the `pending` list of a view, and about everything inside a folder, then compares both copies as if they were new. It changes and removes no copy. Equal copies are associated, different ones become a conflict, and an item present on one side only is copied to the other, even if it had been deleted there. Fails with `ChangeUnfinished` while an operation on the item is not settled. |
+| `DismissProblem` | `account_id`, `item` | → `bool`. Puts the notice of an item aside: it leaves `pending` and the attention counters, but the item stays unsynchronized and the account is not reported as synchronized. The notice returns with another problem, when a solved one comes back, and when the synchronization starts again. `false` when the item has no notice that can be put aside, as with conflicts and deletions waiting for an answer. |
 
 - `StartRequest` is `{"account_id", "local_root", "remote_root_id", "on_demand": bool}`.
   `on_demand` keeps new remote files as placeholders until opened.

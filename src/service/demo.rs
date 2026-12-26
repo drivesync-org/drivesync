@@ -352,7 +352,7 @@ impl DemoAccount {
                 "actions": actions,
                 "progress": progress,
                 "initial": null,
-                "pending": [],
+                "pending": self.pending(),
                 "source_waits": [],
                 "unattached_steps": [],
                 "recent": [],
@@ -397,6 +397,21 @@ impl DemoAccount {
                     "archive_path": archive,
                     "can_resolve": true,
                     "resolution_pending": false,
+                })
+            })
+            .collect()
+    }
+
+    /// The items of `failures` as the Engine lists what each one waits for.
+    fn pending(&self) -> Vec<Value> {
+        self.failures
+            .iter()
+            .map(|(name, _)| {
+                json!({
+                    "item": self.item(name),
+                    "issue": { "kind": "OperationFailed", "retryable": true },
+                    "since": stamp(12),
+                    "missing": [],
                 })
             })
             .collect()
@@ -1084,9 +1099,24 @@ impl Demo {
                 self.changed();
                 ok(true)
             }
-            "RetryVerification" => {
+            // Neither helps with the fictional problems, so every way out can be seen.
+            "RetryVerification" | "CompareAgain" => {
                 self.changed();
                 ok(())
+            }
+            "DismissProblem" => {
+                let (account, item) = args!(String, Value);
+                let mut dismissed = false;
+                if let Some(known) = self.state.borrow_mut().account_mut(&account) {
+                    let before = known.failures.len();
+                    let folder = known.folder();
+                    known
+                        .failures
+                        .retain(|(name, _)| json!(folder.join(name)) != item["local_path"]);
+                    dismissed = known.failures.len() < before;
+                }
+                self.changed();
+                ok(dismissed)
             }
             "MaterializePath" => {
                 let (path,) = args!(PathBuf);
