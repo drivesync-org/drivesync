@@ -122,6 +122,19 @@ impl Engine {
                         refreshed = true;
                     }
                     let publishing = publishing || confirmed;
+                    // Nothing opens what was deleted meanwhile, and its deletion may wait for an
+                    // answer for as long as the person takes.
+                    if admitted && !publishing && file.local.state == FileState::Absent {
+                        let detectors = detectors.clone();
+                        tokio::task::spawn_blocking(move || {
+                            detectors.withdraw_materialization(&item_id)
+                        })
+                        .await
+                        .map_err(|_| EngineError::new(EngineErrorKind::Internal))?;
+                        return Err(super::synchronization::error(
+                            SynchronizationErrorKind::MaterializationCancelled,
+                        ));
+                    }
                     // A cancellation that arrives after the local effect loses to it.
                     if !publishing && demand.as_ref().is_some_and(crate::orchestrator::Demand::cancelled) {
                         return Err(super::synchronization::error(
