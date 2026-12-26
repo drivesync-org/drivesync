@@ -402,6 +402,44 @@ fn native_events_recheck_dirty_files_and_rebuild_on_directory_changes() {
 }
 
 #[test]
+fn a_file_moved_while_it_is_read_is_never_reported_as_missing() {
+    let sandbox = Sandbox::new();
+    let at = |path: &str| sandbox.0.join(path);
+    for folder in ["d", "t"] {
+        std::fs::create_dir(at(folder)).unwrap();
+    }
+    std::fs::write(at("d/doc"), b"first").unwrap();
+    let cancel = CancellationToken::new();
+    let mut scanner = Scanner::open(
+        sandbox.0.clone(),
+        SyncRootId("watched".into()),
+        &crate::ProviderId("google".into()),
+    )
+    .unwrap();
+    let initial = scanner.poll(None, &cancel).unwrap();
+    // Reported first, so the save is read after the file already left.
+    std::fs::write(at("a"), b"a").unwrap();
+    std::fs::write(at("d/.tmp"), b"second").unwrap();
+    std::fs::rename(at("d/.tmp"), at("d/doc")).unwrap();
+    let (from, to) = (at("d/doc"), at("t/doc"));
+    scanner.set_progress(Some(Box::new(move |event| {
+        if matches!(event, activity::Event::Position(path, _) if path == StdPath::new("a"))
+            && from.exists()
+        {
+            std::fs::rename(&from, &to).unwrap();
+        }
+    })));
+    let scan = scanner.poll(Some(&initial.entries), &cancel).unwrap();
+    assert!(!scan.entries.contains_key(StdPath::new("d/doc")));
+    let moved = &scan.entries[StdPath::new("t/doc")];
+    assert!(moved
+        .origins
+        .iter()
+        .flat_map(|origins| origins.iter())
+        .any(|origin| origin == StdPath::new("d/doc")));
+}
+
+#[test]
 fn a_folder_filled_before_it_is_watched_is_reported_as_it_is() {
     for known in [false, true] {
         let sandbox = Sandbox::new();

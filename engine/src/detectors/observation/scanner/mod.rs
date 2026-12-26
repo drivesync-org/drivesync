@@ -26,6 +26,8 @@ const MAX_DEPTH: usize = 128;
 /// How long native change notifications and cached digests are trusted before a full
 /// rescan re-reads the tree. Between audits, only notified paths are read again.
 pub(crate) const HASH_AUDIT_INTERVAL: Duration = Duration::from_secs(10 * 60);
+/// Reads made at once to follow a file that keeps moving, before its absence is reported.
+const MOVE_FOLLOW_UPS: usize = 4;
 type FileStamp = (u64, u64, u64, i64, i64, i64, i64);
 
 #[derive(Clone)]
@@ -75,6 +77,8 @@ pub(crate) struct Scanner {
     watcher: RefCell<Option<watch::Watches>>,
     /// The last watch, until a whole scan takes over the renames it saw.
     former_watcher: RefCell<Option<watch::Watches>>,
+    /// Whether the read in progress no longer found a path that was known.
+    vanished: Cell<bool>,
     /// The same tree on its native filesystem, when the root is a document-portal path
     /// and the sandbox can also reach it directly. Only notifications are taken from it;
     /// every read, and every identity, still comes from the admitted root.
@@ -128,6 +132,7 @@ impl Scanner {
             hashes: RefCell::default(),
             watcher: RefCell::default(),
             former_watcher: RefCell::default(),
+            vanished: Cell::default(),
             mirror: None,
         };
         scanner.mirror = native_mirror(&scanner.root, &scanner.sync_root_id);
@@ -192,7 +197,8 @@ impl Scanner {
             return Err(ScanError::Cancelled);
         }
         self.traversal.set(activity::Traversal::default());
-        let result = (|| {
+        self.vanished.set(false);
+        let read = |previous: Option<&BTreeMap<Path, Arc<LocalObservation>>>| {
             if let Some(previous) = previous {
                 if let Some(scan) = self.scan_dirty(previous, cancel)? {
                     return Ok(scan);
@@ -200,13 +206,31 @@ impl Scanner {
             }
             let mut scan = self.scan(cancel)?;
             if scan.coverage == ObservationCoverage::Complete {
-                if let (Some(former), Some(previous)) = (self.former_watcher.take(), previous) {
-                    let mut watcher = self.watcher.borrow_mut();
-                    former.hand_over(previous, &mut scan.entries, watcher.as_mut());
+                if let Some(previous) = previous {
+                    if let Some(former) = self.former_watcher.take() {
+                        let mut watcher = self.watcher.borrow_mut();
+                        former.hand_over(previous, &mut scan.entries, watcher.as_mut());
+                    }
+                    let gone = |path| !scan.entries.contains_key(path);
+                    self.vanished.set(previous.keys().any(gone));
                 }
             }
             Ok(scan)
-        })();
+        };
+        let result = read(previous).and_then(|mut scan| {
+            // A file moved during the read may be missing from both folders, which looks like a
+            // deletion. The notifications that arrived meanwhile tell where it went.
+            for _ in 0..MOVE_FOLLOW_UPS {
+                if scan.coverage != ObservationCoverage::Complete
+                    || !self.vanished.take()
+                    || self.watcher.borrow().is_none()
+                {
+                    break;
+                }
+                scan = read(Some(&scan.entries))?;
+            }
+            Ok(scan)
+        });
         if let Ok(scan) = &result {
             self.count(|counts| counts.snapshot = scan.entries.len() as u64);
         }
@@ -375,6 +399,9 @@ impl Scanner {
                 }
             }
             Err(error) if namespace_changed && error.kind() == std::io::ErrorKind::NotFound => {
+                if old.is_some() {
+                    self.vanished.set(true);
+                }
                 changed_hashes.insert(path.to_path_buf(), None);
                 entries.remove(path);
             }
