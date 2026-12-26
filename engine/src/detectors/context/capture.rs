@@ -10,7 +10,7 @@ use crate::SynchronizationProjectionIssue as ProjectionIssue;
 use crate::{
     detectors::observation::models::{CaptureEntries, ScopeCapture},
     inventory::models::{InventoryScopeQuery, InventorySnapshot, InventoryVersion},
-    models::{FileKind, RemoteId},
+    models::{FileKind, ItemId, RemoteId},
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -1075,7 +1075,7 @@ impl Context {
                 continue;
             }
             let found = match &observation {
-                Captured::Local(_, entry) => records.local(entry),
+                Captured::Local(_, entry) => records.local(entry, view.holder(&entry.identity)),
                 Captured::Remote(entry) => records.remote(entry),
             };
             if found
@@ -1083,6 +1083,10 @@ impl Context {
                 .and_then(|record| record.identity.item_id.as_ref())
                 .is_some_and(|id| identities.contains(id))
             {
+                continue;
+            }
+            // The item it belongs to reports a file that was saved by replacement and moved.
+            if matches!(&observation, Captured::Local(_, entry) if view.resettled_at(entry)) {
                 continue;
             }
             let record = found.record.cloned();
@@ -1273,6 +1277,9 @@ impl Context {
         }
         file.environment.local_replacement = Evidence::NotCollected;
         if file.identity.item_id.is_some() {
+            let displaced = view.displaced(&file.identity);
+            file.environment.displaced_by = displaced.cloned().map(Arc::new);
+            let displaced = displaced.is_some();
             if let Some(capture) = &captures.remote {
                 file.remote = file
                     .identity
@@ -1293,9 +1300,14 @@ impl Context {
             if let Some(capture) = &captures.local {
                 let registered = file.baseline.local.as_ref().and_then(|s| s.path.as_ref());
                 let path = file.local.path.as_ref().or(registered).cloned();
+                let resettled = file
+                    .identity
+                    .item_id
+                    .as_ref()
+                    .and_then(|item| view.resettled.get(item));
                 // An incarnation may move only once in a complete scope, with no other owner.
                 let moved = if local_complete && remote_complete {
-                    view.locate(&file.identity.local_identity).filter(|entry| {
+                    view.locate(&file.identity).filter(|entry| {
                         entry.path != path
                             && !path.as_ref().is_some_and(|p| local.contains_key(p))
                             && entry
@@ -1309,6 +1321,9 @@ impl Context {
                 file.local = unknown_local_state();
                 if let Some(entry) = moved {
                     file.local = local_state(entry.clone());
+                } else if let Some(entry) = resettled {
+                    file.local = local_state((*entry).clone());
+                    file.environment.local_replacement = Evidence::Known(true);
                 } else if let Some(path) = path {
                     if let Some(entry) = local.get(&path) {
                         // A reused path is not sufficient to attach a replacement inode to this item.
@@ -1320,8 +1335,7 @@ impl Context {
                             && file.baseline.remote.as_ref().is_some_and(|old|
                                 old.state == FileState::Absent && old.trashed == Evidence::Known(true)
                                     && crate::conflicts::remote_matches(old, &file.remote))
-                            && matches!((&entry.identity, &file.identity.local_identity),
-                                (Evidence::Known(a), Evidence::Known(b)) if a.birth_ns.is_some() && b.birth_ns.is_some() && a != b)
+                            && crate::evidence::another_incarnation(&entry.identity, &file.identity.local_identity)
                             && !local.values().any(|e| e.identity == file.identity.local_identity)
                         {
                             // The historical incarnation is still absent even
@@ -1337,7 +1351,7 @@ impl Context {
                             && file.remote.trashed == Evidence::Known(true)
                             && matches!((&entry.identity, &file.identity.local_identity),
                                 (Evidence::Known(a), Evidence::Known(b)) if a.birth_ns.is_some() && b.birth_ns.is_some() && a != b)
-                            && !view.present(&file.identity.local_identity)
+                            && (displaced || !view.present(&file.identity.local_identity))
                         {
                             // The folder is gone from both sides; what now has its name is
                             // another item, which this one must not hold back.
@@ -1380,8 +1394,8 @@ impl Context {
                                                 matches!((&old_local.checksum,&entry.checksum,&old.checksum,&file.remote.checksum),
                                                     (Evidence::Known(a),Evidence::Known(b),Evidence::Known(c),Evidence::Known(d)) if a!=b && c!=d))))
                             })
-                            && !identity_key(&file.identity.local_identity)
-                                .is_some_and(|key| view.local_identities.contains(&key))
+                            && (displaced
+                                || !view.present(&file.identity.local_identity))
                             && local
                                 .values()
                                 .filter(|e| e.identity == entry.identity)
@@ -1392,7 +1406,9 @@ impl Context {
                             file.local = local_state((*entry).clone());
                             file.environment.local_replacement = Evidence::Known(true);
                         }
-                    } else if local_complete && !view.present(&file.identity.local_identity) {
+                    } else if local_complete
+                        && (displaced || !view.present(&file.identity.local_identity))
+                    {
                         if let Some(old) = &file.baseline.local {
                             file.local = old.clone();
                         }
@@ -1943,6 +1959,15 @@ impl<'a> Related<'a> {
                         .is_some_and(|id| related.remotes.contains(id))
             })
             .collect();
+        for (item, entry) in &view.resettled {
+            if entry
+                .path
+                .as_ref()
+                .is_some_and(|path| requested.contains(path))
+            {
+                related.records.insert(item);
+            }
+        }
         for snapshot in found {
             related.paths.extend(&snapshot.local_path);
             related
@@ -2009,10 +2034,13 @@ struct View<'a> {
     projected: BTreeMap<RemoteId, Path>,
     candidates: BTreeMap<Path, Vec<&'a RemoteObservation>>,
     projected_matches: BTreeMap<(RemoteId, String), Vec<RemoteId>>,
-    local_identities: BTreeSet<IdentityKey>,
     incarnations: BTreeMap<IdentityKey, Vec<&'a LocalObservation>>,
     owners: BTreeMap<Path, usize>,
-    persisted_identities: BTreeMap<(IdentityKey, Option<u128>), usize>,
+    /// Files saved by replacement and moved before the item was seen in place, by item.
+    resettled: BTreeMap<&'a ItemId, &'a LocalObservation>,
+    /// Records under each incarnation, by position. A file that replaced another item is held by
+    /// both records until the one it left is settled.
+    persisted_identities: BTreeMap<(IdentityKey, Option<u128>), Vec<usize>>,
     local_complete: bool,
     remote_complete: bool,
     rules: NameRules,
@@ -2143,21 +2171,11 @@ impl<'a> View<'a> {
             })
     }
 
-    fn locate(
+    /// The one entry of the scope with this exact incarnation.
+    fn only_entry(
         &self,
         identity: &Evidence<crate::models::LocalIdentity>,
     ) -> Option<&'a LocalObservation> {
-        let Evidence::Known(id) = identity else {
-            return None;
-        };
-        if id.birth_ns.is_none()
-            || self
-                .persisted_identities
-                .get(&(identity_key(identity)?, id.birth_ns))
-                != Some(&1)
-        {
-            return None;
-        }
         let mut entries = self
             .incarnations
             .get(&identity_key(identity)?)?
@@ -2165,6 +2183,67 @@ impl<'a> View<'a> {
             .filter(|entry| &entry.identity == identity);
         let entry = *entries.next()?;
         entries.next().is_none().then_some(entry)
+    }
+
+    /// The record an incarnation stands for when several name it: the one whose confirmed place
+    /// it is at, and otherwise the one confirmed last. A deleted item stands for nothing.
+    pub(super) fn holder(
+        &self,
+        identity: &Evidence<crate::models::LocalIdentity>,
+    ) -> Option<&'a InventorySnapshot> {
+        let Evidence::Known(id) = identity else {
+            return None;
+        };
+        let sharing = self
+            .persisted_identities
+            .get(&(identity_key(identity)?, id.birth_ns))?;
+        if let [only] = sharing.as_slice() {
+            return Some(&self.snapshots[*only]);
+        }
+        let entry = self.only_entry(identity)?;
+        let mut live: Vec<_> = sharing
+            .iter()
+            .map(|position| &self.snapshots[*position])
+            .filter(|snapshot| !snapshot.confirmed_trash_tombstone())
+            .collect();
+        if let Some(there) = live
+            .iter()
+            .find(|snapshot| snapshot.confirmed_at_path(entry.path.as_ref()))
+        {
+            return Some(there);
+        }
+        live.sort_by_key(|snapshot| {
+            std::cmp::Reverse(snapshot.baseline.confirmed_at.map(|at| at.unix_millis))
+        });
+        match live.as_slice() {
+            [] => None,
+            [only] => Some(only),
+            [last, before, ..] => {
+                (last.baseline.confirmed_at != before.baseline.confirmed_at).then_some(last)
+            }
+        }
+    }
+
+    /// Where the incarnation of this item is the confirmed file of another one, which it
+    /// replaced. The item itself is then as gone as if its file had been deleted.
+    fn displaced(&self, identity: &FileIdentity) -> Option<&'a Path> {
+        if !self.local_complete {
+            return None;
+        }
+        let holder = self.holder(&identity.local_identity)?;
+        let path = self.only_entry(&identity.local_identity)?.path.as_ref();
+        path.filter(|_| {
+            holder.identity.item_id != identity.item_id && holder.confirmed_at_path(path)
+        })
+    }
+
+    fn locate(&self, identity: &FileIdentity) -> Option<&'a LocalObservation> {
+        if !matches!(&identity.local_identity, Evidence::Known(id) if id.birth_ns.is_some())
+            || self.holder(&identity.local_identity)?.identity.item_id != identity.item_id
+        {
+            return None;
+        }
+        self.only_entry(&identity.local_identity)
     }
 
     fn new(
@@ -2194,11 +2273,6 @@ impl<'a> View<'a> {
                 .filter_map(|snapshot| snapshot.identity.remote_id.as_ref())
                 .all(|id| remote.contains_key(id));
         let mut local_indexes = trace.batch(Work::Index, local.len() * 2);
-        let local_identities = local
-            .values()
-            .inspect(|_| local_indexes.advance())
-            .filter_map(|entry| identity_key(&entry.identity))
-            .collect();
         let mut incarnations: BTreeMap<IdentityKey, Vec<&LocalObservation>> = BTreeMap::new();
         for entry in local.values() {
             local_indexes.advance();
@@ -2258,7 +2332,7 @@ impl<'a> View<'a> {
         let mut owners = BTreeMap::new();
         let mut persisted_identities = BTreeMap::new();
         let mut inventory_associations = BTreeSet::new();
-        for snapshot in snapshots {
+        for (position, snapshot) in snapshots.iter().enumerate() {
             inventory_indexes.advance();
             if let Some(path) = snapshot
                 .local_path
@@ -2269,9 +2343,10 @@ impl<'a> View<'a> {
             }
             if let Some(key) = identity_key(&snapshot.identity.local_identity) {
                 if let Evidence::Known(identity) = &snapshot.identity.local_identity {
-                    *persisted_identities
+                    persisted_identities
                         .entry((key, identity.birth_ns))
-                        .or_insert(0) += 1;
+                        .or_insert_with(Vec::new)
+                        .push(position);
                 }
             }
             if let (Some(id), Some(baseline)) = (
@@ -2456,7 +2531,7 @@ impl<'a> View<'a> {
                 (parent, (names.into(), associations.into()))
             })
             .collect();
-        Self {
+        let mut view = Self {
             names,
             snapshots,
             captures,
@@ -2471,16 +2546,131 @@ impl<'a> View<'a> {
             projected,
             candidates,
             projected_matches,
-            local_identities,
             incarnations,
             owners,
             persisted_identities,
+            resettled: BTreeMap::new(),
             local_complete,
             remote_complete,
             rules,
             folded_local,
             folded_remote,
+        };
+        view.resettled = view.resettle();
+        view
+    }
+
+    /// The path an item was left without, when nothing else tells where its file went: the
+    /// confirmed file is nowhere in the scope while the remote item is still there. Whether that one
+    /// changed too is for the comparison to tell, as for any other edited file.
+    fn vacated(&self, snapshot: &'a InventorySnapshot) -> Option<&'a Path> {
+        let path = snapshot.local_path.as_ref()?;
+        let baseline = &snapshot.baseline;
+        let (old_local, old_remote) = (baseline.local.as_ref()?, baseline.remote.as_ref()?);
+        let known = matches!(snapshot.identity.local_identity, Evidence::Known(_));
+        (known
+            && !self.local.contains_key(path)
+            && self.owners.get(path) == Some(&1)
+            && !self.present(&snapshot.identity.local_identity)
+            && baseline.state == crate::inventory::models::BaselineState::Synced
+            && old_local.state == FileState::Present
+            && old_local.path.as_ref() == Some(path)
+            && old_local.kind == Evidence::Known(FileKind::Regular)
+            && old_local.representation
+                == Evidence::Known(crate::placeholder::LocalRepresentation::Content)
+            && old_remote.id == snapshot.identity.remote_id
+            && old_remote
+                .id
+                .as_ref()
+                .and_then(|id| self.remote.get(id))
+                .is_some_and(|remote| {
+                    remote.state == FileState::Present
+                        && remote.trashed == Evidence::Known(false)
+                        && matches!(&remote.mime_type, Evidence::Known(mime)
+                            if crate::providers::kind(mime)
+                                == crate::providers::RemoteKind::Binary)
+                }))
+        .then_some(path)
+    }
+
+    /// Whether a file belongs to no item yet, so that it may be the edited file of one.
+    fn unclaimed(&self, entry: &LocalObservation) -> bool {
+        let (Some(path), Evidence::Known(identity)) = (&entry.path, &entry.identity) else {
+            return false;
+        };
+        entry.kind == Evidence::Known(FileKind::Regular)
+            && entry.representation
+                == Evidence::Known(crate::placeholder::LocalRepresentation::Content)
+            && !self.owners.contains_key(path)
+            && self.only_entry(&entry.identity).is_some()
+            && identity_key(&entry.identity).is_some_and(|key| {
+                !self
+                    .persisted_identities
+                    .contains_key(&(key, identity.birth_ns))
+            })
+    }
+
+    /// Finds the files that were saved by replacement and moved before the item was seen with
+    /// its new file. They have neither the identity nor the path of the item, but either they
+    /// were renamed from that path or the folder of the item moved and has them in its place.
+    fn resettle(&self) -> BTreeMap<&'a ItemId, &'a LocalObservation> {
+        if !self.local_complete || !self.remote_complete {
+            return BTreeMap::new();
         }
+        let vacated: BTreeMap<&Path, &InventorySnapshot> = self
+            .snapshots
+            .iter()
+            .filter_map(|snapshot| Some((self.vacated(snapshot)?, snapshot)))
+            .collect();
+        if vacated.is_empty() {
+            return BTreeMap::new();
+        }
+        let mut found: BTreeMap<&ItemId, Vec<&LocalObservation>> = BTreeMap::new();
+        let mut taken = BTreeSet::new();
+        for entry in self.local.values() {
+            let origins = entry.origins.as_deref().unwrap_or_default();
+            // What it was renamed from last says the most about what it is.
+            let last = origins.iter().rev().find_map(|path| vacated.get(path));
+            let item = last.and_then(|snapshot| snapshot.identity.item_id.as_ref());
+            if let Some(item) = item.filter(|_| self.unclaimed(entry)) {
+                found.entry(item).or_default().push(entry);
+                taken.insert(&entry.path);
+            }
+        }
+        for (path, snapshot) in vacated {
+            let parent = snapshot.baseline.remote.as_ref().map(|old| &old.parents);
+            let Some(Evidence::Known(parents)) = parent else {
+                continue;
+            };
+            let ([parent], Some(name)) = (parents.as_slice(), path.file_name()) else {
+                continue;
+            };
+            // The top of the tree is never anywhere else.
+            let folder = self.associated.get(parent);
+            let folder = folder.filter(|folder| !folder.as_os_str().is_empty());
+            let entry = folder.and_then(|folder| self.local.get(&folder.join(name)));
+            if let (Some(entry), Some(item)) = (entry, &snapshot.identity.item_id) {
+                if !taken.contains(&entry.path)
+                    && !found.contains_key(item)
+                    && self.unclaimed(entry)
+                {
+                    found.insert(item, vec![entry]);
+                }
+            }
+        }
+        found
+            .into_iter()
+            .filter_map(|(item, entries)| match entries.as_slice() {
+                [entry] => Some((item, *entry)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn resettled_at(&self, entry: &LocalObservation) -> bool {
+        self.resettled
+            .values()
+            .any(|found| found.path == entry.path)
     }
 }
 /// A newly relocated parent's durable path must be confirmed before its descendants. Otherwise a

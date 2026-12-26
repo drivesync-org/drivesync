@@ -53,6 +53,7 @@ pub(in crate::orchestrator) fn fixture() -> File {
             materialize: false,
             restore_deletion: None,
             local_replacement: Evidence::NotCollected,
+            displaced_by: None,
             projection_issue: None,
             trash_propagation_authorized: false,
             trash_tree_safe: Evidence::NotCollected,

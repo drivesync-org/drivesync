@@ -9,7 +9,7 @@
 //! everything below it, is left to a complete assembly.
 use super::{
     capture::{identity_key, Captures},
-    facts::{destinations, digest, identity_digest, Fact, Facts},
+    facts::{birth, destinations, digest, identity_digest, Fact, Facts},
     *,
 };
 use crate::{
@@ -74,6 +74,8 @@ impl Seeds {
             self.identities.insert(identity_digest(&entry.identity));
             let Some(path) = &entry.path else { continue };
             self.paths.insert(path.clone());
+            let origins = entry.origins.iter().flat_map(|origins| origins.iter());
+            self.path_digests.extend(origins.map(digest));
             if own {
                 continue;
             }
@@ -258,6 +260,11 @@ struct Index<'a> {
     by_parent: HashMap<u64, Vec<usize>>,
     by_baseline_parent: HashMap<u64, Vec<usize>>,
     by_identity: HashMap<u64, Vec<usize>>,
+    /// Files renamed from each path.
+    renamed_from: HashMap<u64, Vec<usize>>,
+    /// Records of files that are nowhere while their folder is at another place, each with the
+    /// record of that folder and the path the file would have there.
+    adrift: Vec<(usize, usize, u64)>,
     /// Records at a folder that is neither recorded nor here, so nothing leads to them.
     loose: Vec<usize>,
     root: &'a RemoteId,
@@ -280,6 +287,8 @@ impl<'a> Index<'a> {
             facts,
             root,
             loose: Vec::new(),
+            adrift: Vec::new(),
+            renamed_from: HashMap::new(),
             at: HashMap::with_capacity(locals.len()),
             inside: HashMap::new(),
             incarnations: HashMap::with_capacity(locals.len()),
@@ -298,6 +307,10 @@ impl<'a> Index<'a> {
                 if let Some(parent) = path.parent() {
                     index.inside.entry(parent).or_default().push(position);
                 }
+            }
+            for origin in entry.origins.iter().flat_map(|origins| origins.iter()) {
+                let renamed = index.renamed_from.entry(digest(origin)).or_default();
+                renamed.push(position);
             }
             if identity_key(&entry.identity).is_some() {
                 index
@@ -348,6 +361,32 @@ impl<'a> Index<'a> {
             }
         }
         index
+    }
+
+    /// Records of files that are nowhere while their folder was found at another place, with the
+    /// record of the folder and that place.
+    fn left_by_folder(&self) -> Vec<(usize, usize, &'a std::path::Path)> {
+        let lost = |fact: &Fact| {
+            !fact.ignored
+                && !fact.directory
+                && !fact.tombstone
+                && fact.identity != 0
+                && !self.at.contains_key(&fact.path)
+                && !found(&self.incarnations, fact.identity).any(|position| {
+                    let now = birth(&self.locals[position].identity);
+                    now == 0 || fact.birth == 0 || now == fact.birth
+                })
+        };
+        let records = self.facts.iter().enumerate();
+        records
+            .filter(|(_, fact)| lost(fact))
+            .filter_map(|(position, fact)| {
+                let folder = found(&self.by_remote, fact.baseline_parent).next()?;
+                let entry = found(&self.incarnations, self.facts[folder].identity).next()?;
+                let path = self.locals[entry].path.as_deref()?;
+                (digest(path) != fact.parent).then_some((position, folder, path))
+            })
+            .collect()
     }
 
     /// Records placed anywhere below a folder.
@@ -677,12 +716,22 @@ impl Context {
             return Ok(None);
         };
         let facts = std::mem::take(&mut current.facts);
-        let index = Index::new(
+        let mut index = Index::new(
             local_entries,
             remote_entries,
             &facts,
             &self.config.remote_root_id,
         );
+        let left = index.left_by_folder();
+        self.fetch(current, left.iter().map(|(record, ..)| *record))?;
+        for (record, folder, path) in left {
+            let old = current.read[&record].local_path.as_ref();
+            if let Some(name) = old.and_then(|path| path.file_name()) {
+                index
+                    .adrift
+                    .push((record, folder, digest(&path.join(name))));
+            }
+        }
         let reached = self.reach(&index, &mut seeds, current);
         let Some((locals, remotes, records, members)) = reached? else {
             current.facts = facts;
@@ -804,6 +853,10 @@ impl Context {
         for path in path_digests {
             locals.add(index.at.get(&path).copied());
             records.add(found(&index.by_path, path));
+            locals.add(found(&index.renamed_from, path));
+            // The record may have been represented by what was there.
+            let adrift = index.adrift.iter().filter(|adrift| adrift.2 == path);
+            records.add(adrift.map(|(record, _, _)| *record));
         }
         for identity in &seeds.identities {
             locals.add(found(&index.incarnations, *identity));
@@ -1020,7 +1073,14 @@ impl Context {
             }
             for position in local {
                 let entry = &index.locals[position];
-                records.add(found(&index.by_path, entry.path.as_ref().map_or(0, digest)));
+                let path = entry.path.as_ref().map_or(0, digest);
+                records.add(found(&index.by_path, path));
+                for origin in entry.origins.iter().flat_map(|origins| origins.iter()) {
+                    records.add(found(&index.by_path, digest(origin)));
+                }
+                for (record, folder, _) in index.adrift.iter().filter(|adrift| adrift.2 == path) {
+                    records.add([*record, *folder]);
+                }
                 records.add(found(&index.by_identity, identity_digest(&entry.identity)));
                 locals.add(found(&index.incarnations, identity_digest(&entry.identity)));
             }
@@ -1031,6 +1091,11 @@ impl Context {
             for position in record {
                 let fact = &index.facts[position];
                 locals.add(index.at.get(&fact.path).copied());
+                locals.add(found(&index.renamed_from, fact.path));
+                for (_, folder, path) in index.adrift.iter().filter(|adrift| adrift.0 == position) {
+                    locals.add(index.at.get(path).copied());
+                    records.add([*folder]);
+                }
                 locals.add(found(&index.incarnations, fact.identity));
                 remotes.add(index.remote_at.get(&fact.remote).copied());
                 records.add(found(&index.by_identity, fact.identity));

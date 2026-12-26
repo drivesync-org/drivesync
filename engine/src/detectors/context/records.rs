@@ -48,21 +48,31 @@ impl<'a> Records<'a> {
     }
 
     /// The incarnation and the path must name the same record. A recycled inode with another
-    /// known birth time is not a candidate.
-    pub(super) fn local(&self, entry: &LocalObservation) -> Found<'a> {
+    /// known birth time is not a candidate. Of several records with the incarnation, `holder` is
+    /// the one it stands for.
+    pub(super) fn local(
+        &self,
+        entry: &LocalObservation,
+        holder: Option<&InventorySnapshot>,
+    ) -> Found<'a> {
         let at_path = entry
             .path
             .as_ref()
             .map(|path| self.paths.get(path).map_or(&[][..], Vec::as_slice));
         match (&entry.identity, at_path) {
             (Evidence::Known(identity), at_path) => {
-                let same: Vec<usize> = identity_key(&entry.identity)
+                let mut same: Vec<usize> = identity_key(&entry.identity)
                     .and_then(|key| self.identities.get(&key))
                     .into_iter()
                     .flatten()
                     .copied()
                     .filter(|position| self.same_incarnation(*position, identity))
                     .collect();
+                if let Some(holder) = holder.filter(|_| same.len() > 1) {
+                    same.retain(|position| {
+                        self.records[*position].identity.item_id == holder.identity.item_id
+                    });
+                }
                 match at_path {
                     Some(at_path) => self.one([&same[..], at_path]),
                     None => self.one([&same[..]]),

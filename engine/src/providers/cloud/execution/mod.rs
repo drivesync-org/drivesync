@@ -525,7 +525,7 @@ impl Operation<'_> {
                 if !checks::deleted_from(&after, before) {
                     return Err(filesystem::stale().uncertain());
                 }
-                fs.confirm_scope_absence(
+                fs.confirm_deleted_source(
                     &r.local,
                     &self.config.sync_root_id,
                     &self.config.provider_id,

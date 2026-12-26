@@ -467,7 +467,7 @@ impl PersistingOperator {
                                     let source =
                                         if record.command.action == OperationAction::TrashRemote {
                                             self.filesystem
-                                                .confirm_scope_absence(
+                                                .confirm_deleted_source(
                                                     &record.local,
                                                     &self.config.sync_root_id,
                                                     &self.config.provider_id,

@@ -278,6 +278,7 @@ impl Observations {
             source: self.clone(),
             path,
             local: file.local.clone(),
+            displaced_by: file.environment.displaced_by.clone(),
             remote: file.remote.clone(),
             ancestors,
             cancelled: None,
@@ -297,6 +298,7 @@ pub(crate) struct Guard {
     source: Arc<Observations>,
     path: Option<Path>,
     local: crate::inventory::models::LocalState,
+    displaced_by: Option<Arc<Path>>,
     remote: crate::inventory::models::RemoteState,
     ancestors: Vec<(Path, LocalIdentity)>,
     cancelled: Option<Arc<AtomicBool>>,
@@ -338,12 +340,14 @@ impl Guard {
         }
         if let Some(entries) = &latest.local {
             // Missing one pathname is not absence of a bound incarnation. Even
-            // an ambiguous inode alias elsewhere invalidates destructive absence.
+            // an ambiguous inode alias elsewhere invalidates destructive absence, except the
+            // confirmed file of the item that this one replaced.
             if self.local.state == FileState::Absent
                 && matches!(self.local.identity, Evidence::Known(_))
-                && entries
-                    .values()
-                    .any(|now| now.identity == self.local.identity)
+                && entries.values().any(|now| {
+                    now.identity == self.local.identity
+                        && (now.path.is_none() || now.path.as_ref() != self.displaced_by.as_deref())
+                })
             {
                 return false;
             }
@@ -357,9 +361,10 @@ impl Guard {
             if let Some(path) = &self.path {
                 match (self.local.state, entries.get(path)) {
                     (FileState::Absent, Some(now)) => {
-                        if !matches!((&self.local.identity, &now.identity),
-                            (Evidence::Known(a), Evidence::Known(b)) if a.birth_ns.is_some() && b.birth_ns.is_some() && a != b)
-                        {
+                        if !crate::evidence::another_incarnation(
+                            &now.identity,
+                            &self.local.identity,
+                        ) {
                             return false;
                         }
                     }

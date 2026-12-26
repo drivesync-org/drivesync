@@ -134,7 +134,11 @@ impl GoogleOperator {
                 || remote.size != record.remote.size
                 || !matches!((&remote.version,&record.remote.version),(Evidence::Known(a),Evidence::Known(b)) if a>b)
                 || fs
-                    .confirm_scope_absence(&record.local, &config.sync_root_id, &config.provider_id)
+                    .confirm_deleted_source(
+                        &record.local,
+                        &config.sync_root_id,
+                        &config.provider_id,
+                    )
                     .is_err()
             {
                 return unknown();

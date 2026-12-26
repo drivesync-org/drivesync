@@ -872,7 +872,9 @@ fn atomic_divergent_slot_becomes_conflict_evidence_without_automatic_overwrite()
 
 #[test]
 fn moved_incarnations_follow_trees_but_recycled_or_aliased_inodes_do_not() {
-    for scenario in ["tree", "recycled", "hardlink", "partial", "outside"] {
+    for scenario in [
+        "tree", "recycled", "replaced", "hardlink", "partial", "outside",
+    ] {
         let (context, _directory) = context();
         let mut parent = local("a", 501, true);
         let mut child = local("a/file", 502, false);
@@ -897,10 +899,14 @@ fn moved_incarnations_follow_trees_but_recycled_or_aliased_inodes_do_not() {
         let mut moved_child = child.clone();
         moved_child.path = Some("b/file".into());
         moved_child.parent = Evidence::Known("b".into());
-        if scenario == "recycled" {
+        if ["recycled", "replaced"].contains(&scenario) {
             if let Evidence::Known(i) = &mut moved_child.identity {
                 i.birth_ns = Some(701);
             }
+        }
+        if scenario == "recycled" {
+            moved_child.path = Some("b/other".into());
+            moved_child.name = Evidence::Known("other".into());
         }
         let mut entries = vec![moved_parent, moved_child.clone()];
         if scenario == "hardlink" {
@@ -955,6 +961,14 @@ fn moved_incarnations_follow_trees_but_recycled_or_aliased_inodes_do_not() {
                 file.environment.destination_remote_parent_id,
                 Evidence::Known(RemoteId("folder".into()))
             );
+        } else if scenario == "replaced" {
+            // The moved folder holds another file in the place of the item, as after a save.
+            assert_eq!(file.local.path, Some("b/file".into()));
+            assert_eq!(file.environment.local_replacement, Evidence::Known(true));
+            let there = files
+                .iter()
+                .filter(|other| other.local.path == file.local.path);
+            assert_eq!(there.count(), 1);
         } else {
             assert_ne!(file.local.state, FileState::Present, "{scenario}");
         }

@@ -70,6 +70,7 @@ pub(crate) fn local_observation() -> LocalObservation {
         capabilities: Evidence::NotCollected,
         observed_at: DateTime { unix_millis: 6 },
         coverage: ObservationCoverage::Complete,
+        origins: None,
     }
 }
 

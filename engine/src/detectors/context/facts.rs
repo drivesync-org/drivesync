@@ -27,6 +27,13 @@ pub(super) fn identity_digest(identity: &Evidence<LocalIdentity>) -> u64 {
     identity_key(identity).map_or(0, |key| digest(&key))
 }
 
+pub(super) fn birth(identity: &Evidence<LocalIdentity>) -> u128 {
+    match identity {
+        Evidence::Known(identity) => identity.birth_ns.unwrap_or(0),
+        _ => 0,
+    }
+}
+
 /// What other items can read of one record, and what identifies it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Fact {
@@ -40,6 +47,8 @@ pub(super) struct Fact {
     /// Remote folder of the baseline.
     pub(super) baseline_parent: u64,
     pub(super) identity: u64,
+    /// Birth of the file, which tells it from a later one with the same inode; 0 when unknown.
+    pub(super) birth: u128,
     /// Every other field of the record that decides something about another item.
     pub(super) shape: u64,
     pub(super) directory: bool,
@@ -86,6 +95,7 @@ impl Fact {
                 .and_then(|parents| parents.first())
                 .map_or(0, digest),
             identity: identity_digest(&record.identity.local_identity),
+            birth: birth(&record.identity.local_identity),
             shape: digest(&(
                 baseline.state == BaselineState::Synced,
                 baseline.projection == Some(ProjectionKind::RemoteOnlyShortcut),
@@ -94,6 +104,7 @@ impl Fact {
                 parents,
                 (directory && unconfirmed, directory, tombstone),
                 local.map(|local| (local.state == FileState::Present, &local.parent)),
+                matches!(record.identity.local_identity, Evidence::Known(_)),
             )),
             directory,
             tombstone,
@@ -112,6 +123,7 @@ impl Fact {
             baseline_path: 0,
             baseline_parent: 0,
             identity: 0,
+            birth: 0,
             shape: 0,
             directory: false,
             tombstone: false,

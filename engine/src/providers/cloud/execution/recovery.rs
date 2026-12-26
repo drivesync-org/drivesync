@@ -260,7 +260,7 @@ impl Operation<'_> {
         let changed = || unknown(RecoveryIssue::SourceChanged);
         let remote = self.recorded(record).await?;
         let absent = || {
-            self.fs.confirm_scope_absence(
+            self.fs.confirm_deleted_source(
                 &record.local,
                 &self.config.sync_root_id,
                 &self.config.provider_id,

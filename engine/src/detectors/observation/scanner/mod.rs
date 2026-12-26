@@ -73,6 +73,8 @@ pub(crate) struct Scanner {
     pub(super) max_items: usize,
     hashes: RefCell<BTreeMap<Path, CachedHash>>,
     watcher: RefCell<Option<watch::Watches>>,
+    /// The last watch, until a whole scan takes over the renames it saw.
+    former_watcher: RefCell<Option<watch::Watches>>,
     /// The same tree on its native filesystem, when the root is a document-portal path
     /// and the sandbox can also reach it directly. Only notifications are taken from it;
     /// every read, and every identity, still comes from the admitted root.
@@ -125,6 +127,7 @@ impl Scanner {
             max_items: MAX_ITEMS,
             hashes: RefCell::default(),
             watcher: RefCell::default(),
+            former_watcher: RefCell::default(),
             mirror: None,
         };
         scanner.mirror = native_mirror(&scanner.root, &scanner.sync_root_id);
@@ -184,6 +187,7 @@ impl Scanner {
     ) -> Result<ScanResult, ScanError> {
         if cancel.is_cancelled() {
             self.watcher.take();
+            self.former_watcher.take();
             self.hashes.take();
             return Err(ScanError::Cancelled);
         }
@@ -194,7 +198,14 @@ impl Scanner {
                     return Ok(scan);
                 }
             }
-            self.scan(cancel)
+            let mut scan = self.scan(cancel)?;
+            if scan.coverage == ObservationCoverage::Complete {
+                if let (Some(former), Some(previous)) = (self.former_watcher.take(), previous) {
+                    let mut watcher = self.watcher.borrow_mut();
+                    former.hand_over(previous, &mut scan.entries, watcher.as_mut());
+                }
+            }
+            Ok(scan)
         })();
         if let Ok(scan) = &result {
             self.count(|counts| counts.snapshot = scan.entries.len() as u64);
@@ -237,7 +248,7 @@ impl Scanner {
             .borrow_mut()
             .as_mut()
             .filter(|watcher| watcher.started.elapsed() < HASH_AUDIT_INTERVAL)
-            .map(|watcher| watcher.dirty(self.max_items));
+            .map(|watcher| watcher.dirty(previous, self.max_items));
         let dirty = match dirty {
             Some(Ok(dirty)) => dirty,
             Some(Err(watch::Rebuild::Coverage)) => {
@@ -293,6 +304,9 @@ impl Scanner {
             } else {
                 hashes.remove(&path);
             }
+        }
+        if let Some(watcher) = self.watcher.borrow_mut().as_mut() {
+            watcher.settle(previous, &mut entries);
         }
         Ok(Some(ScanResult {
             entries,
@@ -465,7 +479,9 @@ impl Scanner {
         if cancel.is_cancelled() {
             return Err(ScanError::Cancelled);
         }
-        self.watcher.take();
+        if let Some(watcher) = self.watcher.take() {
+            self.former_watcher.replace(Some(watcher));
+        }
         let expected = self.check_root()?;
         let mut watcher = (cacheable(&self.root) || self.mirror.is_some())
             .then(watch::Watches::open)
@@ -525,12 +541,14 @@ impl Scanner {
             }
             if actual.dev() != expected.dev()
                 || watcher.as_mut().is_some_and(|watcher| {
-                    match &self.mirror {
+                    let mut watch = || match &self.mirror {
                         // Notifications for a portal tree come from its native directory.
                         Some(mirror) => mirror_directory(mirror, &parent)
                             .is_none_or(|native| watcher.add(&native, &parent).is_none()),
                         None => watcher.add(&directory, &parent).is_none(),
-                    }
+                    };
+                    // The number of watches is limited, and the former ones only help.
+                    watch() && (self.former_watcher.take().is_none() || watch())
                 })
             {
                 *watcher = None;
@@ -713,6 +731,7 @@ impl Scanner {
                 }),
                 observed_at,
                 coverage: ObservationCoverage::Complete,
+                origins: None,
             },
             verified_hash,
             problem,

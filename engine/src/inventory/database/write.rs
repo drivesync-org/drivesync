@@ -149,6 +149,12 @@ pub(super) fn write_observed(
             request.recorded_at,
         );
     }
+    if matches!(request.effect, PersistedEffect::BaselineConfirmed { .. }) {
+        if let Err(error) = release_file(&transaction, &mut snapshot) {
+            record_sqlite_failure(sqlite_failure, &error);
+            return unavailable();
+        }
+    }
     // A confirmation finishes its dispatch: keep what later decisions read and move
     // its user-visible facts to the bounded history, in this same transaction.
     let history = if matches!(
@@ -336,6 +342,39 @@ fn merge_identity(stored: &mut FileIdentity, incoming: &FileIdentity) {
     if matches!(incoming.local_identity, Evidence::Known(_)) {
         stored.local_identity.clone_from(&incoming.local_identity);
     }
+}
+
+/// A deleted item no longer names a file that is now the one of another item, which it replaced.
+/// Both would otherwise claim that file wherever it goes.
+fn release_file(
+    transaction: &rusqlite::Transaction<'_>,
+    snapshot: &mut InventorySnapshot,
+) -> rusqlite::Result<()> {
+    let Evidence::Known(identity) = &snapshot.identity.local_identity else {
+        return Ok(());
+    };
+    if !snapshot.confirmed_trash_tombstone() {
+        return Ok(());
+    }
+    let holders = super::lookup::holding(
+        transaction,
+        (
+            &snapshot.identity.account_id.0,
+            &snapshot.identity.sync_root_id.0,
+        ),
+        identity,
+    )?;
+    if holders.iter().any(|other| {
+        other.identity.item_id != snapshot.identity.item_id
+            && other.identity.local_identity == snapshot.identity.local_identity
+            && other.confirmed_at_path(other.local_path.as_ref())
+    }) {
+        snapshot.identity.local_identity = Evidence::NotCollected;
+        if let Some(local) = &mut snapshot.baseline.local {
+            local.identity = Evidence::NotCollected;
+        }
+    }
+    Ok(())
 }
 
 fn advance_conflict(snapshot: &mut InventorySnapshot, effect: &super::models::AppliedEffect) {

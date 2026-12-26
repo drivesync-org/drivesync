@@ -21,6 +21,7 @@ use std::{
         },
     },
     path::{Component, Path as StdPath, PathBuf},
+    sync::Arc,
 };
 
 pub(super) struct Filesystem {
@@ -28,6 +29,9 @@ pub(super) struct Filesystem {
     absolute: PathBuf,
     /// How file content is hashed, so that it compares with the provider's digests.
     digest: ContentStrategy,
+    /// The records of the synchronized root, which tell a file that replaced another item from
+    /// one that only moved.
+    records: Option<(Arc<crate::inventory::Inventory>, crate::AccountId)>,
 }
 pub(super) struct Entry {
     pub parent: File,
@@ -78,7 +82,19 @@ impl Filesystem {
             root: dir,
             absolute: root.to_owned(),
             digest: ContentStrategy::Sha256,
+            records: None,
         })
+    }
+    /// Consults the records of `account` where an identity alone cannot tell two items apart.
+    pub fn recorded_by(
+        self,
+        inventory: Arc<crate::inventory::Inventory>,
+        account: crate::AccountId,
+    ) -> Self {
+        Self {
+            records: Some((inventory, account)),
+            ..self
+        }
     }
     /// Hashes file content like the provider of the synchronized root.
     pub fn hashing(self, digest: ContentStrategy) -> Self {
@@ -379,6 +395,7 @@ impl Filesystem {
             root: parent,
             absolute: self.absolute.clone(),
             digest: self.digest,
+            records: self.records.clone(),
         }
         .root_identity()
         .map(Some)

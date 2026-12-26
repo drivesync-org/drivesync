@@ -93,7 +93,7 @@ impl World {
     }
 
     fn change_local(&mut self) {
-        match self.random.next(6) {
+        match self.random.next(8) {
             0 | 1 => {
                 let path = self.local_folder().join(self.name());
                 if self.locals.contains_key(&path) {
@@ -120,7 +120,25 @@ impl World {
                     entry.checksum = checksum(content);
                 }
             }
-            3 | 4 => {
+            3 => {
+                // Saving replaces the file, which may be moved before it is seen in place.
+                let Some(from) = self.any_local() else { return };
+                let to = match self.random.one_in(2) {
+                    true => from.clone(),
+                    false => self.local_folder().join(self.name()),
+                };
+                if is_folder(&self.locals[&from]) || self.locals.contains_key(&to) && to != from {
+                    return;
+                }
+                self.locals.remove(&from);
+                self.inode += 1;
+                let mut entry = local(to.to_str().unwrap(), self.inode, false);
+                if to != from && !self.random.one_in(4) {
+                    entry.origins = Some([from].into());
+                }
+                self.locals.insert(to, entry);
+            }
+            4 | 5 => {
                 let Some(from) = self.any_local() else { return };
                 let to = self.local_folder().join(self.name());
                 if to.starts_with(&from) || self.locals.contains_key(&to) {
@@ -257,6 +275,13 @@ impl World {
             .remote_id
             .as_ref()
             .and_then(|id| self.remotes.get(id));
+        // Often only the cloud side of an item is confirmed again, where the file already was.
+        let same = self
+            .locals
+            .values()
+            .find(|entry| entry.identity == identity.local_identity)
+            .filter(|_| self.random.one_in(2));
+        let entry = same.cloned().or(entry);
         let (Some(mut entry), Some(mut other)) = (entry, own.cloned().or(other)) else {
             return;
         };
@@ -265,7 +290,8 @@ impl World {
             .recorded
             .iter()
             .any(|(k, _)| k.item_id != identity.item_id && k.local_identity == entry.identity);
-        if taken {
+        // Unless the file took the place of another item, no two records name it.
+        if taken && !self.random.one_in(4) {
             return;
         }
         identity.local_identity = entry.identity.clone();
@@ -278,7 +304,9 @@ impl World {
             state: BaselineState::Synced,
             local: Some(local_state(entry)),
             remote: Some(remote_state(other)),
-            confirmed_at: Some(crate::models::DateTime { unix_millis: 1 }),
+            confirmed_at: Some(crate::models::DateTime {
+                unix_millis: self.generation as i64,
+            }),
             projection: Some(ProjectionKind::Native),
             adopted: false,
         };
@@ -311,7 +339,7 @@ impl World {
         };
         let locals = self.locals.values().map(|entry| {
             let stored = lookup(None, entry.identity.clone(), entry.path.clone());
-            (index.local(entry), stored)
+            (index.local(entry, None), stored)
         });
         let remotes = self.remotes.values().map(|entry| {
             let stored = lookup(entry.remote_id.clone(), Evidence::NotCollected, None);
