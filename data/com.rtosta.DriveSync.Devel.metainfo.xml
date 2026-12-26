@@ -109,6 +109,8 @@
           <li xml:lang="pt_BR">Escolha um tema nas preferências: GNOME, KDE Plasma ou o do seu ambiente. O tema do Plasma usa as cores da sua sessão.</li>
           <li>Fix online-only files that did not open on KDE Plasma.</li>
           <li xml:lang="pt_BR">Correção dos arquivos sob demanda que não abriam no KDE Plasma.</li>
+          <li>New status icon for the panel, without the drawing flaws it had on KDE Plasma.</li>
+          <li xml:lang="pt_BR">Novo ícone de status na bandeja, sem as falhas de desenho que tinha no KDE Plasma.</li>
           <li>Fix the buttons of notifications and of the status icon that did nothing while DriveSync was already running.</li>
           <li xml:lang="pt_BR">Correção dos botões das notificações e do ícone de status que não faziam nada com o DriveSync já aberto.</li>
           <li>See changes synchronize sooner, with less processor and memory use, in accounts with thousands of files.</li>

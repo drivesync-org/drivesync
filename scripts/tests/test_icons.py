@@ -22,6 +22,13 @@ class IconTests(unittest.TestCase):
             name = icon.name.removesuffix(".svg").removesuffix("-symbolic")
             self.assertIn(f'<icon name="{name}"/>', catalog, icon.name)
 
+    def test_status_icons_use_only_what_the_plasma_panel_draws(self):
+        # Qt ignores these elements, so the parts of the icon overlap in the panel.
+        icons = list((ROOT / "data/icons/hicolor/scalable/status").glob("*-tray-*.svg"))
+        self.assertEqual(len(icons), 4)
+        for icon in icons:
+            self.assertNotRegex(icon.read_text(), r"clip-?path|mask|<use|<filter", icon.name)
+
 
 if __name__ == "__main__":
     unittest.main()
