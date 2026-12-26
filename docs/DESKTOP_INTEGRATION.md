@@ -469,14 +469,15 @@ Flatpak lets an application own its application ID and its subnames, so
 filesystem permission. A sandboxed consumer needs its own `--talk-name` permission for the
 corresponding bus name.
 
-## Optional GNOME extensions
+## Optional extensions
 
 DriveSync starts, synchronizes and shuts down independently of installed extensions.
-Neither consumer is a service dependency or a progress capability acknowledgement.
+No consumer is a service dependency or a progress capability acknowledgement.
 The production GNOME Shell extension renders the Indicator1 API 0 cards without
 interpreting status keys; Nautilus consumes
 Files1 using the native Nautilus 4 ABI. Devel has an isolated bus and is not consumed.
-Dolphin integration is not included yet.
+The [Dolphin plugins](https://github.com/drivesync-org/dolphin) for KDE Frameworks 6 also consume Files1;
+their service logos use a private Dolphin model and load only in Dolphin 26.12.0.
 
 Outside GNOME, the service publishes the Home status as a StatusNotifierItem when the
 panel hosts one (`org.kde.StatusNotifierWatcher`, as in Plasma). The icon follows the
@@ -486,22 +487,24 @@ Show Problems while attention is needed, and Quit. Account names follow the shar
 exported with the application as `<app id>-tray-<status>`.
 
 Fedora 44, 45 and Rawhide packages are prepared in the respective extension repositories:
-[GNOME Shell](https://github.com/drivesync-org/gnome-shell) and
-[Nautilus](https://github.com/drivesync-org/nautilus). After the first tagged COPR
+[GNOME Shell](https://github.com/drivesync-org/gnome-shell),
+[Nautilus](https://github.com/drivesync-org/nautilus) and
+[Dolphin](https://github.com/drivesync-org/dolphin). After the first tagged COPR
 build, install using:
 
 ```sh
 sudo dnf copr enable rafatosta/drivesync
-sudo dnf install gnome-shell-extension-drivesync drivesync-nautilus
+sudo dnf install gnome-shell-extension-drivesync drivesync-nautilus  # GNOME
+sudo dnf install drivesync-dolphin  # KDE Plasma
 ```
 
-Either package can be installed independently. Start a new login session and enable
-`drivesync@drivesync-org.github.io` with GNOME Extensions; restart Nautilus after
+Each package can be installed independently. Start a new login session and enable
+`drivesync@drivesync-org.github.io` with GNOME Extensions; restart Nautilus or Dolphin after
 installing/updating its extension. Update through `sudo dnf upgrade`. Refer to the
 consumer repositories for Shell version constraints and standalone release packages.
 
 Preferences → Desktop Integration links to both extensions. Sharing details is
-optional for GNOME Shell basic health and required for Nautilus roots/file states.
+optional for GNOME Shell basic health and required for Nautilus and Dolphin roots/file states.
 Turning sharing off publishes no labels, file names, roots or file states, but still
 publishes basic Desktop1 health. It does not disable synchronization or uninstall
 extensions. Closing the window leaves status available while the background service
