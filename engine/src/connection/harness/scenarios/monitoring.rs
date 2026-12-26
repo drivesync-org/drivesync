@@ -686,8 +686,8 @@ async fn a_refused_folder_does_not_restart_the_first_listing_suite_regular() {
         h.requests("a", Endpoint::Changes) > 0
     })
     .await;
-    // One listing per folder and the root, plus the two refusals; one traversal.
-    assert_eq!(h.requests("a", Endpoint::List), 6);
+    // The root, its folders together, and the two refusals; one traversal.
+    assert_eq!(h.requests("a", Endpoint::List), 4);
     assert_eq!(h.requests("a", Endpoint::StartToken), 1);
     h.converge("a").await;
     h.finish().await;

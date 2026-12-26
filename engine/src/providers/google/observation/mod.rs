@@ -86,9 +86,19 @@ fn listable(file: &GoogleFile) -> bool {
     capabilities.is_some_and(|c| c.can_list_children == Some(true))
 }
 
-fn inside_clause(folder: &RemoteId) -> String {
-    let quote = folder.0.replace('\\', "\\\\").replace('\'', "\\'");
-    format!("'{quote}' in parents")
+/// What is directly inside any of `folders`.
+fn inside_any(folders: &BTreeSet<RemoteId>) -> String {
+    let clauses: Vec<_> = folders
+        .iter()
+        .map(|folder| {
+            let quoted = folder.0.replace('\\', "\\\\").replace('\'', "\\'");
+            format!("'{quoted}' in parents")
+        })
+        .collect();
+    match clauses.as_slice() {
+        [only] => format!("{only} and trashed = false"),
+        _ => format!("({}) and trashed = false", clauses.join(" or ")),
+    }
 }
 
 fn listing(query: String, page_token: Option<String>) -> FileListOptions {
@@ -213,6 +223,8 @@ struct Capture {
     pages_read: usize,
     pages_requested: u64,
     folders: VecDeque<RemoteId>,
+    /// How many of the first folders the current request reads together.
+    reading: usize,
     page: Option<String>,
     pages: BTreeSet<(RemoteId, String)>,
     visited: BTreeSet<RemoteId>,
@@ -434,6 +446,7 @@ impl GoogleObserver {
             pages_read: 0,
             pages_requested: 0,
             folders: VecDeque::from([self.config.remote_root_id.clone()]),
+            reading: 0,
             page: None,
             pages: BTreeSet::new(),
             visited: BTreeSet::from([self.config.remote_root_id.clone()]),
@@ -809,6 +822,11 @@ impl GoogleObserver {
                 break;
             };
             last_read_parent = Some(parent.clone());
+            // The pages of one request belong to the folders it began with.
+            if capture.page.is_none() {
+                capture.reading = capture.folders.len().min(FOLDERS_PER_LIST);
+            }
+            let parents: BTreeSet<_> = capture.folders.range(..capture.reading).cloned().collect();
             if capture.pages_read >= 100_000 {
                 return Err(RemoteObserverError::IncompleteCoverage.into());
             }
@@ -820,13 +838,8 @@ impl GoogleObserver {
             let response = activity
                 .response(
                     Step::List,
-                    self.client.files_list(
-                        session,
-                        listing(
-                            format!("{} and trashed = false", inside_clause(&parent)),
-                            capture.page.clone(),
-                        ),
-                    ),
+                    self.client
+                        .files_list(session, listing(inside_any(&parents), capture.page.clone())),
                 )
                 .await
                 .map_err(|error| RemoteObserveFailure {
@@ -860,10 +873,8 @@ impl GoogleObserver {
                     if id == self.config.remote_root_id
                         || !ids.insert(id.clone())
                         || capture.items.contains_key(&id)
-                        || !file
-                            .parents
-                            .as_ref()
-                            .is_some_and(|parents| parents.len() == 1 && parents[0].0 == parent.0)
+                        || !matches!(file.parents.as_deref(), Some([parent])
+                            if parents.contains(&RemoteId(parent.0.clone())))
                         || file.trashed != Some(false)
                     {
                         return Err(RemoteObserverError::IncompleteCoverage);
@@ -948,7 +959,7 @@ impl GoogleObserver {
             if let Some(next) = response.next_page_token {
                 capture.page = Some(next);
             } else {
-                capture.folders.pop_front();
+                capture.folders.drain(..capture.reading);
                 capture.page = None;
             }
             if capture.folders.is_empty() {
@@ -1199,8 +1210,7 @@ impl GoogleObserver {
                     return Ok(Err("large_folder"));
                 }
                 pages += 1;
-                let clauses: Vec<_> = parents.iter().map(inside_clause).collect();
-                let query = format!("({}) and trashed = false", clauses.join(" or "));
+                let query = inside_any(&parents);
                 let listing = self
                     .client
                     .files_list(session, listing(query, page.clone()));
