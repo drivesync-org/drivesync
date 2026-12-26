@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">
-  <style id="current-color-scheme" type="text/css">.ColorScheme-Text{color:#232629}.ColorScheme-NegativeText{color:#da4453}</style>
-  <path class="ColorScheme-Text" fill="currentColor" fill-rule="evenodd" d="M7 16A3.75 3.75 0 0 1 6.6 8.5A4.6 4.6 0 0 1 15.4 8.5A3.75 3.75 0 0 1 15 16zM7.76 10.38A3.35 3.35 0 0 1 12.68 8.35L13.18 7.48L14.11 9.87L11.57 10.25L12.07 9.39A2.15 2.15 0 0 0 8.92 10.69zM14.24 12.12A3.35 3.35 0 0 1 9.33 14.15L8.83 15.02L7.89 12.63L10.43 12.25L9.93 13.11A2.15 2.15 0 0 0 13.08 11.81z"/>
+  <style id="current-color-scheme" type="text/css">.ColorScheme-Text{color:#232629}.ColorScheme-Highlight{color:#3daee9}</style>
+  <path class="ColorScheme-Text" fill="none" stroke="currentColor" d="M6.25 17.5A3.75 3.75 0 0 1 5.53 10.07A5 5 0 0 1 15.48 9.01A4.25 4.25 0 0 1 15.25 17.5z"/>
+  <circle class="ColorScheme-Highlight" fill="currentColor" cx="16" cy="16" r="4"/>
+  <path fill="#fff" d="M13.58 15.12A2.58 2.58 0 0 1 17.48 13.89L17.98 13.17L18.43 15.14L16.43 15.39L16.93 14.67A1.62 1.62 0 0 0 14.47 15.44zM18.42 16.88A2.58 2.58 0 0 1 14.52 18.11L14.02 18.83L13.57 16.86L15.57 16.61L15.07 17.33A1.62 1.62 0 0 0 17.53 16.56z"/>
 </svg>

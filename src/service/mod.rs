@@ -175,18 +175,16 @@ fn install_actions(app: &gio::Application, running: &Rc<RefCell<Running>>) {
         glib::spawn_future_local(interface::activate_action("show", None, token));
     });
     app.add_action(&show);
-    let problems = gio::SimpleAction::new("show-problems", Some(glib::VariantTy::STRING));
-    let weak = app.downgrade();
-    problems.connect_activate(move |_, parameter| {
-        let parameter = parameter.cloned();
-        let token = weak.upgrade().as_ref().and_then(focus::token);
-        glib::spawn_future_local(interface::activate_action(
-            "show-problems",
-            parameter,
-            token,
-        ));
-    });
-    app.add_action(&problems);
+    for name in ["show-account", "show-problems"] {
+        let page = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
+        let weak = app.downgrade();
+        page.connect_activate(move |_, parameter| {
+            let parameter = parameter.cloned();
+            let token = weak.upgrade().as_ref().and_then(focus::token);
+            glib::spawn_future_local(interface::activate_action(name, parameter, token));
+        });
+        app.add_action(&page);
+    }
     // An open interface confirms and quits both processes; otherwise stop here.
     let quit = gio::SimpleAction::new("quit", None);
     let weak = app.downgrade();

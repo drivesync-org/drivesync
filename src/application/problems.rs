@@ -16,25 +16,43 @@ use std::{
 
 const GRACE: Duration = Duration::from_secs(60);
 const INTERVAL: u32 = 5;
+/// How long a requested page waits for the dashboard of a starting window.
+const DASHBOARD_WAIT: Duration = Duration::from_secs(15);
 
 pub(super) fn install(app: &adw::Application) {
-    // Presents the window before opening the account's problems page.
-    let action = gio::SimpleAction::new("show-problems", Some(&String::static_variant_type()));
-    let weak_app = app.downgrade();
-    action.connect_activate(move |_, parameter| {
-        let (Some(app), Some(account)) = (
-            weak_app.upgrade(),
-            parameter.and_then(|value| value.get::<String>()),
-        ) else {
-            return;
-        };
-        app.activate_action("show", None);
-        // The dashboard registers its navigation only once an account is set up.
+    // Both present the window before opening a page of the account.
+    for (name, page) in [("show-account", "open"), ("show-problems", "problems")] {
+        let action = gio::SimpleAction::new(name, Some(&String::static_variant_type()));
+        let weak_app = app.downgrade();
+        action.connect_activate(move |_, parameter| {
+            let (Some(app), Some(account)) = (
+                weak_app.upgrade(),
+                parameter.and_then(|value| value.get::<String>()),
+            ) else {
+                return;
+            };
+            app.activate_action("show", None);
+            glib::spawn_future_local(open_page(app.downgrade(), account, page));
+        });
+        app.add_action(&action);
+    }
+}
+
+/// Opens a page of `account` once the dashboard registered its navigation, which a window
+/// that was just started does after restoring the accounts.
+async fn open_page(app: glib::WeakRef<adw::Application>, account: String, page: &'static str) {
+    let deadline = Instant::now() + DASHBOARD_WAIT;
+    while let Some(app) = app.upgrade() {
         if app.has_action("files-root") {
-            app.activate_action("files-root", Some(&(account, "problems").to_variant()));
+            app.activate_action("files-root", Some(&(account, page).to_variant()));
+            return;
         }
-    });
-    app.add_action(&action);
+        if Instant::now() >= deadline {
+            return;
+        }
+        drop(app);
+        glib::timeout_future(Duration::from_millis(100)).await;
+    }
 }
 
 /// Announces persistent errors and conflicts of every account until `app` is gone.

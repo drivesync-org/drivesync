@@ -2,7 +2,7 @@
 //!
 //! The service publishes the icon, so it stays while every window is closed and no
 //! toolkit is loaded. It shows the Home status, opens the interface on click and offers
-//! a short menu (com.canonical.dbusmenu). GNOME is left to the DriveSync Shell
+//! a short menu (com.canonical.dbusmenu) with the status of each account. GNOME is left to the DriveSync Shell
 //! extension, which presents the same status from `Indicator1`.
 use crate::{
     application::APP_ID,
@@ -99,20 +99,49 @@ const XML: &str = r#"<node>
 </node>"#;
 
 /// Menu entries; the root has id 0.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Entry {
-    Open = 1,
-    Problems = 2,
-    Separator = 3,
-    Quit = 4,
+    Open,
+    Problems,
+    Separator,
+    Quit,
+    AccountsSeparator,
+    /// Position of an account in the indicator.
+    Account(usize),
 }
 
-const ENTRIES: [Entry; 4] = [Entry::Open, Entry::Problems, Entry::Separator, Entry::Quit];
+/// Accounts take the ids from this one on.
+const FIRST_ACCOUNT: i32 = 100;
 
 impl Entry {
-    fn from_id(id: i32) -> Option<Self> {
-        ENTRIES.into_iter().find(|entry| *entry as i32 == id)
+    fn id(self) -> i32 {
+        match self {
+            Self::Open => 1,
+            Self::Problems => 2,
+            Self::Separator => 3,
+            Self::Quit => 4,
+            Self::AccountsSeparator => 5,
+            Self::Account(index) => {
+                FIRST_ACCOUNT.saturating_add(i32::try_from(index).unwrap_or(i32::MAX))
+            }
+        }
     }
+}
+
+/// The accounts, then the application's own entries.
+fn entries(indicator: &Indicator) -> Vec<Entry> {
+    let mut entries: Vec<_> = (0..indicator.accounts.len()).map(Entry::Account).collect();
+    if !entries.is_empty() {
+        entries.push(Entry::AccountsSeparator);
+    }
+    entries.extend([Entry::Open, Entry::Problems, Entry::Separator, Entry::Quit]);
+    entries
+}
+
+fn entry(id: i32, indicator: &Indicator) -> Option<Entry> {
+    entries(indicator)
+        .into_iter()
+        .find(|entry| entry.id() == id)
 }
 
 /// Keeps the status icon published while the service runs.
@@ -146,6 +175,7 @@ pub(crate) fn install(app: &gio::Application, desktop: &desktop_integration::Slo
             status: PanelStatus::Syncing,
             title: String::new(),
             description: String::new(),
+            accounts: Vec::new(),
         }),
         revision: Cell::new(1),
     });
@@ -245,22 +275,23 @@ fn register(
         .method_call(move |_, _, _, _, method, parameters, invocation| {
             let reply = match method {
                 "GetLayout" => {
-                    Some((layout.revision.get(), self::layout(layout.current())).to_variant())
+                    let menu = self::layout(&layout.indicator.borrow());
+                    Some((layout.revision.get(), menu).to_variant())
                 }
                 "GetGroupProperties" => {
                     let (ids, _): (Vec<i32>, Vec<String>) = parameters.get().unwrap_or_default();
+                    let indicator = layout.indicator.borrow();
                     let properties: Vec<_> = ids
                         .into_iter()
-                        .filter_map(|id| {
-                            Some((id, properties(Entry::from_id(id)?, layout.current())))
-                        })
+                        .filter_map(|id| Some((id, properties(entry(id, &indicator)?, &indicator))))
                         .collect();
                     Some((properties,).to_variant())
                 }
                 "GetProperty" => {
                     let (id, name): (i32, String) = parameters.get().unwrap_or_default();
-                    let value = Entry::from_id(id)
-                        .and_then(|entry| properties(entry, layout.current()).remove(&name))
+                    let indicator = layout.indicator.borrow();
+                    let value = entry(id, &indicator)
+                        .and_then(|entry| properties(entry, &indicator).remove(&name))
                         .unwrap_or_else(|| "".to_variant());
                     Some((value,).to_variant())
                 }
@@ -269,7 +300,7 @@ fn register(
                         .get::<(i32, String, glib::Variant, u32)>()
                         .map(|(id, event, _, _)| (id, event))
                     {
-                        choose(&chosen, id, &event);
+                        choose(&chosen, &layout.indicator.borrow(), id, &event);
                     }
                     None
                 }
@@ -277,7 +308,7 @@ fn register(
                     let events: (Vec<(i32, String, glib::Variant, u32)>,) =
                         parameters.get().unwrap_or_default();
                     for (id, event, _, _) in events.0 {
-                        choose(&chosen, id, &event);
+                        choose(&chosen, &layout.indicator.borrow(), id, &event);
                     }
                     Some((Vec::<i32>::new(),).to_variant())
                 }
@@ -304,16 +335,28 @@ fn register(
 }
 
 /// Runs a menu entry through the service's own actions, as notifications do.
-fn choose(app: &glib::WeakRef<gio::Application>, id: i32, event: &str) {
+fn choose(app: &glib::WeakRef<gio::Application>, indicator: &Indicator, id: i32, event: &str) {
     let Some(app) = app.upgrade() else { return };
     if event != "clicked" {
         return;
     }
-    match Entry::from_id(id) {
+    match entry(id, indicator) {
         Some(Entry::Open) => app.activate(),
-        Some(Entry::Problems) => app.activate_action("show-problems", Some(&"".to_variant())),
+        Some(Entry::Problems) => {
+            let account = indicator
+                .accounts
+                .iter()
+                .find(|account| account.status == PanelStatus::Attention)
+                .map_or("", |account| account.id.as_str());
+            app.activate_action("show-problems", Some(&account.to_variant()));
+        }
+        Some(Entry::Account(index)) => {
+            if let Some(account) = indicator.accounts.get(index) {
+                app.activate_action("show-account", Some(&account.id.to_variant()));
+            }
+        }
         Some(Entry::Quit) => app.activate_action("quit", None),
-        Some(Entry::Separator) | None => {}
+        Some(Entry::Separator | Entry::AccountsSeparator) | None => {}
     }
 }
 
@@ -348,23 +391,18 @@ impl State {
         if previous.status != indicator.status {
             emit("NewIcon", None);
             emit("NewStatus", Some((self.status(),).to_variant()));
-            if (previous.status == PanelStatus::Attention)
-                != (indicator.status == PanelStatus::Attention)
-            {
-                self.revision.set(self.revision.get().wrapping_add(1));
-                emit(
-                    "LayoutUpdated",
-                    Some((self.revision.get(), 0i32).to_variant()),
-                );
-            }
+        }
+        let attention = |indicator: &Indicator| indicator.status == PanelStatus::Attention;
+        if attention(&previous) != attention(indicator) || previous.accounts != indicator.accounts {
+            self.revision.set(self.revision.get().wrapping_add(1));
+            emit(
+                "LayoutUpdated",
+                Some((self.revision.get(), 0i32).to_variant()),
+            );
         }
         if previous.title != indicator.title || previous.description != indicator.description {
             emit("NewToolTip", None);
         }
-    }
-
-    fn current(&self) -> PanelStatus {
-        self.indicator.borrow().status
     }
 
     /// Attention keeps the icon visible in the panel instead of the hidden entries.
@@ -403,17 +441,28 @@ impl State {
     }
 }
 
-fn properties(entry: Entry, status: PanelStatus) -> HashMap<String, glib::Variant> {
+fn properties(entry: Entry, indicator: &Indicator) -> HashMap<String, glib::Variant> {
     let mut properties = HashMap::new();
     let mut put = |key: &str, value: glib::Variant| {
         properties.insert(key.to_owned(), value);
     };
     match entry {
-        Entry::Separator => put("type", "separator".to_variant()),
+        Entry::Separator | Entry::AccountsSeparator => put("type", "separator".to_variant()),
+        Entry::Account(index) => {
+            if let Some(account) = indicator.accounts.get(index) {
+                // A single underscore would mark the access key.
+                let label = format!("{}: {}", account.name, account.title).replace('_', "__");
+                put("label", label.to_variant());
+                put("icon-name", icon(account.status).to_variant());
+            }
+        }
         Entry::Open => put("label", gettext("Open DriveSync").to_variant()),
         Entry::Problems => {
             put("label", gettext("Show Problems").to_variant());
-            put("visible", (status == PanelStatus::Attention).to_variant());
+            put(
+                "visible",
+                (indicator.status == PanelStatus::Attention).to_variant(),
+            );
         }
         Entry::Quit => {
             put("label", gettext("Quit").to_variant());
@@ -424,13 +473,13 @@ fn properties(entry: Entry, status: PanelStatus) -> HashMap<String, glib::Varian
 }
 
 /// The whole menu as dbusmenu's `(ia{sv}av)` layout.
-fn layout(status: PanelStatus) -> (i32, HashMap<String, glib::Variant>, Vec<glib::Variant>) {
-    let children = ENTRIES
+fn layout(indicator: &Indicator) -> (i32, HashMap<String, glib::Variant>, Vec<glib::Variant>) {
+    let children = entries(indicator)
         .into_iter()
         .map(|entry| {
             (
-                entry as i32,
-                properties(entry, status),
+                entry.id(),
+                properties(entry, indicator),
                 Vec::<glib::Variant>::new(),
             )
                 .to_variant()
@@ -444,18 +493,66 @@ fn layout(status: PanelStatus) -> (i32, HashMap<String, glib::Variant>, Vec<glib
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::desktop_integration::IndicatorAccount;
+
+    fn indicator(status: PanelStatus) -> Indicator {
+        let account = |id: &str, status, title: &str| IndicatorAccount {
+            id: id.into(),
+            name: format!("my_{id}"),
+            status,
+            title: title.into(),
+        };
+        Indicator {
+            status,
+            title: String::new(),
+            description: String::new(),
+            accounts: vec![
+                account("work", PanelStatus::Synced, "Synchronized"),
+                account("home", status, "Status"),
+            ],
+        }
+    }
 
     #[test]
     fn the_menu_layout_has_the_dbusmenu_signature() {
-        let reply = (1u32, layout(PanelStatus::Synced)).to_variant();
+        let reply = (1u32, layout(&indicator(PanelStatus::Synced))).to_variant();
         assert_eq!(reply.type_().as_str(), "(u(ia{sv}av))");
     }
 
     #[test]
     fn show_problems_appears_only_while_attention_is_needed() {
-        let visible = |status| properties(Entry::Problems, status)["visible"].get::<bool>();
+        let visible =
+            |status| properties(Entry::Problems, &indicator(status))["visible"].get::<bool>();
         assert_eq!(visible(PanelStatus::Synced), Some(false));
         assert_eq!(visible(PanelStatus::Attention), Some(true));
+    }
+
+    #[test]
+    fn every_account_shows_its_own_status_before_the_other_entries() {
+        let indicator = indicator(PanelStatus::Paused);
+        assert_eq!(
+            entries(&indicator)[..4],
+            [
+                Entry::Account(0),
+                Entry::Account(1),
+                Entry::AccountsSeparator,
+                Entry::Open
+            ]
+        );
+        let work = properties(Entry::Account(0), &indicator);
+        assert_eq!(
+            work["label"].str(),
+            Some("my__work: Synchronized"),
+            "an underscore of the name is no access key"
+        );
+        assert_eq!(
+            work["icon-name"].get::<String>(),
+            Some(icon(PanelStatus::Synced))
+        );
+        for shown in entries(&indicator) {
+            assert_eq!(entry(shown.id(), &indicator), Some(shown));
+        }
+        assert_eq!(entry(FIRST_ACCOUNT + 2, &indicator), None);
     }
 
     #[test]

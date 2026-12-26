@@ -481,7 +481,8 @@ Dolphin integration is not included yet.
 Outside GNOME, the service publishes the Home status as a StatusNotifierItem when the
 panel hosts one (`org.kde.StatusNotifierWatcher`, as in Plasma). The icon follows the
 `Indicator1` status, its tooltip shows the Home card, a click opens the interface and
-its menu offers Open, Show Problems while attention is needed, and Quit. Its icons are
+its menu lists each account with its status, which opens the account, and offers Open,
+Show Problems while attention is needed, and Quit. Account names follow the sharing choice. Its icons are
 exported with the application as `<app id>-tray-<status>`.
 
 Fedora 44, 45 and Rawhide packages are prepared in the respective extension repositories:

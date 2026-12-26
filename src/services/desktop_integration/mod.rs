@@ -42,6 +42,18 @@ pub(crate) struct Indicator {
     pub status: PanelStatus,
     pub title: String,
     pub description: String,
+    /// Every account, in the order of the Home page.
+    pub accounts: Vec<IndicatorAccount>,
+}
+
+/// One account of an indicator. The name follows the choice of sharing details.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct IndicatorAccount {
+    pub id: String,
+    pub name: String,
+    pub status: PanelStatus,
+    /// Translated status.
+    pub title: String,
 }
 
 /// Receives the current indicator and then every change of it.
@@ -173,11 +185,22 @@ impl Shared {
     }
 
     fn indicator(&self) -> Indicator {
-        let home = self.store.current().content.home_card;
+        let content = self.store.current().content;
+        let home = content.home_card;
         Indicator {
             status: PanelStatus::of(&home),
             title: home.title,
             description: home.description,
+            accounts: content
+                .account_cards
+                .into_iter()
+                .map(|card| IndicatorAccount {
+                    status: PanelStatus::of(&card.status),
+                    id: card.id,
+                    name: card.name,
+                    title: card.status.title,
+                })
+                .collect(),
         }
     }
 }

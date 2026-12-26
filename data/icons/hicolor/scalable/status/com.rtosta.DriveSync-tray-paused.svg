@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">
-  <style id="current-color-scheme" type="text/css">.ColorScheme-Text{color:#232629}.ColorScheme-NegativeText{color:#da4453}</style>
-  <path class="ColorScheme-Text" fill="currentColor" fill-rule="evenodd" d="M7 16A3.75 3.75 0 0 1 6.6 8.5A4.6 4.6 0 0 1 15.4 8.5A3.75 3.75 0 0 1 15 16zM8.5 9A0.75 0.75 0 0 1 10 9L10 13.5A0.75 0.75 0 0 1 8.5 13.5zM12 9A0.75 0.75 0 0 1 13.5 9L13.5 13.5A0.75 0.75 0 0 1 12 13.5z"/>
+  <style id="current-color-scheme" type="text/css">.ColorScheme-Text{color:#232629}.ColorScheme-NeutralText{color:#f67400}</style>
+  <path class="ColorScheme-Text" fill="none" stroke="currentColor" d="M6.25 17.5A3.75 3.75 0 0 1 5.53 10.07A5 5 0 0 1 15.48 9.01A4.25 4.25 0 0 1 15.25 17.5z"/>
+  <circle class="ColorScheme-NeutralText" fill="currentColor" cx="16" cy="16" r="4"/>
+  <path fill="#fff" d="M14 14h1.25v4H14zM16.75 14H18v4h-1.25z"/>
 </svg>
