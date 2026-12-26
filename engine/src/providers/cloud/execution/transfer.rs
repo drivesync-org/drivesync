@@ -49,20 +49,13 @@ impl Operation<'_> {
         journal: &dyn ExecutionJournal,
     ) -> Result<Item, OperatorError> {
         let _sample = crate::performance::Sample::begin("upload_transfer");
-        self.fs.check(&r.local).map_err(OperatorError::uncertain)?;
-        let mut input = self.fs.read(
-            r.operation
-                .local_path
-                .as_deref()
-                .ok_or_else(filesystem::invalid)?,
-        )?;
+        let (mut input, source) = self.fs.source(&r.local).map_err(OperatorError::uncertain)?;
         let stamp = |input: &std::fs::File| {
             input
                 .metadata()
                 .map(|metadata| filesystem::stamp(&metadata))
                 .map_err(filesystem::error)
         };
-        let source = stamp(&input)?;
         let total = source.2;
         if transfer.total_bytes != total || transfer.confirmed_offset > total {
             return Err(filesystem::stale().uncertain());

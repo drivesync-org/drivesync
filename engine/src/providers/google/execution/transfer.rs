@@ -30,14 +30,7 @@ impl GoogleOperator {
         etag: Option<&str>,
         journal: Option<&dyn ExecutionJournal>,
     ) -> Result<GoogleFile, OperatorError> {
-        let path = r
-            .operation
-            .local_path
-            .as_deref()
-            .ok_or_else(filesystem::invalid)?;
-        fs.check(&r.local)?;
-        let input = fs.read(path)?;
-        let stamp = filesystem::stamp(&input.metadata().map_err(filesystem::error)?);
+        let (_, stamp) = fs.source(&r.local)?;
         let total = stamp.2;
         let upload = activity::request(Phase::PrepareUpload, async {
             if r.operation.action == OperationAction::UpdateRemoteContent {
@@ -115,14 +108,7 @@ impl GoogleOperator {
     ) -> Result<GoogleFile, OperatorError> {
         let _sample = crate::performance::Sample::begin("upload_transfer");
         use std::io::{Seek, SeekFrom};
-        fs.check(&r.local).map_err(OperatorError::uncertain)?;
-        let mut input = fs.read(
-            r.operation
-                .local_path
-                .as_deref()
-                .ok_or_else(filesystem::invalid)?,
-        )?;
-        let stamp = filesystem::stamp(&input.metadata().map_err(filesystem::error)?);
+        let (mut input, stamp) = fs.source(&r.local).map_err(OperatorError::uncertain)?;
         let total = stamp.2;
         let upload = cursor.session;
         let mut offset = cursor.offset;

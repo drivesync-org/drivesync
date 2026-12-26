@@ -445,6 +445,15 @@ impl Filesystem {
             Ok(current)
         })
     }
+    /// Opens the file that `expected` describes, with the stamp that later reads compare. It is
+    /// checked after it is open: a file saved by replacement between a check and the opening
+    /// would send content that nothing here recorded.
+    pub fn source(&self, expected: &LocalState) -> Result<(File, Stamp), OperatorError> {
+        let file = self.read(expected.path.as_deref().ok_or_else(invalid)?)?;
+        let stamp = stamp(&file.metadata().map_err(error)?);
+        self.check(expected)?;
+        Ok((file, stamp))
+    }
     /// Directory replication binds the directory itself, not a snapshot of its children.
     /// Adding children may change timestamps while provider creation is in flight.
     pub fn check_remote_source(
@@ -820,7 +829,8 @@ impl Filesystem {
     }
 }
 use std::io::Seek;
-pub(super) fn stamp(meta: &std::fs::Metadata) -> (u64, u64, u64, i64, i64, i64, i64) {
+type Stamp = (u64, u64, u64, i64, i64, i64, i64);
+pub(super) fn stamp(meta: &std::fs::Metadata) -> Stamp {
     (
         meta.dev(),
         meta.ino(),
@@ -905,6 +915,33 @@ mod tests {
                 .message
                 .contains(&format!("os error {errno}")));
         }
+    }
+    #[test]
+    fn a_source_replaced_while_it_opens_is_never_another_content() {
+        let sandbox = Sandbox::new();
+        let executor = setup(&sandbox);
+        let fs = &executor.filesystem;
+        let root = &executor.config.local_root;
+        let mut opened = 0;
+        for turn in 0..400u32 {
+            std::fs::write(root.join("file"), b"first").unwrap();
+            std::fs::write(root.join("next"), b"other").unwrap();
+            let expected = fs.observe(StdPath::new("file")).unwrap();
+            let source = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_micros(u64::from(turn % 100)));
+                    std::fs::rename(root.join("next"), root.join("file")).unwrap();
+                });
+                fs.source(&expected)
+            });
+            if let Ok((mut file, _)) = source {
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes).unwrap();
+                assert_eq!(bytes, b"first");
+                opened += 1;
+            }
+        }
+        assert!(opened > 0);
     }
     #[test]
     fn replacement_preserves_old_bytes_in_isolated_trash() {
