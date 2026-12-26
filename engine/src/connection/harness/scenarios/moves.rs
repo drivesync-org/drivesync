@@ -237,3 +237,38 @@ async fn a_file_moved_while_it_is_sent_is_not_a_conflict_suite_regular() {
         h.finish().await;
     }
 }
+
+/// The cloud moves a file while its edition is being sent. The service refuses the edition once,
+/// because it was planned for the former place; nobody is told about a failure.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_file_moved_in_the_cloud_while_it_is_sent_is_not_a_failure_suite_regular() {
+    for service in SERVICES {
+        let (h, id) = edited(service, Mode::OnDemandTrash).await;
+        for endpoint in [Endpoint::Changes, Endpoint::Metadata, Endpoint::UploadStart] {
+            let delay = Fault::Delay(Duration::from_millis(350));
+            h.inject("a", endpoint, delay, None);
+        }
+        let mut views = h
+            .engine
+            .subscribe_account_synchronization_view(&h.acct("a").account.id)
+            .unwrap();
+        let failure = tokio::spawn(async move {
+            while let Some(view) = views.changed().await {
+                let mut pending = view.root.iter().flat_map(|root| &root.pending);
+                if pending.any(|p| p.issue.kind == crate::SynchronizationIssueKind::OperationFailed)
+                {
+                    return;
+                }
+            }
+        });
+        h.local("a").write("d/doc.txt", b"edited again");
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        h.remote("a").rename(&id, "new.txt");
+        let target = h.remote_id("a", "t");
+        h.remote("a").move_to(&id, &target);
+        assert_moved(&h, &id, "t/new.txt", b"edited again", "moved in the cloud").await;
+        assert!(!failure.is_finished(), "{service:?} reported a failure");
+        failure.abort();
+        h.finish().await;
+    }
+}

@@ -2118,6 +2118,54 @@ async fn observation_invalidation_never_downgrades_an_uncertain_effect_to_an_ord
     }
 }
 
+/// The service refuses an effect planned before the item changed there. That is a wait for the
+/// refresh, and a failure only when the same evidence keeps being refused.
+#[tokio::test]
+async fn an_outdated_precondition_waits_for_fresh_evidence_before_it_is_a_failure() {
+    struct Refused(Box<dyn Operator>);
+    impl Operator for Refused {
+        fn recover_with<'a>(
+            &'a self,
+            observer: operations::RecoveryObserver<'a>,
+        ) -> operations::RecoveryFuture<'a> {
+            self.0.recover_with(observer)
+        }
+        fn execute<'a>(&'a self, request: ExecuteOperationRequest) -> OperationFuture<'a> {
+            Box::pin(async move {
+                let mut result = self.0.execute(request).await;
+                result.error.as_mut().unwrap().code = "PreconditionFailed".into();
+                result
+            })
+        }
+    }
+    for status in [
+        OperationResultStatus::Failed,
+        OperationResultStatus::Skipped,
+    ] {
+        let (operator, _) = mock(status);
+        let (mut worker, _stop) = direct(Box::new(Refused(operator)));
+        let file = changed_file();
+        let item = SynchronizationItem {
+            item_id: file.identity.item_id.clone(),
+            remote_id: file.identity.remote_id.clone(),
+            local_path: file.local.path.clone(),
+            display_name: None,
+        };
+        worker.process(file.clone()).await;
+        let shown = |worker: &Orchestrator| worker.pending().values().next().unwrap().issue.clone();
+        let wait = SynchronizationIssueKind::DeferredFor(SynchronizationWait::FreshObservations);
+        assert_eq!(shown(&worker).kind, wait);
+        assert!(worker.retries.deadline().is_some());
+        let now = std::time::Instant::now();
+        assert!(worker.retries.may_be_outdated(&item, &file));
+        worker.retries.failed(&item, &file, true, now);
+        assert!(!worker.retries.may_be_outdated(&item, &file));
+        let mut changed = file.clone();
+        changed.remote.checksum = Evidence::NotCollected;
+        assert!(worker.retries.may_be_outdated(&item, &changed));
+    }
+}
+
 #[tokio::test]
 async fn a_policy_change_rejects_queued_evidence_before_dispatch() {
     let (operator, calls) = mock(OperationResultStatus::Succeeded);

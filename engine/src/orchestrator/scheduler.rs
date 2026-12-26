@@ -544,7 +544,19 @@ impl Orchestrator {
                     .error
                     .as_ref()
                     .is_some_and(|error| error.code == "ObservationInvalidated");
-            let kind = if invalidated {
+            // Something changed first, here or in the service, and the effect was refused before
+            // it applied. The refresh requested above explains it; only a refusal that fresh
+            // evidence does not explain is a failure.
+            let outdated = matches!(
+                result.status,
+                OperationResultStatus::Failed | OperationResultStatus::Skipped
+            ) && public_operation.trash.is_none()
+                && result
+                    .error
+                    .as_ref()
+                    .is_some_and(|error| error.code == "PreconditionFailed")
+                && self.retries.may_be_outdated(&item, &file);
+            let kind = if invalidated || outdated {
                 SynchronizationIssueKind::DeferredFor(SynchronizationWait::FreshObservations)
             } else if public_operation.trash.is_some() {
                 match kind {
@@ -569,7 +581,7 @@ impl Orchestrator {
                 self.retries.failed(
                     &item,
                     &file,
-                    result.error.as_ref().is_some_and(|error| error.retryable),
+                    outdated || result.error.as_ref().is_some_and(|error| error.retryable),
                     std::time::Instant::now(),
                 );
             }

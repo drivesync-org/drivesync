@@ -47,7 +47,13 @@ pub(super) fn error(cause: std::io::Error) -> OperatorError {
     io_error("filesystem I/O", cause)
 }
 fn io_error(operation: &str, cause: std::io::Error) -> OperatorError {
-    let mut failure = OperatorError::new(OperatorErrorKind::Unavailable);
+    // What was observed is no longer there: the file moved or left meanwhile.
+    let kind = if cause.kind() == std::io::ErrorKind::NotFound {
+        OperatorErrorKind::PreconditionFailed
+    } else {
+        OperatorErrorKind::Unavailable
+    };
+    let mut failure = OperatorError::new(kind);
     failure.detail = Some(format!("{operation}: {cause}"));
     failure
 }

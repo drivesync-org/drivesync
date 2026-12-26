@@ -165,6 +165,8 @@ const RETRY_SPACING: Duration = Duration::from_secs(5);
 /// Cancelled effects planned again at once. An observation that arrives during an effect makes
 /// the next plan current; an effect cancelled again and again on the same evidence is refused.
 const IMMEDIATE_REPLANS: u32 = 3;
+/// Refusals of the same evidence after which its precondition is a failure to be shown.
+const REFUSALS: u32 = 3;
 /// A failed execution cannot trigger unlimited new executions on unchanged evidence.
 ///
 /// A retry needs its item delivered again, and sources do not deliver unchanged reads.
@@ -230,6 +232,14 @@ impl Retries {
                 announced: false,
             },
         );
+    }
+    /// Whether one more refusal of this evidence may still come from a view of the replicas
+    /// that was not refreshed yet.
+    pub(super) fn may_be_outdated(&self, item: &SynchronizationItem, input: &File) -> bool {
+        self.failures
+            .get(&key(item))
+            .filter(|old| same_evidence(&old.input, input))
+            .is_none_or(|old| old.attempts + 1 < REFUSALS)
     }
     /// Records an effect cancelled because its evidence was no longer current.
     pub(super) fn invalidated(&mut self, item: &SynchronizationItem, input: &File, now: Instant) {
