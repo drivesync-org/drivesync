@@ -1,4 +1,4 @@
-//! Google read-only observation with incremental file evidence and scoped recovery.
+//! Google read-only observation with incremental evidence and scoped recovery.
 mod normalize;
 use crate::detectors::observation::remote::activity::{
     Collection, Position, Recovery, RemoteActivity, Step,
@@ -23,6 +23,8 @@ const AUDIT_INTERVAL: Duration = Duration::from_secs(30);
 /// so the change feed can confirm operations between them on large accounts.
 const AUDIT_COST_RATIO: u32 = 9;
 const MAX_AUDIT_INTERVAL: Duration = Duration::from_secs(60 * 60);
+/// Folders whose contents one request asks for, which keeps its address short.
+const FOLDERS_PER_LIST: usize = 40;
 /// Initial item capacity of one scope; it doubles as larger scopes are observed.
 const INITIAL_ITEMS: usize = 100_000;
 /// Most items kept for one scope; a larger scope is reported as incomplete.
@@ -63,6 +65,75 @@ impl RemoteObserverProvider for GoogleObserverProvider {
             state: Mutex::new(State::default()),
         }))
     }
+}
+/// What a set of changes asks for besides replacing the items it describes.
+#[derive(Default)]
+struct Plan {
+    /// Folders never seen before, whose contents the feed does not report.
+    appeared: Vec<RemoteId>,
+    /// Items now in the trash.
+    gone: BTreeSet<RemoteId>,
+}
+/// A plan and what the folders that appeared hold.
+type Appeared = (Plan, BTreeMap<RemoteId, GoogleFile>);
+
+fn is_folder(item: &RemoteObservation) -> bool {
+    matches!(&item.mime_type, Evidence::Known(mime) if mime == FOLDER)
+}
+
+fn listable(file: &GoogleFile) -> bool {
+    let capabilities = file.capabilities.as_ref();
+    capabilities.is_some_and(|c| c.can_list_children == Some(true))
+}
+
+fn inside_clause(folder: &RemoteId) -> String {
+    let quote = folder.0.replace('\\', "\\\\").replace('\'', "\\'");
+    format!("'{quote}' in parents")
+}
+
+fn listing(query: String, page_token: Option<String>) -> FileListOptions {
+    FileListOptions {
+        q: Some(query),
+        page_token,
+        page_size: Some(100),
+        supports_all_drives: Some(true),
+        include_items_from_all_drives: Some(true),
+        fields: Some(FieldMask(format!(
+            "files({FIELDS}),nextPageToken,incompleteSearch"
+        ))),
+        ..Default::default()
+    }
+}
+
+/// The items that are gone with everything the folders among them held.
+fn departed(
+    gone: BTreeSet<RemoteId>,
+    known: &BTreeMap<RemoteId, Arc<RemoteObservation>>,
+) -> BTreeSet<RemoteId> {
+    let mut found: BTreeSet<_> = gone
+        .into_iter()
+        .filter(|id| known.contains_key(id))
+        .collect();
+    if !found.iter().any(|id| is_folder(&known[id])) {
+        return found;
+    }
+    let mut held: BTreeMap<&RemoteId, Vec<&RemoteId>> = BTreeMap::new();
+    for (id, item) in known {
+        if let Evidence::Known(parents) = &item.parents {
+            for parent in parents {
+                held.entry(parent).or_default().push(id);
+            }
+        }
+    }
+    let mut folders: Vec<_> = found.iter().cloned().collect();
+    while let Some(folder) = folders.pop() {
+        for id in held.get(&folder).into_iter().flatten() {
+            if found.insert((*id).clone()) {
+                folders.push((*id).clone());
+            }
+        }
+    }
+    found
 }
 struct GoogleObserver {
     config: RemoteObserverConfig,
@@ -530,71 +601,93 @@ impl GoogleObserver {
                         .filter(|s| !s.is_empty())
                         .ok_or(RemoteObserverError::InvalidCursor)?;
                     let files = state.feed_files.take();
-                    if state
-                        .last_full
-                        .is_none_or(|last| last.elapsed() >= state.audit_interval)
-                        || files.as_ref().is_none_or(|files| {
-                            state.known.len().saturating_add(
-                                files
-                                    .keys()
-                                    .filter(|id| !state.known.contains_key(*id))
-                                    .count(),
-                            ) > item_limit
-                                || !files
-                                    .iter()
-                                    .all(|(id, file)| self.leaf_change(id, file, &state.known))
-                        })
-                    {
-                        // Missing or structural change evidence requires a scoped listing.
-                        crate::performance::event(
-                            "google_full_capture_reason",
-                            match &files {
-                                None => "feed_unclassified",
-                                Some(files) => files
-                                    .iter()
-                                    .find_map(|(id, file)| {
-                                        self.structural_change(id, file, &state.known)
-                                    })
-                                    .unwrap_or("audit_or_limit"),
-                            },
-                        );
-                        let recovery =
-                            activity.verifying(Step::Recover(Recovery::CaptureRequired), None);
-                        let capture = self.begin(session, activity).await;
-                        recovery.finish(capture.is_ok());
-                        state.capture = Some(capture?);
-                    } else {
-                        let files = files.unwrap_or_default();
-                        if !files.is_empty() || state.cursor.as_ref() != Some(&next) {
-                            state.revision += 1;
-                        }
-                        let total = files.len();
-                        let normalizing = activity.verifying(Step::Normalize, Some(total));
-                        for (index, (id, mut file)) in files.into_iter().enumerate() {
-                            let previous = state.known.get(&id).map(|value| &**value);
-                            self.fill_sha256(
-                                session,
-                                &mut file,
-                                previous,
-                                request.content_required.as_ref(),
-                                activity,
-                            )
-                            .await;
-                            let value = normalize::observation(
-                                file,
-                                &self.scope,
-                                ObservationCoverage::Complete,
-                            )?;
-                            state.known.insert(id.clone(), Arc::new(value));
-                            updated.insert(id);
-                            normalizing.advance(index + 1);
-                        }
-                        normalizing.complete(total);
-                        state.cursor = Some(next);
-                    }
                     state.feed_token = None;
                     state.feed_files = Some(BTreeMap::new());
                     state.feed_seen.clear();
+                    let audit = state
+                        .last_full
+                        .is_none_or(|last| last.elapsed() >= state.audit_interval);
+                    let plan = match &files {
+                        None => Err("feed_unclassified"),
+                        Some(_) if audit => Err("audit"),
+                        Some(files) => self.plan(files, &state.known),
+                    };
+                    // Until the folders that appeared are read, the cursor stays where it was: a
+                    // failure repeats the same changes.
+                    let plan = match plan {
+                        Ok(plan) => self
+                            .appeared(
+                                session,
+                                plan,
+                                &state.known,
+                                budget.saturating_sub(pages),
+                                activity,
+                            )
+                            .await
+                            .map_err(|error| RemoteObserveFailure {
+                                pages_read: pages,
+                                ..error
+                            })?,
+                        Err(reason) => Err(reason),
+                    };
+                    let plan = plan.and_then(|(plan, inside)| {
+                        let mut files = files.unwrap_or_default();
+                        files.retain(|id, _| !plan.gone.contains(id));
+                        files.extend(inside);
+                        let added = files.keys().filter(|id| !state.known.contains_key(*id));
+                        if state.known.len().saturating_add(added.count()) > item_limit {
+                            return Err("limit");
+                        }
+                        Ok((plan, files))
+                    });
+                    match plan {
+                        Err(reason) => {
+                            // Missing or unexplained evidence requires a scoped listing.
+                            crate::performance::event("google_full_capture_reason", reason);
+                            let recovery =
+                                activity.verifying(Step::Recover(Recovery::CaptureRequired), None);
+                            let capture = self.begin(session, activity).await;
+                            recovery.finish(capture.is_ok());
+                            state.capture = Some(capture?);
+                        }
+                        Ok((plan, files)) => {
+                            if !files.is_empty()
+                                || !plan.gone.is_empty()
+                                || state.cursor.as_ref() != Some(&next)
+                            {
+                                state.revision += 1;
+                            }
+                            let total = files.len();
+                            let normalizing = activity.verifying(Step::Normalize, Some(total));
+                            for (index, (id, mut file)) in files.into_iter().enumerate() {
+                                let previous = state.known.get(&id).map(|value| &**value);
+                                self.fill_sha256(
+                                    session,
+                                    &mut file,
+                                    previous,
+                                    request.content_required.as_ref(),
+                                    activity,
+                                )
+                                .await;
+                                let value = normalize::observation(
+                                    file,
+                                    &self.scope,
+                                    ObservationCoverage::Complete,
+                                )?;
+                                state.known.insert(id.clone(), Arc::new(value));
+                                updated.insert(id);
+                                normalizing.advance(index + 1);
+                            }
+                            normalizing.complete(total);
+                            // What left with its folder is asked for one by one below, as after a
+                            // listing: its absence here does not say where it went.
+                            for id in departed(plan.gone, &state.known) {
+                                state.known.remove(&id);
+                                updated.insert(id);
+                            }
+                            state.cursor = Some(next);
+                        }
+                    }
                     break;
                 }
             }
@@ -724,23 +817,15 @@ impl GoogleObserver {
                 capture.position(Some(&parent), &self.config.remote_root_id)
             });
             let _sample = crate::performance::Sample::begin("google_full_capture_page");
-            let quote = parent.0.replace('\\', "\\\\").replace('\'', "\\'");
             let response = activity
                 .response(
                     Step::List,
                     self.client.files_list(
                         session,
-                        FileListOptions {
-                            q: Some(format!("'{quote}' in parents and trashed = false")),
-                            page_token: capture.page.clone(),
-                            page_size: Some(100),
-                            supports_all_drives: Some(true),
-                            include_items_from_all_drives: Some(true),
-                            fields: Some(FieldMask(format!(
-                                "files({FIELDS}),nextPageToken,incompleteSearch"
-                            ))),
-                            ..Default::default()
-                        },
+                        listing(
+                            format!("{} and trashed = false", inside_clause(&parent)),
+                            capture.page.clone(),
+                        ),
                     ),
                 )
                 .await
@@ -1034,51 +1119,128 @@ impl GoogleObserver {
             })
     }
 
-    fn leaf_change(
+    /// What the changes ask for besides replacing the items they describe, or why they need a
+    /// scoped listing. Items name their folder by identity, so what a known folder holds stays
+    /// valid when the folder is renamed or moved.
+    fn plan(
         &self,
-        id: &RemoteId,
-        file: &GoogleFile,
+        files: &BTreeMap<RemoteId, GoogleFile>,
         known: &BTreeMap<RemoteId, Arc<RemoteObservation>>,
-    ) -> bool {
-        self.structural_change(id, file, known).is_none()
+    ) -> Result<Plan, &'static str> {
+        let mut plan = Plan::default();
+        for (id, file) in files {
+            if id == &self.config.remote_root_id {
+                return Err("root");
+            }
+            match file.trashed {
+                Some(false) => {}
+                Some(true) => {
+                    plan.gone.insert(id.clone());
+                    continue;
+                }
+                None => return Err("trashed"),
+            }
+            if file.name.is_none() {
+                return Err("unnamed");
+            }
+            let folder = match &file.mime_type {
+                Some(mime) => mime.0 == FOLDER,
+                None => return Err("kind"),
+            };
+            if folder && !listable(file) {
+                return Err("folder");
+            }
+            match known.get(id) {
+                Some(previous) if is_folder(previous) != folder => return Err("kind"),
+                None if folder => plan.appeared.push(id.clone()),
+                _ => {}
+            }
+            let Some([parent]) = file.parents.as_deref() else {
+                return Err("parents");
+            };
+            let parent = RemoteId(parent.0.clone());
+            let held = match files.get(&parent) {
+                Some(changed) => {
+                    changed.trashed == Some(false)
+                        && changed
+                            .mime_type
+                            .as_ref()
+                            .is_some_and(|mime| mime.0 == FOLDER)
+                }
+                None => known.get(&parent).is_some_and(|folder| is_folder(folder)),
+            };
+            if parent != self.config.remote_root_id && !held {
+                return Err("unknown_parent");
+            }
+        }
+        Ok(plan)
     }
 
-    /// Why a change needs a scoped listing, or None for a leaf change in scope.
-    fn structural_change(
+    /// Reads what the folders that appeared hold. The feed does not report it when a folder comes
+    /// with its contents, from the trash or from outside the scope.
+    async fn appeared(
         &self,
-        id: &RemoteId,
-        file: &GoogleFile,
+        session: &GoogleSession,
+        plan: Plan,
         known: &BTreeMap<RemoteId, Arc<RemoteObservation>>,
-    ) -> Option<&'static str> {
-        if id == &self.config.remote_root_id {
-            return Some("root");
+        budget: u64,
+        activity: RemoteActivity<'_>,
+    ) -> Result<Result<Appeared, &'static str>, RemoteObserveFailure> {
+        let mut inside = BTreeMap::new();
+        let mut visited: BTreeSet<_> = plan.appeared.iter().cloned().collect();
+        let mut folders = VecDeque::from(plan.appeared.clone());
+        let mut pages = 0;
+        while !folders.is_empty() {
+            let count = folders.len().min(FOLDERS_PER_LIST);
+            let parents: BTreeSet<_> = folders.drain(..count).collect();
+            let mut page = None;
+            loop {
+                if pages >= budget {
+                    return Ok(Err("large_folder"));
+                }
+                pages += 1;
+                let clauses: Vec<_> = parents.iter().map(inside_clause).collect();
+                let query = format!("({}) and trashed = false", clauses.join(" or "));
+                let listing = self
+                    .client
+                    .files_list(session, listing(query, page.clone()));
+                let response = activity
+                    .response(Step::List, listing)
+                    .await
+                    .map_err(|error| failure(Step::List, error))?;
+                if response.incomplete_search != Some(false) {
+                    return Ok(Err("incomplete_folder"));
+                }
+                for file in response.files {
+                    let id = file.id.as_ref().map(|id| RemoteId(id.0.clone()));
+                    let folder = file.mime_type.as_ref().is_some_and(|mime| mime.0 == FOLDER);
+                    let Some(id) = id.filter(|id| {
+                        !id.0.is_empty()
+                            && id != &self.config.remote_root_id
+                            && !plan.gone.contains(id)
+                            && file.trashed == Some(false)
+                            && (!folder || listable(&file))
+                            && known.get(id).is_none_or(|old| is_folder(old) == folder)
+                            && matches!(file.parents.as_deref(), Some([parent])
+                                if parents.contains(&RemoteId(parent.0.clone())))
+                    }) else {
+                        return Ok(Err("contradictory_folder"));
+                    };
+                    if folder && !known.contains_key(&id) && visited.insert(id.clone()) {
+                        folders.push_back(id.clone());
+                    }
+                    inside.insert(id, file);
+                }
+                match response.next_page_token {
+                    Some(next) if next.is_empty() || page.as_ref() == Some(&next) => {
+                        return Ok(Err("contradictory_folder"));
+                    }
+                    Some(next) => page = Some(next),
+                    None => break,
+                }
+            }
         }
-        if file.trashed != Some(false) {
-            return Some("trashed");
-        }
-        if file.name.is_none() {
-            return Some("unnamed");
-        }
-        if file.mime_type.as_ref().is_none_or(|mime| mime.0 == FOLDER) {
-            return Some("folder");
-        }
-        let Some([parent]) = file.parents.as_deref() else {
-            return Some("parents");
-        };
-        let parent = RemoteId(parent.0.clone());
-        if parent != self.config.remote_root_id
-            && !known.get(&parent).is_some_and(
-                |folder| matches!(&folder.mime_type, Evidence::Known(mime) if mime == FOLDER),
-            )
-        {
-            return Some("unknown_parent");
-        }
-        let moved = known.get(id).is_some_and(|previous| {
-            previous.parents != Evidence::Known(vec![parent])
-                || !matches!((&previous.mime_type, &file.mime_type),
-                    (Evidence::Known(previous), Some(current)) if *previous == current.0)
-        });
-        moved.then_some("moved")
+        Ok(Ok((plan, inside)))
     }
 
     async fn fill_sha256(

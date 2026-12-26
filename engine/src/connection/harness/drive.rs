@@ -1428,13 +1428,17 @@ fn download(drive: &Drive, request: &Request, id: &str) -> Reply {
 
 fn list(drive: &Drive, request: &Request) -> Reply {
     let q = request.param("q").unwrap_or("");
-    let mut parent = None;
+    let mut parents: Option<Vec<String>> = None;
     let mut name = None;
     let mut trashed = None;
     for clause in q.split(" and ") {
-        let clause = clause.trim();
-        if let Some(rest) = clause.strip_suffix("' in parents") {
-            parent = Some(unquote(rest.strip_prefix('\'').unwrap_or(rest)));
+        let clause = clause.trim().trim_start_matches('(').trim_end_matches(')');
+        if clause.ends_with("' in parents") {
+            let folders = clause.split(" or ").map(|folder| {
+                let folder = folder.strip_suffix("' in parents").unwrap_or(folder);
+                unquote(folder.strip_prefix('\'').unwrap_or(folder))
+            });
+            parents = Some(folders.collect());
         } else if let Some(rest) = clause.strip_prefix("name = '") {
             name = Some(unquote(rest.strip_suffix('\'').unwrap_or(rest)));
         } else if let Some(rest) = clause.strip_prefix("trashed = ") {
@@ -1446,7 +1450,10 @@ fn list(drive: &Drive, request: &Request) -> Reply {
     let mut ids: Vec<_> = drive
         .nodes
         .values()
-        .filter(|n| parent.as_ref().is_none_or(|p| n.parents.contains(p)))
+        .filter(|n| {
+            let inside = |folders: &Vec<String>| folders.iter().any(|p| n.parents.contains(p));
+            parents.as_ref().is_none_or(inside)
+        })
         .filter(|n| name.as_ref().is_none_or(|x| &n.name == x))
         .filter(|n| trashed.is_none_or(|t| drive.effectively_trashed(&n.id) == t))
         .map(|n| n.id.clone())

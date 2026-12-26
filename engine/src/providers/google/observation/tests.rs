@@ -785,6 +785,139 @@ async fn a_leaf_change_publishes_its_revision_without_resetting_the_cursor() {
     assert!(requests[5].target.contains("pageToken=initial"));
 }
 
+/// Folders and moves are frequent, and a listing asks for every folder of the scope one by one.
+#[tokio::test]
+async fn changes_of_folders_and_places_read_only_what_appeared() {
+    fn file(id: &str, parent: &str, more: &str) -> String {
+        format!(r#"{{"id":"{id}","name":"{id}","parents":["{parent}"],"version":"1"{more}}}"#)
+    }
+    const TEXT: &str = r#","mimeType":"text/plain","trashed":false"#;
+    const TRASHED: &str = r#","mimeType":"text/plain","trashed":true"#;
+    const FOLDER: &str = r#","mimeType":"application/vnd.google-apps.folder","trashed":false,"capabilities":{"canListChildren":true}"#;
+    const TRASHED_FOLDER: &str =
+        r#","mimeType":"application/vnd.google-apps.folder","trashed":true"#;
+    let list = |files: &[String]| {
+        let files = files.join(",");
+        let body = format!(r#"{{"files":[{files}],"incompleteSearch":false}}"#);
+        Reply::json(200, &body)
+    };
+    let changes = |files: &[(&str, String)], next: &str| {
+        let change = |(id, file): &(&str, String)| {
+            format!(r#"{{"changeType":"file","removed":false,"fileId":"{id}","file":{file}}}"#)
+        };
+        let changes = files.iter().map(change).collect::<Vec<_>>().join(",");
+        let body = format!(r#"{{"changes":[{changes}],"newStartPageToken":"{next}"}}"#);
+        Reply::json(200, &body)
+    };
+    let server = Server::start(vec![
+        Reply::json(200, r#"{"startPageToken":"initial"}"#),
+        root(),
+        list(&[
+            file("moved", "root", TEXT),
+            file("gone", "root", TEXT),
+            file("old", "root", FOLDER),
+        ]),
+        list(&[file("inner", "old", TEXT)]),
+        root(),
+        // A folder comes with a file and another folder, one file moves into it, one is deleted.
+        root(),
+        changes(
+            &[
+                ("moved", file("moved", "new", TEXT)),
+                ("gone", file("gone", "root", TRASHED)),
+                ("new", file("new", "root", FOLDER)),
+            ],
+            "second",
+        ),
+        list(&[
+            file("moved", "new", TEXT),
+            file("brought", "new", TEXT),
+            file("deep", "new", FOLDER),
+        ]),
+        list(&[file("deepest", "deep", TEXT)]),
+        // A folder moves with what it holds, and then the one that holds it is deleted.
+        root(),
+        changes(&[("old", file("old", "deep", FOLDER))], "third"),
+        root(),
+        changes(&[("new", file("new", "root", TRASHED_FOLDER))], "fourth"),
+    ]);
+    let observer = observer(&server);
+    let auth = session();
+    let token = CancellationToken::new();
+    let mut seen = Vec::new();
+    let mut mode = RemoteObserveMode::Initial;
+    for _ in 0..4 {
+        let result = observer
+            .observe(request(mode, 16), &auth, &token, RemoteActivity::default())
+            .await
+            .unwrap();
+        assert_eq!(result.coverage, ObservationCoverage::Complete);
+        let place = |item: &Arc<RemoteObservation>| match &item.parents {
+            Evidence::Known(parents) => {
+                format!("{}/{}", parents[0].0, item.remote_id.as_ref().unwrap().0)
+            }
+            _ => panic!("every item has a place"),
+        };
+        seen.push(result.observations.iter().map(place).collect::<Vec<_>>());
+        mode = RemoteObserveMode::Incremental;
+    }
+    assert_eq!(
+        seen[0],
+        ["root/gone", "old/inner", "root/moved", "root/old"]
+    );
+    let after = [
+        "new/brought",
+        "new/deep",
+        "deep/deepest",
+        "old/inner",
+        "new/moved",
+        "root/new",
+    ];
+    assert_eq!(seen[1], [&after[..], &["root/old"]].concat());
+    assert_eq!(seen[2], [&after[..], &["deep/old"]].concat());
+    assert!(seen[3].is_empty());
+    assert_eq!(server.requests.lock().unwrap().len(), 13);
+}
+
+/// A failed read of a folder that appeared must not lose the change that reported it.
+#[tokio::test]
+async fn a_folder_that_could_not_be_read_is_reported_again() {
+    const CHANGES: &str = r#"{"changes":[{"changeType":"file","removed":false,"fileId":"new","file":{"id":"new","name":"new","parents":["root"],"mimeType":"application/vnd.google-apps.folder","version":"1","trashed":false,"capabilities":{"canListChildren":true}}}],"newStartPageToken":"second"}"#;
+    let empty = || Reply::json(200, r#"{"files":[],"incompleteSearch":false}"#);
+    let server = Server::start(vec![
+        Reply::json(200, r#"{"startPageToken":"initial"}"#),
+        root(),
+        empty(),
+        root(),
+        root(),
+        Reply::json(200, CHANGES),
+        Reply::json(503, r#"{"error":{"code":503}}"#),
+        root(),
+        Reply::json(200, CHANGES),
+        empty(),
+    ]);
+    let observer = observer(&server);
+    let auth = session();
+    let token = CancellationToken::new();
+    let mut rounds = Vec::new();
+    for mode in [
+        RemoteObserveMode::Initial,
+        RemoteObserveMode::Incremental,
+        RemoteObserveMode::Incremental,
+    ] {
+        let request = request(mode, 16);
+        let round = observer.observe(request, &auth, &token, RemoteActivity::default());
+        rounds.push(round.await);
+    }
+    assert!(rounds[1].as_ref().is_err_and(|failure| failure.resumable));
+    let last = rounds.pop().unwrap().unwrap();
+    assert_eq!(last.observations.len(), 1);
+    assert_eq!(last.continuation.unwrap().value, "second");
+    assert!(server.requests.lock().unwrap()[8]
+        .target
+        .contains("pageToken=initial"));
+}
+
 #[tokio::test]
 async fn changes_elsewhere_in_the_drive_do_not_restart_the_scope_listing() {
     let server = Server::start(vec![
