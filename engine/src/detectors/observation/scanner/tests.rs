@@ -402,6 +402,40 @@ fn native_events_recheck_dirty_files_and_rebuild_on_directory_changes() {
 }
 
 #[test]
+fn a_folder_filled_before_it_is_watched_is_reported_as_it_is() {
+    for known in [false, true] {
+        let sandbox = Sandbox::new();
+        let folder = sandbox.0.join("folder");
+        let cancel = CancellationToken::new();
+        let mut scanner = Scanner::open(
+            sandbox.0.clone(),
+            SyncRootId("watched".into()),
+            &crate::ProviderId("google".into()),
+        )
+        .unwrap();
+        let initial = known.then(|| scanner.poll(None, &cancel).unwrap().entries);
+        std::fs::create_dir(&folder).unwrap();
+        // The first report comes after the entry of the folder was read and before its watch.
+        let file = folder.join("file");
+        scanner.set_progress(Some(Box::new(move |event| {
+            if matches!(event, activity::Event::Position(path, _) if path == StdPath::new("folder"))
+                && !file.exists()
+            {
+                std::thread::sleep(Duration::from_millis(5));
+                std::fs::write(&file, b"new").unwrap();
+            }
+        })));
+        let scan = scanner.poll(initial.as_ref(), &cancel).unwrap();
+        assert_eq!(scan.coverage, ObservationCoverage::Complete);
+        assert!(scan.entries.contains_key(StdPath::new("folder/file")));
+        let entry = &scan.entries[StdPath::new("folder")];
+        let current = std::fs::metadata(&folder).unwrap();
+        assert_eq!(entry.modified_at, modified_at(&current), "known: {known}");
+        assert_eq!(entry.changed_at, changed_at(&current), "known: {known}");
+    }
+}
+
+#[test]
 fn large_checksum_reports_each_read_before_eof_and_can_be_cancelled_during_hashing() {
     use std::sync::{Arc, Mutex};
     let sandbox = Sandbox::new();

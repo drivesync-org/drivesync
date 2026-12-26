@@ -441,7 +441,7 @@ impl Scanner {
             return Ok(false);
         }
         let mut result = ScanResult {
-            entries: BTreeMap::new(),
+            entries: BTreeMap::from([(path.to_path_buf(), Arc::new(entry))]),
             coverage: ObservationCoverage::Complete,
             issues: Vec::new(),
         };
@@ -457,13 +457,12 @@ impl Scanner {
         );
         let complete = watcher.is_some()
             && result.coverage == ObservationCoverage::Complete
-            && entries.len() + result.entries.len() < self.max_items;
+            && entries.len() + result.entries.len() <= self.max_items;
         self.watcher.replace(watcher);
         walked?;
         if !complete {
             return Ok(false);
         }
-        entries.insert(path.to_path_buf(), Arc::new(entry));
         for (path, hash) in hashes {
             changed_hashes.insert(path, Some(hash));
         }
@@ -557,6 +556,13 @@ impl Scanner {
                 return Err(ScanError::Cancelled);
             }
             let before = directory.metadata().map_err(io_error)?;
+            // The entry was read before the watch existed, and a change made in between is
+            // never notified. Left as it was, it would contradict the disk indefinitely.
+            if let Some(entry) = result.entries.get_mut(&parent) {
+                let entry = Arc::make_mut(entry);
+                entry.modified_at = modified_at(&before);
+                entry.changed_at = changed_at(&before);
+            }
             let listing = match std::fs::read_dir(descriptor(&directory)) {
                 Ok(listing) => listing,
                 Err(_) => {
@@ -715,12 +721,8 @@ impl Scanner {
                 } else {
                     Evidence::NotApplicable
                 },
-                modified_at: Evidence::Known(DateTime {
-                    unix_millis: meta.mtime() * 1000 + meta.mtime_nsec() / 1_000_000,
-                }),
-                changed_at: Evidence::Known(DateTime {
-                    unix_millis: meta.ctime() * 1000 + meta.ctime_nsec() / 1_000_000,
-                }),
+                modified_at: modified_at(meta),
+                changed_at: changed_at(meta),
                 checksum,
                 capabilities: Evidence::Known(LocalCapabilities {
                     can_read,
@@ -759,6 +761,16 @@ fn local_identity(meta: &std::fs::Metadata) -> LocalIdentity {
         mount_id: None,
         birth_ns: crate::models::birth_ns(meta),
     }
+}
+fn modified_at(meta: &std::fs::Metadata) -> Evidence<DateTime> {
+    Evidence::Known(DateTime {
+        unix_millis: meta.mtime() * 1000 + meta.mtime_nsec() / 1_000_000,
+    })
+}
+fn changed_at(meta: &std::fs::Metadata) -> Evidence<DateTime> {
+    Evidence::Known(DateTime {
+        unix_millis: meta.ctime() * 1000 + meta.ctime_nsec() / 1_000_000,
+    })
 }
 fn stamp(meta: &std::fs::Metadata) -> FileStamp {
     (
