@@ -223,7 +223,8 @@ impl Coordinator {
     pub(super) fn update(&self, worker: &Orchestrator, plan: Option<Plan>) {
         let (pending_count, pending) = {
             let pending = self.pending();
-            (pending.len(), published_pending(&pending))
+            let published = published_pending(&pending, &worker.dismissed);
+            (pending.len(), published)
         };
         self.initial_remote.store(
             worker.initial_sync.phase == super::initial_sync::Phase::Remote,
@@ -233,7 +234,10 @@ impl Coordinator {
         let mut failures = 0;
         let mut intervention = false;
         let mut unconfirmed = false;
-        for (_, issue) in worker.blockers.values() {
+        for (item, issue) in worker.blockers.values() {
+            if worker.dismissed.contains(item, issue) {
+                continue;
+            }
             conflicts += usize::from(issue.kind == SynchronizationIssueKind::Conflict);
             failures += usize::from(is_failure(issue.kind));
             intervention |= requires_intervention(issue);
@@ -299,9 +303,11 @@ fn is_wait(kind: SynchronizationIssueKind) -> bool {
 }
 
 /// Bounded pending details. Problems precede routine waits so that truncation
-/// cannot hide the entries behind reported conflicts, failures or intervention.
+/// cannot hide the entries behind reported conflicts, failures or intervention. Notices that
+/// the user put aside are left out.
 fn published_pending(
     pending: &super::item_map::ItemMap<SynchronizationPending>,
+    dismissed: &super::dismissed::Dismissed,
 ) -> Vec<SynchronizationPending> {
     use SynchronizationIssueKind::*;
     // Problems are usually few; waits can be every item of the scope, so they are read only
@@ -320,6 +326,7 @@ fn published_pending(
             TrashRefused,
             TrashRecoveryRequired,
         ])
+        .filter(|(_, pending)| !dismissed.contains(&pending.item, &pending.issue))
         .collect();
     problems.sort_unstable_by(|a, b| a.0.cmp(b.0));
     let waits = pending.values().filter(|p| is_wait(p.issue.kind));
@@ -377,7 +384,7 @@ mod attention_tests {
         let (key, problem) = entry("z".into(), SynchronizationIssueKind::Unsupported(None));
         pending.insert(key, problem.clone());
 
-        let published = published_pending(&pending);
+        let published = published_pending(&pending, &Default::default());
         assert_eq!(published.len(), DETAIL_LIMIT);
         assert_eq!(published[0], problem);
         assert!(published[1..]

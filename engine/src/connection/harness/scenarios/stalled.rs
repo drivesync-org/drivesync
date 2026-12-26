@@ -143,6 +143,38 @@ async fn a_verification_that_stops_again_waits_for_the_user_suite_regular() {
     h.finish().await;
 }
 
+/// The service refused the download for good, so unchanged evidence never repeats it. Only the
+/// user knows that the cause is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_refused_change_is_tried_again_at_the_users_request_suite_regular() {
+    for service in [Service::Google, Service::Dropbox, Service::OneDrive] {
+        let h = Scenario::new("refused-change")
+            .service(service)
+            .account("a", seed())
+            .launch(Mode::Plain)
+            .await;
+        h.converge("a").await;
+        h.inject("a", Endpoint::Download, Fault::Status(400), None);
+        h.remote("a")
+            .create_file(&h.remote_root("a"), "refused.txt", b"refused content");
+        h.wait_until("the change is refused", |h| {
+            h.blocker("a") == Some(crate::SynchronizationIssueKind::OperationFailed)
+        })
+        .await;
+        // Registering the new item changes its evidence once, which earns another attempt.
+        tokio::time::sleep(LIMIT).await;
+        h.clear_faults();
+        tokio::time::sleep(TWICE).await;
+        assert!(!h.local("a").exists("refused.txt"), "{service:?}");
+
+        let account = h.acct("a").account.id.clone();
+        h.engine.retry_verification(account).await.unwrap();
+        h.converge("a").await;
+        assert_eq!(h.local("a").read("refused.txt"), b"refused content");
+        h.finish().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn slow_transfers_are_not_a_stop_suite_regular() {
     let gate = Gate::new();

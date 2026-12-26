@@ -22,6 +22,15 @@ pub(crate) trait Operator: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<(), OperatorError>> + Send + 'a>> {
         Box::pin(async { Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation)) })
     }
+    /// Drops what is recorded about `item`, and inside it when it is a folder, without any effect
+    /// on either replica. The caller guarantees that no effect on them is running.
+    fn forget<'a>(
+        &'a self,
+        _item: &'a crate::synchronization::SynchronizationItem,
+    ) -> Pin<Box<dyn Future<Output = Result<(), crate::SynchronizationErrorKind>> + Send + 'a>>
+    {
+        Box::pin(async { Err(crate::SynchronizationErrorKind::InventoryUnavailable) })
+    }
     fn recover_with<'a>(&'a self, checking: RecoveryObserver<'a>) -> RecoveryFuture<'a>;
     #[cfg(test)]
     fn recover(&self) -> RecoveryFuture<'_> {

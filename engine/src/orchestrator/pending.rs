@@ -305,6 +305,11 @@ impl Retries {
         });
         self.failures.insert(k, failure);
     }
+    /// Forgets every wait and refusal, so each failed item may be tried once more on the same
+    /// evidence. Only the user's request justifies it.
+    pub(super) fn clear(&mut self) {
+        self.failures.clear();
+    }
     pub(super) fn resolved(&mut self, item: &SynchronizationItem) {
         self.failures.retain(|old, _| !same_item(old, item));
     }

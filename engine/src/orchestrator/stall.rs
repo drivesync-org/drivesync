@@ -306,12 +306,36 @@ impl Orchestrator {
         self.coordinator.update(self, None);
     }
 
-    /// The user asked to verify again: one more reading, with the same limits as the first.
+    /// The user asked to try again: one more reading, with the same limits as the first, and one
+    /// more attempt at every item that failed. Analysis, policy and consent decide as always.
     pub(super) fn retry_verification(&mut self) {
         eprintln!("DriveSync: verifying again at the user's request");
         self.stall.rest(Condition::Explained);
+        self.retries.clear();
         self.read_again();
         self.coordinator.update(self, None);
+    }
+
+    /// The user gave up on what is recorded about an item. The records end; both replicas stay as
+    /// they are and are read again, and the ordinary analysis decides what new items need.
+    pub(super) async fn compare_again(
+        &mut self,
+        item: &SynchronizationItem,
+    ) -> Result<(), SynchronizationErrorKind> {
+        let inside = |other: &SynchronizationItem| {
+            same_item(other, item)
+                || matches!((&item.local_path, &other.local_path), (Some(folder), Some(path))
+                    if !folder.as_os_str().is_empty() && path.starts_with(folder))
+        };
+        if self.active_items.iter().any(inside) {
+            return Err(SynchronizationErrorKind::ChangeUnfinished);
+        }
+        self.operator.forget(item).await?;
+        eprintln!("DriveSync: comparing an item again at the user's request");
+        self.blockers.retain(|_, (blocked, _)| !inside(blocked));
+        self.pending().retain(|_, pending| !inside(&pending.item));
+        self.retry_verification();
+        Ok(())
     }
 
     /// Discards what earlier readings concluded and asks both sources for complete ones.
