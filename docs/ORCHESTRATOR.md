@@ -18,7 +18,7 @@ Implementation contracts and scheduling details belong in Rustdoc and tests.
 
 The coordinator restricts executable plans to the configured synchronization direction and deletion policy before admitting effects. The executor enforces direction and deletion restrictions during execution and recovery as well. A one-way policy may deliberately preserve destination-only changes; audits identify policy-ignored records separately from equivalent replicas.
 
-Deletion review is account- and session-scoped. Consent covers only the displayed current item evidence and proposed target. Changed evidence, scope replacement and restart invalidate pending review IDs. A declined request preserves the destination. Unrelated work continues while review is pending. An admitted durable intent retains its ordinary conditional recovery semantics; consent never bypasses execution preconditions or recoverable trash requirements.
+Deletion review is account- and session-scoped. Consent covers only the displayed current item evidence and proposed target. Changed evidence, scope replacement and restart invalidate pending review IDs; a later revision of a remote file with the same content, name and folder is not changed evidence. A declined request preserves the destination. Unrelated work continues while review is pending. An admitted durable intent retains its ordinary conditional recovery semantics; consent never bypasses execution preconditions or recoverable trash requirements.
 
 ## Verifications that stop
 

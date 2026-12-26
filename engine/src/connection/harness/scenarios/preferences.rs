@@ -471,3 +471,30 @@ async fn declining_deletion_recovers_lost_untrash_response_without_replaying_eff
     assert_eq!(h.local("a").read("file.txt"), b"retained");
     h.finish().await;
 }
+
+/// Google advances the revision of a file by itself for a while after receiving it. The question
+/// about deleting that file is asked once, and its answer is still valid.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_new_revision_of_the_same_file_does_not_ask_about_its_deletion_again_suite_regular() {
+    let h = Scenario::new("deletion-new-revision")
+        .account("a", Seed::new().local_file("doc.txt", b"doc"))
+        .launch(Mode::Configured)
+        .await;
+    h.converge("a").await;
+    let id = h.remote_id("a", "doc.txt");
+    h.local("a").remove("doc.txt");
+    h.refresh("a").await;
+    let question = proposals(&h, "a", 1).await.remove(0).id;
+    h.remote("a").rename(&id, "doc.txt");
+    h.refresh("a").await;
+    h.observe_cycles("a", 2).await;
+    assert_eq!(proposals(&h, "a", 1).await[0].id, question);
+    h.remote("a").rename(&id, "doc.txt");
+    let account = h.acct("a").account.id.clone();
+    let answered = h.engine.answer_deletions(account, vec![question], true);
+    assert!(answered.await.unwrap());
+    h.wait_until("the accepted deletion", |h| h.remote("a").is_trashed(&id))
+        .await;
+    h.converge("a").await;
+    h.finish().await;
+}

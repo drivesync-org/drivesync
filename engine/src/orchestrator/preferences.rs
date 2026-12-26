@@ -20,6 +20,7 @@ struct Entry {
     reference: bool,
     proof: String,
     refusal_proof: String,
+    reviewed: File,
     request: DeletionRequest,
     answer: Option<bool>,
 }
@@ -34,6 +35,17 @@ impl Consent {
         let value = serde_json::to_vec(&(&file.identity, &file.local.path, &file.baseline))
             .expect("serializable refusal scope");
         format!("{:x}", Sha256::digest(value))
+    }
+    /// A service may advance the revision of a file by itself, as Google does after receiving
+    /// one. The deletion of the same file with the same content is still the reviewed one.
+    fn same_deletion(entry: &Entry, file: &File) -> bool {
+        let reviewed = &entry.reviewed;
+        entry.request.target == DeletionTarget::Remote
+            && reviewed.identity.item_id == file.identity.item_id
+            && reviewed.local.path == file.local.path
+            && reviewed.local.state == FileState::Absent
+            && file.local.state == FileState::Absent
+            && crate::evidence::unchanged_binary(&file.remote, &reviewed.remote)
     }
     /// Whether a refused deletion still decides about the items around it.
     pub(super) fn refusing(&self) -> bool {
@@ -79,6 +91,7 @@ impl Consent {
             entry.proof != Self::proof(file)
                 && !(entry.answer == Some(false)
                     && entry.refusal_proof == Self::refusal_proof(file))
+                && !Self::same_deletion(entry, file)
         }) {
             entries.remove(&item);
         }
@@ -183,6 +196,7 @@ impl Consent {
                     reference: crate::placeholder::descriptor(&file.local).is_some(),
                     proof: Self::proof(file),
                     refusal_proof: Self::refusal_proof(file),
+                    reviewed: file.clone(),
                     request: DeletionRequest {
                         id: id.0,
                         path: file.local.path.clone().unwrap_or_default(),
@@ -331,6 +345,27 @@ mod tests {
         consent.observe(&file);
         assert!(!consent.answer(&[id], true));
         assert!(!consent.permits(&file, OperationAction::RemoveLocal));
+    }
+    #[test]
+    fn a_later_revision_of_the_same_file_is_not_asked_about_again() {
+        let consent = Consent::default();
+        let mut file = analyzer::tests::fixture();
+        file.local.state = FileState::Absent;
+        assert!(!consent.permits(&file, OperationAction::TrashRemote));
+        let id = consent.pending()[0].id.clone();
+        let Evidence::Known(version) = file.remote.version else {
+            panic!("a known revision");
+        };
+        file.remote.version = Evidence::Known(version + 1);
+        consent.observe(&file);
+        assert!(consent.answer(std::slice::from_ref(&id), true));
+        file.remote.version = Evidence::Known(version + 2);
+        consent.observe(&file);
+        assert!(consent.permits(&file, OperationAction::TrashRemote));
+        file.remote.size = Evidence::Known(999);
+        consent.observe(&file);
+        assert!(!consent.permits(&file, OperationAction::TrashRemote));
+        assert_ne!(consent.pending()[0].id, id);
     }
     #[test]
     fn consent_cannot_be_reused_for_the_opposite_destination() {
