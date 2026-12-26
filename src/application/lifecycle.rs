@@ -40,7 +40,7 @@ pub(crate) fn run(arguments: Vec<String>) -> adw::gtk::glib::ExitCode {
         navigation.add(&restoration::build(&context, &navigation, &toasts));
         let window = crate::ui::dashboard::window::build(app, &toasts);
         super::diagnostics::install(app, &window, &context);
-        super::deletions::install(app, window.upcast_ref(), &context);
+        super::deletions::install(app, window.upcast_ref(), &toasts, &context);
         super::problems::install(app);
         let shutdown_context = context.clone();
         app.connect_shutdown(move |_| {

@@ -2756,3 +2756,19 @@ msgstr "Tentando de novo…"
 #: src/ui/dashboard/pages/remedies.rs
 msgid "Comparing the copies again…"
 msgstr "Comparando as cópias de novo…"
+
+msgid "Moving {} item to the trash…"
+msgid_plural "Moving {} items to the trash…"
+msgstr[0] "Movendo {} item para a lixeira…"
+msgstr[1] "Movendo {} itens para a lixeira…"
+
+msgid "Keeping {} item…"
+msgid_plural "Keeping {} items…"
+msgstr[0] "Mantendo {} item…"
+msgstr[1] "Mantendo {} itens…"
+
+msgid "Keeping the item…"
+msgstr "Mantendo o item…"
+
+msgid "Conflict resolved."
+msgstr "Conflito resolvido."

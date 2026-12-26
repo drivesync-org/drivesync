@@ -22,6 +22,7 @@ use drivesync_engine::{
 };
 use std::{rc::Rc, sync::Arc};
 
+mod answers;
 mod bus;
 pub(crate) mod contract;
 
@@ -34,6 +35,7 @@ use serde::{de::DeserializeOwned, Serialize};
 #[derive(Clone)]
 pub(crate) struct EngineClient {
     backend: Backend,
+    answers: answers::Answers,
 }
 
 #[derive(Clone)]
@@ -87,6 +89,7 @@ impl EngineClient {
     pub(crate) fn in_process(engine: Engine) -> Self {
         Self {
             backend: Backend::InProcess(engine),
+            answers: Default::default(),
         }
     }
 
@@ -101,6 +104,7 @@ impl EngineClient {
     pub(crate) async fn connect_on(connection: gio::DBusConnection, name: &str) -> Option<Self> {
         Some(Self {
             backend: Backend::Bus(Bus::connect(connection, name).await?),
+            answers: Default::default(),
         })
     }
 
@@ -453,6 +457,29 @@ impl EngineClient {
     ) -> EngineResult<bool> {
         route!(self, engine_call, "AnswerDeletions", (account_id, ids, allow), engine =>
             engine.answer_deletions(account_id, ids, allow).await)
+    }
+
+    /// Remembers an accepted answer until the items are asked about again.
+    pub(crate) fn deletions_answered(
+        &self,
+        account: &AccountId,
+        batch: &[DeletionRequest],
+        allow: bool,
+    ) {
+        self.answers.record(account, batch, allow);
+    }
+
+    pub(crate) fn deletions_asked(&self, account: &AccountId, batch: &[DeletionRequest]) {
+        self.answers.forget(account, batch);
+    }
+
+    /// What the user answered in this window about the deletion of `path`.
+    pub(crate) fn deletion_answer(
+        &self,
+        account: &AccountId,
+        path: &std::path::Path,
+    ) -> Option<bool> {
+        self.answers.get(account, path)
     }
 
     pub(crate) async fn materialize_path(&self, path: Path) -> EngineResult<Path> {

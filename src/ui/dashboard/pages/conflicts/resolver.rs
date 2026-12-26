@@ -421,7 +421,7 @@ impl ConflictResolver {
             ConflictResolverState::Applying => {
                 "Choice recorded. Synchronization will recheck both copies."
             }
-            ConflictResolverState::Resolved => "No unresolved conflicts.",
+            ConflictResolverState::Resolved => "Conflict resolved.",
             ConflictResolverState::Stale => {
                 "The file changed. Reopen conflicts to review its current versions."
             }
