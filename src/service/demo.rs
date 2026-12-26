@@ -188,6 +188,8 @@ struct DemoAccount {
     conflicts: Vec<(String, &'static str)>,
     failures: Vec<(&'static str, &'static str)>,
     deletions: Vec<(String, &'static str, bool)>,
+    /// Answered deletions, applied one per tick.
+    answered: Vec<(String, &'static str, bool)>,
     activity: Vec<(&'static str, &'static str, Option<u64>, i64)>,
 }
 
@@ -402,14 +404,21 @@ impl DemoAccount {
             .collect()
     }
 
-    /// The items of `failures` as the Engine lists what each one waits for.
+    /// The items of `failures` and `deletions` as the Engine lists what each one waits for.
     fn pending(&self) -> Vec<Value> {
-        self.failures
+        let failures = self
+            .failures
             .iter()
-            .map(|(name, _)| {
+            .map(|(name, _)| (*name, "OperationFailed", true));
+        self.deletions
+            .iter()
+            .chain(&self.answered)
+            .map(|(_, name, _)| (*name, "DeletionConfirmation", false))
+            .chain(failures)
+            .map(|(name, kind, retryable)| {
                 json!({
                     "item": self.item(name),
-                    "issue": { "kind": "OperationFailed", "retryable": true },
+                    "issue": { "kind": kind, "retryable": retryable },
                     "since": stamp(12),
                     "missing": [],
                 })
@@ -534,6 +543,7 @@ fn accounts() -> Vec<DemoAccount> {
             ],
             conflicts: Vec::new(),
             failures: Vec::new(),
+            answered: Vec::new(),
             deletions: Vec::new(),
             activity: vec![
                 (
@@ -602,6 +612,7 @@ fn accounts() -> Vec<DemoAccount> {
                     "There is not enough space on Google Drive.",
                 ),
             ],
+            answered: Vec::new(),
             deletions: vec![
                 (
                     "demo-deletion-1".into(),
@@ -644,6 +655,7 @@ fn accounts() -> Vec<DemoAccount> {
             transfers: Vec::new(),
             conflicts: Vec::new(),
             failures: Vec::new(),
+            answered: Vec::new(),
             deletions: Vec::new(),
             activity: vec![
                 (
@@ -672,6 +684,7 @@ fn accounts() -> Vec<DemoAccount> {
             transfers: Vec::new(),
             conflicts: Vec::new(),
             failures: Vec::new(),
+            answered: Vec::new(),
             deletions: Vec::new(),
             activity: Vec::new(),
         },
@@ -687,6 +700,7 @@ fn accounts() -> Vec<DemoAccount> {
             transfers: Vec::new(),
             conflicts: Vec::new(),
             failures: Vec::new(),
+            answered: Vec::new(),
             deletions: Vec::new(),
             activity: Vec::new(),
         },
@@ -1094,7 +1108,12 @@ impl Demo {
             "AnswerDeletions" => {
                 let (account, ids, _allow) = args!(String, Vec<String>, bool);
                 if let Some(known) = self.state.borrow_mut().account_mut(&account) {
-                    known.deletions.retain(|(id, _, _)| !ids.contains(id));
+                    let (answered, waiting): (Vec<_>, Vec<_>) =
+                        std::mem::take(&mut known.deletions)
+                            .into_iter()
+                            .partition(|(id, _, _)| ids.contains(id));
+                    known.deletions = waiting;
+                    known.answered.extend(answered);
                 }
                 self.changed();
                 ok(true)
@@ -1155,6 +1174,7 @@ impl Demo {
             transfers: Vec::new(),
             conflicts: Vec::new(),
             failures: Vec::new(),
+            answered: Vec::new(),
             deletions: Vec::new(),
             activity: Vec::new(),
         };
@@ -1239,7 +1259,15 @@ pub(crate) async fn export(
     let ticks = glib::spawn_future_local(async move {
         loop {
             glib::timeout_future(Duration::from_secs(1)).await;
-            ticking.state.borrow_mut().tick += 1;
+            {
+                let mut state = ticking.state.borrow_mut();
+                state.tick += 1;
+                for account in &mut state.accounts {
+                    if !account.answered.is_empty() {
+                        account.answered.remove(0);
+                    }
+                }
+            }
             ticking.changed();
         }
     });

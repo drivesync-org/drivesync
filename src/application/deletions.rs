@@ -17,8 +17,14 @@ use std::{
     rc::Rc,
 };
 
-pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Context) {
+pub(super) fn install(
+    app: &adw::Application,
+    window: &gtk::Window,
+    toasts: &adw::ToastOverlay,
+    context: &Context,
+) {
     let app = app.downgrade();
+    let toasts = toasts.downgrade();
     let window = window.downgrade();
     let context = context.clone();
     glib::spawn_future_local(async move {
@@ -60,6 +66,7 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
                     if batch.is_empty() {
                         continue;
                     }
+                    engine.deletions_asked(&account.id, &batch);
                     let identity = account
                         .email
                         .as_deref()
@@ -80,12 +87,18 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
                     if expired.get() {
                         continue;
                     }
-                    let ids = batch.into_iter().map(|entry| entry.id).collect();
+                    let ids = batch.iter().map(|entry| entry.id.clone()).collect();
+                    let allow = response == "yes";
                     match engine
-                        .answer_deletions(account.id.clone(), ids, response == "yes")
+                        .answer_deletions(account.id.clone(), ids, allow)
                         .await
                     {
-                        Ok(true) => {}
+                        Ok(true) => {
+                            engine.deletions_answered(&account.id, &batch, allow);
+                            if let Some(toasts) = toasts.upgrade() {
+                                toasts.add_toast(answer_toast(batch.len(), allow));
+                            }
+                        }
                         _ => {
                             notifications::send(&app, Event::DeletionsChanged(&account.id));
                         }
@@ -95,6 +108,21 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
             }
         }
     });
+}
+
+/// Confirms the answer on whichever page is open; the Engine applies it from here on.
+fn answer_toast(count: usize, allow: bool) -> adw::Toast {
+    let number = u32::try_from(count).unwrap_or(u32::MAX);
+    let text = if allow {
+        gettextrs::ngettext(
+            "Moving {} item to the trash…",
+            "Moving {} items to the trash…",
+            number,
+        )
+    } else {
+        gettextrs::ngettext("Keeping {} item…", "Keeping {} items…", number)
+    };
+    adw::Toast::new(&text.replace("{}", &count.to_string()))
 }
 
 /// Closes the confirmation, without an answer, once any of its items stops waiting for one.

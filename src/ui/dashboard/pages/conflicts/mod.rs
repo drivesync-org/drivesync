@@ -42,7 +42,7 @@ pub(in crate::ui::dashboard) fn present(
     body.append(&feedback);
     window.set_child(Some(&gtk::ScrolledWindow::builder().child(&body).build()));
     window.present();
-    populate(&body, &feedback, engine, account, None, false);
+    populate(&body, &feedback, engine, account, None);
     window
 }
 
@@ -52,7 +52,6 @@ pub(in crate::ui::dashboard) fn populate(
     engine: crate::client::EngineClient,
     account: Account,
     navigation: Option<adw::NavigationView>,
-    empty_state: bool,
 ) {
     let spinner = adw::Spinner::new();
     spinner.set_halign(gtk::Align::Start);
@@ -80,13 +79,7 @@ pub(in crate::ui::dashboard) fn populate(
             .ancestor(adw::PreferencesGroup::static_type())
             .and_downcast::<adw::PreferencesGroup>();
         if let Some(group) = &group {
-            group.set_visible(result.as_ref().map_or(true, |rows| !rows.is_empty()) || empty_state);
-            let title = if result.as_ref().is_ok_and(|rows| rows.is_empty()) {
-                String::new()
-            } else {
-                gettext("Synchronization conflicts")
-            };
-            group.set_title(&title);
+            group.set_visible(result.as_ref().map_or(true, |rows| !rows.is_empty()));
         }
         let conflicts = match result {
             Ok(rows) => rows,
@@ -100,19 +93,6 @@ pub(in crate::ui::dashboard) fn populate(
                 return;
             }
         };
-        if conflicts.is_empty() && empty_state {
-            feedback.set_visible(false);
-            body.append(
-                &adw::StatusPage::builder()
-                    .icon_name("emblem-ok-symbolic")
-                    .title(gettext("No synchronization pending items"))
-                    .description(gettext(
-                        "No problems or conflicts to review for this account.",
-                    ))
-                    .build(),
-            );
-            return;
-        }
         feedback.set_label(&if conflicts.is_empty() {
             gettext("No unresolved conflicts.")
         } else {
@@ -266,6 +246,7 @@ pub(in crate::ui::dashboard) fn populate(
                 let account = account.id.clone();
                 let message = message.downgrade();
                 let open = open.downgrade();
+                let icon = icon.downgrade();
                 let active = std::cell::RefCell::new(None);
                 let navigation = navigation.clone();
                 review.connect_clicked(move |button| {
@@ -296,6 +277,7 @@ pub(in crate::ui::dashboard) fn populate(
                         let account = account.clone();
                         let message = message.clone();
                         let open = open.clone();
+                        let icon = icon.clone();
                         let resolver = std::rc::Rc::downgrade(&resolver);
                         let button = button.downgrade();
                         move |request| {
@@ -318,6 +300,7 @@ pub(in crate::ui::dashboard) fn populate(
                                 button.clone(),
                                 message.clone(),
                                 open.clone(),
+                                icon.clone(),
                             ));
                         }
                     });
@@ -357,6 +340,7 @@ async fn apply_choice(
     review: gtk::glib::WeakRef<gtk::Button>,
     message: gtk::glib::WeakRef<gtk::Label>,
     open: gtk::glib::WeakRef<gtk::Button>,
+    icon: gtk::glib::WeakRef<gtk::Image>,
 ) {
     use ConflictResolverState::*;
     let show = |state| {
@@ -365,6 +349,15 @@ async fn apply_choice(
         }
         if let Some(label) = message.upgrade() {
             label.set_label(&ConflictResolver::state_text(state));
+        }
+        if let Some(icon) = icon.upgrade() {
+            let (name, style) = match state {
+                Applying => ("emblem-synchronizing-symbolic", "accent"),
+                Resolved => ("object-select-symbolic", "success"),
+                _ => ("dialog-warning-symbolic", "warning"),
+            };
+            icon.set_icon_name(Some(name));
+            icon.set_css_classes(&[style]);
         }
     };
     let account = request.account_id.clone();
@@ -395,6 +388,9 @@ async fn apply_choice(
     if outcome == Resolved {
         if let Some(button) = open.upgrade() {
             button.set_visible(true);
+        }
+        if let Some(button) = review.upgrade() {
+            button.set_visible(false);
         }
     } else if outcome == Failed {
         if let Some(button) = review.upgrade() {

@@ -83,7 +83,8 @@ enum Outcome {
     Unfinished,
 }
 
-fn same(a: &SynchronizationItem, b: &SynchronizationItem) -> bool {
+/// Whether both name the same item, also after its record was replaced.
+pub(super) fn same(a: &SynchronizationItem, b: &SynchronizationItem) -> bool {
     a.item_id.is_some() && a.item_id == b.item_id
         || a.remote_id.is_some() && a.remote_id == b.remote_id
         || a.local_path.is_some() && a.local_path == b.local_path
