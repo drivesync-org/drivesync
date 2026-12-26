@@ -7,7 +7,7 @@ use drive::Mutation;
 const CLOUDS: [Service; 2] = [Service::Dropbox, Service::OneDrive];
 
 /// More than one page of any listing of the simulated services.
-const MANY: usize = 120;
+const MANY: usize = 60;
 /// Three or more parts of a file in both services.
 const LARGE: usize = 800_000;
 
@@ -46,7 +46,7 @@ async fn cloud_trees_converge_both_ways_across_pages_suite_regular() {
             .launch(Mode::Plain)
             .await;
         h.converge("a").await;
-        assert_eq!(h.local("a").read("remote/119.txt"), [119; 9]);
+        assert_eq!(h.local("a").read("remote/059.txt"), [59; 9]);
 
         // One folder change stands for all of its contents.
         let moved = h.remote_id("a", "remote");

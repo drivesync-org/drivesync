@@ -1153,49 +1153,35 @@ impl Context {
             files.push(file);
         }
         revisiting.finish();
-        if self.config.verified_portal_root {
-            // A revalidated bound slot already represents this exact local incarnation.
-            // Its provisional local-only lookup is not a second conflicting item.
-            let revalidated: BTreeMap<_, _> = files
-                .iter()
-                .filter(|file| {
-                    file.identity.item_id.is_some()
-                        && file.inventory_lookup == InventoryLookupStatus::Found
-                        && file.environment.local_replacement == Evidence::Known(true)
-                        && file.local.state == FileState::Present
-                        && file
-                            .local
-                            .path
-                            .as_ref()
-                            .is_some_and(|path| view.owners.get(path) == Some(&1))
-                })
-                .filter_map(|file| {
-                    file.local
+        // A file that its item already stands at, as after a move or a revalidated remount, is not
+        // a second item because its former keys no longer agree. Analyzed alone while the item is
+        // busy, it would be taken for a conflict.
+        let represented: BTreeMap<_, _> = files
+            .iter()
+            .filter(|file| {
+                file.identity.item_id.is_some()
+                    && file.inventory_lookup == InventoryLookupStatus::Found
+                    && file.local.state == FileState::Present
+                    && matches!(file.local.identity, Evidence::Known(_))
+            })
+            .filter_map(|file| Some((file.local.path.clone()?, file.local.identity.clone())))
+            .collect();
+        // Before both captures of a portal root complete, the persisted records remain the
+        // authoritative deferred candidates; a remount is not yet a conflict.
+        let remounting =
+            self.config.verified_portal_root && !(view.local_complete && view.remote_complete);
+        files.retain(|file| {
+            file.identity.item_id.is_some()
+                || file.identity.remote_id.is_some()
+                || file.inventory_lookup != InventoryLookupStatus::Ambiguous
+                || !remounting
+                    && !file
+                        .local
                         .path
-                        .clone()
-                        .map(|path| (path, file.local.identity.clone()))
-                })
-                .collect();
-            files.retain(|file| {
-                if file.identity.item_id.is_some()
-                    || file.identity.remote_id.is_some()
-                    || file.inventory_lookup != InventoryLookupStatus::Ambiguous
-                {
-                    return true;
-                }
-                // Before both captures complete, the persisted records remain the
-                // authoritative deferred candidates; a remount is not yet a conflict.
-                if !view.local_complete || !view.remote_complete {
-                    return false;
-                }
-                !file
-                    .local
-                    .path
-                    .as_ref()
-                    .and_then(|path| revalidated.get(path))
-                    .is_some_and(|identity| identity == &file.local.identity)
-            });
-        }
+                        .as_ref()
+                        .and_then(|path| represented.get(path))
+                        .is_some_and(|identity| identity == &file.local.identity)
+        });
         // The remote item adopts its former descriptor. The descriptor's own local-only
         // lookup is the same pair, not a second item.
         files.retain(|file| {

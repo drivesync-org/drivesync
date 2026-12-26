@@ -183,3 +183,57 @@ async fn a_file_that_replaced_another_can_move_on_suite_regular() {
         }
     }
 }
+
+/// While the item of a moved file is busy sending it, the file at the new place is still that
+/// item: nobody is told about a conflict that does not exist.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_file_moved_while_it_is_sent_is_not_a_conflict_suite_regular() {
+    for service in SERVICES {
+        let seed = Seed::new()
+            .local_file("d/doc.txt", b"before")
+            .local_file("d/keep.txt", b"keep")
+            .local_file("t/other.txt", b"other");
+        let h = Scenario::new("moved-while-sent")
+            .service(service)
+            .concurrency(4)
+            .account("a", seed)
+            .launch(Mode::OnDemandTrash)
+            .await;
+        h.converge("a").await;
+        for endpoint in [
+            Endpoint::Changes,
+            Endpoint::Metadata,
+            Endpoint::Update,
+            Endpoint::UploadStart,
+            Endpoint::UploadChunk,
+        ] {
+            let delay = Fault::Delay(Duration::from_millis(350));
+            h.inject("a", endpoint, delay, None);
+        }
+        let mut views = h
+            .engine
+            .subscribe_account_synchronization_view(&h.acct("a").account.id)
+            .unwrap();
+        let conflict = tokio::spawn(async move {
+            while let Some(view) = views.changed().await {
+                let mut pending = view.root.iter().flat_map(|root| &root.pending);
+                if pending.any(|p| p.issue.kind == crate::SynchronizationIssueKind::Conflict) {
+                    return;
+                }
+            }
+        });
+        h.local("a").write("d/doc.txt", b"edited");
+        // Its preparation takes several requests, so it is still busy by then.
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        h.local("a").rename("d/doc.txt", "t/doc.txt");
+        h.wait_until("the item at its new place", |h| {
+            h.remote_has("a", "t/doc.txt") && !h.remote_has("a", "d/doc.txt")
+        })
+        .await;
+        h.converge("a").await;
+        assert!(!conflict.is_finished(), "{service:?} reported a conflict");
+        conflict.abort();
+        assert_eq!(h.local("a").read("t/doc.txt"), b"edited");
+        h.finish().await;
+    }
+}
