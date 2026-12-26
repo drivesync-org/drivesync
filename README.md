@@ -58,11 +58,11 @@ DriveSync tells you when there is a new version. Choose **Quit** in DriveSync, d
 
 If you have version 0.1.0 or 0.1.1, see [how to remove the old version](docs/USER_GUIDE.md#update-or-uninstall) after updating. The separate download for KDE Plasma no longer exists: the same file now works on every desktop.
 
-## Extras for GNOME
+## Extras for your desktop
 
 These are optional. DriveSync works without them.
 
-### In the top bar
+### GNOME: top bar
 
 The [GNOME Shell extension](https://github.com/drivesync-org/gnome-shell) shows the status of your accounts in the top bar. While a file downloads, a small panel shows the progress and lets you stop it. It can also ask you there before files go to the trash.
 
@@ -70,12 +70,26 @@ The [GNOME Shell extension](https://github.com/drivesync-org/gnome-shell) shows 
   <img src="docs/images/gnome-shell-download.png" width="60%" alt="A small panel below the GNOME clock with the name of a file, its progress at 41% and the icons to stop the download or hide the panel">
 </p>
 
-### In the file manager
+### GNOME: file manager
 
 The [Files (Nautilus) extension](https://github.com/drivesync-org/nautilus) shows the logo of Google Drive or Dropbox on your synchronized folders, in the colors of your theme. Small icons show what is synchronized, in progress, only online or in need of attention.
 
 <p align="center">
   <img src="docs/images/nautilus-folders.png" width="80%" alt="Three DriveSync folders in the GNOME file manager: two with the Google Drive logo and one with the Dropbox logo, each with an icon that shows its status">
+</p>
+
+### KDE Plasma: file manager
+
+The [Dolphin extension](https://github.com/drivesync-org/dolphin) shows the same logos and status icons in the KDE Plasma file manager. You can also open DriveSync from the menu of a folder.
+
+<p align="center">
+  <img src="docs/images/dolphin-folders.png" width="80%" alt="Three DriveSync folders in Dolphin: two with the Google Drive logo and one with the Dropbox logo, each with an icon that shows its status">
+</p>
+
+Open a file that is only online and follow the download on its icon:
+
+<p align="center">
+  <img src="docs/images/dolphin-on-demand.gif" width="80%" alt="A video with a cloud icon is opened in Dolphin, shows a download arrow and then becomes a normal file with a green check">
 </p>
 
 ## Need help?
