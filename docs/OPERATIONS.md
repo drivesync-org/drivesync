@@ -12,6 +12,8 @@ Analyzer determines decisions, Orchestrator coordinates admission and dispatch, 
 ## Safety principles
 Preserve account and root isolation, validate preconditions, and protect existing data during publication. Never permanently delete files or directories; refuse when recoverable trash is unavailable. Verify integrity independently of weak provider comparison evidence. Preserve recovery evidence across interruptions; uncertain effects must not be reported as confirmed. Unsupported providers must not fall back to another provider.
 
+The user keeps working while an effect is sent. Recovery compares the provider with the local evidence recorded when the effect was sent, never with the current item: what was edited, moved or deleted here since is a later change, planned from the baseline the effect leaves. A creation that did not reach the provider is abandoned when its item changed, so the current one is sent instead.
+
 Implementation contracts, journal protocols and instrumentation belong in Rustdoc and tests.
 
 ## Local deletion boundary

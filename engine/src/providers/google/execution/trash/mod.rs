@@ -116,7 +116,23 @@ impl GoogleOperator {
             if record.command.action == OperationAction::TrashRemote
                 && crate::conflicts::remote_matches(&remote, &record.remote)
             {
-                return Self::pending_conditional_write(record);
+                // An item that came back here since is no longer to be deleted.
+                return if fs
+                    .confirm_deleted_source(
+                        &record.local,
+                        &config.sync_root_id,
+                        &config.provider_id,
+                    )
+                    .is_ok()
+                {
+                    Self::pending_conditional_write(record)
+                } else {
+                    RecoveryAssessment {
+                        outcome: ExecutionEffect::NotApplied,
+                        issue: Some(RecoveryIssue::NotDispatched),
+                        effect: None,
+                    }
+                };
             }
             return unknown();
         }
@@ -133,16 +149,10 @@ impl GoogleOperator {
                 || remote.checksum != record.remote.checksum
                 || remote.size != record.remote.size
                 || !matches!((&remote.version,&record.remote.version),(Evidence::Known(a),Evidence::Known(b)) if a>b)
-                || fs
-                    .confirm_deleted_source(
-                        &record.local,
-                        &config.sync_root_id,
-                        &config.provider_id,
-                    )
-                    .is_err()
             {
                 return unknown();
             }
+            // A local item that came back since is a change after this deletion.
             record.local.clone()
         } else {
             if !crate::conflicts::remote_matches(&remote, &record.remote) {

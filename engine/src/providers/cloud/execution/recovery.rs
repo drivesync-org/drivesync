@@ -155,16 +155,13 @@ impl Operation<'_> {
                 .preconditions
                 .as_ref()
                 .is_some_and(|pre| pre.local_unchanged == Evidence::NotApplicable);
-        let local = || {
-            if remote_only {
-                Ok(record.local.clone())
-            } else {
-                or(self.fs.check(&record.local), RecoveryIssue::SourceChanged)
-            }
-        };
-        let before = local()?;
         if crate::conflicts::remote_matches(&remote, &record.remote) {
-            return Ok(pending(record));
+            // Only the place the item still has here is worth asking for again.
+            return Ok(if remote_only || self.fs.check(&record.local).is_ok() {
+                pending(record)
+            } else {
+                not_applied()
+            });
         }
         let mut expected = RemoteState {
             version: remote.version.clone(),
@@ -180,10 +177,9 @@ impl Operation<'_> {
             return Err(unknown(RecoveryIssue::DestinationChanged));
         }
         self.settled(record, &remote).await?;
-        if local()? != before {
-            return Err(unknown(RecoveryIssue::SourceChanged));
-        }
-        Ok(applied((!remote_only).then_some(before), remote))
+        let local =
+            (!remote_only).then(|| self.fs.sent_source(record.command.action, &record.local));
+        Ok(applied(local, remote))
     }
 
     async fn assess_local_effect(&self, record: &RecoveryRecord) -> Found<RecoveryAssessment> {
@@ -268,9 +264,14 @@ impl Operation<'_> {
         };
         let local = if record.command.action == OperationAction::TrashRemote {
             if crate::conflicts::remote_matches(&remote, &record.remote) {
-                return Ok(pending(record));
+                return Ok(if absent().is_ok() {
+                    pending(record)
+                } else {
+                    not_applied()
+                });
             }
-            if !checks::deleted_from(&remote, &record.remote) || absent().is_err() {
+            // A local item that came back since is a change after this deletion.
+            if !checks::deleted_from(&remote, &record.remote) {
                 return Err(changed());
             }
             record.local.clone()
@@ -362,14 +363,9 @@ impl Operation<'_> {
         }
     }
 
+    /// Decides whether an interrupted creation reached the service, with the content that was
+    /// sent. An item that was edited, moved or deleted here since leaves nothing to resume.
     async fn assess_creation(&self, record: &RecoveryRecord) -> Found<RecoveryAssessment> {
-        let source = || {
-            or(
-                self.fs
-                    .check_remote_source(record.command.action, &record.local),
-                RecoveryIssue::SourceChanged,
-            )
-        };
         // The sent file had already given way to the document it became.
         if record.local_trash.is_some() {
             if let Ok(Some(absent)) = self.fs.trashed(record) {
@@ -381,14 +377,17 @@ impl Operation<'_> {
                 };
             }
         }
-        let local = source()?;
+        let action = record.command.action;
         match self.created(record).await? {
-            Some(remote) if crate::evidence::equivalent(&local, &remote) => {
-                Ok(applied(Some(source()?), remote))
-            }
+            Some(remote) if crate::evidence::equivalent(&record.local, &remote) => Ok(applied(
+                Some(self.fs.sent_source(action, &record.local)),
+                remote,
+            )),
             // Someone else holds the name, so this operation can no longer create it.
             Some(_) => Ok(not_applied()),
-            None if record.transfer.is_some() => {
+            None if record.transfer.is_some()
+                && self.fs.check_remote_source(action, &record.local).is_ok() =>
+            {
                 Ok(Answer::unknown(RecoveryIssue::TransferIncomplete))
             }
             None => Ok(not_applied()),

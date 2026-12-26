@@ -333,6 +333,18 @@ impl Filesystem {
         }
         Ok(current)
     }
+    /// The local side of a remote change that was found applied. The item may have been edited,
+    /// moved or deleted since; that is a change after the one confirmed here, which is recorded
+    /// with the evidence it was made from.
+    pub(in crate::orchestrator::operations) fn sent_source(
+        &self,
+        action: OperationAction,
+        sent: &LocalState,
+    ) -> LocalState {
+        self.check_remote_source(action, sent)
+            .or_else(|_| self.reconcile_source(sent))
+            .unwrap_or_else(|_| sent.clone())
+    }
     /// Walks ancestors without following symlinks. Only ENOENT proves an absent ancestor.
     fn parent_if_present(&self, path: &StdPath) -> Result<Option<File>, OperatorError> {
         self.validate_root()?;

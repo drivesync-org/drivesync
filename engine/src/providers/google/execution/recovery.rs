@@ -99,34 +99,25 @@ impl GoogleOperator {
                         .preconditions
                         .as_ref()
                         .is_some_and(|pre| pre.local_unchanged == Evidence::NotApplicable);
+                let not_applied = || RecoveryAssessment {
+                    outcome: ExecutionEffect::NotApplied,
+                    issue: Some(RecoveryIssue::NotDispatched),
+                    effect: None,
+                };
                 let local = if local_action {
                     if !(crate::projections::same_representation(&remote, &record.remote)
-                        || remote == record.remote)
+                        || crate::conflicts::remote_matches(&remote, &record.remote))
                     {
                         return RecoveryAssessment::unknown(RecoveryIssue::SourceChanged);
                     }
                     match fs.moved(record) {
                         Ok(Some(local)) => local,
-                        Ok(None) => {
-                            return RecoveryAssessment {
-                                outcome: ExecutionEffect::NotApplied,
-                                issue: Some(RecoveryIssue::NotDispatched),
-                                effect: None,
-                            }
-                        }
+                        Ok(None) => return not_applied(),
                         Err(_) => {
                             return RecoveryAssessment::unknown(RecoveryIssue::DestinationChanged)
                         }
                     }
                 } else {
-                    let local = match if remote_only {
-                        Ok(record.local.clone())
-                    } else {
-                        fs.check(&record.local)
-                    } {
-                        Ok(v) => v,
-                        Err(_) => return RecoveryAssessment::unknown(RecoveryIssue::SourceChanged),
-                    };
                     let mut expected = record.remote.clone();
                     if record.command.action == OperationAction::RenameRemote {
                         expected.name =
@@ -143,7 +134,12 @@ impl GoogleOperator {
                         // The old HTTP request may still be running. Google can
                         // fence it by executing this same intent under its original
                         // If-Match revision: at most one such mutation can succeed.
-                        return Self::pending_conditional_write(record);
+                        // Only the place the item still has here is worth asking for again.
+                        return if remote_only || fs.check(&record.local).is_ok() {
+                            Self::pending_conditional_write(record)
+                        } else {
+                            not_applied()
+                        };
                     }
                     if snapshot
                         .file
@@ -161,7 +157,11 @@ impl GoogleOperator {
                     {
                         return RecoveryAssessment::unknown(RecoveryIssue::DestinationChanged);
                     }
-                    local
+                    if remote_only {
+                        record.local.clone()
+                    } else {
+                        fs.sent_source(record.command.action, &record.local)
+                    }
                 };
                 if self
                     .snapshot(session, id)
@@ -175,15 +175,9 @@ impl GoogleOperator {
                 if self.check_ancestry(session, ancestors).await.is_err() {
                     return RecoveryAssessment::unknown(RecoveryIssue::ParentChanged);
                 }
-                let checked = if local_action {
-                    fs.moved(record)
-                        .and_then(|v| v.ok_or_else(filesystem::stale))
-                } else if remote_only {
-                    Ok(record.local.clone())
-                } else {
-                    fs.check(&record.local)
-                };
-                if !checked.is_ok_and(|current| current == local) {
+                if local_action
+                    && !matches!(fs.moved(record), Ok(Some(current)) if current == local)
+                {
                     return RecoveryAssessment::unknown(RecoveryIssue::SourceChanged);
                 }
                 RecoveryAssessment {
@@ -328,10 +322,10 @@ impl GoogleOperator {
                 else {
                     return RecoveryAssessment::unknown(RecoveryIssue::MissingCommand);
                 };
-                let source = || fs.check_remote_source(record.command.action, &record.local);
-                let local = match source() {
-                    Ok(local) => local,
-                    Err(_) => return RecoveryAssessment::unknown(RecoveryIssue::SourceChanged),
+                let not_applied = || RecoveryAssessment {
+                    outcome: ExecutionEffect::NotApplied,
+                    issue: Some(RecoveryIssue::NotDispatched),
+                    effect: None,
                 };
                 if let Ok(snapshot) = self.snapshot(session, id).await {
                     let file = &snapshot.file;
@@ -345,7 +339,7 @@ impl GoogleOperator {
                         && remote.parents
                             == Evidence::Known(record.command.parent_id.iter().cloned().collect())
                         && matches!(remote.version,Evidence::Known(version) if version > 0)
-                        && crate::evidence::equivalent(&local, &remote)
+                        && crate::evidence::equivalent(&record.local, &remote)
                         && self
                             .within(session, id, &config.remote_root_id)
                             .await
@@ -353,14 +347,7 @@ impl GoogleOperator {
                     {
                         if let Ok(after) = self.snapshot(session, id).await {
                             if normalize(&after.file).version == remote.version {
-                                let local = match source() {
-                                    Ok(local) => local,
-                                    Err(_) => {
-                                        return RecoveryAssessment::unknown(
-                                            RecoveryIssue::SourceChanged,
-                                        )
-                                    }
-                                };
+                                let local = fs.sent_source(record.command.action, &record.local);
                                 return RecoveryAssessment {
                                     outcome: ExecutionEffect::Applied,
                                     issue: None,
@@ -374,6 +361,17 @@ impl GoogleOperator {
                             }
                         }
                     }
+                }
+                // An item that was edited, moved or deleted here since leaves nothing to resume.
+                let resumable = fs
+                    .check_remote_source(record.command.action, &record.local)
+                    .is_ok();
+                // Content is sent only after its session is recorded, so nothing was sent.
+                if !resumable
+                    && record.command.action == OperationAction::Upload
+                    && record.transfer.is_none()
+                {
+                    return not_applied();
                 }
                 if let Some(transfer) = &record.transfer {
                     if transfer.total_bytes
@@ -394,6 +392,14 @@ impl GoogleOperator {
                     )
                     .await
                     {
+                        Ok(GoogleUploadProgress::Incomplete { .. }) if !resumable => {
+                            return not_applied()
+                        }
+                        Err(error)
+                            if error.kind == GoogleApiError::ExpiredUploadSession && !resumable =>
+                        {
+                            return not_applied()
+                        }
                         Ok(GoogleUploadProgress::Incomplete { .. }) => {
                             return RecoveryAssessment::unknown(RecoveryIssue::TransferIncomplete)
                         }

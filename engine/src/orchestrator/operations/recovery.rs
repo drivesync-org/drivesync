@@ -157,9 +157,9 @@ impl PersistingOperator {
         {
             return Err(RecoveryIssue::RootChanged);
         }
-        // A content replacement only read the file. Whether the service has it does not depend on
-        // where the file is by now, and what moved since is a later change.
-        if record.command.action != OperationAction::UpdateRemoteContent
+        // Whether the service has a change does not depend on where the item is by now, and what
+        // moved since is a later change.
+        if ParentCheck::after(record.command.action) == ParentCheck::Present
             && self
                 .filesystem
                 .operation_parent_identity(&record.command)
@@ -560,8 +560,11 @@ impl PersistingOperator {
             attempt.phase(Phase::Confirm, State::Running);
             let effect = assessment.effect.as_ref().ok_or_else(filesystem::stale)?;
             let inventory_context = attempt.activity_context();
-            let confirmed = match self.convergence_with_context(effect, inventory_context.as_ref())
-            {
+            let confirmed = match self.convergence_with_context(
+                effect,
+                ParentCheck::after(pending.action),
+                inventory_context.as_ref(),
+            ) {
                 Some((baseline, parent)) => PersistedEffect::BaselineConfirmed { baseline, parent },
                 None => PersistedEffect::OperationConfirmed,
             };

@@ -306,12 +306,16 @@ async fn upload_reopens_and_replaces_expired_sessions_with_the_same_reserved_id(
                 (Some(300000), Some(37856))
             );
         }
+        // What was sent of a file that changed since is abandoned, and the file is sent anew.
+        let abandoned = matches!(
+            case,
+            "source-changed" | "expired-source-changed" | "change-during"
+        );
         assert_eq!(
             attempt.state,
-            State::Finished(if let Some(issue) = recovered[0].assessment.issue {
-                Outcome::Inconclusive(issue)
-            } else {
-                Outcome::Complete
+            State::Finished(match recovered[0].assessment.issue {
+                Some(issue) if !abandoned => Outcome::Inconclusive(issue),
+                _ => Outcome::Complete,
             }),
             "{case}"
         );
@@ -348,7 +352,11 @@ async fn upload_reopens_and_replaces_expired_sessions_with_the_same_reserved_id(
         } else {
             assert_eq!(
                 recovered[0].assessment.outcome,
-                ExecutionEffect::Unknown,
+                if abandoned {
+                    ExecutionEffect::NotApplied
+                } else {
+                    ExecutionEffect::Unknown
+                },
                 "{case}"
             );
             assert_eq!(rows[0].baseline.state, BaselineState::NeverSynced);
@@ -462,6 +470,7 @@ async fn an_unrecorded_session_never_turns_failed_or_conflicting_reads_into_conf
     for status in [200, 403, 404, 503] {
         let s = Sandbox::new();
         let mut executor = setup(&s);
+        std::fs::write(executor.config.local_root.join("file"), b"original").unwrap();
         let server = endpoint(move |r| {
             if r.contains("/files/remote-root?") {
                 return (200, root(), vec![]);

@@ -612,7 +612,7 @@ async fn a_remote_create_response_timeout_is_reconciled_by_reserved_id_without_a
 }
 
 #[tokio::test]
-async fn source_changes_during_remote_reconciliation_prevent_confirmation() {
+async fn source_changes_during_remote_reconciliation_are_later_changes() {
     let s = Sandbox::new();
     let mut executor = setup(&s);
     std::fs::write(executor.config.local_root.join("file"), b"source").unwrap();
@@ -643,15 +643,11 @@ async fn source_changes_during_remote_reconciliation_prevent_confirmation() {
     let record = executor.prepare(&r).await.unwrap();
     pending_record(&executor, &r, record, OperationState::Running);
     let result = executor.recover().await.unwrap();
-    assert_eq!(result[0].assessment.outcome, ExecutionEffect::Unknown);
-    assert_eq!(
-        result[0].assessment.issue,
-        Some(RecoveryIssue::SourceChanged)
-    );
-    assert_eq!(
-        snapshots(&executor)[0].baseline.state,
-        BaselineState::NeverSynced
-    );
+    assert_eq!(result[0].assessment.outcome, ExecutionEffect::Applied);
+    // The baseline holds what was sent, so the change is found and sent after it.
+    let baseline = &snapshots(&executor)[0].baseline;
+    assert_eq!(baseline.state, BaselineState::Synced);
+    assert_eq!(baseline.local.as_ref().unwrap().size, Evidence::Known(6));
     assert_eq!(
         std::fs::read(executor.config.local_root.join("file")).unwrap(),
         b"concurrent change"

@@ -297,9 +297,9 @@ async fn a_slow_provider_delays_but_never_corrupts_suite_regular() {
     h.finish().await;
 }
 
-/// A changed source invalidates an uncertain initial upload; retain both the intent and new bytes.
+/// Nothing was sent before the session of an upload is known, so what changed since is sent once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn a_changed_source_after_a_lost_upload_start_remains_protected_suite_extended() {
+async fn a_changed_source_after_a_lost_upload_start_is_sent_once_suite_extended() {
     let content = bytes(12, 90_000);
     let mut h = Scenario::new("lost-request")
         .account("a", Seed::new().local_file("lost.bin", &content))
@@ -317,20 +317,10 @@ async fn a_changed_source_after_a_lost_upload_start_remains_protected_suite_exte
     let changed = bytes(13, 90_000);
     h.local("a").write("lost.bin", &changed);
     h.restart_engine().await;
-    h.observe_cycles("a", 2).await;
+    h.converge("a").await;
     assert_eq!(h.local("a").read("lost.bin"), changed);
-    assert_eq!(named(&h, "a", "lost.bin"), 0);
-    assert_eq!(
-        h.requests("a", Endpoint::UploadStart),
-        1,
-        "an uncertain effect must not be replayed"
-    );
-    h.wait_until("the unconfirmed effect to be published", |h| {
-        h.view("a")
-            .is_some_and(|v| v.state.attention.unconfirmed_effects)
-    })
-    .await;
-    assert!(!h.converged("a"));
+    assert_eq!(named(&h, "a", "lost.bin"), 1);
+    assert_eq!(h.remote("a").read(&h.remote_id("a", "lost.bin")), changed);
     h.finish().await;
 }
 

@@ -133,6 +133,28 @@ impl OperatorFactory for DefaultOperatorFactory {
         }))
     }
 }
+/// Whether the local folder of an item must still be where Inventory associates it.
+#[derive(Clone, Copy, PartialEq)]
+enum ParentCheck {
+    Present,
+    /// The effect was sent while it was. A folder that was moved or deleted since is a later
+    /// change, compared with the baseline that this effect leaves.
+    WhenSent,
+}
+impl ParentCheck {
+    /// An action that only reads the local item is confirmed wherever its folder is by now.
+    fn after(action: OperationAction) -> Self {
+        match action {
+            OperationAction::UpdateRemoteContent
+            | OperationAction::Upload
+            | OperationAction::CreateRemoteDirectory
+            | OperationAction::RenameRemote
+            | OperationAction::MoveRemote => Self::WhenSent,
+            _ => Self::Present,
+        }
+    }
+}
+
 struct PersistingOperator {
     config: OperatorConfig,
     inventory: Arc<Inventory>,
@@ -218,12 +240,13 @@ impl PersistingOperator {
     /// Only corresponding, equivalent current replicas may replace a synchronization baseline.
     #[cfg(test)]
     fn convergence(&self, effect: &AppliedEffect) -> Option<(Baseline, Option<ParentAssociation>)> {
-        self.convergence_with_context(effect, None)
+        self.convergence_with_context(effect, ParentCheck::Present, None)
     }
 
     fn convergence_with_context(
         &self,
         effect: &AppliedEffect,
+        check: ParentCheck,
         context: Option<&ActivityContext>,
     ) -> Option<(Baseline, Option<ParentAssociation>)> {
         if !effect.verified {
@@ -250,7 +273,7 @@ impl PersistingOperator {
                 context,
             )?
         } else {
-            self.confirmed_parent_with_context(local_parent, remote_parents, context)?
+            self.parent_association(local_parent, remote_parents, check, context)?
         };
         Some((self.baseline_of(local, remote), parent))
     }
@@ -286,6 +309,16 @@ impl PersistingOperator {
         remote_parents: &[RemoteId],
         context: Option<&ActivityContext>,
     ) -> Option<Option<ParentAssociation>> {
+        self.parent_association(local_parent, remote_parents, ParentCheck::Present, context)
+    }
+
+    fn parent_association(
+        &self,
+        local_parent: &std::path::Path,
+        remote_parents: &[RemoteId],
+        check: ParentCheck,
+        context: Option<&ActivityContext>,
+    ) -> Option<Option<ParentAssociation>> {
         if remote_parents.len() != 1 {
             return None;
         }
@@ -311,10 +344,11 @@ impl PersistingOperator {
             let snapshot = lookup.snapshot?;
             let expected = snapshot.baseline.local.as_ref()?;
             if expected.kind != Evidence::Known(FileKind::Directory)
-                || !self.filesystem.observe(local_parent).is_ok_and(|current| {
-                    current.kind == expected.kind
-                        && current.identity == snapshot.identity.local_identity
-                })
+                || (check == ParentCheck::Present
+                    && !self.filesystem.observe(local_parent).is_ok_and(|current| {
+                        current.kind == expected.kind
+                            && current.identity == snapshot.identity.local_identity
+                    }))
                 || snapshot.local_path.as_deref() != Some(local_parent)
                 || snapshot.baseline.state != BaselineState::Synced
                 || snapshot.pending_operations.iter().any(|op| {
@@ -496,7 +530,11 @@ impl PersistingOperator {
                     _ => None,
                 }
             } else {
-                self.convergence_with_context(&effect, inventory_context.as_ref())
+                self.convergence_with_context(
+                    &effect,
+                    ParentCheck::Present,
+                    inventory_context.as_ref(),
+                )
             };
             let Some((baseline, parent)) = converged else {
                 result.error = Some(filesystem::stale().failure());
@@ -1408,11 +1446,10 @@ impl PersistingOperator {
         if receipt.status == WriteStatus::Written && status == OperationResultStatus::Succeeded {
             span.phase(Phase::Confirm, State::Running);
             let inventory_context = span.activity_context();
-            let confirmed = match result
-                .effect
-                .as_ref()
-                .and_then(|e| self.convergence_with_context(e, inventory_context.as_ref()))
-            {
+            let confirmed = match result.effect.as_ref().and_then(|e| {
+                let check = ParentCheck::after(r.operation.action);
+                self.convergence_with_context(e, check, inventory_context.as_ref())
+            }) {
                 Some((baseline, parent)) => PersistedEffect::BaselineConfirmed { baseline, parent },
                 None => PersistedEffect::OperationConfirmed,
             };
