@@ -199,6 +199,7 @@ pub(super) fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sende
             remote_refresh: Arc::new(Notify::new()),
             reread: Default::default(),
             stall_limit: Default::default(),
+            outdating: Default::default(),
             stall: Default::default(),
             config,
             operator: Arc::from(operator),

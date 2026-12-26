@@ -151,6 +151,8 @@ pub(crate) struct OrchestratorHandle {
     reread: [Arc<std::sync::atomic::AtomicBool>; 2],
     #[cfg(test)]
     stall_limit: Arc<std::sync::atomic::AtomicU64>,
+    #[cfg(test)]
+    outdating: Arc<std::sync::atomic::AtomicBool>,
 }
 impl Drop for OrchestratorHandle {
     fn drop(&mut self) {
@@ -240,6 +242,13 @@ impl OrchestratorHandle {
     #[cfg(test)]
     pub(crate) fn outdate_readings(&self) {
         epochs::advance(&self.capture_epoch, &self.remote_epoch, true);
+    }
+    /// Outdates every reading as soon as it is recorded, while `on`.
+    #[cfg(test)]
+    pub(crate) fn outdate_every_reading(&self, on: bool) {
+        self.outdating
+            .store(on, std::sync::atomic::Ordering::SeqCst);
+        self.outdate_readings();
     }
     #[cfg(test)]
     pub(crate) fn set_stall_limit(&self, limit: std::time::Duration) {
@@ -598,6 +607,8 @@ fn start_guarded(
     let local_refresh = Arc::new(tokio::sync::Notify::new());
     let remote_refresh = Arc::new(tokio::sync::Notify::new());
     let reread: [Arc<std::sync::atomic::AtomicBool>; 2] = Default::default();
+    #[cfg(test)]
+    let outdating = Arc::<std::sync::atomic::AtomicBool>::default();
     let stall_limit = Arc::new(std::sync::atomic::AtomicU64::new(
         stall::LIMIT.as_millis() as u64
     ));
@@ -635,6 +646,8 @@ fn start_guarded(
         remote_refresh: remote_refresh.clone(),
         reread: reread.clone(),
         stall_limit: stall_limit.clone(),
+        #[cfg(test)]
+        outdating: outdating.clone(),
         stall: Default::default(),
         config: config.clone(),
         operator: Arc::from(operator),
@@ -711,6 +724,8 @@ fn start_guarded(
         reread,
         #[cfg(test)]
         stall_limit,
+        #[cfg(test)]
+        outdating,
         performance,
         pause,
     }
@@ -748,6 +763,8 @@ struct Orchestrator {
     reread: [Arc<std::sync::atomic::AtomicBool>; 2],
     /// Milliseconds; tests shorten it.
     stall_limit: Arc<std::sync::atomic::AtomicU64>,
+    #[cfg(test)]
+    outdating: Arc<std::sync::atomic::AtomicBool>,
     stall: stall::Watch,
     config: OrchestratorConfig,
     operator: Arc<dyn Operator>,
@@ -1274,6 +1291,10 @@ impl Orchestrator {
         match epoch {
             Some(epoch) => {
                 self.complete_captures.insert(source, epoch);
+                #[cfg(test)]
+                if self.outdating.load(std::sync::atomic::Ordering::SeqCst) {
+                    epochs::advance(&self.capture_epoch, &self.remote_epoch, true);
+                }
             }
             None => {
                 self.audits.last = None;

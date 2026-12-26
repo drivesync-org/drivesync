@@ -99,18 +99,7 @@ async fn a_verification_that_stops_again_waits_for_the_user_suite_regular() {
     let sent = h.sim.mutations(&h.acct("a").subject);
     let files = h.local("a").tree();
     let orchestrator = shorten(&h).await;
-    // A thread of its own: a reading takes a few milliseconds and must not finish in between
-    // because the runtime was busy.
-    let outdated = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-    let outdating = std::thread::spawn({
-        let (orchestrator, outdated) = (orchestrator.clone(), outdated.clone());
-        move || {
-            while outdated.load(std::sync::atomic::Ordering::SeqCst) {
-                orchestrator.outdate_readings();
-                std::thread::sleep(Duration::from_micros(200));
-            }
-        }
-    });
+    orchestrator.outdate_every_reading(true);
     h.wait_until("the unfinished verification is published", stalled)
         .await;
     assert_eq!(published(&h, VERIFICATION_REPEATED).len(), 1);
@@ -134,8 +123,7 @@ async fn a_verification_that_stops_again_waits_for_the_user_suite_regular() {
     assert_eq!(h.local("a").tree(), files);
 
     // Once readings stay current, the same request finishes the verification.
-    outdated.store(false, std::sync::atomic::Ordering::SeqCst);
-    outdating.join().unwrap();
+    orchestrator.outdate_every_reading(false);
     h.engine.retry_verification(account).await.unwrap();
     h.wait_until("the verification finishes", |h| {
         h.converged("a") && !stalled(h)
