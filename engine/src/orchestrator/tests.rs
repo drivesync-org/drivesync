@@ -2167,6 +2167,38 @@ async fn an_outdated_precondition_waits_for_fresh_evidence_before_it_is_a_failur
     }
 }
 
+/// Another execution of the same item ended after the plan was made. Nothing seen of the item
+/// changes with that, so the same evidence must be tried again.
+#[tokio::test]
+async fn a_plan_with_an_old_revision_is_made_again_from_the_same_evidence() {
+    struct Outdated(Box<dyn Operator>);
+    impl Operator for Outdated {
+        fn recover_with<'a>(
+            &'a self,
+            observer: operations::RecoveryObserver<'a>,
+        ) -> operations::RecoveryFuture<'a> {
+            self.0.recover_with(observer)
+        }
+        fn execute<'a>(&'a self, request: ExecuteOperationRequest) -> OperationFuture<'a> {
+            Box::pin(async move {
+                let mut result = self.0.execute(request).await;
+                result.error.as_mut().unwrap().code = "ObservationInvalidated".into();
+                result
+            })
+        }
+    }
+    let (operator, calls) = mock(OperationResultStatus::Skipped);
+    let (mut worker, _stop) = direct(Box::new(Outdated(operator)));
+    let mut file = changed_file();
+    worker.process(file.clone()).await;
+    let issue = worker.pending().values().next().unwrap().issue.clone();
+    let wait = SynchronizationIssueKind::DeferredFor(SynchronizationWait::FreshObservations);
+    assert_eq!(issue.kind, wait);
+    file.inventory_revision = file.inventory_revision.map(|revision| revision + 1);
+    worker.process(file).await;
+    assert_eq!(calls.requests.lock().unwrap().len(), 2);
+}
+
 #[tokio::test]
 async fn a_policy_change_rejects_queued_evidence_before_dispatch() {
     let (operator, calls) = mock(OperationResultStatus::Succeeded);

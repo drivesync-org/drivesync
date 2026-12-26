@@ -288,6 +288,54 @@ async fn known_failure_is_not_a_success_or_baseline() {
     assert_eq!(state.pending_operations[0].state, OperationState::Failed);
     assert_eq!(state.baseline.state, BaselineState::NeverSynced);
 }
+/// Another execution of the same item ends while the remote identity of this one is reserved.
+#[tokio::test]
+async fn a_revision_overtaken_during_the_preparation_is_an_outdated_plan() {
+    struct OvertakenBackend(Arc<Inventory>);
+    impl RemoteExecutor for OvertakenBackend {
+        fn reserve<'a>(
+            &'a self,
+            _: &'a OperatorConfig,
+            r: &'a ExecuteOperationRequest,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = Result<Option<RemoteId>, OperatorError>>
+                    + Send
+                    + 'a,
+            >,
+        > {
+            Box::pin(async move {
+                let other = self.0.write(InventoryWrite {
+                    operation_id: Id("other".into()),
+                    item_id: r.operation.item_ref.clone(),
+                    identity: r.identity.clone(),
+                    expected_revision: Some(0),
+                    effect: PersistedEffect::ItemRegistered { local_path: None },
+                    recorded_at: now(),
+                });
+                assert_eq!(other.status, WriteStatus::Written);
+                Ok(Some(RemoteId("reserved".into())))
+            })
+        }
+        fn execute<'a>(
+            &'a self,
+            _: &'a OperatorConfig,
+            _: &'a ExecuteOperationRequest,
+            _: &'a Filesystem,
+            _: Option<&'a dyn ExecutionJournal>,
+        ) -> EffectFuture<'a> {
+            panic!("nothing is sent without its recorded intent")
+        }
+    }
+    let s = Sandbox::new();
+    let mut executor = setup(&s);
+    executor.remote = Arc::new(OvertakenBackend(executor.inventory.clone()));
+    let result = executor
+        .execute(request(&executor, OperationAction::RenameRemote))
+        .await;
+    assert_eq!(result.status, OperationResultStatus::Skipped);
+    assert_eq!(result.error.unwrap().code, "ObservationInvalidated");
+}
 #[tokio::test]
 async fn mismatched_scope_missing_dependencies_and_stale_revisions_have_no_effect() {
     let s = Sandbox::new();

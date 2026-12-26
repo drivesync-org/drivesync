@@ -562,6 +562,8 @@ impl PersistingOperator {
         span.receipt(receipt.status);
         if receipt.status == WriteStatus::Written {
             span.effect(Effect::Verified, true);
+        } else {
+            result.error = Some(unrecorded(&receipt, r.expected_revision).failure());
         }
         result.status = if receipt.status == WriteStatus::Written {
             OperationResultStatus::Succeeded
@@ -1248,6 +1250,17 @@ impl Operator for PersistingOperator {
     }
 }
 
+/// Why nothing was recorded, and so nothing was done. A plan made before another execution of the
+/// same item ended names a revision that is no longer the current one.
+fn unrecorded(receipt: &InventoryWriteResult, expected: Option<u64>) -> OperatorError {
+    let outdated = receipt.status == WriteStatus::RevisionConflict && receipt.revision != expected;
+    OperatorError::new(if outdated {
+        OperatorErrorKind::ObservationInvalidated
+    } else {
+        OperatorErrorKind::Unavailable
+    })
+}
+
 impl PersistingOperator {
     async fn execute_observed(&self, r: ExecuteOperationRequest, span: &Span) -> OperationResult {
         self.execute_observed_controlled(r, span, None).await
@@ -1343,7 +1356,7 @@ impl PersistingOperator {
         );
         result.inventory_write = Some(receipt.clone());
         if receipt.status != WriteStatus::Written {
-            result.error = Some(OperatorError::new(OperatorErrorKind::Unavailable).failure());
+            result.error = Some(unrecorded(&receipt, r.expected_revision).failure());
             return result;
         }
         pending.state = OperationState::Running;

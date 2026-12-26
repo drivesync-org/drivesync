@@ -539,11 +539,13 @@ impl Orchestrator {
             self.remote_refresh.notify_one();
             // Only a proven non-applied cancellation is an ordinary refresh wait.
             // A staged or otherwise uncertain effect still requires recovery attention.
-            let invalidated = result.status == OperationResultStatus::Failed
-                && result
-                    .error
-                    .as_ref()
-                    .is_some_and(|error| error.code == "ObservationInvalidated");
+            let invalidated = matches!(
+                result.status,
+                OperationResultStatus::Failed | OperationResultStatus::Skipped
+            ) && result
+                .error
+                .as_ref()
+                .is_some_and(|error| error.code == "ObservationInvalidated");
             // Something changed first, here or in the service, and the effect was refused before
             // it applied. The refresh requested above explains it; only a refusal that fresh
             // evidence does not explain is a failure.
