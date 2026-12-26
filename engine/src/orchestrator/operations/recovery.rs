@@ -157,11 +157,14 @@ impl PersistingOperator {
         {
             return Err(RecoveryIssue::RootChanged);
         }
-        if self
-            .filesystem
-            .operation_parent_identity(&record.command)
-            .map_err(|_| RecoveryIssue::ParentChanged)?
-            != record.parent_identity
+        // A content replacement only read the file. Whether the service has it does not depend on
+        // where the file is by now, and what moved since is a later change.
+        if record.command.action != OperationAction::UpdateRemoteContent
+            && self
+                .filesystem
+                .operation_parent_identity(&record.command)
+                .map_err(|_| RecoveryIssue::ParentChanged)?
+                != record.parent_identity
         {
             return Err(RecoveryIssue::ParentChanged);
         }
