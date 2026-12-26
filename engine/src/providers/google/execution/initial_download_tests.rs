@@ -163,6 +163,7 @@ async fn assert_initial_download(
     let (_stop, rx) = tokio::sync::watch::channel(false);
     let mut worker = Orchestrator {
         consent: Default::default(),
+        ledger: Default::default(),
         demands: Default::default(),
         on_demand: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         initial_sync: crate::orchestrator::initial_sync::InitialSync::default(),
@@ -183,6 +184,7 @@ async fn assert_initial_download(
         remote_refresh: Arc::new(tokio::sync::Notify::new()),
         reread: Default::default(),
         stall_limit: Default::default(),
+        outdating: Default::default(),
         stall: Default::default(),
         config: worker_config,
         operator: Arc::new(executor),

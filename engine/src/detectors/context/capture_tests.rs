@@ -8,7 +8,7 @@ use crate::{
     models::{Id, ItemId, LocalIdentity, RemoteId},
 };
 
-fn local(path: &str, inode: u64, directory: bool) -> LocalObservation {
+pub(super) fn local(path: &str, inode: u64, directory: bool) -> LocalObservation {
     let mut entry = local_observation();
     let path = Path::from(path);
     entry.path = Some(path.clone());
@@ -27,7 +27,7 @@ fn local(path: &str, inode: u64, directory: bool) -> LocalObservation {
     });
     entry
 }
-fn remote(id: &str, name: &str, parent: &str, directory: bool) -> RemoteObservation {
+pub(super) fn remote(id: &str, name: &str, parent: &str, directory: bool) -> RemoteObservation {
     RemoteObservation {
         scope: super::tests::scope(),
         state: FileState::Present,
@@ -97,7 +97,7 @@ fn forest_projection_rejects_cycles_missing_parents_and_accepts_deep_trees() {
     assert_eq!(paths[&RemoteId("good".into())], Path::from("good"));
     assert_eq!(paths[&RemoteId("d511".into())].components().count(), 512);
 }
-fn round(
+pub(super) fn round(
     context: &Context,
     generation: u64,
     coverage: ObservationCoverage,
@@ -1350,8 +1350,13 @@ fn large_context_batch_reports_real_progress_and_keeps_file_evidence() {
         Details::default(),
     );
     let files = context
-        .consolidate_observed(Observation::Capture(Box::new(capture)), &scope)
-        .unwrap();
+        .consolidate_observed(
+            Observation::Capture(Box::new(capture)),
+            &Owed::Everything,
+            &scope,
+        )
+        .unwrap()
+        .files;
     assert_eq!(files.len(), total as usize);
     assert!(files.iter().all(|file| {
         file.observations.local_coverage == ObservationCoverage::Complete
@@ -1361,7 +1366,7 @@ fn large_context_batch_reports_real_progress_and_keeps_file_evidence() {
     let log = channel.inbox().test_diagnostics();
     assert!(log.lines().any(|line| line
         .contains("phase=Contextualize event=Finished state=Complete")
-        && line.contains("Observations=1024/1024 Queries=1024")));
+        && line.contains("Observations=1024/1024")));
     assert!(!log.contains("private-entry-"));
     scope.finish(State::Complete);
     assert!(channel.inbox().current().is_empty());

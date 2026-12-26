@@ -83,7 +83,6 @@ pub(crate) enum Unit {
     ItemsChecked,
     Ancestors,
     Records,
-    Queries,
     Bytes,
 }
 

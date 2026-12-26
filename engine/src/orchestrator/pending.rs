@@ -10,23 +10,26 @@
 //! without a path-specific retry or a second synchronization decision maker.
 use super::{key, same_item, Source};
 use crate::{
-    detectors::File,
+    detectors::{File, Members},
     inventory::models::OperationState,
-    models::{ItemId, Path},
+    models::ItemId,
     synchronization::{SynchronizationIssueKind, SynchronizationItem, SynchronizationPending},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
-/// Sent after every file from a normalized scope capture has entered the worker queue.
-/// Local paths include both observed entries and locations still owned by Inventory records.
+/// Sent after the files of a normalized scope capture have entered the worker queue. The
+/// members name every item of the scope, also those whose file was not delivered again; their
+/// paths include both observed entries and locations still owned by Inventory records.
 pub(crate) struct CompletedRound {
     pub source: Source,
     pub epoch: Option<u64>,
-    pub retained_paths: BTreeSet<Path>,
-    pub retained_items: BTreeSet<SynchronizationItem>,
+    pub members: Arc<Members>,
+    /// Names the round for [`super::ledger::Ledger`].
+    pub view: Option<u64>,
 }
 
 /// Disposable waits cannot erase durable conflicts or recovery evidence.
@@ -55,10 +58,10 @@ fn unsupported(kind: SynchronizationIssueKind) -> bool {
 #[derive(Default)]
 pub(super) struct Reconciliation {
     unbound_ambiguities: BTreeSet<SynchronizationItem>,
-    local: Option<(u64, Digests)>,
+    local: Option<u64>,
     remote: Option<u64>,
-    local_items: Candidates,
-    remote_items: Candidates,
+    local_items: Arc<Members>,
+    remote_items: Arc<Members>,
 }
 impl Reconciliation {
     pub(super) fn track_unbound_ambiguity(&mut self, item: &SynchronizationItem) {
@@ -83,14 +86,12 @@ impl Reconciliation {
     pub(super) fn complete(&mut self, round: CompletedRound) {
         match round.source {
             Source::Local => {
-                self.local = round
-                    .epoch
-                    .map(|epoch| (epoch, Digests::from_iter(round.retained_paths)));
-                self.local_items = Candidates::from(round.retained_items);
+                self.local = round.epoch;
+                self.local_items = round.members;
             }
             Source::Remote => {
                 self.remote = round.epoch;
-                self.remote_items = Candidates::from(round.retained_items);
+                self.remote_items = round.members;
             }
         }
     }
@@ -100,7 +101,7 @@ impl Reconciliation {
     }
     /// Whether completed rounds cover `epoch`; a remote round is current from `remote` on.
     pub(super) fn current(&self, epoch: u64, remote: u64) -> bool {
-        matches!((&self.local, self.remote), (Some((local, _)), Some(round)) if *local >= epoch && round >= remote)
+        matches!((self.local, self.remote), (Some(local), Some(round)) if local >= epoch && round >= remote)
     }
     pub(super) fn obsolete(
         &self,
@@ -108,80 +109,38 @@ impl Reconciliation {
         epoch: u64,
         remote: u64,
     ) -> bool {
-        let (Some((local_epoch, paths)), Some(remote_epoch)) = (&self.local, self.remote) else {
+        let (Some(local_epoch), Some(remote_epoch)) = (self.local, self.remote) else {
             return false;
         };
-        *local_epoch >= epoch
+        local_epoch >= epoch
             && remote_epoch >= remote
             && (transient(pending.issue.kind)
                 || unsupported(pending.issue.kind)
                 || (pending.issue.kind == SynchronizationIssueKind::Conflict
                     && self.unbound_ambiguities.contains(&key(&pending.item))))
-            && !self.local_items.contains(&pending.item)
-            && (local_only(&pending.item) || !self.remote_items.contains(&pending.item))
-            && (pending.item.item_id.is_some()
-                || pending.item.remote_id.is_some()
+            && !contains(&self.local_items, &pending.item)
+            && (local_only(&pending.item) || !contains(&self.remote_items, &pending.item))
+            && (!local_only(&pending.item)
                 || pending
                     .item
                     .local_path
                     .as_ref()
-                    .is_some_and(|path| !path.as_os_str().is_empty() && !paths.contains(path)))
+                    .is_some_and(|path| !path.as_os_str().is_empty()))
     }
 }
 
-/// Membership of a round's identities and paths, kept as sorted 64-bit digests so a
-/// resting scope holds eight bytes per member instead of a copy of every identity and
-/// path. A digest collision can only report an absent value as a member, which keeps
-/// a transient wait for one more round; it never retires work early.
-#[derive(Default)]
-struct Digests(Vec<u64>);
-impl Digests {
-    fn digest<T: std::hash::Hash + ?Sized>(value: &T) -> u64 {
-        use std::hash::{BuildHasher, BuildHasherDefault};
-        BuildHasherDefault::<std::collections::hash_map::DefaultHasher>::default().hash_one(value)
+/// Whether an item is among the members of a round. A path reused by another identity cannot
+/// keep an old identified transient intent alive.
+pub(super) fn contains(members: &Members, item: &SynchronizationItem) -> bool {
+    if let Some(id) = &item.item_id {
+        return members.items.contains(id);
     }
-    fn from_iter<T: std::hash::Hash>(values: impl IntoIterator<Item = T>) -> Self {
-        let mut digests: Vec<_> = values.into_iter().map(|v| Self::digest(&v)).collect();
-        digests.sort_unstable();
-        digests.dedup();
-        digests.shrink_to_fit();
-        Self(digests)
+    if let Some(id) = &item.remote_id {
+        return members.remotes.contains(id);
     }
-    fn contains<T: std::hash::Hash + ?Sized>(&self, value: &T) -> bool {
-        self.0.binary_search(&Self::digest(value)).is_ok()
-    }
-}
-
-/// Identity indexes replace repeated scans of all normalized candidates. A path
-/// reused by another identity cannot keep an old identified transient intent alive.
-/// Building costs O(n log n); each work-membership check costs O(log n).
-#[derive(Default)]
-struct Candidates {
-    items: Digests,
-    remotes: Digests,
-    paths: Digests,
-}
-impl From<BTreeSet<SynchronizationItem>> for Candidates {
-    fn from(items: BTreeSet<SynchronizationItem>) -> Self {
-        Self {
-            items: Digests::from_iter(items.iter().filter_map(|item| item.item_id.as_ref())),
-            remotes: Digests::from_iter(items.iter().filter_map(|item| item.remote_id.as_ref())),
-            paths: Digests::from_iter(items.iter().filter_map(|item| item.local_path.as_ref())),
-        }
-    }
-}
-impl Candidates {
-    fn contains(&self, item: &SynchronizationItem) -> bool {
-        if let Some(id) = &item.item_id {
-            return self.items.contains(id);
-        }
-        if let Some(id) = &item.remote_id {
-            return self.remotes.contains(id);
-        }
-        item.local_path
-            .as_ref()
-            .is_some_and(|path| self.paths.contains(path))
-    }
+    item.local_path
+        .as_ref()
+        .is_some_and(|path| members.paths.contains(path))
 }
 
 struct Failure {
@@ -342,8 +301,29 @@ fn active(file: &File) -> impl Iterator<Item = &crate::inventory::models::Pendin
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::orchestrator) mod tests {
     use super::*;
+    /// The members of a round that observed `paths` and has a File for each of `items`.
+    pub(in crate::orchestrator) fn members(
+        paths: impl IntoIterator<Item = crate::models::Path>,
+        items: impl IntoIterator<Item = SynchronizationItem>,
+    ) -> Arc<Members> {
+        let items: Vec<_> = items.into_iter().collect();
+        Arc::new(Members {
+            items: items
+                .iter()
+                .filter_map(|item| item.item_id.as_ref())
+                .collect(),
+            remotes: items
+                .iter()
+                .filter_map(|item| item.remote_id.as_ref())
+                .collect(),
+            paths: paths
+                .into_iter()
+                .chain(items.iter().filter_map(|item| item.local_path.clone()))
+                .collect(),
+        })
+    }
     use crate::models::{Evidence, RemoteId};
     use crate::orchestrator::analyzer::tests::fixture;
     #[test]
@@ -354,29 +334,29 @@ mod tests {
             local_path: Some(path.into()),
             display_name: None,
         };
-        let candidates = Candidates::from(BTreeSet::from([
-            item("a", "ra", "dir/a.txt"),
-            item("b", "rb", "dir/b.txt"),
-        ]));
-        assert!(candidates.contains(&item("a", "other", "other")));
+        let candidates = members(
+            [],
+            [item("a", "ra", "dir/a.txt"), item("b", "rb", "dir/b.txt")],
+        );
+        assert!(contains(&candidates, &item("a", "other", "other")));
         let by_remote = SynchronizationItem {
             item_id: None,
             ..item("x", "rb", "other")
         };
-        assert!(candidates.contains(&by_remote));
+        assert!(contains(&candidates, &by_remote));
         let by_path = SynchronizationItem {
             item_id: None,
             remote_id: None,
             ..item("x", "x", "dir/b.txt")
         };
-        assert!(candidates.contains(&by_path));
-        assert!(!candidates.contains(&item("c", "ra", "dir/a.txt")));
+        assert!(contains(&candidates, &by_path));
+        assert!(!contains(&candidates, &item("c", "ra", "dir/a.txt")));
         let unknown_path = SynchronizationItem {
             item_id: None,
             remote_id: None,
             ..item("x", "x", "dir/c.txt")
         };
-        assert!(!candidates.contains(&unknown_path));
+        assert!(!contains(&candidates, &unknown_path));
     }
     #[test]
     fn anonymous_conflict_retires_only_after_complete_unowned_absence() {
@@ -395,11 +375,13 @@ mod tests {
             since: crate::models::Timestamp { unix_millis: 1 },
             missing: Vec::new(),
         };
-        let round = |source, paths: BTreeSet<Path>, items| CompletedRound {
+        let round = |source,
+                     paths: BTreeSet<crate::models::Path>,
+                     items: BTreeSet<SynchronizationItem>| CompletedRound {
             source,
             epoch: Some(2),
-            retained_paths: paths,
-            retained_items: items,
+            members: members(paths, items),
+            view: None,
         };
         assert!(!reconciliation.obsolete(&pending, 2, 2));
         reconciliation.complete(round(Source::Local, BTreeSet::new(), BTreeSet::new()));
@@ -464,11 +446,11 @@ mod tests {
             since: crate::models::Timestamp { unix_millis: 1 },
             missing: Vec::new(),
         };
-        let round = |source, items| CompletedRound {
+        let round = |source, items: BTreeSet<SynchronizationItem>| CompletedRound {
             source,
             epoch: Some(2),
-            retained_paths: BTreeSet::new(),
-            retained_items: items,
+            members: members([], items),
+            view: None,
         };
         let mut reconciliation = Reconciliation::default();
         reconciliation.complete(round(Source::Remote, [item.clone()].into()));

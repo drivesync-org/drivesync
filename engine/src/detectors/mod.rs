@@ -6,9 +6,11 @@ pub(crate) mod observation;
 
 use activity::{ActivityChannel, ActivityGuard, Details, Origin, Phase, Scope, State, Wait};
 #[cfg(test)]
+pub(crate) use context::VERIFY_PARTS;
+#[cfg(test)]
 pub(crate) use context::{AssociationCandidate, Context as TestContext, Environment, Observations};
 use context::{Context, ContextError};
-pub(crate) use context::{ContextConfig, File, ItemSelector, PathRoot};
+pub(crate) use context::{ContextConfig, File, ItemSelector, Members, Owed, PathRoot, Round};
 #[cfg(test)]
 pub(crate) use observation::{
     models::{CaptureEntries, ScopeCapture},
@@ -123,8 +125,9 @@ impl Detectors {
     pub(crate) async fn contextualize_batch(
         self: std::sync::Arc<Self>,
         observation: Observation,
+        owed: Owed,
         delivery: Option<&ActivityGuard>,
-    ) -> Result<Vec<std::sync::Arc<File>>, ContextError> {
+    ) -> Result<Round, ContextError> {
         let state = State::Waiting(Wait::Worker);
         let activity = match delivery {
             Some(delivery) => delivery.child_from(
@@ -143,7 +146,9 @@ impl Detectors {
         };
         tokio::task::spawn_blocking(move || {
             activity.set_state(State::Running);
-            let result = self.context.consolidate_observed(observation, &activity);
+            let result = self
+                .context
+                .consolidate_observed(observation, &owed, &activity);
             activity.finish(if result.is_ok() {
                 State::Complete
             } else {

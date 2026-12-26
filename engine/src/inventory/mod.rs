@@ -351,6 +351,29 @@ impl Inventory {
         result
     }
 
+    /// Revision of every record of one account/root, in item order, without reading the records.
+    pub(crate) fn revisions(
+        &self,
+        query: &models::InventoryScopeQuery,
+    ) -> Result<Vec<(crate::models::ItemId, u64)>, InventoryError> {
+        self.database()
+            .map_err(|()| InventoryError::Unavailable)?
+            .revisions(query)
+    }
+
+    /// Reads the records of `items`; an item without a record is left out.
+    pub(crate) fn records(
+        &self,
+        query: &models::InventoryScopeQuery,
+        items: impl IntoIterator<Item = crate::models::ItemId>,
+    ) -> Result<Vec<models::InventorySnapshot>, InventoryError> {
+        let database = self.database().map_err(|()| InventoryError::Unavailable)?;
+        items
+            .into_iter()
+            .filter_map(|item| database.record(query, &item).transpose())
+            .collect()
+    }
+
     /// Newest confirmed user-visible activities of one account/root, newest first.
     pub(crate) fn recent_activity(
         &self,

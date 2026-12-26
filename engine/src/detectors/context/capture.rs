@@ -1,5 +1,10 @@
 //! Scoped current evidence and destination resolution. No synchronization writes occur here.
-use super::*;
+use super::{
+    facts::{destinations, Fact, Facts},
+    records::Records,
+    region::Seeds,
+    *,
+};
 use crate::providers::NameRules;
 use crate::SynchronizationProjectionIssue as ProjectionIssue;
 use crate::{
@@ -24,10 +29,20 @@ const UNSETTLED_LIMIT: usize = 16_384;
 pub(super) struct Captures {
     pub(super) local: Option<ScopeCapture>,
     pub(super) remote: Option<ScopeCapture>,
-    /// The assembled view and the Inventory version it was assembled from. Only the
-    /// version is kept: holding the enumerated records too would double the retained view.
+    /// The assembled view and the facts it was assembled from. Only those are kept: holding
+    /// the enumerated records too would double the retained view.
     /// Files are shared with their readers, so a read of the view copies no File.
-    pub(super) consolidated: Option<(InventoryVersion, Vec<Arc<File>>)>,
+    pub(super) consolidated: Option<(Basis, Vec<Arc<File>>)>,
+    /// What the last delivered round was assembled from, also while no view is retained.
+    pub(super) delivered: Option<Arc<Facts>>,
+    /// Number of the last round.
+    pub(super) rounds: u64,
+    /// The rounds that held a part of the scope since the last whole one, for as long as their
+    /// receiver may not have assessed them.
+    pub(super) recent: Vec<Recent>,
+    /// Every File of the scope after the last round, to verify the rounds that built a part.
+    #[cfg(test)]
+    pub(super) whole: Vec<Arc<File>>,
     /// Remote round inputs and the facts they were derived from; see `remote_round_inputs`.
     pub(super) round_inputs: Option<(RoundInputsKey, RemoteRoundInputs)>,
     /// When a round or a reader last used `consolidated`; see [`Context::release_idle_view`].
@@ -35,6 +50,58 @@ pub(super) struct Captures {
     /// Files of the paths that needed facts of the whole scope, and the Inventory version
     /// and capture horizon they describe; see [`Context::current_paths`].
     pub(super) unsettled: Option<Unsettled>,
+}
+
+#[cfg(test)]
+pub(crate) static VERIFY_PARTS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+
+/// What a view was assembled from: its facts when both captures were complete, or only the
+/// version of the Inventory.
+#[derive(Clone)]
+pub(super) enum Basis {
+    Version(InventoryVersion),
+    Facts(Arc<Facts>),
+}
+impl Basis {
+    pub(super) fn version(&self) -> &InventoryVersion {
+        match self {
+            Self::Version(version) => version,
+            Self::Facts(facts) => &facts.version,
+        }
+    }
+}
+
+/// What a round with a part of the scope held.
+pub(super) struct Recent {
+    /// The round before it.
+    after: u64,
+    view: u64,
+    items: Vec<crate::SynchronizationItem>,
+}
+
+/// Most Files of unassessed rounds before a whole one is as good.
+const RECENT_LIMIT: usize = 1024;
+
+/// What the receiver of the rounds still has to see again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Owed {
+    Everything,
+    /// Every File of round `view` was assessed, and only these items need another look even if
+    /// nothing about them changes.
+    Items {
+        view: u64,
+        items: Vec<crate::SynchronizationItem>,
+    },
+}
+
+/// The Files of one round for its receiver.
+pub(crate) struct Round {
+    pub(crate) files: Vec<Arc<File>>,
+    /// Every item of the scope, also those whose File is left out because nothing changed.
+    pub(crate) members: Arc<Members>,
+    /// Names the round, so that a later one may hold only what changed since it.
+    pub(crate) view: Option<u64>,
 }
 
 pub(super) struct Unsettled {
@@ -65,6 +132,7 @@ impl Context {
             .map_err(|_| ContextError::InventoryUnavailable)
     }
 
+    #[cfg(test)]
     pub(super) fn snapshots_with(
         &self,
         trace: Trace<'_>,
@@ -72,6 +140,16 @@ impl Context {
         let mut snapshots = Vec::new();
         self.visit_snapshots(trace, |snapshot| snapshots.push(snapshot))?;
         Ok(snapshots)
+    }
+
+    /// Every record as an assembly uses it: finished operations keep only what Files carry.
+    fn records(&self, trace: Trace<'_>) -> Result<Vec<InventorySnapshot>, ContextError> {
+        let mut records = Vec::new();
+        self.visit_snapshots(trace, |mut record| {
+            record.pending_operations = analysis_operations(record.pending_operations);
+            records.push(record);
+        })?;
+        Ok(records)
     }
 
     /// Hands each scoped Inventory record to `visit` as it is read, so a caller that
@@ -186,16 +264,17 @@ impl Context {
 
     #[cfg(test)]
     pub(super) fn build_capture(&self, capture: ScopeCapture) -> Result<Vec<File>, ContextError> {
-        self.build_capture_with(capture, Trace::default())
-            .map(|files| files.into_iter().map(Arc::unwrap_or_clone).collect())
+        self.build_capture_with(capture, &Owed::Everything, Trace::default())
+            .map(|round| round.files.into_iter().map(Arc::unwrap_or_clone).collect())
     }
 
     /// An empty complete round is still evidence; partial rounds replace and invalidate old facts.
     pub(super) fn build_capture_with(
         &self,
         capture: ScopeCapture,
+        owed: &Owed,
         trace: Trace<'_>,
-    ) -> Result<Vec<Arc<File>>, ContextError> {
+    ) -> Result<Round, ContextError> {
         let _timing = crate::performance::Sample::begin("context_capture");
         crate::performance::event(
             "capture",
@@ -291,19 +370,22 @@ impl Context {
         let epoch_changed = previous
             .as_ref()
             .is_none_or(|p| p.collect_epoch != capture.collect_epoch);
-        *previous = Some(capture);
-        if unchanged
-            && captures
-                .local
-                .as_ref()
-                .is_some_and(|c| c.coverage == ObservationCoverage::Complete)
-            && captures
-                .remote
-                .as_ref()
-                .is_some_and(|c| c.coverage == ObservationCoverage::Complete)
-        {
-            if let Some((previous, mut files)) = captures.consolidated.take() {
-                if previous == version {
+        let previous = previous.replace(capture);
+        captures.rounds += 1;
+        let complete = captures.complete();
+        let followed = captures.delivered.as_ref().map(|facts| facts.version);
+        if complete {
+            if let Some(round) = self.changed_since(&mut captures, previous, &version, owed)? {
+                if !unchanged || epoch_changed || followed != Some(version) {
+                    self.horizon
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+                return Ok(round);
+            }
+        }
+        if unchanged && complete {
+            if let Some((basis, mut files)) = captures.consolidated.take() {
+                if *basis.version() == version {
                     if epoch_changed {
                         self.horizon
                             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -312,8 +394,8 @@ impl Context {
                     // Republished in place, so the retained view always carries the
                     // current captures' generations and readers can share it as is.
                     captures.republish(&mut files, trace);
-                    captures.consolidated = Some((previous, files.clone()));
-                    return Ok(files);
+                    captures.consolidated = Some((basis.clone(), files.clone()));
+                    return Ok(captures.whole_round(basis, files));
                 }
             }
         }
@@ -325,12 +407,249 @@ impl Context {
             .map_err(|_| ContextError::InvalidCapture)? = cache::Cache::default();
         // The retained view describes the previous evidence; never leave it behind a failure.
         captures.consolidated = None;
-        let snapshots = self.snapshots_with(trace)?;
-        let files = shared(self.assemble(&captures, &snapshots, None, trace)?);
-        drop(snapshots);
+        captures.delivered = None;
+        let (basis, files) = self.assemble_whole(&captures, version, trace)?;
         captures.consolidated = (captures.local.is_some() && captures.remote.is_some())
-            .then(|| (version, files.clone()));
-        Ok(files)
+            .then(|| (basis.clone(), files.clone()));
+        Ok(captures.whole_round(basis, files))
+    }
+
+    /// Reads every record and assembles the whole scope.
+    fn assemble_whole(
+        &self,
+        captures: &Captures,
+        version: InventoryVersion,
+        trace: Trace<'_>,
+    ) -> Result<(Basis, Vec<Arc<File>>), ContextError> {
+        let records = self.records(trace)?;
+        let files = self.assemble(captures, &records, None, trace)?;
+        let facts = captures
+            .settled(&records)
+            .then(|| self.facts(captures, version, &records, &files));
+        drop(records);
+        let basis = facts.map_or(Basis::Version(version), |facts| Basis::Facts(facts.into()));
+        Ok((basis, shared(files)))
+    }
+
+    fn facts(
+        &self,
+        captures: &Captures,
+        version: InventoryVersion,
+        records: &[InventorySnapshot],
+        files: &[File],
+    ) -> Facts {
+        let observed = captures.locals(Trace::default());
+        Facts {
+            version,
+            view: captures.rounds,
+            requested: self.materializations.lock().unwrap().clone(),
+            records: records.iter().map(Fact::new).collect(),
+            destinations: destinations(files, |path| observed.contains_key(path)).collect(),
+        }
+    }
+
+    /// The Files that the change from `previous` and the records written since the last round
+    /// can reach, and those still owed. `None` when the scope must be assembled again.
+    fn changed_since(
+        &self,
+        captures: &mut Captures,
+        previous: Option<ScopeCapture>,
+        version: &InventoryVersion,
+        owed: &Owed,
+    ) -> Result<Option<Round>, ContextError> {
+        let (Some(previous), Some(delivered), Owed::Items { view, items }) =
+            (previous, captures.delivered.clone(), owed)
+        else {
+            return Ok(None);
+        };
+        // Rounds the receiver did not finish yet may be superseded by this one, which then has
+        // to hold what they held.
+        captures.recent.retain(|round| round.view > *view);
+        let unassessed = captures
+            .recent
+            .iter()
+            .map(|round| round.items.len())
+            .sum::<usize>();
+        let oldest = captures
+            .recent
+            .first()
+            .map_or(delivered.view, |round| round.after);
+        if oldest != *view || unassessed > RECENT_LIMIT || self.config.former.is_some() {
+            return Ok(None);
+        }
+        let _sample = crate::performance::Sample::begin("context_capture_part");
+        let seeds = || {
+            let mut seeds = Seeds::default();
+            let capture = match &previous.entries {
+                CaptureEntries::Local(_) => captures.local.as_ref(),
+                CaptureEntries::Remote(_) => captures.remote.as_ref(),
+            };
+            capture
+                .is_some_and(|capture| seeds.captures(&previous, capture))
+                .then_some(seeds)
+        };
+        let Some(mut delivering) = seeds() else {
+            return Ok(None);
+        };
+        let unassessed = captures.recent.iter().flat_map(|round| &round.items);
+        for item in items.iter().chain(unassessed) {
+            delivering.follow(item);
+        }
+        let Some((facts, region)) = self.advance(captures, &delivered, version, delivering)? else {
+            return Ok(None);
+        };
+        // The retained view may have followed the Inventory further than the last round.
+        let held = captures.consolidated.take();
+        if let Some((Basis::Facts(basis), mut files)) = held {
+            let current = if basis.version == delivered.version {
+                region.update(&mut files);
+                Some(facts.clone())
+            } else {
+                let seeds = seeds().unwrap_or_default();
+                self.advance(captures, &basis, version, seeds)?
+                    .map(|(facts, region)| {
+                        region.update(&mut files);
+                        facts
+                    })
+            };
+            if let Some(basis) = current {
+                captures.republish(&mut files, Trace::default());
+                captures.consolidated = Some((Basis::Facts(basis), files));
+            }
+        }
+        let (Some(local), Some(remote)) = (&captures.local, &captures.remote) else {
+            return Ok(None);
+        };
+        let round = Round {
+            members: facts.members(local, remote).into(),
+            view: Some(facts.view),
+            files: region.files.clone(),
+        };
+        #[cfg(test)]
+        self.verify_part(captures, &region, &round, *version)?;
+        captures.recent.push(Recent {
+            after: delivered.view,
+            view: facts.view,
+            items: round
+                .files
+                .iter()
+                .map(|file| crate::SynchronizationItem {
+                    item_id: file.identity.item_id.clone(),
+                    remote_id: file.identity.remote_id.clone(),
+                    local_path: file.local.path.clone(),
+                    display_name: None,
+                })
+                .collect(),
+        });
+        captures.delivered = Some(facts);
+        crate::performance::event("context_part", round.files.len());
+        Ok(Some(round))
+    }
+
+    /// Follows `basis` to the present: the facts now, and the Files that changed since.
+    fn advance(
+        &self,
+        captures: &Captures,
+        basis: &Facts,
+        version: &InventoryVersion,
+        mut seeds: Seeds,
+    ) -> Result<Option<(Arc<Facts>, super::region::Region)>, ContextError> {
+        let requested = self.materializations.lock().unwrap().clone();
+        for item in basis.requested.symmetric_difference(&requested) {
+            seeds.item(item);
+        }
+        let Some(mut current) = self.current_records(basis, &mut seeds)? else {
+            return Ok(None);
+        };
+        let Some(region) = self.assemble_region(captures, seeds, &mut current)? else {
+            return Ok(None);
+        };
+        let mut facts = Facts {
+            version: *version,
+            view: captures.rounds,
+            requested,
+            records: current.facts,
+            destinations: basis.destinations.clone(),
+        };
+        let observed: std::collections::HashSet<_> =
+            match captures.local.as_ref().map(|c| &c.entries) {
+                Some(CaptureEntries::Local(entries)) if !region.files.is_empty() => entries
+                    .iter()
+                    .filter_map(|entry| entry.path.as_ref())
+                    .collect(),
+                _ => Default::default(),
+            };
+        region.settle(&mut facts, |path| observed.contains(path));
+        Ok(Some((facts.into(), region)))
+    }
+
+    /// The evidence of `files`, without when and how it was read.
+    #[cfg(test)]
+    pub(super) fn comparable(files: &[Arc<File>]) -> Vec<String> {
+        let mut files: Vec<_> = files
+            .iter()
+            .map(|file| {
+                let mut file = File::clone(file);
+                file.registration_id = file
+                    .registration_id
+                    .map(|_| crate::models::ItemId(String::new()));
+                // How an entry was read last is no evidence, so an unchanged one keeps it.
+                file.observations.latest_origin = crate::models::ObservationOrigin::Scanner;
+                file.observations.observed_at.unix_millis = 0;
+                file.observations.local_epoch = None;
+                file.observations.remote_epoch = None;
+                file.observations.local_generation = None;
+                file.observations.remote_generation = None;
+                format!("{file:?}")
+            })
+            .collect();
+        files.sort();
+        files
+    }
+
+    /// Compares a round that built a part of the scope with the assembly of all of it, unless
+    /// a benchmark measures what the part alone costs.
+    #[cfg(test)]
+    fn verify_part(
+        &self,
+        captures: &mut Captures,
+        region: &super::region::Region,
+        round: &Round,
+        version: InventoryVersion,
+    ) -> Result<(), ContextError> {
+        if !VERIFY_PARTS.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(());
+        }
+        let mut updated = captures.whole.clone();
+        region.update(&mut updated);
+        let records = self.records(Trace::default())?;
+        let whole = shared(self.assemble(captures, &records, None, Trace::default())?);
+        // Records written meanwhile belong to the next round.
+        if self.inventory_version()? != version {
+            captures.whole = updated;
+            return Ok(());
+        }
+        {
+            let (part, all) = (Self::comparable(&updated), Self::comparable(&whole));
+            if part != all {
+                let only = |a: &[String], b: &[String]| {
+                    a.iter()
+                        .filter(|file| !b.contains(file))
+                        .cloned()
+                        .collect::<Vec<_>>()
+                };
+                let (missing, extra) = (only(&all, &part), only(&part, &all));
+                panic!(
+                    "a part differs from the whole scope\nwhole:\n{}\npart:\n{}",
+                    missing.join("\n"),
+                    extra.join("\n")
+                );
+            }
+            let members = Members::of(&whole, captures.local.as_ref());
+            assert_eq!(*round.members, members);
+        }
+        captures.whole = whole;
+        Ok(())
     }
 
     /// Drops the assembled view and the Files kept for followed paths, and the per-item
@@ -430,16 +749,8 @@ impl Context {
         captures.used = Some(std::time::Instant::now());
         let files = match &captures.consolidated {
             // Every round republishes the retained view in place: shared, not copied.
-            Some((version, files)) if *version == before => files.clone(),
-            _ => {
-                let snapshots = self.snapshots_with(Trace::default())?;
-                let files = shared(self.assemble(&captures, &snapshots, None, Trace::default())?);
-                drop(snapshots);
-                if captures.local.is_some() && captures.remote.is_some() {
-                    captures.consolidated = Some((before, files.clone()));
-                }
-                files
-            }
+            Some((basis, files)) if *basis.version() == before => files.clone(),
+            _ => self.follow_view(&mut captures, before)?,
         };
         let stable = before == self.inventory_version()?;
         Ok((
@@ -447,6 +758,29 @@ impl Context {
             stable,
             files,
         ))
+    }
+
+    /// Brings the retained view to the present Inventory, or assembles one when there is none.
+    fn follow_view(
+        &self,
+        captures: &mut Captures,
+        version: InventoryVersion,
+    ) -> Result<Vec<Arc<File>>, ContextError> {
+        if let Some((Basis::Facts(basis), mut files)) = captures.consolidated.take() {
+            if captures.complete() && self.config.former.is_none() {
+                let followed = self.advance(captures, &basis, &version, Seeds::default())?;
+                if let Some((facts, region)) = followed {
+                    region.update(&mut files);
+                    captures.consolidated = Some((Basis::Facts(facts), files.clone()));
+                    return Ok(files);
+                }
+            }
+        }
+        let (basis, files) = self.assemble_whole(captures, version, Trace::default())?;
+        if captures.local.is_some() && captures.remote.is_some() {
+            captures.consolidated = Some((basis, files.clone()));
+        }
+        Ok(files)
     }
 
     /// Current evidence for one item, selected by logical identity or current local path.
@@ -478,14 +812,8 @@ impl Context {
             Some((_, files)) => files.iter().map(Arc::as_ref).find(selected).cloned(),
             None => {
                 let version = self.inventory_version()?;
-                let snapshots = self.snapshots_with(Trace::default())?;
-                let files = shared(self.assemble(&captures, &snapshots, None, Trace::default())?);
-                drop(snapshots);
-                let file = files.iter().map(Arc::as_ref).find(selected).cloned();
-                if captures.local.is_some() && captures.remote.is_some() {
-                    captures.consolidated = Some((version, files));
-                }
-                file
+                let files = self.follow_view(&mut captures, version)?;
+                files.iter().map(Arc::as_ref).find(selected).cloned()
             }
         };
         drop(captures);
@@ -525,9 +853,8 @@ impl Context {
     ///
     /// The retained view is read when it is current, without postponing its release.
     /// Otherwise a synchronized item is read directly from the captures and its Inventory
-    /// record. Any other item depends on facts of the whole scope: those are read once, but
-    /// only the Files of these paths are built. They are kept until the evidence changes,
-    /// together with those of the paths asked about before.
+    /// record. For any other item only the Files around these paths are built. They are kept
+    /// until the evidence changes, together with those of the paths asked about before.
     pub(crate) fn current_paths(
         &self,
         paths: &BTreeSet<Path>,
@@ -549,7 +876,7 @@ impl Context {
                 .is_some_and(|path| paths.contains(path))
         };
         let files = match &captures.consolidated {
-            Some((version, files)) if *version == before => {
+            Some((basis, files)) if *basis.version() == before => {
                 files.iter().filter(requested).cloned().collect()
             }
             _ => {
@@ -581,25 +908,16 @@ impl Context {
                         if unsettled.files.len() + new.len() > UNSETTLED_LIMIT {
                             unsettled.files.retain(|path, _| paths.contains(path));
                         }
-                        let snapshots = self.snapshots_with(Trace::default())?;
-                        let built =
-                            self.assemble(&captures, &snapshots, Some(&new), Trace::default())?;
-                        drop(snapshots);
+                        let built = self.files_at(&captures, &new, before)?;
                         let mut at: BTreeMap<Path, Vec<Arc<File>>> =
                             new.iter().map(|path| (path.clone(), Vec::new())).collect();
-                        for file in shared(built) {
+                        for file in built {
                             let path = file.local.path.as_ref();
                             if let Some(found) = path.and_then(|path| at.get_mut(path)) {
                                 found.push(file.clone());
                             }
                         }
                         unsettled.files.append(&mut at);
-                        // At rest the cache these Files filled is not kept.
-                        if captures.consolidated.is_none() {
-                            if let Ok(mut cache) = self.cache.lock() {
-                                *cache = cache::Cache::default();
-                            }
-                        }
                     }
                     unsettled.used = std::time::Instant::now();
                     let found = rest.iter().filter_map(|path| unsettled.files.get(path));
@@ -611,6 +929,28 @@ impl Context {
         };
         let stable = before == self.inventory_version()?;
         Ok((horizon, stable, files))
+    }
+
+    /// Every File at `paths`, and possibly others. The facts of the last round lead to them;
+    /// without any, the records of the whole scope do.
+    fn files_at(
+        &self,
+        captures: &Captures,
+        paths: &BTreeSet<Path>,
+        version: InventoryVersion,
+    ) -> Result<Vec<Arc<File>>, ContextError> {
+        if let Some(facts) = captures.delivered.as_ref().filter(|_| captures.complete()) {
+            let mut seeds = Seeds::default();
+            seeds.paths.clone_from(paths);
+            if self.config.former.is_none() {
+                if let Some((_, region)) = self.advance(captures, facts, &version, seeds)? {
+                    return Ok(region.files);
+                }
+            }
+        }
+        let records = self.records(Trace::default())?;
+        self.assemble(captures, &records, Some(paths), Trace::default())
+            .map(shared)
     }
 
     /// Files at `paths` whose bound local and remote entries both still match the confirmed
@@ -701,7 +1041,7 @@ impl Context {
 
     /// Builds the Files of the scope, or with `paths` every File found at one of them, equal
     /// to those of the whole scope. Files at other paths may then be included or missing.
-    fn assemble(
+    pub(super) fn assemble(
         &self,
         captures: &Captures,
         snapshots: &[InventorySnapshot],
@@ -719,9 +1059,8 @@ impl Context {
             trace,
         );
         let related = paths.map(|paths| Related::new(paths, &view));
-        let queries = std::cell::Cell::new(0);
-        let building = trace.count_lookups(&queries);
-        let mut batch = building.batch(Work::Build, total);
+        let records = Records::new(snapshots);
+        let mut batch = trace.batch(Work::Build, total);
         // Observations are copied out of the captures one at a time, and a File that repeats
         // an item already built is dropped at once, so neither a second copy of the captures
         // nor the duplicates are ever held together with the assembled view.
@@ -735,14 +1074,26 @@ impl Context {
             {
                 continue;
             }
-            let mut file = self.build_item(observation.to_owned(), building)?;
-            if file
-                .identity
-                .item_id
-                .as_ref()
+            let found = match &observation {
+                Captured::Local(_, entry) => records.local(entry),
+                Captured::Remote(entry) => records.remote(entry),
+            };
+            if found
+                .record
+                .and_then(|record| record.identity.item_id.as_ref())
                 .is_some_and(|id| identities.contains(id))
             {
                 continue;
+            }
+            let record = found.record.cloned();
+            let mut file = self.compose(observation.to_owned(), found.status, record)?;
+            if found.record.is_some() {
+                file.environment.local_root_available =
+                    matches!(file.local.state, FileState::Present | FileState::Absent);
+                file.environment.remote_available = matches!(
+                    file.remote.state,
+                    FileState::Present | FileState::Absent | FileState::OutsideScope
+                );
             }
             self.enrich_view(&mut file, &view);
             if let Some(id) = &file.identity.item_id {
@@ -776,7 +1127,7 @@ impl Context {
                 },
                 remote: unknown_remote_state(),
                 baseline: snapshot.baseline.clone(),
-                pending_operations: analysis_operations(snapshot.pending_operations.clone()),
+                pending_operations: snapshot.pending_operations.clone(),
                 prior_conflict: snapshot.prior_conflict.clone(),
                 inventory_revision: Some(snapshot.revision),
                 inventory_lookup: InventoryLookupStatus::Found,
@@ -848,17 +1199,7 @@ impl Context {
                 || file.identity.remote_id.is_some()
                 || !matches!(file.association_candidates.as_slice(), [candidate] if candidate.former)
         });
-        // A newly relocated parent's durable path must be confirmed before its descendants.
-        // Otherwise a child's unmet parent precondition can repeatedly invalidate the whole batch.
-        files.sort_by_key(|file| {
-            (
-                file.local
-                    .path
-                    .as_ref()
-                    .map_or(usize::MAX, |p| p.components().count()),
-                file.identity.item_id.is_none(),
-            )
-        });
+        sort(&mut files);
         #[cfg(test)]
         self.scope_work
             .record(crate::performance::profile::Work::ContextAssembly(
@@ -874,7 +1215,7 @@ impl Context {
         if captures.local.is_none() && captures.remote.is_none() {
             return Ok(());
         }
-        let snapshots = self.snapshots_with(trace)?;
+        let snapshots = self.records(trace)?;
         let view = View::new(
             &captures,
             &snapshots,
@@ -1638,8 +1979,10 @@ impl<'a> Related<'a> {
             .is_some_and(|id| self.records.contains(id))
     }
 }
-type IdentityKey = (u64, u64, Option<u64>);
-fn identity_key(identity: &Evidence<crate::models::LocalIdentity>) -> Option<IdentityKey> {
+pub(super) type IdentityKey = (u64, u64, Option<u64>);
+pub(super) fn identity_key(
+    identity: &Evidence<crate::models::LocalIdentity>,
+) -> Option<IdentityKey> {
     match identity {
         Evidence::Known(id) => Some((id.device_id, id.inode, id.mount_id)),
         _ => None,
@@ -2140,6 +2483,21 @@ impl<'a> View<'a> {
         }
     }
 }
+/// A newly relocated parent's durable path must be confirmed before its descendants. Otherwise a
+/// child's unmet parent precondition can repeatedly invalidate the whole batch.
+pub(super) fn sort<T: std::borrow::Borrow<File>>(files: &mut [T]) {
+    files.sort_by_cached_key(|file| {
+        let file = file.borrow();
+        (
+            file.local
+                .path
+                .as_ref()
+                .map_or(usize::MAX, |p| p.components().count()),
+            file.identity.item_id.is_none(),
+        )
+    });
+}
+
 fn same_evidence(previous: &ScopeCapture, incoming: &ScopeCapture, trace: Trace<'_>) -> bool {
     if previous.coverage != ObservationCoverage::Complete
         || incoming.coverage != ObservationCoverage::Complete
@@ -2173,6 +2531,66 @@ fn same_evidence(previous: &ScopeCapture, incoming: &ScopeCapture, trace: Trace<
 }
 
 impl Captures {
+    /// Drops everything derived from the captures.
+    pub(super) fn forget(&mut self) {
+        self.consolidated = None;
+        self.delivered = None;
+    }
+
+    fn complete(&self) -> bool {
+        [&self.local, &self.remote].iter().all(|capture| {
+            capture
+                .as_ref()
+                .is_some_and(|c| c.coverage == ObservationCoverage::Complete)
+        })
+    }
+
+    /// Whether the evidence of the whole scope is complete, as [`View`] requires it: both
+    /// captures, the state of every remote item, and a remote item for every record's.
+    fn settled(&self, records: &[InventorySnapshot]) -> bool {
+        let Some(CaptureEntries::Remote(remotes)) = self.remote.as_ref().map(|c| &c.entries) else {
+            return false;
+        };
+        let known: std::collections::HashSet<_> = remotes
+            .iter()
+            .filter_map(|entry| entry.remote_id.as_ref())
+            .collect();
+        self.complete()
+            && !remotes
+                .iter()
+                .any(|entry| matches!(entry.state, FileState::Unknown | FileState::Unavailable))
+            && records
+                .iter()
+                .filter_map(|record| record.identity.remote_id.as_ref())
+                .all(|id| known.contains(id))
+    }
+
+    /// A round with every File of the scope.
+    fn whole_round(&mut self, basis: Basis, files: Vec<Arc<File>>) -> Round {
+        let members = Members::of(&files, self.local.as_ref()).into();
+        #[cfg(test)]
+        if VERIFY_PARTS.load(std::sync::atomic::Ordering::Relaxed) {
+            self.whole.clone_from(&files);
+        }
+        self.recent.clear();
+        let view = match basis {
+            Basis::Facts(mut facts) => {
+                Arc::make_mut(&mut facts).view = self.rounds;
+                self.delivered = Some(facts);
+                Some(self.rounds)
+            }
+            Basis::Version(_) => {
+                self.delivered = None;
+                None
+            }
+        };
+        Round {
+            files,
+            members,
+            view,
+        }
+    }
+
     /// Stamps the current captures' generations and epochs on `files`. A File
     /// still shared with a reader is copied first, so readers never see it change.
     fn republish(&self, files: &mut [Arc<File>], trace: Trace<'_>) {
@@ -2331,7 +2749,7 @@ pub(super) fn projected_paths(
         .collect()
 }
 
-fn validate_stored_paths(snapshot: &InventorySnapshot) -> Result<(), ContextError> {
+pub(super) fn validate_stored_paths(snapshot: &InventorySnapshot) -> Result<(), ContextError> {
     if let Some(local) = &snapshot.baseline.local {
         if let Some(path) = &local.path {
             validate_relative_path(path)?;

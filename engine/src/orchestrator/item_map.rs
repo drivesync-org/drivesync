@@ -244,6 +244,19 @@ impl<V: ItemEntry> ItemMap<V> {
             .flatten()
             .map(move |key| (key, &self.entries[key]))
     }
+    /// The first entry in key order that satisfies `wanted` and whose issue has one of `kinds`'
+    /// categories. Stops at the first of each category, so its cost does not grow with the map.
+    pub(crate) fn first_with_kinds<'a>(
+        &'a self,
+        kinds: &[SynchronizationIssueKind],
+        wanted: impl Fn(&SynchronizationItem) -> bool,
+    ) -> Option<&'a V> {
+        kinds
+            .iter()
+            .filter_map(|kind| self.kinds.get(&tag(*kind))?.iter().find(|key| wanted(key)))
+            .min()
+            .map(|key| &self.entries[key])
+    }
     /// Whether every entry has one of `kinds`' categories.
     pub(crate) fn only_kinds(&self, kinds: &[SynchronizationIssueKind]) -> bool {
         self.kinds
@@ -343,6 +356,25 @@ mod tests {
                 .count(),
             1
         );
+        let kinds = [
+            SynchronizationIssueKind::Deferred,
+            SynchronizationIssueKind::Conflict,
+        ];
+        let earlier = item(Some("0"), None, Some("q"));
+        map.insert(
+            earlier.clone(),
+            pending(earlier.clone(), SynchronizationIssueKind::Deferred),
+        );
+        for wanted in [&one, &earlier] {
+            let first = map.first_with_kinds(&kinds, |key| key == wanted);
+            assert_eq!(first.map(|pending| &pending.item), Some(wanted));
+        }
+        let first = map.first_with_kinds(&kinds, |_| true);
+        assert_eq!(
+            first.map(|pending| &pending.item),
+            Some((&one).min(&earlier))
+        );
+        map.remove_matching(&earlier);
         assert_eq!(map.with_remote(&RemoteId("r".into())).count(), 1);
         map.retain_matching(&item(None, None, Some("p")), |p| {
             p.issue.kind == SynchronizationIssueKind::Conflict

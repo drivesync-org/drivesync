@@ -99,15 +99,7 @@ async fn a_verification_that_stops_again_waits_for_the_user_suite_regular() {
     let sent = h.sim.mutations(&h.acct("a").subject);
     let files = h.local("a").tree();
     let orchestrator = shorten(&h).await;
-    let outdating = tokio::spawn({
-        let orchestrator = orchestrator.clone();
-        async move {
-            loop {
-                orchestrator.outdate_readings();
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        }
-    });
+    orchestrator.outdate_every_reading(true);
     h.wait_until("the unfinished verification is published", stalled)
         .await;
     assert_eq!(published(&h, VERIFICATION_REPEATED).len(), 1);
@@ -131,8 +123,7 @@ async fn a_verification_that_stops_again_waits_for_the_user_suite_regular() {
     assert_eq!(h.local("a").tree(), files);
 
     // Once readings stay current, the same request finishes the verification.
-    outdating.abort();
-    let _ = outdating.await;
+    orchestrator.outdate_every_reading(false);
     h.engine.retry_verification(account).await.unwrap();
     h.wait_until("the verification finishes", |h| {
         h.converged("a") && !stalled(h)

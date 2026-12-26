@@ -36,6 +36,7 @@ pub(crate) use demand::Demand;
 mod epochs;
 mod initial_sync;
 mod item_map;
+mod ledger;
 pub(crate) use item_map::ItemMap;
 pub(crate) mod observations;
 use consolidation::{Consolidator, Coordinator, OperationCounts, Phase, Plan, Snapshots};
@@ -122,6 +123,7 @@ pub(crate) struct OrchestratorHandle {
     pub(crate) performance: watch::Receiver<PerformanceSettings>,
     pub(crate) pause: watch::Receiver<Option<AutomaticPause>>,
     pub(crate) consent: Arc<preferences::Consent>,
+    ledger: ledger::Shared,
     on_demand: Arc<std::sync::atomic::AtomicBool>,
     demands: Arc<demand::Demands>,
     pub(crate) admission: Arc<tokio::sync::Mutex<()>>,
@@ -149,6 +151,8 @@ pub(crate) struct OrchestratorHandle {
     reread: [Arc<std::sync::atomic::AtomicBool>; 2],
     #[cfg(test)]
     stall_limit: Arc<std::sync::atomic::AtomicU64>,
+    #[cfg(test)]
+    outdating: Arc<std::sync::atomic::AtomicBool>,
 }
 impl Drop for OrchestratorHandle {
     fn drop(&mut self) {
@@ -158,6 +162,11 @@ impl Drop for OrchestratorHandle {
     }
 }
 impl OrchestratorHandle {
+    /// What the next round has to deliver besides the Files that changed.
+    pub(crate) fn owed(&self) -> crate::detectors::Owed {
+        self.ledger.owed(&self.consent)
+    }
+
     pub(crate) fn demand(&self, item: crate::models::ItemId) -> demand::Demand {
         self.demands.register(item)
     }
@@ -233,6 +242,13 @@ impl OrchestratorHandle {
     #[cfg(test)]
     pub(crate) fn outdate_readings(&self) {
         epochs::advance(&self.capture_epoch, &self.remote_epoch, true);
+    }
+    /// Outdates every reading as soon as it is recorded, while `on`.
+    #[cfg(test)]
+    pub(crate) fn outdate_every_reading(&self, on: bool) {
+        self.outdating
+            .store(on, std::sync::atomic::Ordering::SeqCst);
+        self.outdate_readings();
     }
     #[cfg(test)]
     pub(crate) fn set_stall_limit(&self, limit: std::time::Duration) {
@@ -591,6 +607,8 @@ fn start_guarded(
     let local_refresh = Arc::new(tokio::sync::Notify::new());
     let remote_refresh = Arc::new(tokio::sync::Notify::new());
     let reread: [Arc<std::sync::atomic::AtomicBool>; 2] = Default::default();
+    #[cfg(test)]
+    let outdating = Arc::<std::sync::atomic::AtomicBool>::default();
     let stall_limit = Arc::new(std::sync::atomic::AtomicU64::new(
         stall::LIMIT.as_millis() as u64
     ));
@@ -607,8 +625,10 @@ fn start_guarded(
     let on_demand = Arc::new(std::sync::atomic::AtomicBool::new(config.roots.on_demand));
     let consent = Arc::new(preferences::Consent::default());
     let demands = Arc::new(demand::Demands::default());
+    let ledger = ledger::Shared::default();
     let mut worker = Orchestrator {
         consent: consent.clone(),
+        ledger: ledger.clone(),
         on_demand: on_demand.clone(),
         demands: demands.clone(),
         initial_sync: restored.initial_sync,
@@ -626,6 +646,8 @@ fn start_guarded(
         remote_refresh: remote_refresh.clone(),
         reread: reread.clone(),
         stall_limit: stall_limit.clone(),
+        #[cfg(test)]
+        outdating: outdating.clone(),
         stall: Default::default(),
         config: config.clone(),
         operator: Arc::from(operator),
@@ -676,6 +698,7 @@ fn start_guarded(
     ));
     OrchestratorHandle {
         consent,
+        ledger,
         effects,
         on_demand,
         demands,
@@ -701,6 +724,8 @@ fn start_guarded(
         reread,
         #[cfg(test)]
         stall_limit,
+        #[cfg(test)]
+        outdating,
         performance,
         pause,
     }
@@ -719,6 +744,7 @@ enum Command {
 }
 struct Orchestrator {
     consent: Arc<preferences::Consent>,
+    ledger: ledger::Shared,
     on_demand: Arc<std::sync::atomic::AtomicBool>,
     demands: Arc<demand::Demands>,
     observations: Arc<observations::Observations>,
@@ -737,6 +763,8 @@ struct Orchestrator {
     reread: [Arc<std::sync::atomic::AtomicBool>; 2],
     /// Milliseconds; tests shorten it.
     stall_limit: Arc<std::sync::atomic::AtomicU64>,
+    #[cfg(test)]
+    outdating: Arc<std::sync::atomic::AtomicBool>,
     stall: stall::Watch,
     config: OrchestratorConfig,
     operator: Arc<dyn Operator>,
@@ -973,6 +1001,7 @@ impl Orchestrator {
                     let input = file.clone();
                     let result = self.process_correlated(file, correlation).await;
                     quiet = result.decision == DecisionStatus::NoOp && result.results.is_empty();
+                    self.ledger.assessed(&input, &result);
                     self.initial_sync.assessed(
                         &input,
                         &result,
@@ -988,6 +1017,12 @@ impl Orchestrator {
                 Command::RoundCompleted(round) => {
                     self.initial_sync.seal(round.source, round.epoch.is_some());
                     let complete = round.epoch.is_some();
+                    // The first pass and what follows it count on complete deliveries.
+                    let view = round.view.filter(|_| {
+                        self.initial_sync.phase == initial_sync::Phase::Normal
+                            && !self.recovery_failed
+                    });
+                    self.ledger.completed(view, &round.members);
                     self.reconciliation.complete(round);
                     if complete {
                         // Forget items that left both replicas' latest rounds, so the
@@ -1256,6 +1291,10 @@ impl Orchestrator {
         match epoch {
             Some(epoch) => {
                 self.complete_captures.insert(source, epoch);
+                #[cfg(test)]
+                if self.outdating.load(std::sync::atomic::Ordering::SeqCst) {
+                    epochs::advance(&self.capture_epoch, &self.remote_epoch, true);
+                }
             }
             None => {
                 self.audits.last = None;
@@ -1343,14 +1382,15 @@ impl Orchestrator {
     /// The first blocked item, in item order, whose attention is a wait.
     fn published_wait(&self) -> Option<SynchronizationPending> {
         self.pending()
-            .with_kinds(&[
-                SynchronizationIssueKind::Deferred,
-                SynchronizationIssueKind::DeferredFor(SynchronizationWait::LocalObservation),
-                SynchronizationIssueKind::PreconditionFailed,
-            ])
-            .filter(|(key, _)| self.blockers.contains_key(key))
-            .min_by_key(|(key, _)| *key)
-            .map(|(_, pending)| pending.clone())
+            .first_with_kinds(
+                &[
+                    SynchronizationIssueKind::Deferred,
+                    SynchronizationIssueKind::DeferredFor(SynchronizationWait::LocalObservation),
+                    SynchronizationIssueKind::PreconditionFailed,
+                ],
+                |key| self.blockers.contains_key(key),
+            )
+            .cloned()
     }
     fn publish_execution(
         &self,

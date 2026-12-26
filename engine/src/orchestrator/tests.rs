@@ -178,6 +178,7 @@ pub(super) fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sende
     (
         Orchestrator {
             consent: Default::default(),
+            ledger: Default::default(),
             demands: Default::default(),
             on_demand: Arc::new(std::sync::atomic::AtomicBool::new(config.roots.on_demand)),
             initial_sync: super::initial_sync::InitialSync::default(),
@@ -198,6 +199,7 @@ pub(super) fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sende
             remote_refresh: Arc::new(Notify::new()),
             reread: Default::default(),
             stall_limit: Default::default(),
+            outdating: Default::default(),
             stall: Default::default(),
             config,
             operator: Arc::from(operator),
@@ -1766,10 +1768,10 @@ async fn consolidated_publication_cost() {
 
 fn completed_round(source: Source, epoch: Option<u64>, paths: &[&str]) -> pending::CompletedRound {
     pending::CompletedRound {
-        retained_items: Default::default(),
         source,
         epoch,
-        retained_paths: paths.iter().map(PathBuf::from).collect(),
+        members: pending::tests::members(paths.iter().map(PathBuf::from), []),
+        view: None,
     }
 }
 
@@ -1875,7 +1877,10 @@ async fn reconciliation_preserves_real_conditions_and_unavailable_or_owned_paths
         Some(0),
         &["still-present", "inventory-owned"],
     );
-    round.retained_items.insert(registered);
+    round.members = pending::tests::members(
+        ["still-present", "inventory-owned"].map(PathBuf::from),
+        [registered],
+    );
     worker.reconciliation.complete(round);
     worker
         .reconciliation
@@ -2307,7 +2312,7 @@ async fn reused_namespace_does_not_retain_work_for_a_discarded_identity() {
     };
     worker.block(item("old"), issue(SynchronizationIssueKind::Deferred, true));
     let mut round = completed_round(Source::Local, Some(0), &["reused.txt"]);
-    round.retained_items.insert(item("new"));
+    round.members = pending::tests::members([PathBuf::from("reused.txt")], [item("new")]);
     worker.reconciliation.complete(round);
     worker
         .reconciliation
@@ -2544,8 +2549,8 @@ async fn metadata_occ_invalidation_preserves_conflicts_but_real_store_failures_r
         worker.reconciliation.complete(pending::CompletedRound {
             source,
             epoch: Some(u64::MAX),
-            retained_paths: Default::default(),
-            retained_items: Default::default(),
+            members: Default::default(),
+            view: None,
         });
     }
     worker.reconcile_pending();
