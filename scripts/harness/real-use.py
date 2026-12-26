@@ -8,6 +8,7 @@ from gi.repository import Gio, GLib
 APP = "com.rtosta.DriveSync"
 WORK = Path.home() / ".cache/drivesync-uso-real"
 TOP = os.environ.get("USO_REAL", "uso-real-1")
+PROVIDER = os.environ.get("PROVEDOR", "dropbox")
 WORK.mkdir(parents=True, exist_ok=True)
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 SIZE = {w: 101 + i for i, w in enumerate(
@@ -27,8 +28,9 @@ def engine(method, *args):
 
 
 def account():
-    found = [a for a in engine("ListAccounts", {"provider": None})["accounts"] if a["provider"] == "dropbox"]
-    assert len(found) == 1, f"expected one Dropbox account, found {len(found)}"
+    found = [a for a in engine("ListAccounts", {"provider": None})["accounts"] if a["provider"] == PROVIDER
+             and a["email"] == os.environ.get("CONTA", a["email"])]
+    assert len(found) == 1, f"expected one {PROVIDER} account, found {len(found)}"
     saved = engine("SavedConfiguration", found[0]["id"])
     root = Path(os.path.expanduser(saved["local_display_path"]))
     if not root.is_dir() and saved["local_uri"].startswith("file://"):
