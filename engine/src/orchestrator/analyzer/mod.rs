@@ -851,6 +851,10 @@ fn side_changed(changeset: &Changeset, local: bool) -> bool {
 fn current_states_diverge(file: &File) -> bool {
     file.local.state != file.remote.state
         || known_values_differ(&file.local.name, &file.remote.name)
+        || known_values_differ(
+            &file.local.parent,
+            &file.environment.destination_local_parent,
+        )
         || crate::models::Checksum::compare(&file.local.checksum, &file.remote.checksum)
             == crate::models::ChecksumComparison::Different
         || match (&file.local.size, &file.remote.size) {
@@ -1108,7 +1112,8 @@ fn initial_local_plan(
         || file.identity.remote_id.is_some()
         || file.remote.id.is_some()
         || !matches!(file.local.identity, Evidence::Known(_))
-        || file.local.identity != file.identity.local_identity
+        || (file.local.identity != file.identity.local_identity
+            && file.environment.local_replacement != Evidence::Known(true))
         || file.environment.destination_remote_matches != Evidence::Known(Vec::new())
         || !parents_correspond(file)
     {

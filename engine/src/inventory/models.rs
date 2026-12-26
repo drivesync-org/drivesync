@@ -116,6 +116,21 @@ impl InventorySnapshot {
             })
     }
 
+    /// A registered item of which nothing was ever confirmed on the service, with no effect
+    /// that may still have to be recovered. It names a local file and nothing else.
+    pub(crate) fn never_sent(&self) -> bool {
+        self.baseline.state == BaselineState::NeverSynced
+            && self.identity.remote_id.is_none()
+            && !self.prior_conflict.as_ref().is_some_and(|c| !c.resolved)
+            && !self.pending_operations.iter().any(|p| {
+                matches!(
+                    p.state,
+                    OperationState::Pending
+                        | OperationState::Running
+                        | OperationState::AppliedUnconfirmed
+                )
+            })
+    }
     /// A verified trash baseline with no unresolved effects or conflicts is history,
     /// not a material descendant. Consumers must still revalidate current observations
     /// and execution preconditions; this fact alone never authorizes deleting a tree.

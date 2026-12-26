@@ -1388,7 +1388,7 @@ impl Context {
                             })
                             && file.baseline.remote.as_ref().is_some_and(|old| {
                                 old.id == file.identity.remote_id
-                                    && (crate::evidence::unchanged_binary(&file.remote, old)
+                                    && (crate::evidence::unmodified_binary(&file.remote, old)
                                         || (file.remote.state==FileState::Present
                                             && file.baseline.local.as_ref().is_some_and(|old_local|
                                                 matches!((&old_local.checksum,&entry.checksum,&old.checksum,&file.remote.checksum),
@@ -1403,6 +1403,11 @@ impl Context {
                                 == 1
                         {
                             // The persisted synchronized slot binds this edit; inode reuse alone never does.
+                            file.local = local_state((*entry).clone());
+                            file.environment.local_replacement = Evidence::Known(true);
+                        } else if view.takes_place(&file.identity, &path, entry) {
+                            // Saved again by replacement before it was sent. Nothing of the
+                            // first file reached the service, so the item is what is there now.
                             file.local = local_state((*entry).clone());
                             file.environment.local_replacement = Evidence::Known(true);
                         }
@@ -2607,6 +2612,24 @@ impl<'a> View<'a> {
                 !self
                     .persisted_identities
                     .contains_key(&(key, identity.birth_ns))
+            })
+    }
+
+    /// Whether `entry` stands where an item was registered that was never sent, whose own file
+    /// is gone, and belongs to nothing else.
+    fn takes_place(&self, identity: &FileIdentity, path: &Path, entry: &LocalObservation) -> bool {
+        self.local_complete
+            && self.remote_complete
+            && matches!(&identity.local_identity, Evidence::Known(_))
+            && self.owners.get(path) == Some(&1)
+            && !self.present(&identity.local_identity)
+            && matches!(
+                entry.kind,
+                Evidence::Known(FileKind::Regular | FileKind::Directory)
+            )
+            && self.only_entry(&entry.identity).is_some()
+            && self.snapshots.iter().any(|snapshot| {
+                snapshot.identity.item_id == identity.item_id && snapshot.never_sent()
             })
     }
 

@@ -659,6 +659,19 @@ fn combined_tree_location_and_content_plans_resume_each_verified_step_in_both_di
     }
 }
 
+#[test]
+fn a_remote_move_continues_after_the_same_content_reached_both_sides() {
+    let mut f = fixture();
+    f.local.checksum = checksum("edited");
+    f.remote.checksum = checksum("edited");
+    f.remote.parents = Evidence::Known(vec![RemoteId("new-parent-id".into())]);
+    f.environment.destination_local_parent = Evidence::Known("new-parent".into());
+    f.environment.destination_local_occupied = Evidence::Known(false);
+    let decision = analyze(&f);
+    assert_eq!(decision.status, DecisionStatus::Ready);
+    assert_eq!(decision.operations[0].action, OperationAction::MoveLocal);
+}
+
 fn content_conflict() -> File {
     let mut f = fixture();
     f.local.checksum = checksum("local");

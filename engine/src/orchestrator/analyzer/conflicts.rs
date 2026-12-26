@@ -179,10 +179,18 @@ pub(super) fn independent(
     validation: Validation,
     mut changeset: Changeset,
 ) -> Decision {
-    if file.local.checksum == file.remote.checksum && file.local.size == file.remote.size {
-        if let Some(content) = changeset.attributes.get_mut(&AttributeName::Content) {
-            content.local = unchanged("Equivalent current content.".into());
-            content.remote = content.local.clone();
+    for (attribute, equal) in [
+        (
+            AttributeName::Content,
+            file.local.checksum == file.remote.checksum && file.local.size == file.remote.size,
+        ),
+        // One side may already have followed the other before both were confirmed.
+        (AttributeName::Name, file.local.name == file.remote.name),
+        (AttributeName::Parent, parents_correspond(file)),
+    ] {
+        if let Some(pair) = changeset.attributes.get_mut(&attribute).filter(|_| equal) {
+            pair.local = unchanged("Both sides already agree.".into());
+            pair.remote = pair.local.clone();
         }
     }
     let mut local = plan_unilateral_changes(file, &changeset, true);

@@ -566,9 +566,21 @@ impl PersistingOperator {
                             &stored.identity,
                         )
                 });
-        if (!matches!(
+        let first_upload = stored.never_sent()
+            && matches!(
+                r.operation.action,
+                OperationAction::Upload | OperationAction::CreateRemoteDirectory
+            );
+        if first_upload {
+            if stored.local_path != r.local.path {
+                return Err(filesystem::stale());
+            }
+        } else if (!matches!(
             r.operation.action,
-            OperationAction::UpdateRemoteContent | OperationAction::ConfirmBaseline
+            OperationAction::UpdateRemoteContent
+                | OperationAction::ConfirmBaseline
+                | OperationAction::RenameLocal
+                | OperationAction::MoveLocal
         ) && r.operation.conflict_id.is_none())
             || stored.baseline.state != BaselineState::Synced
             || stored.local_path != r.local.path
@@ -577,7 +589,11 @@ impl PersistingOperator {
                     && (old.kind == Evidence::Known(FileKind::Regular) || portal_revalidation)
             })
             || !stored.baseline.remote.as_ref().is_some_and(|old| {
-                crate::evidence::unchanged_binary(&r.remote, old)
+                // Following a new name or folder leaves both contents as they are.
+                matches!(
+                    r.operation.action,
+                    OperationAction::RenameLocal | OperationAction::MoveLocal
+                ) || crate::evidence::unmodified_binary(&r.remote, old)
                     || r.operation.conflict_id.is_some()
                     || portal_revalidation
             })
