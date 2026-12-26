@@ -1856,6 +1856,11 @@ impl Remote {
             d.touch(id);
         })
     }
+    /// The service counts something of its own in the version of an item, such as the move of a
+    /// folder above it, and reports no change.
+    pub fn advance_version(&self, id: &str) {
+        self.with(|d| d.nodes.get_mut(id).unwrap().version += 1)
+    }
     pub fn read(&self, id: &str) -> Vec<u8> {
         self.with(|d| d.nodes[id].content.clone())
     }

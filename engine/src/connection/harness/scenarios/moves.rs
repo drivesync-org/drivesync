@@ -272,3 +272,47 @@ async fn a_file_moved_in_the_cloud_while_it_is_sent_is_not_a_failure_suite_regul
         h.finish().await;
     }
 }
+
+/// Google advances the version of what a folder holds after the folder moves, and reports nothing.
+/// The file is still the one that was compared, so its edition is sent and nobody sees a failure.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_version_that_advances_alone_does_not_hold_an_edition_back_suite_regular() {
+    for moved in [false, true] {
+        let seed = Seed::new()
+            .local_file("d/doc.txt", b"first")
+            .local_file("d/keep.txt", b"keep")
+            .local_dir("t");
+        let h = Scenario::new("advanced-version")
+            .account("a", seed)
+            .launch(Mode::OnDemandTrash)
+            .await;
+        h.converge("a").await;
+        let ids = ["d/doc.txt", "d/keep.txt"].map(|path| h.remote_id("a", path));
+        let folder = if moved { "t/d" } else { "d" };
+        if moved {
+            h.local("a").write_atomic("d/doc.txt", b"edited");
+            h.local("a").rename("d", "t/d");
+            h.wait_until("the folder at its new place", |h| h.remote_has("a", "t/d"))
+                .await;
+        }
+        for id in &ids {
+            h.remote("a").advance_version(id);
+        }
+        if !moved {
+            h.local("a").write_atomic("d/doc.txt", b"edited");
+        }
+        let start = std::time::Instant::now();
+        h.wait_until("the edition in the service", |h| {
+            h.remote("a").read(&ids[0]) == b"edited"
+        })
+        .await;
+        h.converge("a").await;
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "the edition waited for {:?} (folder moved: {moved})",
+            start.elapsed()
+        );
+        assert!(h.remote_has("a", &format!("{folder}/doc.txt")));
+        h.finish().await;
+    }
+}

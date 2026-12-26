@@ -517,13 +517,9 @@ impl GoogleOperator {
                 (None, false) => Box::pin(self.snapshot(session, id)).await?,
             };
             if snapshot.file.id.as_ref().map(|v| &v.0) != Some(&id.0)
-                || snapshot
-                    .file
-                    .version
-                    .as_ref()
-                    .and_then(|v| v.parse::<u64>().ok())
-                    != pre.observed_remote_version
-                || pre.observed_remote_version.is_none()
+                || !matches!(&r.remote.version, Evidence::Known(version)
+                    if pre.observed_remote_version == Some(*version))
+                || !still_observed(&normalize(&snapshot.file), &r.remote)
             {
                 return Err(filesystem::stale());
             }
@@ -721,9 +717,15 @@ impl GoogleOperator {
                 {
                     local = Some(fs.check(&r.local)?);
                 }
+                // A later version that changed nothing may never reach the monitoring, whose
+                // evidence would then look older than what is confirmed here.
+                let mut remote = normalize(&after.file);
+                if r.remote.state == FileState::Present && !crate::projections::workspace(&remote) {
+                    remote.version = r.remote.version.clone();
+                }
                 return Ok(AppliedEffect {
                     local,
-                    remote: Some(normalize(&after.file)),
+                    remote: Some(remote),
                     remote_id: op.remote_id.clone(),
                     verified: true,
                 });
@@ -1437,6 +1439,30 @@ fn mutation_error(error: GoogleApiFailure) -> OperatorError {
     } else {
         error.uncertain()
     }
+}
+/// Whether the service still holds what was compared. Google advances the version of an item for
+/// reasons that no change reports, such as the move of a folder above it, so a later version with
+/// the same place and content is the same item. A document has only its version to tell its content.
+fn still_observed(current: &RemoteState, observed: &RemoteState) -> bool {
+    let (Evidence::Known(now), Evidence::Known(then)) = (&current.version, &observed.version)
+    else {
+        return false;
+    };
+    now == then
+        || (crate::providers::revision_order(*now, *then).is_gt()
+            && !crate::projections::workspace(current)
+            && matches!(
+                (&current.size, &current.checksum),
+                (Evidence::Known(_), Evidence::Known(_))
+                    | (Evidence::NotApplicable, Evidence::NotApplicable)
+            )
+            && crate::conflicts::remote_matches(
+                &RemoteState {
+                    version: observed.version.clone(),
+                    ..current.clone()
+                },
+                observed,
+            ))
 }
 fn evidence<T>(value: Option<T>) -> Evidence<T> {
     value.map(Evidence::Known).unwrap_or(Evidence::NotCollected)
