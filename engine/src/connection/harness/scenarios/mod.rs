@@ -7,6 +7,7 @@ mod clouds;
 mod compare_again;
 mod concurrency;
 mod conflicts;
+mod daily_use;
 mod initial;
 mod known_issues;
 mod latency;
