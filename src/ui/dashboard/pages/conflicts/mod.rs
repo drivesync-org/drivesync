@@ -1,10 +1,11 @@
 //! Real conflict review. Buttons submit revision-bound Engine choices, never simulated outcomes.
 mod components;
 mod resolver;
+use super::remedies;
 use adw::{gtk, prelude::*};
 use drivesync_engine::{
     conflicts::{ConflictChoice, ConflictError, ConflictResolutionStatus, ResolveConflictRequest},
-    Account,
+    Account, SynchronizationItem,
 };
 use gettextrs::gettext;
 use resolver::{
@@ -185,6 +186,31 @@ pub(in crate::ui::dashboard) fn populate(
                 message.set_label(&gettext(
                     "Restore compatible file types and access before choosing a version.",
                 ));
+                let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                for place in remedies::places(&account, true, conflict.local_path.as_deref()) {
+                    actions.append(&place);
+                }
+                let item = SynchronizationItem {
+                    item_id: Some(conflict.item_id.clone()),
+                    remote_id: None,
+                    local_path: conflict.local_path.clone(),
+                    display_name: None,
+                };
+                let weak = message.downgrade();
+                actions.append(&remedies::action(
+                    remedies::Remedy::Retry,
+                    remedies::Problem {
+                        engine: engine.clone(),
+                        account: account.clone(),
+                        subject: remedies::Subject::Item(item),
+                    },
+                    move |text| {
+                        if let Some(message) = weak.upgrade() {
+                            message.set_label(text);
+                        }
+                    },
+                ));
+                row.append(&actions);
             } else if conflict.resolution_pending {
                 message.set_label(&gettext(
                     "A choice is recorded. Synchronization will recheck both copies.",

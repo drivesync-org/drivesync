@@ -32,6 +32,7 @@ mod analyzer;
 mod audit;
 pub(crate) mod consolidation;
 mod demand;
+mod dismissed;
 pub(crate) use demand::Demand;
 mod epochs;
 mod initial_sync;
@@ -228,6 +229,32 @@ impl OrchestratorHandle {
             .send(Command::RetryVerification)
             .await
             .map_err(|_| SynchronizationErrorKind::Stopped)
+    }
+    /// Forgets what was recorded about `item` and compares its copies as if they were new.
+    pub(crate) async fn compare_again(
+        &self,
+        item: SynchronizationItem,
+    ) -> Result<(), SynchronizationErrorKind> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        self.files
+            .send(Command::CompareAgain(item, reply))
+            .await
+            .map_err(|_| SynchronizationErrorKind::Stopped)?;
+        result
+            .await
+            .map_err(|_| SynchronizationErrorKind::Stopped)?
+    }
+    /// Puts the notice of `item` aside; `false` when there is none that can be.
+    pub(crate) async fn dismiss(
+        &self,
+        item: SynchronizationItem,
+    ) -> Result<bool, SynchronizationErrorKind> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        self.files
+            .send(Command::Dismiss(item, reply))
+            .await
+            .map_err(|_| SynchronizationErrorKind::Stopped)?;
+        result.await.map_err(|_| SynchronizationErrorKind::Stopped)
     }
     /// Outdates every reading without asking for the ones that would replace it.
     #[cfg(test)]
@@ -627,6 +654,7 @@ fn start_guarded(
         reread: reread.clone(),
         stall_limit: stall_limit.clone(),
         stall: Default::default(),
+        dismissed: Default::default(),
         config: config.clone(),
         operator: Arc::from(operator),
         queued: Default::default(),
@@ -716,6 +744,11 @@ enum Command {
     Capture(Source, Option<u64>),
     RoundCompleted(pending::CompletedRound),
     RetryVerification,
+    CompareAgain(
+        SynchronizationItem,
+        tokio::sync::oneshot::Sender<Result<(), SynchronizationErrorKind>>,
+    ),
+    Dismiss(SynchronizationItem, tokio::sync::oneshot::Sender<bool>),
 }
 struct Orchestrator {
     consent: Arc<preferences::Consent>,
@@ -738,6 +771,7 @@ struct Orchestrator {
     /// Milliseconds; tests shorten it.
     stall_limit: Arc<std::sync::atomic::AtomicU64>,
     stall: stall::Watch,
+    dismissed: dismissed::Dismissed,
     config: OrchestratorConfig,
     operator: Arc<dyn Operator>,
     queued: std::collections::VecDeque<scheduler::ExecutionPlan>,
@@ -985,6 +1019,13 @@ impl Orchestrator {
                     self.record_capture(source, epoch);
                 }
                 Command::RetryVerification => self.retry_verification(),
+                Command::CompareAgain(item, reply) => {
+                    let result = self.compare_again(&item).await;
+                    let _ = reply.send(result);
+                }
+                Command::Dismiss(item, reply) => {
+                    let _ = reply.send(self.dismiss(&item));
+                }
                 Command::RoundCompleted(round) => {
                     self.initial_sync.seal(round.source, round.epoch.is_some());
                     let complete = round.epoch.is_some();
@@ -1103,8 +1144,7 @@ impl Orchestrator {
                             .as_ref()
                             .is_some_and(|r| r.status == WriteStatus::Written);
                     if confirmed {
-                        self.blockers.remove_matching(&result.item);
-                        self.pending().remove_matching(&result.item);
+                        self.release(&result.item);
                         let epoch = epochs::advance(&self.capture_epoch, &self.remote_epoch, true);
                         self.wait_for_refresh(epoch);
                         self.local_refresh.notify_one();
@@ -1249,6 +1289,7 @@ impl Orchestrator {
             self.pending().remove(&key);
             self.blockers.remove(&key);
             self.retries.resolved(&key);
+            self.dismissed.forget(&key);
         }
     }
     fn record_capture(&mut self, source: Source, epoch: Option<u64>) {
@@ -1405,6 +1446,12 @@ impl Orchestrator {
             *previous = next;
         });
     }
+    /// Ends every problem and wait of an item that needs nothing else.
+    fn release(&mut self, item: &SynchronizationItem) {
+        self.blockers.remove_matching(item);
+        self.pending().remove_matching(item);
+        self.dismissed.forget(item);
+    }
     fn block(&mut self, mut item: SynchronizationItem, mut issue: SynchronizationIssue) {
         self.reconciliation.forget_unbound_ambiguity(&item);
         // An older/incomplete envelope cannot withdraw a durable conflict merely
@@ -1445,6 +1492,7 @@ impl Orchestrator {
             },
         );
         self.blockers.remove_matching(&item);
+        self.dismissed.blocked(&item, &issue);
         self.blockers.insert(key(&item), (item, issue));
     }
     fn wait_for_refresh(&mut self, epoch: u64) {
@@ -1501,6 +1549,9 @@ impl Orchestrator {
             return;
         }
 
+        let noticed = |(_, (item, issue)): &(&SynchronizationItem, &(_, _))| {
+            !self.dismissed.contains(item, issue)
+        };
         if let Some((_, (item, issue))) = self
             .blockers
             .with_kinds(&[
@@ -1508,6 +1559,7 @@ impl Orchestrator {
                 SynchronizationIssueKind::OperationFailed,
                 SynchronizationIssueKind::WorkerFailed,
             ])
+            .filter(noticed)
             .min_by_key(|(key, _)| *key)
             .or_else(|| {
                 self.blockers
@@ -1516,9 +1568,10 @@ impl Orchestrator {
                         SynchronizationIssueKind::TrashRecoveryRequired,
                         SynchronizationIssueKind::RecoveryRequired,
                     ])
+                    .filter(noticed)
                     .min_by_key(|(key, _)| *key)
             })
-            .or_else(|| self.blockers.first_key_value())
+            .or_else(|| self.blockers.iter().find(noticed))
         {
             self.publish(
                 if is_failure(issue.kind) {
@@ -1558,6 +1611,15 @@ impl Orchestrator {
             self.publish(
                 SynchronizationState::Waiting,
                 SynchronizationActivity::Observing,
+                None,
+                None,
+                None,
+            );
+        } else if !self.blockers.is_empty() {
+            // Only notices that were put aside remain; their items still wait.
+            self.publish(
+                SynchronizationState::Waiting,
+                SynchronizationActivity::None,
                 None,
                 None,
                 None,
@@ -1774,8 +1836,7 @@ impl Orchestrator {
                 .is_some_and(|old| *old == decision_fingerprint(&file))
             {
                 let _sample = crate::performance::Sample::begin("analysis_reuse");
-                self.blockers.remove_matching(&item);
-                self.pending().remove_matching(&item);
+                self.release(&item);
                 admission.dismiss();
                 self.settle();
                 outcome.decision = DecisionStatus::NoOp;
@@ -1835,8 +1896,7 @@ impl Orchestrator {
             && !self.config.preferences.propagate_deletions
             && preferences::preserves_deletion(&file)
         {
-            self.blockers.remove_matching(&item);
-            self.pending().remove_matching(&item);
+            self.release(&item);
             outcome.decision = DecisionStatus::NoOp;
             self.settle();
             return outcome;
@@ -2016,8 +2076,7 @@ impl Orchestrator {
                 self.pending()
                     .update(&key(&item), |pending| pending.missing = missing);
             } else {
-                self.blockers.remove_matching(&item);
-                self.pending().remove_matching(&item);
+                self.release(&item);
             }
             self.settle();
             return outcome;
@@ -2035,8 +2094,7 @@ impl Orchestrator {
             .iter()
             .any(|op| !preferences::allowed_operation(policy, op))
         {
-            self.blockers.remove_matching(&item);
-            self.pending().remove_matching(&item);
+            self.release(&item);
             outcome.decision = DecisionStatus::NoOp;
             self.settle();
             return outcome;

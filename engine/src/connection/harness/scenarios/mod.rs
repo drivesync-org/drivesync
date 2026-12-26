@@ -4,6 +4,7 @@ mod accounts;
 mod bidirectional;
 mod both_sides;
 mod clouds;
+mod compare_again;
 mod concurrency;
 mod conflicts;
 mod initial;

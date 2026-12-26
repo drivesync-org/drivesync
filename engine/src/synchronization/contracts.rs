@@ -353,6 +353,8 @@ pub enum SynchronizationErrorKind {
     MaterializationFailed,
     /// The user cancelled the requested download.
     MaterializationCancelled,
+    /// An operation on the item runs or was interrupted and has to be settled first.
+    ChangeUnfinished,
 }
 
 /// Convergence proof for complete captured source rounds at a specific effect epoch.

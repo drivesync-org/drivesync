@@ -240,6 +240,67 @@ QtObject {
         return KCoreAddons.Format.formatRelativeDateTime(new Date(timestamp.unix_millis), Locale.ShortFormat);
     }
 
+    /// The name of a problem kind that may carry a detail, and that detail.
+    function problemKind(kind) {
+        return typeof kind === "string" ? [kind, null] : (Object.entries(kind ?? {})[0] ?? ["", null]);
+    }
+
+    /// Waits end by themselves, conflicts and deletions have their own pages, and a declined
+    /// deletion is a choice.
+    function isProblem(kind) {
+        return !["Deferred", "DeferredFor", "PreconditionFailed", "Conflict", "DeletionConfirmation", "DeletionDeclined"].includes(problemKind(kind)[0]);
+    }
+
+    /// Whether another attempt can help; what is never synchronized by design cannot change.
+    function canRetry(kind) {
+        const [name, detail] = problemKind(kind);
+        return name !== "Unsupported" || !["SpecialLocalFile", "DriveShortcut", "UnsupportedDriveType"].includes(detail);
+    }
+
+    /// Whether the item has to be changed in the cloud, where DriveSync cannot do it.
+    function solvedRemotely(kind) {
+        const [name, detail] = problemKind(kind);
+        return name === "Unsupported" && ["InvalidRemoteName", "DriveShortcut", "UnsupportedDriveType", "MissingRemoteContentEvidence"].includes(detail);
+    }
+
+    function problemText(kind, provider) {
+        const [name, detail] = problemKind(kind);
+        switch (name) {
+        case "Unsupported":
+            switch (detail) {
+            case "SpecialLocalFile":
+                return KI18n.i18nc("@info", "This kind of file cannot be synchronized. It stays only on this computer.");
+            case "InvalidLocalName":
+                return KI18n.i18nc("@info", "Rename the item on this computer so DriveSync can try again.");
+            case "InvalidRemoteName":
+                return named(KI18n.i18nc("@info", "Rename the item on Drive so it can be saved on this computer."), provider);
+            case "NameCollision":
+            case "OccupiedWorkspacePath":
+                return KI18n.i18nc("@info", "Another item uses the same name. Rename one of them.");
+            case "DriveShortcut":
+            case "UnsupportedDriveType":
+                return named(KI18n.i18nc("@info", "This kind of item cannot be saved on this computer. It stays only in Drive."), provider);
+            }
+            return KI18n.i18nc("@info", "The item could not be synchronized.");
+        case "AdoptionRequired":
+            return KI18n.i18nc("@info", "Matching copies need confirmation.");
+        case "InvalidInput":
+            return KI18n.i18nc("@info", "The information about the file does not match.");
+        case "OperationFailed":
+            return KI18n.i18nc("@info", "A change could not be synchronized.");
+        case "WorkerFailed":
+            return KI18n.i18nc("@info", "Synchronization was interrupted.");
+        case "RecoveryRequired":
+            return KI18n.i18nc("@info", "An interrupted change needs checking.");
+        case "TrashRefused":
+            return KI18n.i18nc("@info", "The item could not be moved to the trash.");
+        case "TrashRecoveryRequired":
+            return KI18n.i18nc("@info", "A move to the trash needs checking.");
+        }
+        // A kind that this interface does not know has the same ways out as any other.
+        return KI18n.i18nc("@info", "The item is not synchronized, and DriveSync could not tell why.");
+    }
+
     function errorText(error, provider) {
         if (!error) {
             return "";

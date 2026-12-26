@@ -2633,9 +2633,6 @@ msgstr "O DriveSync não conseguiu confirmar se seus arquivos estão atualizados
 msgid "DriveSync read the account again and still could not confirm it. No file was changed because of this."
 msgstr "O DriveSync leu a conta de novo e ainda não conseguiu confirmá-la. Nenhum arquivo foi alterado por causa disso."
 
-msgid "Reading the account again…"
-msgstr "Lendo a conta de novo…"
-
 msgid "The verification stopped and was started again"
 msgstr "A verificação parou e foi reiniciada"
 
@@ -2667,3 +2664,59 @@ msgstr "Usar mesmo assim"
 #: src/ui/components/confirmation.rs
 msgid "Choose Another Folder"
 msgstr "Escolher outra pasta"
+
+#: src/ui/dashboard/pages/remedies.rs
+msgid "DriveSync is still working on it. You can close this page."
+msgstr "O DriveSync ainda está trabalhando nisso. Você pode fechar esta página."
+
+#: src/ui/dashboard/pages/remedies.rs
+msgid "It did not work. DriveSync can forget what it recorded about this item and compare both copies as if they were new. No version is discarded, but an item deleted on one side can come back."
+msgstr "Não funcionou. O DriveSync pode esquecer o que registrou sobre este item e comparar as duas cópias como se fossem novas. Nenhuma versão é descartada, mas um item apagado de um dos lados pode voltar."
+
+#: src/ui/dashboard/pages/remedies.rs
+msgid "The copies are different. Reopen this page to choose which version to use."
+msgstr "As cópias são diferentes. Reabra esta página para escolher qual versão usar."
+
+#: src/ui/dashboard/pages/remedies.rs
+msgid "Open Google Drive"
+msgstr "Abrir o Google Drive"
+
+#: src/ui/dashboard/pages/remedies.rs
+msgid "Restart Synchronization"
+msgstr "Reiniciar a sincronização"
+
+#: src/ui/dashboard/pages/remedies.rs
+msgid "It did not work either. You can dismiss this notice. The item stays unsynchronized, and the notice returns if something changes or DriveSync starts again."
+msgstr "Também não funcionou. Você pode dispensar este aviso. O item continua sem sincronizar, e o aviso volta se algo mudar ou quando o DriveSync for iniciado de novo."
+
+#: src/ui/dashboard/pages/remedies.rs
+msgid "Starting synchronization…"
+msgstr "Iniciando a sincronização…"
+
+#: src/ui/dashboard/pages/remedies.rs
+msgid "Dismiss"
+msgstr "Dispensar"
+
+#: src/ui/dashboard/pages/remedies.rs
+msgid "Solved."
+msgstr "Resolvido."
+
+#: src/ui/dashboard/pages/remedies.rs
+msgid "Compare Again"
+msgstr "Comparar de novo"
+
+#: src/ui/dashboard/pages/remedies.rs
+msgid "It did not work. Try again later."
+msgstr "Não funcionou. Tente novamente mais tarde."
+
+#: src/ui/dashboard/pages/remedies.rs
+msgid "Could not open the folder"
+msgstr "Não foi possível abrir a pasta"
+
+#: src/ui/dashboard/pages/remedies.rs
+msgid "Trying again…"
+msgstr "Tentando de novo…"
+
+#: src/ui/dashboard/pages/remedies.rs
+msgid "Comparing the copies again…"
+msgstr "Comparando as cópias de novo…"

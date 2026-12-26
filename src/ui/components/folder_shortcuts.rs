@@ -105,10 +105,7 @@ fn render(
         &configuration.remote_path,
     );
     remote.set_widget_name("folder-shortcut-remote");
-    let url = crate::services::setup::list_providers()
-        .into_iter()
-        .find(|registered| &registered.id == provider)
-        .map(|registered| remote_url(registered.folder_address, configuration));
+    let url = remote_folder(provider, configuration);
     remote.set_sensitive(url.is_some());
     let feedback = feedback.downgrade();
     let remote_feedback = feedback.clone();
@@ -221,6 +218,17 @@ fn launch(button: &gtk::Button, target: Target, feedback: glib::WeakRef<gtk::Lab
             }
         }
     });
+}
+
+/// The web address of the configured folder of an account of `provider`, if it is registered.
+pub(crate) fn remote_folder(
+    provider: &ProviderId,
+    configuration: &Configuration,
+) -> Option<String> {
+    crate::services::setup::list_providers()
+        .into_iter()
+        .find(|registered| &registered.id == provider)
+        .map(|registered| remote_url(registered.folder_address, configuration))
 }
 
 /// The web address of the configured remote folder.
