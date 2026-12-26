@@ -4,6 +4,7 @@ pub(crate) mod activity;
 mod cloud;
 mod conflicts;
 mod filesystem;
+mod forget;
 // Keep descriptor and journal capabilities private to the Operations executor boundary.
 #[path = "../../providers/google/execution/mod.rs"]
 mod google;
@@ -1111,6 +1112,21 @@ impl Operator for PersistingOperator {
                 .await;
             span.result(&result);
             result
+        })
+    }
+    fn forget<'a>(
+        &'a self,
+        item: &'a crate::synchronization::SynchronizationItem,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<(), crate::SynchronizationErrorKind>>
+                + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(async move {
+            let _guard = self.gate.read().await;
+            self.forget_records(item)
         })
     }
     fn recover_with<'a>(

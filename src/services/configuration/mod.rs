@@ -34,6 +34,26 @@ pub(crate) async fn save_checked_with_nickname(
     let target = file(&value.account_id);
     save_checked_to(engine, value, &target, Some(nickname)).await
 }
+/// Starts the synchronization of the saved choices again, after a stop that nothing repeats.
+pub(crate) async fn restart(
+    engine: &crate::client::EngineClient,
+    account: &drivesync_engine::AccountId,
+) -> Result<(), String> {
+    let Ok(Some(value)) = load(account).await else {
+        return Err(gettext(
+            "Saved configuration could not be read. Your account has been preserved.",
+        ));
+    };
+    engine
+        .stop_synchronization(account.clone())
+        .await
+        .map_err(|error| crate::core::error_messages::engine_error(&error))?;
+    match save_checked(engine, value).await?.start {
+        Start::Started => Ok(()),
+        Start::Retrying => Err(retrying_message()),
+        Start::Blocked(cause) => Err(cause),
+    }
+}
 /// Counts what another cloud folder left in the chosen local folder; see
 /// [`crate::client::EngineClient::leftover_items`]. Choices that keep the saved pair of
 /// folders are not asked about again.

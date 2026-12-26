@@ -201,6 +201,7 @@ pub(super) fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sende
             stall_limit: Default::default(),
             outdating: Default::default(),
             stall: Default::default(),
+            dismissed: Default::default(),
             config,
             operator: Arc::from(operator),
             queued: Default::default(),

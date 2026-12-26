@@ -186,6 +186,7 @@ async fn assert_initial_download(
         stall_limit: Default::default(),
         outdating: Default::default(),
         stall: Default::default(),
+        dismissed: Default::default(),
         config: worker_config,
         operator: Arc::new(executor),
         queued: Default::default(),

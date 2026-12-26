@@ -778,8 +778,9 @@ impl Engine {
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
     }
 
-    /// Reads both replicas of the account completely and verifies them again. Requests no
-    /// effect of its own: differences follow the ordinary analysis, policy and consent.
+    /// Reads both replicas of the account completely, verifies them again and gives every item
+    /// that failed another attempt now. Requests no effect of its own: differences follow the
+    /// ordinary analysis, policy and consent.
     pub async fn retry_verification(&self, account_id: AccountId) -> EngineResult<()> {
         let worker = {
             let session = self.inner.session(&account_id).await;
@@ -791,6 +792,52 @@ impl Engine {
         };
         self.runtime()
             .spawn(async move { worker.retry_verification().await.map_err(error) })
+            .await
+            .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
+    }
+
+    /// Forgets what DriveSync recorded about an item that it cannot settle, and about everything
+    /// inside a folder, and compares both copies as if they were new. No copy is changed or
+    /// removed by this: equal ones are associated, different ones become a conflict and an item
+    /// present on one side only is copied to the other, even if it had been deleted there.
+    pub async fn compare_again(
+        &self,
+        account_id: AccountId,
+        item: crate::SynchronizationItem,
+    ) -> EngineResult<()> {
+        let worker = {
+            let session = self.inner.session(&account_id).await;
+            session
+                .filter(|s| !s.orchestrator.stopping())
+                .ok_or_else(|| error(SynchronizationErrorKind::NotStarted))?
+                .orchestrator
+                .clone()
+        };
+        self.runtime()
+            .spawn(async move { worker.compare_again(item).await.map_err(error) })
+            .await
+            .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
+    }
+
+    /// Puts aside the notice of an item that cannot be settled now. The item stays unsynchronized
+    /// and the account is not reported as synchronized because of it. The notice returns with
+    /// another problem, when a solved one comes back, and with the next session. Returns `false`
+    /// when the item has no notice that can be put aside, as with conflicts and deletions.
+    pub async fn dismiss_problem(
+        &self,
+        account_id: AccountId,
+        item: crate::SynchronizationItem,
+    ) -> EngineResult<bool> {
+        let worker = {
+            let session = self.inner.session(&account_id).await;
+            session
+                .filter(|s| !s.orchestrator.stopping())
+                .ok_or_else(|| error(SynchronizationErrorKind::NotStarted))?
+                .orchestrator
+                .clone()
+        };
+        self.runtime()
+            .spawn(async move { worker.dismiss(item).await.map_err(error) })
             .await
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
     }

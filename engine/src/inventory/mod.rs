@@ -374,6 +374,18 @@ impl Inventory {
             .collect()
     }
 
+    /// Deletes the given records, all or none, if each is still at the revision that was read.
+    /// The confirmed activity history is kept.
+    pub(crate) fn forget(
+        &self,
+        query: &models::InventoryScopeQuery,
+        records: &[(crate::models::ItemId, u64)],
+    ) -> Result<(), InventoryError> {
+        self.database()
+            .map_err(|()| InventoryError::Unavailable)?
+            .forget(query, records)
+    }
+
     /// Newest confirmed user-visible activities of one account/root, newest first.
     pub(crate) fn recent_activity(
         &self,

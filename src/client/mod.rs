@@ -17,7 +17,8 @@ use drivesync_engine::{
     ListAccountsRequest, ListAccountsResult, ListRemoteFoldersRequest, PerformanceSettings,
     ProviderId, RecentActivity, RemoteFolder, RemoteFolderPage, RemoveAccountRequest,
     RemoveAccountResult, StartSynchronizationRequest, SynchronizationFailureDetail,
-    SynchronizationPreferences, SynchronizationStatus, UpdateAccountRequest, UpdateAccountResult,
+    SynchronizationItem, SynchronizationPreferences, SynchronizationStatus, UpdateAccountRequest,
+    UpdateAccountResult,
 };
 use std::{rc::Rc, sync::Arc};
 
@@ -416,6 +417,24 @@ impl EngineClient {
     pub(crate) async fn retry_verification(&self, account_id: AccountId) -> EngineResult<()> {
         route!(self, engine_call, "RetryVerification", (account_id), engine =>
             engine.retry_verification(account_id).await)
+    }
+
+    pub(crate) async fn compare_again(
+        &self,
+        account_id: AccountId,
+        item: SynchronizationItem,
+    ) -> EngineResult<()> {
+        route!(self, engine_call, "CompareAgain", (account_id, item), engine =>
+            engine.compare_again(account_id, item).await)
+    }
+
+    pub(crate) async fn dismiss_problem(
+        &self,
+        account_id: AccountId,
+        item: SynchronizationItem,
+    ) -> EngineResult<bool> {
+        route!(self, engine_call, "DismissProblem", (account_id, item), engine =>
+            engine.dismiss_problem(account_id, item).await)
     }
 
     pub(crate) async fn pending_deletions(

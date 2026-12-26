@@ -372,6 +372,27 @@ impl Database {
         Ok(Some(record))
     }
 
+    pub(super) fn forget(
+        &mut self,
+        query: &models::InventoryScopeQuery,
+        records: &[(crate::models::ItemId, u64)],
+    ) -> Result<(), InventoryError> {
+        let unavailable = |_| InventoryError::Unavailable;
+        let transaction = self.connection.transaction().map_err(unavailable)?;
+        for (item, revision) in records {
+            let deleted = transaction
+                .execute(
+                    "DELETE FROM inventory_items WHERE account_id = ?1 AND sync_root_id = ?2 AND item_id = ?3 AND revision = ?4",
+                    rusqlite::params![query.account_id.0, query.sync_root_id.0, item.0, revision],
+                )
+                .map_err(unavailable)?;
+            if deleted != 1 {
+                return Err(InventoryError::Unavailable);
+            }
+        }
+        transaction.commit().map_err(unavailable)
+    }
+
     /// Applies one write in an immediate SQLite transaction.
     #[cfg(test)]
     pub(super) fn write(&mut self, request: InventoryWrite) -> InventoryWriteResult {

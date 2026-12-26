@@ -320,6 +320,10 @@ async fn dispatch(engine: &Engine, method: &str, arguments: &str) -> Option<Stri
             engine.synchronization_failure_details(&account)),
         "RetryVerification" => call!(account: AccountId =>
             engine.retry_verification(account).await),
+        "CompareAgain" => call!(account: AccountId, item: _ =>
+            engine.compare_again(account, item).await),
+        "DismissProblem" => call!(account: AccountId, item: _ =>
+            engine.dismiss_problem(account, item).await),
         "RecentSynchronizationActivity" => call!(account: AccountId, limit: usize =>
             engine.recent_synchronization_activity(account, limit).await),
         "ListConflicts" => call!(account: AccountId => engine.list_conflicts(account).await),

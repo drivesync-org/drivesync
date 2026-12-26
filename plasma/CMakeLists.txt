@@ -45,6 +45,7 @@ ecm_target_qml_sources(drivesync-plasma SOURCES
     qml/AccountStatus.qml
     qml/ActivityPage.qml
     qml/ProblemsPage.qml
+    qml/ProblemDelegate.qml
     qml/ConflictPage.qml
     qml/MixedFoldersDialog.qml
     qml/DeletionsPage.qml

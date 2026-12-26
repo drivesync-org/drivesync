@@ -1,9 +1,12 @@
 //! Account-scoped synchronization problems and revision-bound content-conflict review.
-use super::{conflicts, duplicate_names};
+use super::{
+    conflicts, duplicate_names,
+    remedies::{self, Problem, Remedy, Subject},
+};
 use crate::services::service_name::named;
 use adw::{gtk, prelude::*};
 use drivesync_engine::{
-    Account, AccountId, ProviderId, SynchronizationFailureDetail, SynchronizationIssue,
+    Account, ProviderId, SynchronizationFailureDetail, SynchronizationIssue,
     SynchronizationIssueKind, SynchronizationItem, SynchronizationState, REMOTE_READ_FAILURE,
     VERIFICATION_REPEATED, VERIFICATION_UNFINISHED,
 };
@@ -55,6 +58,11 @@ pub(in crate::ui::dashboard) fn show(
             provider,
         )
     };
+    let problem = |subject| Problem {
+        engine: engine.clone(),
+        account: account.clone(),
+        subject,
+    };
     let add_issue = |issue: &SynchronizationIssue, name, description: &str, details: &str, item| {
         let disposition = disposition(issue, active);
         let guidance = match issue.kind {
@@ -77,17 +85,27 @@ pub(in crate::ui::dashboard) fn show(
             Disposition::Recorded => &information,
             Disposition::Review | Disposition::Blocked => &needs_attention,
         };
-        add(
-            group,
-            &problem_row(
-                &issue_title(issue.kind),
-                name,
-                summary,
-                details,
-                disposition,
-                item,
+        let row = problem_row(
+            &issue_title(issue.kind),
+            name,
+            summary,
+            details,
+            disposition,
+            item,
+            remedies::places(
+                account,
+                remedies::solved_remotely(issue.kind),
+                item.and_then(|item| item.local_path.as_deref()),
             ),
         );
+        if let Some(remedy) = remedies::remedy(issue.kind) {
+            let subject = match (remedy, item) {
+                (Remedy::Restart, _) | (_, None) => Subject::Start,
+                (Remedy::Retry, Some(item)) => Subject::Item(item.clone()),
+            };
+            remedies::offer(&row, remedy, problem(subject));
+        }
+        add(group, &row);
     };
 
     for entry in pending.iter().filter(|entry| is_problem(entry.issue.kind)) {
@@ -134,16 +152,21 @@ pub(in crate::ui::dashboard) fn show(
     for failure in engine.synchronization_failure_details(&account.id) {
         if failure.code == REMOTE_READ_FAILURE {
             unread = true;
-            add(&automatic, &unread_row(&failure, provider));
+            let row = unread_row(&failure, provider);
+            let subject = Subject::Account(failure.code.clone());
+            remedies::offer(&row, Remedy::Retry, problem(subject));
+            add(&automatic, &row);
         } else if failure.code == VERIFICATION_UNFINISHED {
-            add(
-                &needs_attention,
-                &unfinished_row(&failure, engine, &account.id),
-            );
+            let row = unfinished_row(&failure);
+            let subject = Subject::Account(failure.code.clone());
+            remedies::offer(&row, Remedy::Retry, problem(subject));
+            add(&needs_attention, &row);
         } else if failure.code == VERIFICATION_REPEATED {
             add(&history, &repeated_row(&failure));
         } else if view.root.is_none() {
-            add(&needs_attention, &failure_row(&failure, true, provider));
+            let row = failure_row(&failure, true, provider);
+            remedies::offer(&row, Remedy::Restart, problem(Subject::Start));
+            add(&needs_attention, &row);
         } else {
             add(&history, &failure_row(&failure, false, provider));
         }
@@ -153,15 +176,14 @@ pub(in crate::ui::dashboard) fn show(
         && (view.state.attention.failures > 0 || view.state.attention.intervention)
         && !history.is_visible()
     {
-        add(
-            &needs_attention,
-            &adw::StatusPage::builder()
-                .icon_name("network-offline-symbolic")
-                .css_classes(["compact"])
-                .title(gettext("Problem details are unavailable"))
-                .description(gettext("Reopen this page to try again."))
-                .build(),
-        );
+        let state = adw::StatusPage::builder()
+            .icon_name("network-offline-symbolic")
+            .css_classes(["compact"])
+            .title(gettext("Problem details are unavailable"))
+            .description(gettext("Reopen this page to try again."))
+            .build();
+        offer_in(&state, Remedy::Retry, problem(Subject::Attention));
+        add(&needs_attention, &state);
     }
     if !unread && (view.root.is_none() || !view.state.available) {
         let state = adw::StatusPage::builder()
@@ -178,6 +200,10 @@ pub(in crate::ui::dashboard) fn show(
             spinner.set_size_request(24, 24);
             spinner.set_halign(gtk::Align::Center);
             state.set_child(Some(&spinner));
+        } else if view.root.is_none()
+            && view.state.summary != drivesync_engine::sync_view::Summary::Stopping
+        {
+            offer_in(&state, Remedy::Restart, problem(Subject::Start));
         }
         add(&information, &state);
     }
@@ -213,7 +239,7 @@ pub(in crate::ui::dashboard) fn show(
     navigation.push(&page);
 }
 
-fn is_problem(kind: SynchronizationIssueKind) -> bool {
+pub(super) fn is_problem(kind: SynchronizationIssueKind) -> bool {
     !matches!(
         kind,
         SynchronizationIssueKind::Deferred
@@ -266,6 +292,17 @@ fn pending_description(
         description.push_str(&gettext("Still missing: {evidence}").replace("{evidence}", &missing));
     }
     description
+}
+
+/// Offers the action where no row describes the problem.
+fn offer_in(state: &adw::StatusPage, remedy: Remedy, problem: Problem) {
+    let page = state.downgrade();
+    let action = remedies::action(remedy, problem, move |text| {
+        if let Some(page) = page.upgrade() {
+            page.set_description(Some(text));
+        }
+    });
+    state.set_child(Some(&action));
 }
 
 fn group(title: String) -> adw::PreferencesGroup {
@@ -379,6 +416,7 @@ fn failure_row(
         &format!("{}: {}", failure.code, failure.message),
         disposition,
         Some(&failure.item),
+        Vec::new(),
     )
 }
 
@@ -394,52 +432,21 @@ fn unread_row(failure: &SynchronizationFailureDetail, provider: &ProviderId) -> 
         &failure.message,
         Disposition::Automatic,
         None,
+        Vec::new(),
     )
 }
 
 /// The verification stopped again after a new reading; only the user starts another one.
-fn unfinished_row(
-    failure: &SynchronizationFailureDetail,
-    engine: &crate::client::EngineClient,
-    account: &AccountId,
-) -> adw::ExpanderRow {
-    let row = problem_row(
+fn unfinished_row(failure: &SynchronizationFailureDetail) -> adw::ExpanderRow {
+    problem_row(
         &gettext("Verification did not finish"),
         None,
         &gettext("DriveSync read the account again and still could not confirm it. No file was changed because of this."),
         &failure.message,
         Disposition::Review,
         None,
-    );
-    let retry = gtk::Button::builder()
-        .label(gettext("Try Again"))
-        .valign(gtk::Align::Center)
-        .build();
-    row.add_suffix(&retry);
-    let (engine, account) = (engine.clone(), account.clone());
-    let shown = row.downgrade();
-    retry.connect_clicked(move |retry| {
-        retry.set_sensitive(false);
-        let (engine, account) = (engine.clone(), account.clone());
-        let (retry, shown) = (retry.downgrade(), shown.clone());
-        gtk::glib::spawn_future_local(async move {
-            let result = engine.retry_verification(account).await;
-            let (Some(retry), Some(row)) = (retry.upgrade(), shown.upgrade()) else {
-                return;
-            };
-            match result {
-                Ok(()) => {
-                    retry.set_visible(false);
-                    row.set_subtitle(&gettext("Reading the account again…"));
-                }
-                Err(error) => {
-                    retry.set_sensitive(true);
-                    row.set_subtitle(&crate::core::error_messages::engine_error(&error));
-                }
-            }
-        });
-    });
-    row
+        Vec::new(),
+    )
 }
 
 /// An earlier stop that was already answered with a new reading.
@@ -451,6 +458,7 @@ fn repeated_row(failure: &SynchronizationFailureDetail) -> adw::ExpanderRow {
         &failure.message,
         Disposition::Recorded,
         None,
+        Vec::new(),
     )
 }
 
@@ -476,6 +484,7 @@ fn problem_row(
     details: &str,
     disposition: Disposition,
     item: Option<&SynchronizationItem>,
+    places: Vec<gtk::Button>,
 ) -> adw::ExpanderRow {
     let subtitle = match name.as_ref() {
         Some(name) => format!("{name}\n{description}"),
@@ -507,31 +516,12 @@ fn problem_row(
         _ => details.to_owned(),
     };
     let panel = details_panel(&details);
-    if let Some(path) = path.filter(|path| {
-        matches!(disposition, Disposition::Review | Disposition::Blocked)
-            && path.is_absolute()
-            && path.file_name().is_some()
-    }) {
-        let button = gtk::Button::with_label(&gettext("Show in Files"));
-        button.set_halign(gtk::Align::Start);
-        let file = gtk::gio::File::for_path(path);
-        button.connect_clicked(move |button| {
-            let parent = button.root().and_downcast::<gtk::Window>();
-            let launcher = gtk::FileLauncher::new(Some(&file));
-            let button = button.downgrade();
-            gtk::glib::spawn_future_local(async move {
-                if launcher
-                    .open_containing_folder_future(parent.as_ref())
-                    .await
-                    .is_err()
-                {
-                    if let Some(button) = button.upgrade() {
-                        button.set_label(&gettext("Could not show the item in Files"));
-                    }
-                }
-            });
-        });
-        panel.prepend(&button);
+    if !places.is_empty() {
+        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        for place in &places {
+            buttons.append(place);
+        }
+        panel.prepend(&buttons);
     }
     row.add_row(&panel);
     row
