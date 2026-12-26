@@ -136,6 +136,8 @@ pub(super) fn initialize(
                 );
             CREATE INDEX IF NOT EXISTS inventory_local_path_lookup
                 ON inventory_items (account_id, sync_root_id, local_path);
+            CREATE INDEX IF NOT EXISTS inventory_revision_lookup
+                ON inventory_items (account_id, sync_root_id, item_id, revision);
             CREATE TABLE IF NOT EXISTS inventory_remote_checkpoints (
                 account_id TEXT NOT NULL,
                 sync_root_id TEXT NOT NULL,

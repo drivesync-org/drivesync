@@ -30,6 +30,16 @@ impl Consent {
             .expect("serializable refusal scope");
         format!("{:x}", Sha256::digest(value))
     }
+    /// Whether a refused deletion still decides about the items around it.
+    pub(super) fn refusing(&self) -> bool {
+        !self.returning.borrow().is_empty()
+            || self
+                .entries
+                .lock()
+                .unwrap()
+                .values()
+                .any(|entry| entry.answer == Some(false))
+    }
     /// A refusal also protects the ancestors required to restore the selected item.
     pub(super) fn restores(&self, file: &File) -> Option<crate::models::Id> {
         let path = file.local.path.as_ref()?;

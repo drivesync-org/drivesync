@@ -262,3 +262,202 @@ async fn txt_materialization_cost() {
     assert_eq!(h.local("a").read("notes.txt"), b"hello");
     h.finish().await;
 }
+
+/// Leaves `files` items recorded as synchronized without executing one operation for each, so
+/// that large scopes can be measured. The Engine reads both replicas while paused, and the
+/// states it associates become the baselines that its own operations would have confirmed.
+async fn record_synchronized(h: &mut Harness, files: usize) {
+    use crate::inventory::models::{Baseline, BaselineState, InventorySnapshot};
+    use crate::models::{Evidence, ItemId};
+    h.stop("a").await;
+    let directory = h.engine.inner.synchronization_directory.clone();
+    let database = std::fs::read_dir(&directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "sqlite3"))
+        .unwrap();
+    let mut database = rusqlite::Connection::open(database).unwrap();
+    // A full listing is much cheaper than paging the change feed of a scope this size.
+    database
+        .execute("DELETE FROM inventory_remote_checkpoints", [])
+        .unwrap();
+    let remote = h.remote("a");
+    let root = h.acct("a").remote_root.clone();
+    let mut parent = String::new();
+    for i in 0..files {
+        let folder = i / 20;
+        if i % 20 == 0 {
+            parent = remote.create_folder(&root, &format!("folder{folder}"));
+        }
+        let content = format!("content {i}");
+        remote.create_file(&parent, &format!("file{i}.txt"), content.as_bytes());
+        h.local("a")
+            .write(&format!("folder{folder}/file{i}.txt"), content.as_bytes());
+    }
+    h.engine.set_automatic_pause(Some(crate::AutomaticPause {
+        reason: crate::PauseReason::MeteredNetwork,
+        allow_explicit_downloads: false,
+    }));
+    h.start("a", Mode::Plain).await;
+    let account = h.acct("a").account.id.clone();
+    let expected = files + files.div_ceil(20);
+    let associated = loop {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let detectors = {
+            let sessions = h.engine.inner.synchronizations.lock().await;
+            sessions[&account].detectors.clone()
+        };
+        let view = tokio::task::spawn_blocking(move || detectors.current_files().unwrap().2);
+        let mut view = view.await.unwrap();
+        view.retain(|file| {
+            file.identity.item_id.is_none()
+                && file.association_candidates.len() == 1
+                && file.identity.remote_id.is_some()
+        });
+        if view.len() == expected {
+            break view;
+        }
+    };
+    h.stop("a").await;
+    h.engine.set_automatic_pause(None);
+    let transaction = database.transaction().unwrap();
+    for (index, file) in associated.iter().enumerate() {
+        let candidate = &file.association_candidates[0];
+        let mut identity = file.identity.clone();
+        identity.item_id = Some(ItemId(format!("{index:032x}")));
+        identity.local_identity = candidate.local.identity.clone();
+        let Evidence::Known(local) = &identity.local_identity else {
+            panic!("a scanned file has an identity");
+        };
+        let path = candidate.local.path.clone().unwrap();
+        let snapshot = InventorySnapshot {
+            baseline: Baseline {
+                state: BaselineState::Synced,
+                local: Some(candidate.local.clone()),
+                remote: Some(candidate.remote.clone()),
+                confirmed_at: Some(crate::orchestrator::timestamp()),
+                projection: None,
+                adopted: false,
+            },
+            local_path: Some(path.clone()),
+            pending_operations: Vec::new(),
+            prior_conflict: None,
+            revision: 1,
+            identity: identity.clone(),
+        };
+        transaction
+            .execute(
+                "INSERT INTO inventory_items (
+                    account_id, sync_root_id, item_id, remote_id, local_device_id,
+                    local_inode, local_mount_id, local_path, snapshot_json, revision
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1)",
+                rusqlite::params![
+                    identity.account_id.0,
+                    identity.sync_root_id.0,
+                    identity.item_id.unwrap().0,
+                    identity.remote_id.unwrap().0,
+                    local.device_id.to_string(),
+                    local.inode.to_string(),
+                    local.mount_id.map(|id| id.to_string()),
+                    path.to_str().unwrap().as_bytes(),
+                    serde_json::to_string(&snapshot).unwrap(),
+                ],
+            )
+            .unwrap();
+    }
+    transaction.commit().unwrap();
+}
+
+/// One changed file in an already synchronized account, locally and then remotely.
+/// Run alone in a fresh process per size, with --release --ignored --nocapture
+/// --test-threads=1; DRIVESYNC_BENCH_FILES selects how many other items the account holds.
+/// The change is identical for every size, so any growth is scope-wide work. A stage ends
+/// when the change reached the other side and the process went back to rest.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "manual isolated Engine cost comparison, not a behavioral scenario"]
+async fn single_change_cost() {
+    crate::detectors::VERIFY_PARTS.store(false, std::sync::atomic::Ordering::Relaxed);
+    async fn rest(h: &Harness) -> Instant {
+        let cpu = || {
+            let (user, system, _) = usage();
+            user + system
+        };
+        let (mut before, mut last, mut quiet) = (cpu(), Instant::now(), 0);
+        while quiet < 6 {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let now = cpu();
+            if now - before > 25_000 {
+                (last, quiet) = (Instant::now(), 0);
+            } else {
+                quiet += 1;
+            }
+            before = now;
+        }
+        assert_eq!(h.view_pending("a"), 0, "the change is still pending");
+        last
+    }
+    let files = std::env::var("DRIVESYNC_BENCH_FILES")
+        .ok()
+        .map_or(16, |v| v.parse::<usize>().unwrap());
+    let mut h = Scenario::new("single-change-cost")
+        .with_timeout(std::time::Duration::from_secs(3600))
+        .concurrency(4)
+        .account("a", Seed::new().remote_file("group0/notes.txt", b"zero"))
+        .prepare()
+        .await;
+    h.start("a", Mode::Plain).await;
+    h.converge("a").await;
+    record_synchronized(&mut h, files).await;
+    let started = Instant::now();
+    h.start("a", Mode::Plain).await;
+    while !h.converged("a") {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+    eprintln!("reopened seconds={:.1}", started.elapsed().as_secs_f64());
+    let id = h.remote_id("a", "group0/notes.txt");
+    rest(&h).await;
+    for round in 0..2 {
+        let content = format!("edited here {round}");
+        let measurement = Measurement::begin(&h).await;
+        let started = Instant::now();
+        h.local("a").write("group0/notes.txt", content.as_bytes());
+        while h.remote("a").read(&id) != content.as_bytes() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        let reached = started.elapsed();
+        let settled = rest(&h).await - started;
+        eprintln!("local_edit reached={reached:.2?} settled={settled:.2?}");
+        measurement.emit(&h, "local_edit", files, 4, true).await;
+
+        let content = format!("edited in the cloud {round}");
+        let measurement = Measurement::begin(&h).await;
+        let started = Instant::now();
+        h.remote("a").modify(&id, content.as_bytes());
+        h.refresh("a").await;
+        while h.local("a").read("group0/notes.txt") != content.as_bytes() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        let reached = started.elapsed();
+        let settled = rest(&h).await - started;
+        eprintln!("remote_edit reached={reached:.2?} settled={settled:.2?}");
+        measurement.emit(&h, "remote_edit", files, 4, true).await;
+
+        // A file manager asks about a file that is not synchronized while the account rests.
+        let detectors = {
+            let sessions = h.engine.inner.synchronizations.lock().await;
+            sessions[&h.acct("a").account.id].detectors.clone()
+        };
+        let path = std::path::PathBuf::from(format!("group0/unknown {round}"));
+        detectors.release_idle_view(std::time::Duration::ZERO);
+        let measurement = Measurement::begin(&h).await;
+        let started = Instant::now();
+        let read = tokio::task::spawn_blocking(move || {
+            detectors.current_paths(&[path].into()).unwrap().2.len()
+        });
+        assert_eq!(read.await.unwrap(), 0);
+        eprintln!("emblem seconds={:.2?}", started.elapsed());
+        measurement.emit(&h, "emblem", files, 4, true).await;
+    }
+    h.converge("a").await;
+    h.finish().await;
+}

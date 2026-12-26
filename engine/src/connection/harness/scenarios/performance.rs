@@ -255,6 +255,7 @@ async fn on_demand_scale_measurement() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "manual scale measurement"]
 async fn memory_at_rest_measurement() {
+    crate::detectors::VERIFY_PARTS.store(false, std::sync::atomic::Ordering::Relaxed);
     fn rss_mb() -> f64 {
         std::fs::read_to_string("/proc/self/status")
             .ok()

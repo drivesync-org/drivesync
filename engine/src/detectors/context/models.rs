@@ -68,6 +68,7 @@ impl ContextConfig {
             destination_local_names: Evidence::NotCollected,
             destination_local_occupied: Evidence::NotCollected,
             local_replacement: Evidence::NotCollected,
+            displaced_by: None,
             projection_issue: None,
             trash_propagation_authorized: self.trash_propagation_authorized,
             trash_tree_safe: Evidence::NotCollected,
@@ -91,6 +92,9 @@ pub(crate) struct Environment {
     /// A revalidated replacement occupies a synchronized slot; the prior identity is absent.
     /// Directories and native references additionally require verified Portal admission.
     pub local_replacement: Evidence<bool>,
+    /// Where the file of this item now is, once it replaced the file of another item and was
+    /// confirmed as that one. It then says nothing against the absence of this item.
+    pub displaced_by: Option<std::sync::Arc<Path>>,
     /// Configured absolute local synchronization root.
     pub local_root: PathRoot,
     /// Configured remote root identity.

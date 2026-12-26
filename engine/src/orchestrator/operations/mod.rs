@@ -114,6 +114,7 @@ impl OperatorFactory for DefaultOperatorFactory {
             crate::providers::ContentStrategy::for_provider(&config.provider_id)
                 .ok_or_else(|| OperatorError::new(OperatorErrorKind::UnsupportedProvider))?,
         );
+        let filesystem = filesystem.recorded_by(self.inventory.clone(), config.account_id.clone());
         if config
             .expected_root_identity
             .as_ref()
@@ -696,6 +697,66 @@ impl PersistingOperator {
         }
         Ok(())
     }
+    /// A file saved by replacement and moved has neither the identity nor the path of its item.
+    /// It stands for the item only while nothing else does: the confirmed file and its path are
+    /// gone, the remote item is unchanged and the new file is alone.
+    fn validate_resettled(
+        &self,
+        r: &ExecuteOperationRequest,
+        stored: &InventorySnapshot,
+    ) -> Result<(), OperatorError> {
+        use crate::detectors::{verify_local_scope, LocalVerification};
+        use std::os::unix::fs::MetadataExt;
+        let baseline = &stored.baseline;
+        let (Some(old_local), Some(old_remote), Some(old_path), Some(path)) = (
+            &baseline.local,
+            &baseline.remote,
+            &stored.local_path,
+            &r.local.path,
+        ) else {
+            return Err(filesystem::stale());
+        };
+        if !matches!(
+            r.operation.action,
+            OperationAction::UpdateRemoteContent
+                | OperationAction::ConfirmBaseline
+                | OperationAction::MoveRemote
+                | OperationAction::RenameRemote
+        ) && r.operation.conflict_id.is_none()
+            || baseline.state != BaselineState::Synced
+            || old_local.path.as_ref() != Some(old_path)
+            || old_local.kind != Evidence::Known(FileKind::Regular)
+            || r.local.kind != Evidence::Known(FileKind::Regular)
+            || !(crate::evidence::unchanged_binary(&r.remote, old_remote)
+                || r.operation.conflict_id.is_some())
+        {
+            return Err(filesystem::stale());
+        }
+        self.filesystem.check(&r.local)?;
+        let links = self.filesystem.read(path)?.metadata();
+        if links.map_err(filesystem::error)?.nlink() != 1 {
+            return Err(filesystem::stale());
+        }
+        let entries = activity::measured(Phase::VerifyLocalScope, State::Running, || {
+            verify_local_scope(
+                self.config.local_root.clone(),
+                self.config.sync_root_id.clone(),
+                &self.config.provider_id,
+                LocalVerification::ExpandLimit,
+            )
+            .map_err(|_| filesystem::stale())
+        })?;
+        let count = |identity: &Evidence<crate::models::LocalIdentity>| {
+            entries.values().filter(|e| e.identity == *identity).count()
+        };
+        if entries.contains_key(old_path)
+            || count(&stored.identity.local_identity) != 0
+            || count(&r.local.identity) != 1
+        {
+            return Err(filesystem::stale());
+        }
+        Ok(())
+    }
     /// A descriptor acts for an item only in the scope it was written for, or after the
     /// confirmed baseline adopted it. Adoption itself needs a proven former connection.
     fn validate_descriptor(
@@ -946,12 +1007,15 @@ impl PersistingOperator {
                     self.validate_restoration(r, &snapshot, context)?;
                 }
                 self.validate_consent(r, &snapshot)?;
-                if r.local.state == FileState::Present && snapshot.local_path != r.local.path {
+                let relocated =
+                    r.local.state == FileState::Present && snapshot.local_path != r.local.path;
+                let replaced = matches!(r.local.identity, Evidence::Known(_))
+                    && snapshot.identity.local_identity != r.local.identity;
+                if relocated && replaced {
+                    self.validate_resettled(r, &snapshot)?;
+                } else if relocated {
                     self.validate_relocation(r, &snapshot)?;
-                }
-                if matches!(r.local.identity, Evidence::Known(_))
-                    && snapshot.identity.local_identity != r.local.identity
-                {
+                } else if replaced {
                     self.validate_replacement(r, &snapshot)?;
                 }
                 if (snapshot.identity.remote_id != r.identity.remote_id

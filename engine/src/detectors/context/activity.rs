@@ -4,12 +4,10 @@ use crate::{
     activity::ActivityContext,
     detectors::activity::{ActivityGuard, Details, Phase, Progress, State, Unit, Wait},
 };
-use std::cell::Cell;
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Trace<'a> {
     parent: Option<&'a ActivityGuard>,
-    lookups: Option<&'a Cell<usize>>,
 }
 
 #[derive(Clone, Copy)]
@@ -33,14 +31,6 @@ impl<'a> Trace<'a> {
     pub(super) fn new(parent: &'a ActivityGuard) -> Self {
         Self {
             parent: Some(parent),
-            lookups: None,
-        }
-    }
-
-    pub(super) fn count_lookups(self, lookups: &'a Cell<usize>) -> Self {
-        Self {
-            lookups: Some(lookups),
-            ..self
         }
     }
 
@@ -53,22 +43,10 @@ impl<'a> Trace<'a> {
     }
 
     pub(super) fn lookup<T>(&self, query: impl FnOnce() -> T) -> T {
-        if let Some(lookups) = self.lookups {
-            let value = query();
-            lookups.set(lookups.get() + 1);
-            return value;
-        }
         self.wait(Resource::Inventory, || {
             Ok::<_, std::convert::Infallible>(query())
         })
         .unwrap()
-    }
-
-    pub(super) fn cache<T, E>(self, access: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
-        if self.lookups.is_some() {
-            return access();
-        }
-        self.wait(Resource::Context, access)
     }
 
     pub(super) fn wait<T, E>(
@@ -94,7 +72,7 @@ impl<'a> Trace<'a> {
         result
     }
 
-    pub(super) fn batch(self, work: Work, total: usize) -> Batch<'a> {
+    pub(super) fn batch(self, work: Work, total: usize) -> Batch {
         let (phase, unit) = match work {
             Work::Validate => (Phase::ValidateItems, Unit::Observations),
             Work::InventoryRecords => (Phase::ReadInventory, Unit::Records),
@@ -116,20 +94,18 @@ impl<'a> Trace<'a> {
             unit,
             total,
             processed: 0,
-            lookups: self.lookups,
         }
     }
 }
 
-pub(super) struct Batch<'a> {
+pub(super) struct Batch {
     guard: Option<ActivityGuard>,
     unit: Unit,
     total: usize,
     processed: usize,
-    lookups: Option<&'a Cell<usize>>,
 }
 
-impl Batch<'_> {
+impl Batch {
     pub(super) fn advance(&mut self) {
         if let Some(guard) = &self.guard {
             self.processed += 1;
@@ -145,12 +121,7 @@ impl Batch<'_> {
     }
 
     fn details(&self) -> Details {
-        let mut details =
-            Details::count(Progress::new(self.unit, self.processed, Some(self.total)));
-        if let Some(lookups) = self.lookups {
-            details.progress[1] = Some(Progress::new(Unit::Queries, lookups.get(), None));
-        }
-        details
+        Details::count(Progress::new(self.unit, self.processed, Some(self.total)))
     }
 }
 
@@ -175,20 +146,14 @@ mod tests {
             State::Running,
             Details::default(),
         );
-        let queries = Cell::new(0);
-        let trace = Trace::new(&root).count_lookups(&queries);
+        let trace = Trace::new(&root);
         let mut batch = trace.batch(Work::Build, 1024);
-        trace.lookup(|| ());
         batch.advance();
         let active = channel.inbox().current();
         let details = &active.last().unwrap().details;
         assert_eq!(
             details.progress[0],
             Some(Progress::new(Unit::Observations, 1, Some(1024)))
-        );
-        assert_eq!(
-            details.progress[1],
-            Some(Progress::new(Unit::Queries, 1, None))
         );
         batch.finish();
         assert_eq!(channel.inbox().current().len(), 1);

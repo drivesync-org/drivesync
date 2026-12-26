@@ -157,11 +157,14 @@ impl PersistingOperator {
         {
             return Err(RecoveryIssue::RootChanged);
         }
-        if self
-            .filesystem
-            .operation_parent_identity(&record.command)
-            .map_err(|_| RecoveryIssue::ParentChanged)?
-            != record.parent_identity
+        // A content replacement only read the file. Whether the service has it does not depend on
+        // where the file is by now, and what moved since is a later change.
+        if record.command.action != OperationAction::UpdateRemoteContent
+            && self
+                .filesystem
+                .operation_parent_identity(&record.command)
+                .map_err(|_| RecoveryIssue::ParentChanged)?
+                != record.parent_identity
         {
             return Err(RecoveryIssue::ParentChanged);
         }
@@ -464,7 +467,7 @@ impl PersistingOperator {
                                     let source =
                                         if record.command.action == OperationAction::TrashRemote {
                                             self.filesystem
-                                                .confirm_scope_absence(
+                                                .confirm_deleted_source(
                                                     &record.local,
                                                     &self.config.sync_root_id,
                                                     &self.config.provider_id,

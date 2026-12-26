@@ -183,26 +183,60 @@ fn incarnation_ids(
     scope: (&String, &String),
     identity: &crate::models::LocalIdentity,
 ) -> rusqlite::Result<BTreeSet<i64>> {
-    let mut statement = db.connection.prepare(
+    Ok(incarnations(&db.connection, scope, identity)?
+        .into_iter()
+        .filter(|(_, snapshot)| {
+            !matches!(&snapshot.identity.local_identity, Evidence::Known(old)
+                if old.birth_ns.is_some() && identity.birth_ns.is_some()
+                    && old.birth_ns != identity.birth_ns)
+        })
+        .map(|(id, _)| id)
+        .collect())
+}
+
+/// The records that name the inode of `identity`.
+pub(super) fn holding(
+    connection: &rusqlite::Connection,
+    scope: (&String, &String),
+    identity: &crate::models::LocalIdentity,
+) -> rusqlite::Result<Vec<InventorySnapshot>> {
+    let found = incarnations(connection, scope, identity)?;
+    Ok(found.into_iter().map(|(_, snapshot)| snapshot).collect())
+}
+
+fn incarnations(
+    connection: &rusqlite::Connection,
+    scope: (&String, &String),
+    identity: &crate::models::LocalIdentity,
+) -> rusqlite::Result<Vec<(i64, InventorySnapshot)>> {
+    let mut statement = connection.prepare(
         "SELECT record_id, snapshot_json FROM inventory_items
          WHERE account_id = ?1 AND sync_root_id = ?2 AND local_device_id = ?3
            AND local_inode = ?4 AND local_mount_id IS ?5",
     )?;
-    let rows = statement.query_map(params![scope.0, scope.1, identity.device_id.to_string(),
-        identity.inode.to_string(), identity.mount_id.map(|id| id.to_string())], |row| {
-        let id = row.get::<_,i64>(0)?;
-        let json = row.get::<_,String>(1)?;
-        let snapshot: InventorySnapshot = serde_json::from_str(&json).map_err(|error|
-            rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, Box::new(error)))?;
-        let different = matches!(&snapshot.identity.local_identity, Evidence::Known(old)
-            if old.birth_ns.is_some() && identity.birth_ns.is_some() && old.birth_ns != identity.birth_ns);
-        Ok((!different).then_some(id))
-    })?;
-    Ok(rows
-        .collect::<rusqlite::Result<Vec<_>>>()?
-        .into_iter()
-        .flatten()
-        .collect())
+    let found = statement
+        .query_map(
+            params![
+                scope.0,
+                scope.1,
+                identity.device_id.to_string(),
+                identity.inode.to_string(),
+                identity.mount_id.map(|id| id.to_string())
+            ],
+            |row| {
+                let json = row.get::<_, String>(1)?;
+                let snapshot = serde_json::from_str(&json).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        1,
+                        rusqlite::types::Type::Text,
+                        Box::new(error),
+                    )
+                })?;
+                Ok((row.get(0)?, snapshot))
+            },
+        )?
+        .collect();
+    found
 }
 
 fn ids_for(db: &Database, sql: &str, params: impl Params) -> rusqlite::Result<BTreeSet<i64>> {

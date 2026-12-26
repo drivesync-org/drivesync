@@ -177,17 +177,19 @@ impl Context {
                 return;
             };
             let local_matches = if old_local.state == FileState::Absent {
-                local.get(path).is_none_or(|entry|
-                    matches!((&entry.identity, &snapshot.identity.local_identity),
-                        (Evidence::Known(a), Evidence::Known(b)) if a.birth_ns.is_some() && b.birth_ns.is_some() && a != b))
-                    && !local_identities
-                        .get_or_init(|| {
-                            local
-                                .values()
-                                .map(|l| &l.identity)
-                                .collect::<std::collections::HashSet<_>>()
-                        })
-                        .contains(&snapshot.identity.local_identity)
+                local.get(path).is_none_or(|entry| {
+                    crate::evidence::another_incarnation(
+                        &entry.identity,
+                        &snapshot.identity.local_identity,
+                    )
+                }) && !local_identities
+                    .get_or_init(|| {
+                        local
+                            .values()
+                            .map(|l| &l.identity)
+                            .collect::<std::collections::HashSet<_>>()
+                    })
+                    .contains(&snapshot.identity.local_identity)
             } else {
                 local.get(path).is_some_and(|l| {
                     let mut content = local_state((*l).clone());

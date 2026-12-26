@@ -1021,7 +1021,7 @@ impl GoogleOperator {
                             .await
                             .map_err(OperatorError::uncertain)?;
                     }
-                    fs.confirm_scope_absence(&r.local, &config.sync_root_id, &config.provider_id)
+                    fs.confirm_deleted_source(&r.local, &config.sync_root_id, &config.provider_id)
                         .map_err(OperatorError::uncertain)?;
                 }
                 after

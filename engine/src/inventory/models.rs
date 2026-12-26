@@ -100,6 +100,22 @@ pub(crate) struct InventorySnapshot {
 }
 
 impl InventorySnapshot {
+    /// Whether this item was confirmed as the file that is at `path`, and is not being deleted.
+    pub(crate) fn confirmed_at_path(&self, path: Option<&Path>) -> bool {
+        self.baseline.state == BaselineState::Synced
+            && !self.pending_operations.iter().any(|operation| {
+                operation.action == OperationAction::TrashRemote
+                    && operation.state == OperationState::AppliedUnconfirmed
+            })
+            && self.local_path.is_some()
+            && self.local_path.as_ref() == path
+            && self.baseline.local.as_ref().is_some_and(|local| {
+                local.state == FileState::Present
+                    && local.path == self.local_path
+                    && local.identity == self.identity.local_identity
+            })
+    }
+
     /// A verified trash baseline with no unresolved effects or conflicts is history,
     /// not a material descendant. Consumers must still revalidate current observations
     /// and execution preconditions; this fact alone never authorizes deleting a tree.

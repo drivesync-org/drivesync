@@ -345,6 +345,7 @@ impl Orchestrator {
         self.stall.sampled = None;
         self.unchanged.clear();
         self.audits.last = None;
+        self.ledger.reopen();
         for source in &self.reread {
             source.store(true, std::sync::atomic::Ordering::SeqCst);
         }

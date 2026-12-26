@@ -329,3 +329,18 @@ pub(crate) fn unchanged_binary(current: &RemoteState, previous: &RemoteState) ->
         && matches!((&current.size,&previous.size),(Evidence::Known(now),Evidence::Known(before)) if now == before)
         && matches!((&current.checksum,&previous.checksum),(Evidence::Known(now),Evidence::Known(before)) if now == before && crate::providers::supported_checksum(now) && !now.value.is_empty())
 }
+
+/// Whether what is at the path of an absent item is certainly not that item: both births are known
+/// and differ, or the item gave its file up to the one it replaced before it was deleted.
+pub(crate) fn another_incarnation(
+    current: &Evidence<crate::models::LocalIdentity>,
+    absent: &Evidence<crate::models::LocalIdentity>,
+) -> bool {
+    match (current, absent) {
+        (Evidence::Known(now), Evidence::Known(old)) => {
+            now.birth_ns.is_some() && old.birth_ns.is_some() && now != old
+        }
+        (Evidence::Known(_), Evidence::NotCollected) => true,
+        _ => false,
+    }
+}

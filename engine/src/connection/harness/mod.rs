@@ -1792,6 +1792,11 @@ impl Harness {
             let Some(id) = &item.identity.remote_id else {
                 continue;
             };
+            // An item that became a document owes its reference, even while it is still
+            // recorded as an ordinary placeholder.
+            if native_suffix(remote.mime(&id.0)).is_some() {
+                continue;
+            }
             let Some((path, _)) = index.iter().find(|(_, remote)| remote == &id.0) else {
                 continue;
             };

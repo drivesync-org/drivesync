@@ -224,9 +224,10 @@ impl Engine {
         let executed = account.root.results.iter().filter_map(|record| {
             let dispatch = record.dispatch.as_ref()?;
             let failure = dispatch.failure.as_ref()?;
-            // A rejected precondition before dispatch is a refresh wait, with no applied effect.
+            // A precondition rejected or outdated before dispatch is a refresh wait, with no
+            // applied effect.
             if dispatch.outcome == Some(crate::orchestrator::DispatchStatus::Skipped)
-                && failure.code == "PreconditionFailed"
+                && ["PreconditionFailed", "ObservationInvalidated"].contains(&failure.code.as_str())
             {
                 return None;
             }

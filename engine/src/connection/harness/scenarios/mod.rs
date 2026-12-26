@@ -11,6 +11,7 @@ mod initial;
 mod known_issues;
 mod latency;
 mod monitoring;
+mod moves;
 mod native;
 mod on_demand;
 mod performance;

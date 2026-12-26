@@ -1,5 +1,6 @@
 //! Recoverable trash on the source mount. Every removal has a durable receipt before its rename.
 use super::*;
+use crate::detectors::observation::LocalObservation;
 use crate::inventory::models::{RecoveryRecord, TrashReference};
 
 pub(super) struct TrashDestination {
@@ -243,6 +244,7 @@ fn prepare_in_trash(
         root: dest.parent.try_clone().map_err(error)?,
         absolute: trash_path.join("files"),
         digest: ContentStrategy::Sha256,
+        records: None,
     }
     .root_identity()?;
     let reference = TrashReference {
@@ -272,7 +274,8 @@ fn data_home() -> Result<PathBuf, OperatorError> {
 }
 impl Filesystem {
     /// Confirm absence from a complete read of the still-pinned synchronized tree.
-    /// A surviving incarnation anywhere inside the tree is an internal move, not deletion.
+    /// A surviving incarnation anywhere inside the tree is an internal move, not deletion, unless
+    /// it replaced another item and is already confirmed as that one.
     /// The destination outside this tree and the desktop trash are intentionally irrelevant.
     pub(in crate::orchestrator::operations) fn confirm_scope_absence(
         &self,
@@ -280,12 +283,46 @@ impl Filesystem {
         scope: &SyncRootId,
         provider: &crate::ProviderId,
     ) -> Result<(), OperatorError> {
-        use crate::detectors::{verify_local_scope, LocalVerification};
-        if !matches!(expected.identity, Evidence::Known(_)) {
+        let path = expected.path.as_ref().ok_or_else(stale)?;
+        self.validate_root()?;
+        self.check_absent(path)?;
+        if self
+            .surviving(expected, scope, provider)?
+            .iter()
+            .any(|entry| !self.confirmed_as_another(entry, scope))
+        {
             return Err(stale());
         }
         self.validate_root()?;
-        self.check_absent(expected.path.as_ref().ok_or_else(stale)?)?;
+        self.check_absent(path)
+    }
+    /// Confirm that a file whose remote item was already deleted did not come back. Unlike before
+    /// the deletion, another file may have taken its path since, even the one that this item had
+    /// become when it replaced another one.
+    pub(in crate::orchestrator::operations) fn confirm_deleted_source(
+        &self,
+        expected: &LocalState,
+        scope: &SyncRootId,
+        provider: &crate::ProviderId,
+    ) -> Result<(), OperatorError> {
+        self.validate_root()?;
+        let surviving = self.surviving(expected, scope, provider)?;
+        if !surviving.is_empty() && !self.held_by_another(expected, scope)? {
+            return Err(stale());
+        }
+        self.validate_root()
+    }
+    /// The entries of the complete tree that may be the file of `expected`.
+    fn surviving(
+        &self,
+        expected: &LocalState,
+        scope: &SyncRootId,
+        provider: &crate::ProviderId,
+    ) -> Result<Vec<Arc<LocalObservation>>, OperatorError> {
+        use crate::detectors::{verify_local_scope, LocalVerification};
+        let Evidence::Known(previous) = &expected.identity else {
+            return Err(stale());
+        };
         let entries = verify_local_scope(
             self.absolute.clone(),
             scope.clone(),
@@ -293,24 +330,58 @@ impl Filesystem {
             LocalVerification::Once,
         )
         .map_err(|_| stale())?;
-        if entries
-            .values()
-            .any(|entry| match (&entry.identity, &expected.identity) {
-                (Evidence::Known(current), Evidence::Known(previous)) => {
-                    current.device_id == previous.device_id
-                        && current.inode == previous.inode
-                        && match (current.birth_ns, previous.birth_ns) {
-                            (Some(a), Some(b)) => a == b,
-                            _ => true,
-                        }
-                }
-                _ => false,
+        let same = |entry: &Arc<LocalObservation>| match &entry.identity {
+            Evidence::Known(current) => {
+                current.device_id == previous.device_id
+                    && current.inode == previous.inode
+                    && match (current.birth_ns, previous.birth_ns) {
+                        (Some(a), Some(b)) => a == b,
+                        _ => true,
+                    }
+            }
+            _ => false,
+        };
+        Ok(entries.into_values().filter(same).collect())
+    }
+    /// Whether the file of `expected` was confirmed as the one of another item.
+    fn held_by_another(
+        &self,
+        expected: &LocalState,
+        scope: &SyncRootId,
+    ) -> Result<bool, OperatorError> {
+        let Some((inventory, account)) = &self.records else {
+            return Ok(false);
+        };
+        let records = inventory
+            .enumerate(crate::inventory::models::InventoryScopeQuery {
+                account_id: account.clone(),
+                sync_root_id: scope.clone(),
             })
-        {
-            return Err(stale());
-        }
-        self.validate_root()?;
-        self.check_absent(expected.path.as_ref().ok_or_else(stale)?)
+            .map_err(|_| stale())?;
+        Ok(records.iter().any(|record| {
+            record.local_path != expected.path
+                && record.identity.local_identity == expected.identity
+                && record.confirmed_at_path(record.local_path.as_ref())
+        }))
+    }
+    /// Whether `entry`, which is not at the path of the item asked about, is the confirmed file
+    /// of the item recorded at its own path.
+    fn confirmed_as_another(&self, entry: &LocalObservation, scope: &SyncRootId) -> bool {
+        let Some((inventory, account)) = &self.records else {
+            return false;
+        };
+        let lookup = inventory.lookup_unrecorded(crate::inventory::models::InventoryLookup {
+            account_id: account.clone(),
+            sync_root_id: scope.clone(),
+            item_id: None,
+            remote_id: None,
+            local_identity: Evidence::NotCollected,
+            local_path: entry.path.clone(),
+        });
+        lookup.snapshot.is_some_and(|record| {
+            record.confirmed_at_path(entry.path.as_ref())
+                && record.identity.local_identity == entry.identity
+        })
     }
     pub(in crate::orchestrator::operations) fn remove_to_trash(
         &self,

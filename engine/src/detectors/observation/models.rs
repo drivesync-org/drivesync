@@ -81,6 +81,10 @@ pub(crate) struct LocalObservation {
     pub observed_at: DateTime,
     /// Coverage of the local scope examined for this observation.
     pub coverage: ObservationCoverage,
+    /// Paths this file was seen being renamed from, oldest first. A file saved by replacement
+    /// and moved at once has a new identity, so only this tells where it belongs.
+    #[serde(skip)]
+    pub origins: Option<Arc<[Path]>>,
 }
 
 /// Isolation boundary that every item of one remote observer belongs to.
@@ -163,6 +167,7 @@ impl LocalObservation {
             capabilities,
             observed_at: _,
             coverage,
+            origins,
         } = self;
         *representation == other.representation
             && *sync_root_id == other.sync_root_id
@@ -178,6 +183,7 @@ impl LocalObservation {
             && *checksum == other.checksum
             && *capabilities == other.capabilities
             && *coverage == other.coverage
+            && *origins == other.origins
     }
 }
 

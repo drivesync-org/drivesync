@@ -210,7 +210,6 @@ pub(super) fn detector_progress(details: &d::Details) -> Progress {
                     D::ItemsChecked => Unit::ItemsChecked,
                     D::Ancestors => Unit::Ancestors,
                     D::Records => Unit::Records,
-                    D::Queries => Unit::Queries,
                     D::Bytes => Unit::Bytes,
                 },
                 processed: q.completed,
