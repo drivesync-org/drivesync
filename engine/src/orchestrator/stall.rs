@@ -330,7 +330,7 @@ impl Orchestrator {
         if self.active_items.iter().any(inside) {
             return Err(SynchronizationErrorKind::ChangeUnfinished);
         }
-        self.operator.forget(item).await?;
+        self.forgotten.extend(self.operator.forget(item).await?);
         eprintln!("DriveSync: comparing an item again at the user's request");
         self.blockers.retain(|_, (blocked, _)| !inside(blocked));
         self.pending().retain(|_, pending| !inside(&pending.item));

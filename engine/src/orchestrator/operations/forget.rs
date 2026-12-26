@@ -51,7 +51,7 @@ impl PersistingOperator {
     pub(super) fn forget_records(
         &self,
         item: &SynchronizationItem,
-    ) -> Result<(), SynchronizationErrorKind> {
+    ) -> Result<Vec<ItemId>, SynchronizationErrorKind> {
         let unavailable = |_| SynchronizationErrorKind::InventoryUnavailable;
         let query = InventoryScopeQuery {
             account_id: self.config.account_id.clone(),
@@ -63,7 +63,7 @@ impl PersistingOperator {
             .map_err(unavailable)?;
         // Without a record there is nothing to discard: the new readings suffice.
         let Some(position) = records.iter().position(|record| names(record, item)) else {
-            return Ok(());
+            return Ok(Vec::new());
         };
         let folder = records[position].local_path.clone();
         let selected = records[position].identity.item_id.clone();
@@ -87,6 +87,7 @@ impl PersistingOperator {
             .collect();
         self.inventory
             .forget(&query, &revisions)
-            .map_err(unavailable)
+            .map_err(unavailable)?;
+        Ok(revisions.into_iter().map(|(item, _)| item).collect())
     }
 }

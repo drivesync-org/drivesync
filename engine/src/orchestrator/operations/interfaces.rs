@@ -27,8 +27,13 @@ pub(crate) trait Operator: Send + Sync {
     fn forget<'a>(
         &'a self,
         _item: &'a crate::synchronization::SynchronizationItem,
-    ) -> Pin<Box<dyn Future<Output = Result<(), crate::SynchronizationErrorKind>> + Send + 'a>>
-    {
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Result<Vec<crate::models::ItemId>, crate::SynchronizationErrorKind>>
+                + Send
+                + 'a,
+        >,
+    > {
         Box::pin(async { Err(crate::SynchronizationErrorKind::InventoryUnavailable) })
     }
     fn recover_with<'a>(&'a self, checking: RecoveryObserver<'a>) -> RecoveryFuture<'a>;

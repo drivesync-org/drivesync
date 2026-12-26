@@ -195,6 +195,7 @@ async fn assert_initial_download(
         status,
         stop: rx,
         blockers: Default::default(),
+        forgotten: Default::default(),
         sources: BTreeMap::new(),
         scanning_sources: Default::default(),
         recovery_failed: false,

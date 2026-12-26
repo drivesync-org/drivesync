@@ -1173,7 +1173,7 @@ impl Operator for PersistingOperator {
         item: &'a crate::synchronization::SynchronizationItem,
     ) -> std::pin::Pin<
         Box<
-            dyn std::future::Future<Output = Result<(), crate::SynchronizationErrorKind>>
+            dyn std::future::Future<Output = Result<Vec<ItemId>, crate::SynchronizationErrorKind>>
                 + Send
                 + 'a,
         >,

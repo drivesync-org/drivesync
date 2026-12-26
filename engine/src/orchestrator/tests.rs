@@ -210,6 +210,7 @@ pub(super) fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sende
             status,
             stop: rx,
             blockers: Default::default(),
+            forgotten: Default::default(),
             sources: BTreeMap::new(),
             scanning_sources: BTreeSet::new(),
             recovery_failed: false,

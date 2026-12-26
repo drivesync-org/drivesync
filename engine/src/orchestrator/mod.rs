@@ -685,6 +685,7 @@ fn start_guarded(
         status: status.clone(),
         stop: stop_rx,
         blockers: Default::default(),
+        forgotten: Default::default(),
         sources: BTreeMap::new(),
         scanning_sources: BTreeSet::new(),
         complete_captures: BTreeMap::new(),
@@ -808,6 +809,9 @@ struct Orchestrator {
     status: watch::Sender<SynchronizationStatus>,
     stop: watch::Receiver<bool>,
     blockers: item_map::ItemMap<(SynchronizationItem, SynchronizationIssue)>,
+    /// Items whose record was discarded in this session. What a view made before that still
+    /// tells about them is no longer true.
+    forgotten: BTreeSet<crate::models::ItemId>,
     sources: BTreeMap<Source, Option<SynchronizationIssue>>,
     scanning_sources: BTreeSet<Source>,
     complete_captures: BTreeMap<Source, u64>,
@@ -1766,7 +1770,10 @@ impl Orchestrator {
         }
         // A superseded queued observation is not a new synchronization condition.
         // Reobserve it without replacing current work by a wait at its old path.
-        if !self.observations.guard(&file).observed_current() {
+        let forgotten = file.identity.item_id.as_ref();
+        if forgotten.is_some_and(|item| self.forgotten.contains(item))
+            || !self.observations.guard(&file).observed_current()
+        {
             outcome.decision = DecisionStatus::Defer;
             crate::performance::event("process_defer", "stale_observation");
             // The newer observation is already captured; the next local round delivers the
