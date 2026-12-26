@@ -604,7 +604,7 @@ impl DriveSim {
                 label = Some("status");
                 reply = Some(Reply::json(
                     code,
-                    json!({"error": {"code": code, "message": "injected"}}),
+                    json!({"error": {"code": code, "message": "injected", "reason": {".tag": "injected"}}}),
                 ));
             }
             Some(Fault::Drop) => {

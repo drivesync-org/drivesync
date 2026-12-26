@@ -151,7 +151,8 @@ pub(crate) enum CloudErrorKind {
     InvalidRequest,
     Unsupported,
     QuotaExceeded,
-    /// Network failure, rate limit or service error. The request may have been applied.
+    /// Network failure, rate limit or service error. Except for a rate limit, the request may
+    /// have been applied.
     Unavailable,
     InvalidResponse,
 }
@@ -184,10 +185,12 @@ impl CloudError {
 
     /// Whether the service refused the request, so it had no effect.
     pub(crate) fn refused(&self) -> bool {
-        !matches!(
-            self.kind,
-            CloudErrorKind::Unavailable | CloudErrorKind::InvalidResponse
-        )
+        self.status == Some(429)
+            || self.reason.as_deref() == Some("too_many_write_operations")
+            || !matches!(
+                self.kind,
+                CloudErrorKind::Unavailable | CloudErrorKind::InvalidResponse
+            )
     }
 }
 
@@ -196,7 +199,8 @@ pub(crate) type Call<'a, T> = Pin<Box<dyn Future<Output = CloudResult<T>> + Send
 /// The requests of one storage service, authorized by `token`.
 ///
 /// Implementations send one request per call unless the service needs more to answer it.
-/// They never retry, and report a lost answer as [`CloudErrorKind::Unavailable`].
+/// They only repeat a request the service was too busy to take, and report a lost answer as
+/// [`CloudErrorKind::Unavailable`].
 pub(crate) trait Storage: Send + Sync {
     fn names(&self) -> NameRules;
     /// Bytes sent by every upload request except the last one of a file.

@@ -1,11 +1,12 @@
 //! Bounded HTTP transport shared by the cloud services.
 //!
-//! One request per call: no retries, redirects, cookies or proxy discovery, so credentials
-//! only reach the selected address and a caller always knows how often it asked.
+//! One request per call: no redirects, cookies or proxy discovery, so credentials only reach
+//! the selected address. Only a request refused because the service is busy is sent again, so a
+//! caller always knows that at most one had an effect.
 use super::{CloudError, CloudErrorKind as E, CloudResult};
 use crate::providers::bandwidth::Bandwidth;
 use reqwest::{header, redirect::Policy, Client, Method, RequestBuilder, Response, Url};
-use std::{sync::Arc, time::Duration};
+use std::{hash::BuildHasher, sync::Arc, time::Duration};
 
 /// Longest wait for metadata, for response headers, and between two blocks of content.
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -71,6 +72,13 @@ impl Answer {
     }
 }
 
+/// Too many requests, or in Dropbox another write in the same account. Nothing was applied.
+const BUSY: u16 = 429;
+/// Pauses before a refused request is sent again. They double up to the longest one, after
+/// which the refusal is returned. A service that asks for more is not waited for here.
+const FIRST_PAUSE: Duration = Duration::from_millis(100);
+const LONGEST_PAUSE: Duration = Duration::from_secs(4);
+
 impl Http {
     /// A request without credentials.
     pub(crate) fn request(&self, method: Method, url: Url) -> CloudResult<RequestBuilder> {
@@ -117,12 +125,25 @@ impl Http {
     }
 
     async fn send_within(&self, request: RequestBuilder, timeout: Duration) -> CloudResult<Answer> {
-        let response = request
-            .timeout(timeout)
-            .send()
-            .await
-            .map_err(|_| unreachable())?;
-        Self::answer(response).await
+        let mut request = request.timeout(timeout);
+        let mut pause = FIRST_PAUSE;
+        loop {
+            let again = request.try_clone();
+            let response = request.send().await.map_err(|_| unreachable())?;
+            let answer = Self::answer(response).await?;
+            let asked = Duration::from_secs(answer.retry_after.unwrap_or(0));
+            let Some(next) = again.filter(|_| {
+                answer.status == BUSY && pause <= LONGEST_PAUSE && asked <= LONGEST_PAUSE
+            }) else {
+                return Ok(answer);
+            };
+            // Requests refused together must not come back together.
+            let random = std::hash::RandomState::new().hash_one(());
+            let spread = pause.mul_f64(0.5 + (random % 1024) as f64 / 2048.0);
+            tokio::time::sleep(asked.max(spread)).await;
+            pause *= 2;
+            request = next;
+        }
     }
 
     async fn answer(mut response: Response) -> CloudResult<Answer> {

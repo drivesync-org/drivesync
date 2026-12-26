@@ -854,3 +854,46 @@ async fn a_conflict_recorded_meanwhile_does_not_hold_back_a_restored_file_suite_
     )
     .await;
 }
+
+/// Dropbox refuses a write while another one holds the account. Nothing was applied, so it is
+/// sent again and never treated as a lost answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_busy_cloud_is_asked_again_without_a_recovery_suite_regular() {
+    for service in CLOUDS {
+        for refusals in [3, 9] {
+            let h = Scenario::new("cloud-busy")
+                .service(service)
+                .concurrency(4)
+                .account("a", Seed::new().local_file("doc.txt", b"doc"))
+                .launch(Mode::Plain)
+                .await;
+            h.converge("a").await;
+            for endpoint in [Endpoint::Create, Endpoint::UploadChunk, Endpoint::Update] {
+                h.inject("a", endpoint, Fault::Status(429), Some(refusals));
+            }
+            let mut views = h
+                .engine
+                .subscribe_account_synchronization_view(&h.acct("a").account.id)
+                .unwrap();
+            let recovered = tokio::spawn(async move {
+                while let Some(view) = views.changed().await {
+                    let mut pending = view.root.iter().flat_map(|root| &root.pending);
+                    if pending
+                        .any(|p| p.issue.kind == crate::SynchronizationIssueKind::RecoveryRequired)
+                    {
+                        return;
+                    }
+                }
+            });
+            for folder in 0..4 {
+                h.local("a")
+                    .write(&format!("new/{folder}/file.txt"), b"content");
+            }
+            h.local("a").rename("doc.txt", "named.txt");
+            h.converge("a").await;
+            assert!(!recovered.is_finished(), "{service:?} {refusals}");
+            recovered.abort();
+            h.finish().await;
+        }
+    }
+}

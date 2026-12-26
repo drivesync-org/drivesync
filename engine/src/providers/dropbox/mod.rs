@@ -169,7 +169,9 @@ fn tags(value: &Value) -> Vec<&str> {
 
 fn failure(answer: &Answer) -> CloudError {
     let body = answer.json().unwrap_or_default();
-    let tags = tags(&body["error"]);
+    // A rate limit is described one level deeper than the errors of a request.
+    let error = &body["error"];
+    let tags = tags(error.get("reason").unwrap_or(error));
     let has = |names: &[&str]| tags.iter().any(|tag| names.contains(tag));
     let kind = match answer.status {
         401 if has(&["missing_scope"]) => E::PermissionDenied,
