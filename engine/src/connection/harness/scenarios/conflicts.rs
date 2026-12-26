@@ -669,3 +669,80 @@ async fn concurrent_ancestor_moves_are_held_before_creating_a_cycle_suite_regula
         h.finish().await;
     }
 }
+
+/// Editing here what was deleted in the service, or the reverse, is a choice that the user can
+/// make: the file returns, or it is deleted on both sides.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_change_against_a_deletion_can_be_answered_suite_regular() {
+    use crate::conflicts::{ConflictChoice::*, ResolveConflictRequest};
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::a_change_against_a_deletion_can_be_answered_suite_regular"
+        ),
+        async {
+            for service in [Service::Google, Service::Dropbox, Service::OneDrive] {
+                for (edited, choice) in [
+                    ("in place", KeepLocal),
+                    ("in place", KeepRemote),
+                    ("replaced", KeepLocal),
+                    ("replaced", KeepRemote),
+                    ("in the service", KeepLocal),
+                    ("in the service", KeepRemote),
+                ] {
+                    let case = format!("{service:?} {edited} {choice:?}");
+                    let h = Scenario::new("change-against-deletion")
+                        .service(service)
+                        .account("a", Seed::new().local_file("d/f.txt", b"base"))
+                        .launch(Mode::TrashPropagation)
+                        .await;
+                    h.converge("a").await;
+                    let id = h.remote_id("a", "d/f.txt");
+                    let here = edited != "in the service";
+                    if here {
+                        if edited == "in place" {
+                            h.local("a").write("d/f.txt", b"edited");
+                        } else {
+                            h.local("a").write_atomic("d/f.txt", b"edited");
+                        }
+                        h.remote("a").trash(&id);
+                    } else {
+                        h.local("a").trash("d/f.txt");
+                        h.remote("a").modify(&id, b"edited");
+                    }
+                    assert_held(&h).await;
+                    let account = h.acct("a").account.id.clone();
+                    let conflicts = h.engine.list_conflicts(account.clone()).await.unwrap();
+                    assert_eq!(conflicts.len(), 1, "{case}");
+                    assert!(conflicts[0].can_resolve, "{case}");
+                    h.engine
+                        .resolve_conflict(ResolveConflictRequest {
+                            account_id: account.clone(),
+                            conflict_id: conflicts[0].id.clone(),
+                            expected_revision: conflicts[0].revision,
+                            choice,
+                        })
+                        .await
+                        .unwrap();
+                    h.converge("a").await;
+                    let kept = here == (choice == KeepLocal);
+                    assert_eq!(h.local("a").exists("d/f.txt"), kept, "{case}");
+                    assert_eq!(h.remote_has("a", "d/f.txt"), kept, "{case}");
+                    if kept {
+                        let id = h.remote_id("a", "d/f.txt");
+                        assert_eq!(h.local("a").read("d/f.txt"), b"edited", "{case}");
+                        assert_eq!(h.remote("a").read(&id), b"edited", "{case}");
+                    } else if here {
+                        assert!(
+                            h.among_local_trash("a", "d/f.txt", b"edited"),
+                            "{case}: the edit can still be recovered"
+                        );
+                    }
+                    assert!(h.unresolved_conflicts("a").is_empty(), "{case}");
+                    h.finish().await;
+                }
+            }
+        },
+    )
+    .await;
+}

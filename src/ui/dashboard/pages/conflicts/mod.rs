@@ -416,6 +416,7 @@ pub(in crate::ui::dashboard) fn screenshot_conflicts(
         modified_at: Some(drivesync_engine::models::DateTime { unix_millis }),
         checksum: None,
         provider_version: None,
+        deleted: false,
     };
     let view = ConflictResolver::new(&drivesync_engine::ProviderId("google".into()));
     view.window.set_transient_for(Some(parent));

@@ -95,6 +95,17 @@ fn analyze_item(file: &File) -> Decision {
             changeset,
         );
     }
+    if unrecorded_deletion(file) {
+        return decision(
+            DecisionStatus::NoOp,
+            "Nothing is recorded about an item that the service has already deleted.",
+            validation,
+            changeset,
+            vec![],
+            ExecutionStatus::NotExecutable,
+            vec![],
+        );
+    }
     if file.environment.projection_issue
         == Some(crate::SynchronizationProjectionIssue::NameCollision)
     {
@@ -872,6 +883,17 @@ fn known_values_differ<T: PartialEq>(left: &Evidence<T>, right: &Evidence<T>) ->
 fn former_descriptor(file: &File) -> bool {
     file.baseline.state == BaselineState::NeverSynced
         && matches!(file.association_candidates.as_slice(), [candidate] if candidate.former)
+}
+
+/// An item that the service deleted and that was never here, or whose record was forgotten.
+/// Nothing is left of it to synchronize or to ask about.
+fn unrecorded_deletion(file: &File) -> bool {
+    file.identity.item_id.is_none()
+        && file.inventory_lookup == crate::inventory::models::InventoryLookupStatus::NotFound
+        && file.remote.state == FileState::Absent
+        && file.remote.trashed == Evidence::Known(true)
+        && file.local.state != FileState::Present
+        && file.association_candidates.is_empty()
 }
 
 /// An item that was registered from a local file, was never associated with a remote one and

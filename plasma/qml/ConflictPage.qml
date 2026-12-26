@@ -20,7 +20,12 @@ FormCard.FormCardPage {
 
     title: conflict.local_path ? conflict.local_path.split("/").pop() : KI18n.i18nc("@title:window", "Conflict")
 
+    readonly property bool deletion: conflict.local.deleted || conflict.remote.deleted
+
     function versionText(version) {
+        if (version.deleted) {
+            return KI18n.i18nc("@info", "The file was deleted.");
+        }
         const parts = [];
         if (version.modified_at) {
             parts.push(KI18n.i18nc("@info", "Modified %1", Presentation.dateText(version.modified_at)));
@@ -61,7 +66,7 @@ FormCard.FormCardPage {
 
     FormCard.FormSectionText {
         Layout.topMargin: Kirigami.Units.largeSpacing
-        text: KI18n.i18nc("@info", "The version that is not kept is saved in the recovery folder.")
+        text: page.deletion ? KI18n.i18nc("@info", "Keeping the changed version brings the file back. Keeping the deletion moves the other copy to the trash.") : KI18n.i18nc("@info", "The version that is not kept is saved in the recovery folder.")
     }
 
     FormCard.FormCard {
@@ -72,7 +77,7 @@ FormCard.FormCardPage {
         }
         FormCard.FormButtonDelegate {
             icon.name: "dialog-ok-apply"
-            text: KI18n.i18nc("@action:button", "Keep This Computer’s Version")
+            text: page.conflict.local.deleted ? KI18n.i18nc("@action:button", "Keep the Deletion") : KI18n.i18nc("@action:button", "Keep This Computer’s Version")
             enabled: !page.applying
             onClicked: page.resolve("KeepLocal")
         }
@@ -87,7 +92,7 @@ FormCard.FormCardPage {
         }
         FormCard.FormButtonDelegate {
             icon.name: "dialog-ok-apply"
-            text: Presentation.named(KI18n.i18nc("@action:button", "Keep the Drive Version"), page.provider)
+            text: page.conflict.remote.deleted ? KI18n.i18nc("@action:button", "Keep the Deletion") : Presentation.named(KI18n.i18nc("@action:button", "Keep the Drive Version"), page.provider)
             enabled: !page.applying
             onClicked: page.resolve("KeepRemote")
         }

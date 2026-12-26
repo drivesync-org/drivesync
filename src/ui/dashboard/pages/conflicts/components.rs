@@ -110,6 +110,12 @@ impl VersionCard {
     }
 
     pub(super) fn set(&self, version: &ConflictVersion, other: &ConflictVersion) {
+        self.size.set_visible(!version.deleted);
+        if version.deleted {
+            self.modified.set_label(&gettext("The file was deleted."));
+            self.newest.set_visible(false);
+            return;
+        }
         let unavailable = || gettext("Unavailable");
         self.modified
             .set_label(&gettext("Modified: {date}").replace(
@@ -121,10 +127,11 @@ impl VersionCard {
                 .replace("{size}", &size(version, other).unwrap_or_else(unavailable)),
         );
         self.newest.set_visible(
-            version
-                .modified_at
-                .zip(other.modified_at)
-                .is_some_and(|(own, other)| own.unix_millis > other.unix_millis),
+            !other.deleted
+                && version
+                    .modified_at
+                    .zip(other.modified_at)
+                    .is_some_and(|(own, other)| own.unix_millis > other.unix_millis),
         );
     }
 }

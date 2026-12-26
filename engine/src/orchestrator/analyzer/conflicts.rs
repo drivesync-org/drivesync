@@ -86,8 +86,12 @@ pub(super) fn dimensions(file: &File, changes: &Changeset) -> Vec<activity::Conf
     {
         result.push(Dimension::Kind);
     }
-    if (file.remote.trashed == Evidence::Known(true) || file.remote.state == FileState::Absent)
-        && side_changed(changes, true)
+    // A file saved again by replacement is a later act than the deletion it did not see, even
+    // with the same content. One that the service does not have yet was deleted by nobody.
+    let replaced = file.environment.local_replacement == Evidence::Known(true);
+    let deleted = file.remote.trashed == Evidence::Known(true);
+    if (deleted && replaced)
+        || (deleted || file.remote.state == FileState::Absent) && side_changed(changes, true)
     {
         result.push(Dimension::TrashOrExistence);
     }

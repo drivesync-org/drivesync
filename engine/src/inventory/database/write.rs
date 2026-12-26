@@ -780,6 +780,19 @@ fn apply_effect(snapshot: &mut InventorySnapshot, request: &InventoryWrite) -> b
             snapshot.prior_conflict.clone_from(conflict);
             true
         }
+        PersistedEffect::DeletionAccepted { local, remote } => {
+            if snapshot.baseline.state != BaselineState::Synced
+                || snapshot.prior_conflict.as_ref().is_none_or(|c| c.resolved)
+            {
+                return false;
+            }
+            snapshot.local_path.clone_from(&local.path);
+            snapshot.identity.local_identity = local.identity.clone();
+            snapshot.baseline.local = Some(local.clone());
+            snapshot.baseline.remote = Some(remote.clone());
+            finish_conflict(snapshot, request.recorded_at);
+            true
+        }
     }
 }
 

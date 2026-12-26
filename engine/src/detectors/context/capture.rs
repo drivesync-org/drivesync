@@ -1375,6 +1375,8 @@ impl Context {
                             && file.baseline.remote.as_ref().is_some_and(|old| {
                                 old.id == file.identity.remote_id
                                     && (crate::evidence::unmodified_binary(&file.remote, old)
+                                        // Deleted there meanwhile: the edit is still of this item.
+                                        || file.remote.trashed == Evidence::Known(true)
                                         || (file.remote.state==FileState::Present
                                             && file.baseline.local.as_ref().is_some_and(|old_local|
                                                 matches!((&old_local.checksum,&entry.checksum,&old.checksum,&file.remote.checksum),

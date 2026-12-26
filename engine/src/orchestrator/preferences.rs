@@ -1,5 +1,6 @@
 //! Admission policy. Consent is bounded, session-local and tied to exact current evidence.
 use super::*;
+use crate::inventory::models::{LocalState, RemoteState};
 use crate::models::{FileState, Operation};
 use sha2::{Digest, Sha256};
 use std::sync::Mutex;
@@ -9,6 +10,10 @@ pub(crate) struct Consent {
     entries: Mutex<BTreeMap<SynchronizationItem, Entry>>,
     /// References whose refused deletion is not undone yet.
     returning: tokio::sync::watch::Sender<BTreeSet<SynchronizationItem>>,
+    /// Deletions that prevailed over a change by the user's choice, with the reviewed states.
+    accepted: Mutex<Vec<(crate::models::ItemId, LocalState, RemoteState)>>,
+    /// Conflicts whose record ended with the user's choice.
+    settled: Mutex<BTreeSet<crate::models::Id>>,
 }
 struct Entry {
     /// Whether the local item only refers to the remote one, and so holds nothing without it.
@@ -112,7 +117,41 @@ impl Consent {
             }
         }
     }
+    /// The user chose the deletion of exactly this file: it is not asked about once more.
+    pub(crate) fn accept(
+        &self,
+        item: crate::models::ItemId,
+        local: LocalState,
+        remote: RemoteState,
+    ) {
+        let mut accepted = self.accepted.lock().unwrap();
+        accepted.retain(|(known, _, _)| *known != item);
+        accepted.push((item, local, remote));
+    }
+    fn accepted(&self, file: &File, action: OperationAction) -> bool {
+        self.accepted
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(item, local, remote)| {
+                file.identity.item_id.as_ref() == Some(item)
+                    && if action == OperationAction::TrashRemote {
+                        crate::conflicts::remote_matches(&file.remote, remote)
+                    } else {
+                        crate::conflicts::local_matches(&file.local, local)
+                    }
+            })
+    }
+    pub(crate) fn settle(&self, conflict: crate::models::Id) {
+        self.settled.lock().unwrap().insert(conflict);
+    }
+    pub(crate) fn settled(&self, conflict: &crate::models::Id) -> bool {
+        self.settled.lock().unwrap().contains(conflict)
+    }
     pub(super) fn permits(&self, file: &File, action: OperationAction) -> bool {
+        if self.accepted(file, action) {
+            return true;
+        }
         let mut entries = self.entries.lock().unwrap();
         let item = key(&SynchronizationItem {
             item_id: file.identity.item_id.clone(),

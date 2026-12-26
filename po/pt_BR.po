@@ -589,6 +589,22 @@ msgstr "Transferindo arquivo"
 msgid "Size unavailable"
 msgstr "Tamanho indisponível"
 
+#: src/ui/dashboard/pages/conflicts/components.rs:115
+msgid "The file was deleted."
+msgstr "O arquivo foi apagado."
+
+#: src/ui/dashboard/pages/conflicts/resolver.rs:225
+msgid "The copy that is left will be moved to the trash."
+msgstr "A cópia que restou irá para a lixeira."
+
+#: src/ui/dashboard/pages/conflicts/resolver.rs:230
+msgid "The file will return to where it was deleted."
+msgstr "O arquivo voltará para onde foi apagado."
+
+#: src/ui/dashboard/pages/conflicts/resolver.rs:231
+msgid "Restore file"
+msgstr "Restaurar arquivo"
+
 #: src/ui/dashboard/pages/conflicts/resolver.rs:150
 #: src/ui/dashboard/pages/conflicts/resolver.rs:281
 msgid "Resolve conflict"

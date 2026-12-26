@@ -33,6 +33,10 @@ pub struct ConflictVersion {
     pub checksum: Option<Checksum>,
     pub modified_at: Option<DateTime>,
     pub provider_version: Option<u64>,
+    /// This side no longer holds the file: keeping it deletes the other copy too, and keeping
+    /// the other copy brings the file back.
+    #[serde(default)]
+    pub deleted: bool,
 }
 
 /// Durable outcome of a submitted conflict choice in the active scope.
@@ -91,6 +95,32 @@ pub(crate) fn remote_matches(a: &RemoteState, b: &RemoteState) -> bool {
         && a.version == b.version
         && a.size == b.size
         && a.checksum == b.checksum
+}
+/// The side that still holds a file that the other side deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Survivor {
+    Local,
+    Remote,
+}
+/// A file changed on one side while it was deleted on the other. Both answers are possible:
+/// it returns to the side that lost it, or it is deleted from the other side too.
+pub(crate) fn survivor(local: &LocalState, remote: &RemoteState) -> Option<Survivor> {
+    let binary = matches!(&remote.mime_type, Evidence::Known(mime)
+        if crate::providers::kind(mime) == crate::providers::RemoteKind::Binary);
+    if local.kind != Evidence::Known(FileKind::Regular)
+        || !binary
+        || local.path.is_none()
+        || remote.id.is_none()
+        || crate::placeholder::descriptor(local).is_some()
+    {
+        return None;
+    }
+    let trashed = remote.trashed == Evidence::Known(true);
+    match (local.state, remote.state) {
+        (FileState::Present, _) if trashed => Some(Survivor::Local),
+        (FileState::Absent, FileState::Present) if !trashed => Some(Survivor::Remote),
+        _ => None,
+    }
 }
 pub(crate) fn resolvable(local: &LocalState, remote: &RemoteState) -> bool {
     if local.state != FileState::Present

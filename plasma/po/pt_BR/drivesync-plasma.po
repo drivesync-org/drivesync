@@ -285,6 +285,21 @@ msgctxt "@info"
 msgid "The choice could not be applied. Try again."
 msgstr "Não foi possível aplicar a escolha. Tente novamente."
 
+#: qml/ConflictPage.qml:28
+msgctxt "@info"
+msgid "The file was deleted."
+msgstr "O arquivo foi apagado."
+
+#: qml/ConflictPage.qml:68
+msgctxt "@info"
+msgid "Keeping the changed version brings the file back. Keeping the deletion moves the other copy to the trash."
+msgstr "Manter a versão alterada traz o arquivo de volta. Manter a exclusão move a outra cópia para a lixeira."
+
+#: qml/ConflictPage.qml:80
+msgctxt "@action:button"
+msgid "Keep the Deletion"
+msgstr "Manter a exclusão"
+
 #: qml/ConflictPage.qml:63
 msgctxt "@info"
 msgid "The version that is not kept is saved in the recovery folder."

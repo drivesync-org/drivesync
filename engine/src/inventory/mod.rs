@@ -430,7 +430,8 @@ impl Inventory {
                     ActivityPersistence::OperationConfirmation
                 }
                 models::PersistedEffect::OperationFailed => ActivityPersistence::OperationFailure,
-                models::PersistedEffect::ConflictUpdated(_) => ActivityPersistence::Conflict,
+                models::PersistedEffect::ConflictUpdated(_)
+                | models::PersistedEffect::DeletionAccepted { .. } => ActivityPersistence::Conflict,
             };
             inbox.write(*origin, persistence, context)
         });

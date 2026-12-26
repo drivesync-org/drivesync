@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     conflicts::*,
     inventory::{models::*, Inventory, InventoryConfig},
-    models::Id,
+    models::{Evidence, FileState, Id},
 };
 impl Engine {
     /// Reads durable conflicts after the selected scope has been configured, including after restart.
@@ -41,7 +41,9 @@ impl Engine {
                     .filter_map(|s| {
                         let c = s.prior_conflict.filter(|c| !c.resolved)?;
                         let archive_path = root.join(".drivesync/conflicts").join(&c.id.0);
-                        let can_resolve = crate::conflicts::resolvable(&c.local, &c.remote);
+                        let survivor = crate::conflicts::survivor(&c.local, &c.remote);
+                        let can_resolve =
+                            crate::conflicts::resolvable(&c.local, &c.remote) || survivor.is_some();
                         Some(ConflictSummary {
                             id: c.id,
                             item_id: c.item_id,
@@ -53,12 +55,14 @@ impl Engine {
                                 checksum: observed(c.local.checksum),
                                 modified_at: observed(c.local.modified_at),
                                 provider_version: None,
+                                deleted: survivor == Some(Survivor::Remote),
                             },
                             remote: ConflictVersion {
                                 size: observed(c.remote.size),
                                 checksum: observed(c.remote.checksum),
                                 modified_at: observed(c.remote.modified_time),
                                 provider_version: observed(c.remote.version),
+                                deleted: survivor == Some(Survivor::Local),
                             },
                             archive_path,
                             can_resolve,
@@ -113,7 +117,11 @@ impl Engine {
                         ConflictResolutionStatus::Applying
                     });
                 }
-                Ok(ConflictResolutionStatus::Stale)
+                Ok(if session.orchestrator.consent.settled(&conflict_id) {
+                    ConflictResolutionStatus::Resolved
+                } else {
+                    ConflictResolutionStatus::Stale
+                })
             })
             .await
             .map_err(|_| ConflictError::Unavailable)?
@@ -135,8 +143,8 @@ impl Engine {
                         .orchestrator
                         .clone()
                 };
-                let _effects = worker.effects.write().await;
-                let _admission = worker.admission.lock().await;
+                let effects = worker.effects.write().await;
+                let admission = worker.admission.lock().await;
                 if worker.stopping() {
                     return Err(ConflictError::NotStarted);
                 }
@@ -145,7 +153,7 @@ impl Engine {
                     account_id: request.account_id.clone(),
                 })
                 .map_err(|_| ConflictError::Unavailable)?;
-                let _lease = inventory
+                let lease = inventory
                     .execution_lease()
                     .map_err(|_| ConflictError::Unavailable)?;
                 let rows = inventory
@@ -177,6 +185,57 @@ impl Engine {
                 let mut conflict = row.prior_conflict.unwrap();
                 if conflict.resolution.is_some() {
                     return Err(ConflictError::Stale);
+                }
+                let survivor = crate::conflicts::survivor(&conflict.local, &conflict.remote);
+                if matches!(
+                    (survivor, request.choice),
+                    (Some(Survivor::Local), ConflictChoice::KeepLocal)
+                        | (Some(Survivor::Remote), ConflictChoice::KeepRemote)
+                ) {
+                    // Without its record the file is new, so it returns to the other side.
+                    let id = conflict.id;
+                    drop((lease, admission, effects));
+                    let item = crate::SynchronizationItem {
+                        item_id: Some(conflict.item_id),
+                        remote_id: None,
+                        local_path: row.local_path,
+                        display_name: None,
+                    };
+                    worker
+                        .compare_again(item)
+                        .await
+                        .map_err(|_| ConflictError::Unavailable)?;
+                    worker.consent.settle(id);
+                    return Ok(());
+                }
+                if let Some(survivor) = survivor {
+                    if !worker.config().trash_propagation_authorized {
+                        return Err(ConflictError::Unsupported);
+                    }
+                    let (local, mut remote) = match (survivor, row.baseline.local) {
+                        (Survivor::Local, _) => (conflict.local, conflict.remote),
+                        (Survivor::Remote, Some(local)) => (local, conflict.remote),
+                        _ => return Err(ConflictError::Unsupported),
+                    };
+                    remote.state = FileState::Present;
+                    remote.trashed = Evidence::Known(false);
+                    let result = inventory.write(InventoryWrite {
+                        operation_id: Id(format!("choice-{}", conflict.id.0)),
+                        item_id: conflict.item_id.clone(),
+                        identity: row.identity,
+                        expected_revision: Some(request.expected_revision),
+                        effect: PersistedEffect::DeletionAccepted {
+                            local: local.clone(),
+                            remote: remote.clone(),
+                        },
+                        recorded_at: crate::orchestrator::timestamp(),
+                    });
+                    if result.status != WriteStatus::Written {
+                        return Err(ConflictError::Stale);
+                    }
+                    worker.consent.accept(conflict.item_id, local, remote);
+                    worker.request_refresh();
+                    return Ok(());
                 }
                 if !crate::conflicts::resolvable(&conflict.local, &conflict.remote) {
                     return Err(ConflictError::Unsupported);

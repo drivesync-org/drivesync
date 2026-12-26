@@ -3,7 +3,10 @@ use crate::services::service_name::named;
 use adw::{gtk, prelude::*};
 use drivesync_engine::{conflicts::ConflictVersion, ProviderId};
 use gettextrs::gettext;
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::ui::dashboard) struct ConflictView {
     pub(in crate::ui::dashboard) id: String,
@@ -62,6 +65,8 @@ pub(in crate::ui::dashboard) struct ConflictResolver {
     pub(in crate::ui::dashboard) confirm: gtk::Button,
     pub(in crate::ui::dashboard) later: gtk::Button,
     conflict: Rc<RefCell<Option<(String, u64)>>>,
+    /// The choice that deletes the file on both sides, where one side already did.
+    deletion: Rc<Cell<Option<ConflictChoice>>>,
     state: Rc<RefCell<ConflictResolverState>>,
     choice: Rc<RefCell<Option<ConflictChoice>>>,
     callback: ChoiceCallback,
@@ -209,6 +214,7 @@ impl ConflictResolver {
             confirm,
             later,
             conflict: Rc::default(),
+            deletion: Rc::default(),
             state: Rc::new(RefCell::new(ConflictResolverState::Loading)),
             choice: Rc::default(),
             callback: Rc::default(),
@@ -220,6 +226,7 @@ impl ConflictResolver {
             let provider = provider.clone();
             let state = value.state.clone();
             let selected = value.choice.clone();
+            let deletion = value.deletion.clone();
             let confirm = value.confirm.downgrade();
             let result = value.result.downgrade();
             button.connect_toggled(move |button| {
@@ -231,6 +238,26 @@ impl ConflictResolver {
                 {
                     *selected.borrow_mut() = Some(choice);
                     *state.borrow_mut() = ConflictResolverState::Confirming;
+                    if let Some(deletion) = deletion.get() {
+                        let (text, action) = if choice == deletion {
+                            (
+                                gettext("The copy that is left will be moved to the trash."),
+                                gettext("Move to trash"),
+                            )
+                        } else {
+                            (
+                                gettext("The file will return to where it was deleted."),
+                                gettext("Restore file"),
+                            )
+                        };
+                        if let (Some(result), Some(confirm)) = (result.upgrade(), confirm.upgrade())
+                        {
+                            result.set_label(&text);
+                            confirm.set_label(&action);
+                            confirm.set_sensitive(true);
+                        }
+                        return;
+                    }
                     if let Some(result) = result.upgrade() {
                         let replaced = named(gettext(match choice {
                             ConflictChoice::KeepLocal => {
@@ -332,7 +359,16 @@ impl ConflictResolver {
         self.technical.set_visible(!details.is_empty());
         self.local.set_active(false);
         self.remote.set_active(false);
-        self.result.set_label(&recovery());
+        self.deletion
+            .set(match (conflict.local.deleted, conflict.remote.deleted) {
+                (true, _) => Some(ConflictChoice::KeepLocal),
+                (_, true) => Some(ConflictChoice::KeepRemote),
+                _ => None,
+            });
+        self.result.set_label(&match self.deletion.get() {
+            Some(_) => String::new(),
+            None => recovery(),
+        });
         self.confirm.set_label(&gettext("Resolve conflict"));
         *self.conflict.borrow_mut() = Some((conflict.id, conflict.revision));
         self.choice.borrow_mut().take();
@@ -430,6 +466,7 @@ mod tests {
                 .map(|unix_millis| drivesync_engine::models::Timestamp { unix_millis }),
             checksum: None,
             provider_version: None,
+            deleted: false,
         };
         dialog.set_conflict(ConflictView {
             id: "conflict-1".into(),

@@ -425,6 +425,12 @@ pub(crate) enum PersistedEffect {
     OperationFailed,
     /// Set or clear the conflict associated with this item.
     ConflictUpdated(Option<ConflictState>),
+    /// The user let the deletion of one side prevail over the reviewed change of the other,
+    /// which becomes the state that the ordinary deletion compares with.
+    DeletionAccepted {
+        local: LocalState,
+        remote: RemoteState,
+    },
 }
 
 /// Atomic write request, including the account and root scope used by the database.
