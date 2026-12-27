@@ -316,3 +316,41 @@ async fn a_version_that_advances_alone_does_not_hold_an_edition_back_suite_regul
         h.finish().await;
     }
 }
+
+/// Google lists a file a moment after it accepts it. A rename in between is of that same file, so
+/// it waits for the service and is never shown as a conflict.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_renamed_before_the_service_lists_it_is_not_a_conflict_suite_regular() {
+    let h = Scenario::new("renamed-unlisted")
+        .account("a", Seed::new().local_file("d/keep.txt", b"keep"))
+        .launch(Mode::Configured)
+        .await;
+    h.converge("a").await;
+    h.remote("a").hold_feed(true);
+    h.local("a").write("d/new.txt", b"new");
+    let verifying = |h: &Harness| {
+        matches!(
+            h.blocker("a"),
+            Some(crate::SynchronizationIssueKind::DeferredFor(_))
+        )
+    };
+    h.wait_until("the upload to await the service", verifying)
+        .await;
+    let id = h.remote_id("a", "d/new.txt");
+    h.local("a").rename("d/new.txt", "d/named.txt");
+    let start = std::time::Instant::now();
+    while start.elapsed() < Duration::from_secs(2) {
+        assert_ne!(
+            h.blocker("a"),
+            Some(crate::SynchronizationIssueKind::Conflict),
+            "{}",
+            h.dump()
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    h.remote("a").hold_feed(false);
+    h.converge("a").await;
+    assert_eq!(h.remote_id("a", "d/named.txt"), id);
+    assert!(!h.remote_has("a", "d/new.txt"));
+    h.finish().await;
+}

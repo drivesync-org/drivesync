@@ -265,6 +265,8 @@ struct Drive {
     nodes: BTreeMap<String, Node>,
     seq: u64,
     changes: Vec<(u64, String)>,
+    /// While set, the feed answers as it did at this point.
+    held_feed: Option<u64>,
     uploads: HashMap<String, Upload>,
     clock: u64,
     next_id: u64,
@@ -432,6 +434,7 @@ impl DriveSim {
             nodes: BTreeMap::new(),
             seq: 0,
             changes: Vec::new(),
+            held_feed: None,
             uploads: HashMap::new(),
             clock: 0,
             next_id: 0,
@@ -1150,7 +1153,9 @@ fn route(
                 .and_then(|c| c.parse().ok())
                 .unwrap_or(100);
             let mut latest: BTreeMap<&str, u64> = BTreeMap::new();
-            for (seq, id) in drive.changes.iter().filter(|(seq, _)| *seq >= from) {
+            let known = drive.held_feed.unwrap_or(drive.seq);
+            let reported = |seq: u64| (from..=known).contains(&seq);
+            for (seq, id) in drive.changes.iter().filter(|(seq, _)| reported(*seq)) {
                 latest.insert(id, *seq);
             }
             let mut ordered: Vec<_> = latest.into_iter().collect();
@@ -1168,7 +1173,7 @@ fn route(
             if more {
                 body["nextPageToken"] = json!((ordered.last().unwrap().1 + 1).to_string());
             } else {
-                body["newStartPageToken"] = json!((drive.seq + 1).to_string());
+                body["newStartPageToken"] = json!((known + 1).max(from).to_string());
             }
             Reply::json(200, body)
         }
@@ -1860,6 +1865,11 @@ impl Remote {
     /// folder above it, and reports no change.
     pub fn advance_version(&self, id: &str) {
         self.with(|d| d.nodes.get_mut(id).unwrap().version += 1)
+    }
+    /// The change feed leaves out what changes from now on until it is released, as when the
+    /// service takes a while to list what it has just accepted.
+    pub fn hold_feed(&self, held: bool) {
+        self.with(|d| d.held_feed = held.then_some(d.seq))
     }
     pub fn read(&self, id: &str) -> Vec<u8> {
         self.with(|d| d.nodes[id].content.clone())
