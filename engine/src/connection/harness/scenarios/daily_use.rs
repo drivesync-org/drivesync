@@ -693,3 +693,47 @@ async fn a_file_returns_while_its_deletion_is_sent_suite_regular() {
     }
     check_all(runs).await;
 }
+
+/// The local side is read before the service answers. What was done while the engine was off
+/// waits for that answer and is not shown as a conflict that nobody can find.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_change_made_while_off_is_not_a_conflict_on_return_suite_regular() {
+    let cases: [&[Step]; 3] = [
+        &[Take("d/doc.txt"), Save("d/doc.txt", "another")],
+        &[Move("doc.txt", "d/doc.txt")],
+        &[Save("d/doc.txt", "edited"), Move("d/doc.txt", "t/doc.txt")],
+    ];
+    for service in [Service::Google, Service::Dropbox] {
+        for steps in cases {
+            let seed = before(steps)
+                .iter()
+                .fold(Seed::new(), |seed, (path, content)| {
+                    seed.local_file(path, content.as_bytes())
+                });
+            let mut h = Scenario::new("changed-while-off")
+                .service(service)
+                .account("a", seed)
+                .launch(Mode::Configured)
+                .await;
+            h.converge("a").await;
+            h.stop("a").await;
+            for step in steps {
+                act(&h, Saving::InPlace, *step);
+            }
+            for endpoint in [Endpoint::Metadata, Endpoint::List, Endpoint::Changes] {
+                let slow = Fault::Delay(Duration::from_millis(300));
+                h.inject("a", endpoint, slow, None);
+            }
+            h.crash_engine().await;
+            let conflict = async {
+                while h.blocker("a") != Some(crate::SynchronizationIssueKind::Conflict) {
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                }
+            };
+            let shown = tokio::time::timeout(Duration::from_secs(3), conflict).await;
+            assert!(shown.is_err(), "{service:?} {steps:?}: {}", h.dump());
+            expect(&h, &after(steps), &mut Vec::new()).await.unwrap();
+            h.finish().await;
+        }
+    }
+}

@@ -1166,22 +1166,21 @@ impl Context {
             })
             .filter_map(|file| Some((file.local.path.clone()?, file.local.identity.clone())))
             .collect();
-        // Before both captures of a portal root complete, the persisted records remain the
-        // authoritative deferred candidates; a remount is not yet a conflict.
-        let remounting =
-            self.config.verified_portal_root && !(view.local_complete && view.remote_complete);
+        // Until both captures complete, as after a start, a remount or an upload that the service
+        // does not list yet, the persisted records remain the deferred candidates: a place that
+        // disagrees with them is not yet a conflict.
+        let settled = view.local_complete && view.remote_complete;
         files.retain(|file| {
             file.identity.item_id.is_some()
                 || file.identity.remote_id.is_some()
                 || file.inventory_lookup != InventoryLookupStatus::Ambiguous
-                || !remounting
+                || settled
                     && !file
                         .local
                         .path
                         .as_ref()
                         .and_then(|path| represented.get(path))
                         .is_some_and(|identity| identity == &file.local.identity)
-                    && !view.awaits_relocation(file)
         });
         // The remote item adopts its former descriptor. The descriptor's own local-only
         // lookup is the same pair, not a second item.
@@ -1294,7 +1293,14 @@ impl Context {
                     .and_then(|item| view.resettled.get(item));
                 // An incarnation may move only once in a complete scope, with no other owner.
                 let moved = if local_complete && remote_complete {
-                    view.relocated(&file.identity, path.as_ref())
+                    view.locate(&file.identity).filter(|entry| {
+                        entry.path != path
+                            && !path.as_ref().is_some_and(|p| local.contains_key(p))
+                            && entry
+                                .path
+                                .as_ref()
+                                .is_some_and(|p| !view.owners.contains_key(p))
+                    })
                 } else {
                     None
                 };
@@ -2231,40 +2237,6 @@ impl<'a> View<'a> {
             return None;
         }
         self.only_entry(&identity.local_identity)
-    }
-
-    /// The observation of this item at a free path other than its own, which it left.
-    fn relocated(
-        &self,
-        identity: &FileIdentity,
-        path: Option<&Path>,
-    ) -> Option<&'a LocalObservation> {
-        self.locate(identity).filter(|entry| {
-            entry.path.as_ref() != path
-                && !path.is_some_and(|path| self.local.contains_key(path))
-                && entry
-                    .path
-                    .as_ref()
-                    .is_some_and(|path| !self.owners.contains_key(path))
-        })
-    }
-
-    /// Whether the file at this path is a registered item that was renamed there. The item only
-    /// takes the new path when the remote side is complete, which excludes a file that was just
-    /// sent and that the service does not list yet.
-    fn awaits_relocation(&self, file: &File) -> bool {
-        self.local_complete
-            && self
-                .holder(&file.local.identity)
-                .and_then(|snapshot| {
-                    let registered = snapshot.baseline.local.as_ref();
-                    let path = snapshot
-                        .local_path
-                        .as_ref()
-                        .or_else(|| registered.and_then(|local| local.path.as_ref()));
-                    self.relocated(&snapshot.identity, path)
-                })
-                .is_some_and(|entry| entry.path == file.local.path)
     }
 
     fn new(

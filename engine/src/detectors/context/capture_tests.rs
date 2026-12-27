@@ -628,16 +628,33 @@ fn moved_inode_or_replaced_path_never_proves_a_logical_items_absence_or_identity
             &context,
             2,
             ObservationCoverage::Complete,
-            CaptureEntries::local(vec![local("old", 99, false)]),
+            CaptureEntries::local(vec![local("old", 99, true)]),
         ))
         .unwrap();
     assert!(files
         .iter()
         .filter(|f| f.identity.item_id.is_some())
         .all(|f| f.local.state == FileState::Unknown));
+    let ambiguous = |files: &[File]| {
+        files
+            .iter()
+            .any(|f| f.inventory_lookup == InventoryLookupStatus::Ambiguous)
+    };
+    // Only the record waits while the remote side has not answered.
+    assert!(!ambiguous(&files));
+    let files = context
+        .build_capture(round(
+            &context,
+            1,
+            ObservationCoverage::Complete,
+            CaptureEntries::remote(vec![remote("file", "old", "drive-root", false)]),
+        ))
+        .unwrap();
+    assert!(ambiguous(&files));
     assert!(files
         .iter()
-        .any(|f| f.inventory_lookup == InventoryLookupStatus::Ambiguous));
+        .filter(|f| f.identity.item_id.is_some())
+        .all(|f| f.local.state == FileState::Unknown));
     std::fs::remove_dir_all(directory).unwrap();
 }
 
