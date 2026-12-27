@@ -703,7 +703,7 @@ async fn a_change_made_while_off_is_not_a_conflict_on_return_suite_regular() {
         &[Move("doc.txt", "d/doc.txt")],
         &[Save("d/doc.txt", "edited"), Move("d/doc.txt", "t/doc.txt")],
     ];
-    for service in [Service::Google, Service::Dropbox] {
+    for service in SERVICES {
         for steps in cases {
             let seed = before(steps)
                 .iter()
