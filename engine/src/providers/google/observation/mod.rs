@@ -163,6 +163,9 @@ struct State {
     /// Shared with the rounds delivered from it, so the caller that retains the last one
     /// adds no copy of its items.
     known: BTreeMap<RemoteId, Arc<RemoteObservation>>,
+    /// Recorded items that the service answered to be in the trash or not to have. The feed
+    /// reports when one of them returns, so they are not read again in every round.
+    deleted: BTreeMap<RemoteId, Arc<RemoteObservation>>,
     cursor: Option<String>,
     capture: Option<Capture>,
     feed_token: Option<String>,
@@ -173,6 +176,15 @@ struct State {
     /// Advances whenever a fact stored in a checkpoint may have changed, so an
     /// unchanged view is not serialized again.
     revision: u64,
+}
+impl State {
+    /// A change says that a deleted item may be back. What a folder held in the trash returns
+    /// with it, and only the folder is reported.
+    fn returned(&mut self, id: &RemoteId) {
+        if self.deleted.remove(id).is_some_and(|item| is_folder(&item)) {
+            self.deleted.clear();
+        }
+    }
 }
 impl Default for State {
     fn default() -> Self {
@@ -185,6 +197,7 @@ impl Default for State {
             audit_interval: AUDIT_INTERVAL,
             has_snapshot: false,
             known: BTreeMap::new(),
+            deleted: BTreeMap::new(),
             capture: None,
             cursor: None,
             feed_token: None,
@@ -292,6 +305,11 @@ impl RemoteObserver for GoogleObserver {
                     .iter()
                     .map(|(id, value)| (id.clone(), value.clone()))
                     .collect(),
+                deleted: state
+                    .deleted
+                    .iter()
+                    .map(|(id, value)| (id.clone(), value.clone()))
+                    .collect(),
                 content_required: state.content_required.clone(),
                 content_pending: state.content_pending.clone(),
                 listed_at: state
@@ -323,6 +341,7 @@ impl RemoteObserver for GoogleObserver {
                 || checkpoint
                     .known
                     .iter()
+                    .chain(&checkpoint.deleted)
                     .any(|(id, value)| value.remote_id.as_ref() != Some(id))
             {
                 return false;
@@ -337,15 +356,13 @@ impl RemoteObserver for GoogleObserver {
             // a restart resumes from it. The periodic listing audit, a safety net against
             // incomplete feed evidence, is scheduled one interval after the resume.
             crate::performance::event("google_checkpoint_restored", checkpoint.known.len());
-            state.known = checkpoint
-                .known
-                .into_iter()
-                .map(|(id, mut value)| {
-                    // Checkpoints are stored under this scope and do not repeat it per item.
-                    Arc::make_mut(&mut value).scope = self.scope.clone();
-                    (id, value)
-                })
-                .collect();
+            let scoped = |(id, mut value): (RemoteId, Arc<RemoteObservation>)| {
+                // Checkpoints are stored under this scope and do not repeat it per item.
+                Arc::make_mut(&mut value).scope = self.scope.clone();
+                (id, value)
+            };
+            state.known = checkpoint.known.into_iter().map(scoped).collect();
+            state.deleted = checkpoint.deleted.into_iter().map(scoped).collect();
             state.cursor = Some(checkpoint.cursor);
             state.content_required = checkpoint.content_required;
             state.content_pending = checkpoint.content_pending;
@@ -359,7 +376,7 @@ impl RemoteObserver for GoogleObserver {
     }
 }
 
-const CHECKPOINT_VERSION: u32 = 1;
+const CHECKPOINT_VERSION: u32 = 2;
 
 /// A complete remote view with the change-feed position it is current at. Google page
 /// tokens do not expire; an invalid one is recovered by a full listing.
@@ -369,6 +386,7 @@ struct Checkpoint {
     remote_root_id: RemoteId,
     cursor: String,
     known: Vec<(RemoteId, Arc<RemoteObservation>)>,
+    deleted: Vec<(RemoteId, Arc<RemoteObservation>)>,
     content_required: Option<BTreeSet<RemoteId>>,
     content_pending: BTreeSet<RemoteId>,
     listed_at: u64,
@@ -497,6 +515,7 @@ impl GoogleObserver {
             state.revision += 1;
             state.content_pending.clear();
             state.capture = None;
+            state.deleted.clear();
             state.cursor = None;
             state.feed_token = None;
             state.feed_files = Some(BTreeMap::new());
@@ -546,6 +565,7 @@ impl GoogleObserver {
                                 .verifying(Step::Recover(Recovery::InvalidContinuation), None)
                                 .finish(false);
                             state.revision += 1;
+                            state.deleted.clear();
                             state.cursor = None;
                             state.feed_token = None;
                             state.feed_seen.clear();
@@ -561,6 +581,14 @@ impl GoogleObserver {
                 let processing = activity.verifying(Step::Changes, Some(response.changes.len()));
                 let mut processed = 0;
                 for change in response.changes {
+                    // Leaving the trash for good changes nothing about a deleted item.
+                    if let Some(id) = change
+                        .file_id
+                        .as_ref()
+                        .filter(|_| change.removed != Some(true))
+                    {
+                        state.returned(&RemoteId(id.0.clone()));
+                    }
                     // The feed covers the whole Drive. Changes that never touched this
                     // scope cannot change its listing and must not force a recapture.
                     if self.outside_scope(&change, &state.known) {
@@ -657,6 +685,10 @@ impl GoogleObserver {
                         Err(reason) => {
                             // Missing or unexplained evidence requires a scoped listing.
                             crate::performance::event("google_full_capture_reason", reason);
+                            // An audit follows a feed that explained every change so far.
+                            if reason != "audit" {
+                                state.deleted.clear();
+                            }
                             let recovery =
                                 activity.verifying(Step::Recover(Recovery::CaptureRequired), None);
                             let capture = self.begin(session, activity).await;
@@ -741,11 +773,21 @@ impl GoogleObserver {
                 // Nothing changed since the view the caller holds: the feed is drained, no
                 // item was updated, the revision is the held one and no persisted identity
                 // needs a probe. Materializing the view again would only be discarded.
+                let missing: BTreeSet<_> = request
+                    .known_remote_ids
+                    .iter()
+                    .filter(|id| {
+                        !state.known.contains_key(id) && **id != self.config.remote_root_id
+                    })
+                    .cloned()
+                    .collect();
+                if state.deleted.keys().any(|id| !missing.contains(id)) {
+                    state.deleted.retain(|id, _| missing.contains(id));
+                    state.revision += 1;
+                }
                 let quiet = state.feed_token.is_none()
                     && updated.is_empty()
-                    && request.known_remote_ids.iter().all(|id| {
-                        state.known.contains_key(id) || id == &self.config.remote_root_id
-                    });
+                    && state.deleted.len() == missing.len();
                 if quiet && request.held_revision == Some(state.revision) {
                     crate::performance::event("google_view_held", state.revision);
                     activity.position(true, || {
@@ -781,18 +823,21 @@ impl GoogleObserver {
                     Vec::new()
                 };
                 if state.feed_token.is_none() {
-                    let total = request.known_remote_ids.len();
+                    let held = state.deleted.len();
+                    let total = missing.len();
                     let verifying = activity.verifying(Step::VerifyKnown, Some(total));
-                    for (index, id) in request.known_remote_ids.iter().enumerate() {
-                        if !state.known.contains_key(id) && id != &self.config.remote_root_id {
-                            observations.push(Arc::new(
-                                self.probe(session, id.clone(), &state.known, activity)
-                                    .await,
-                            ));
-                        }
+                    for (index, id) in missing.into_iter().enumerate() {
+                        let state = &mut *state;
+                        observations.push(
+                            self.missing(session, id, &state.known, &mut state.deleted, activity)
+                                .await,
+                        );
                         verifying.advance(index + 1);
                     }
                     verifying.complete(total);
+                    if state.deleted.len() != held {
+                        state.revision += 1;
+                    }
                 }
                 activity.position(true, || {
                     state.feed_progress.position(state.known.len(), pages)
@@ -1007,9 +1052,10 @@ impl GoogleObserver {
         let verifying = activity.verifying(Step::VerifyKnown, Some(total));
         for (index, id) in ids.into_iter().enumerate() {
             if !capture.items.contains_key(&id) && id != self.config.remote_root_id {
-                observations.push(Arc::new(
-                    self.probe(session, id, &capture.items, activity).await,
-                ));
+                observations.push(
+                    self.missing(session, id, &capture.items, &mut state.deleted, activity)
+                        .await,
+                );
             }
             verifying.advance(index + 1);
         }
@@ -1056,19 +1102,8 @@ impl GoogleObserver {
         request: &RemoteObserveRequest,
         activity: RemoteActivity<'_>,
     ) -> Result<RemoteObservation, RemoteObserveFailure> {
-        let mut file = activity
-            .response(
-                Step::Metadata,
-                self.client.files_get(
-                    session,
-                    &FileId(id.0.clone()),
-                    FileGetOptions {
-                        fields: Some(FieldMask(FIELDS.into())),
-                        supports_all_drives: Some(true),
-                        ..Default::default()
-                    },
-                ),
-            )
+        let mut file = self
+            .metadata(session, id, activity)
             .await
             .map_err(|error| failure(Step::Metadata, error))?;
         if file.id.as_ref().is_none_or(|value| value.0 != id.0) {
@@ -1295,12 +1330,61 @@ impl GoogleObserver {
             .await;
     }
 
+    async fn metadata(
+        &self,
+        session: &GoogleSession,
+        id: &RemoteId,
+        activity: RemoteActivity<'_>,
+    ) -> Result<GoogleFile, GoogleApiFailure> {
+        activity
+            .response(
+                Step::Metadata,
+                self.client.files_get(
+                    session,
+                    &FileId(id.0.clone()),
+                    FileGetOptions {
+                        fields: Some(FieldMask(FIELDS.into())),
+                        supports_all_drives: Some(true),
+                        ..Default::default()
+                    },
+                ),
+            )
+            .await
+    }
+
+    /// Why a recorded item is not in the scope, asked once for an item that the service deleted.
+    async fn missing(
+        &self,
+        session: &GoogleSession,
+        id: RemoteId,
+        captured: &BTreeMap<RemoteId, Arc<RemoteObservation>>,
+        deleted: &mut BTreeMap<RemoteId, Arc<RemoteObservation>>,
+        activity: RemoteActivity<'_>,
+    ) -> Arc<RemoteObservation> {
+        if let Some(held) = deleted.get(&id) {
+            return held.clone();
+        }
+        let reply = self.metadata(session, &id, activity).await;
+        let unknown = matches!(&reply, Err(error)
+            if error.kind == GoogleApiError::NotFoundOrInaccessible);
+        let found = self
+            .probe(session, id.clone(), reply, captured, activity)
+            .await;
+        let trashed = found.state == FileState::Absent && found.trashed == Evidence::Known(true);
+        let found = Arc::new(found);
+        if unknown || trashed {
+            deleted.insert(id, found.clone());
+        }
+        found
+    }
+
     /// A failed specific read is never evidence of deletion. Ancestry must reach an
     /// observed external root before an item can be classified as outside scope.
     async fn probe(
         &self,
         session: &GoogleSession,
         id: RemoteId,
+        reply: Result<GoogleFile, GoogleApiFailure>,
         captured: &BTreeMap<RemoteId, Arc<RemoteObservation>>,
         activity: RemoteActivity<'_>,
     ) -> RemoteObservation {
@@ -1316,23 +1400,7 @@ impl GoogleObserver {
             }
             value
         };
-        let get = |id: RemoteId| async move {
-            activity
-                .response(
-                    Step::Metadata,
-                    self.client.files_get(
-                        session,
-                        &FileId(id.0),
-                        FileGetOptions {
-                            fields: Some(FieldMask(FIELDS.into())),
-                            supports_all_drives: Some(true),
-                            ..Default::default()
-                        },
-                    ),
-                )
-                .await
-        };
-        let file = match get(id.clone()).await {
+        let file = match reply {
             Ok(file) if file.id.as_ref().is_some_and(|value| value.0 == id.0) => file,
             Ok(_) => return unavailable(false),
             Err(error) => {
@@ -1375,7 +1443,7 @@ impl GoogleObserver {
                 {
                     return unavailable(false);
                 }
-                let parent = match get(ids[0].clone()).await {
+                let parent = match self.metadata(session, &ids[0], activity).await {
                     Ok(parent)
                         if parent.id.as_ref().is_some_and(|value| value.0 == ids[0].0)
                             && parent.trashed == Some(false) =>

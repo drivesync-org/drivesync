@@ -1658,3 +1658,90 @@ async fn items_listed_again_without_a_change_stay_shared_with_the_delivered_view
     assert!(Arc::ptr_eq(held("kept"), &rounds[0][1]));
     assert!(Arc::ptr_eq(held("kept"), &rounds[1][1]));
 }
+
+#[tokio::test]
+async fn a_deleted_item_is_read_once_until_the_feed_brings_it_back() {
+    let feed = |changes: &str, token: &str| {
+        let body = format!(r#"{{"changes":[{changes}],"newStartPageToken":"{token}"}}"#);
+        Reply::json(200, &body)
+    };
+    let file = |id: &str, trashed: bool| {
+        format!(
+            r#"{{"id":"{id}","name":"{id}","mimeType":"text/plain","parents":["root"],"trashed":{trashed}}}"#
+        )
+    };
+    let change = |id: &str| {
+        format!(
+            r#"{{"fileId":"{id}","removed":false,"changeType":"file","file":{}}}"#,
+            file(id, false)
+        )
+    };
+    let not_found =
+        r#"{"error":{"code":404,"message":"not found","errors":[{"reason":"notFound"}]}}"#;
+    let removed = r#"{"fileId":"trashed","removed":true,"changeType":"file"}"#;
+    let server = Server::start(vec![
+        Reply::json(200, r#"{"startPageToken":"start"}"#),
+        root(),
+        Reply::json(200, r#"{"files":[],"incompleteSearch":false}"#),
+        root(),
+        Reply::json(404, not_found),
+        Reply::json(200, &file("trashed", true)),
+        root(),
+        feed("", "start"),
+        root(),
+        feed("", "start"),
+    ]);
+    let token = CancellationToken::new();
+    let auth = session();
+    let asked = |mode, held_revision| {
+        let mut request = request(mode, 4);
+        request.known_remote_ids = vec![RemoteId("gone".into()), RemoteId("trashed".into())];
+        request.held_revision = held_revision;
+        request
+    };
+    let states = |result: &RemoteObserveResult| -> Vec<_> {
+        let item = |item: &Arc<RemoteObservation>| (item.remote_id.clone().unwrap().0, item.state);
+        result.observations.iter().map(item).collect()
+    };
+    let deleted = vec![
+        ("gone".to_owned(), FileState::Unknown),
+        ("trashed".to_owned(), FileState::Absent),
+    ];
+    let first = observer(&server);
+    let round = |held| {
+        let request = asked(RemoteObserveMode::Incremental, held);
+        first.observe(request, &auth, &token, RemoteActivity::default())
+    };
+    let initial = first
+        .observe(
+            asked(RemoteObserveMode::Initial, None),
+            &auth,
+            &token,
+            RemoteActivity::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(states(&initial), deleted);
+    let quiet = round(None).await.unwrap();
+    assert_eq!(states(&quiet), deleted);
+    assert!(quiet.quiet_revision.is_some());
+    assert!(round(quiet.quiet_revision).await.unwrap().unchanged);
+
+    // A restart keeps the answers, and leaving the trash for good is not a return.
+    let resumed = Server::start(vec![
+        root(),
+        feed(removed, "next"),
+        root(),
+        feed(&change("trashed"), "last"),
+    ]);
+    let second = observer(&resumed);
+    assert!(second.restore(first.checkpoint().await.unwrap()).await);
+    let round = || {
+        let request = asked(RemoteObserveMode::Incremental, None);
+        second.observe(request, &auth, &token, RemoteActivity::default())
+    };
+    assert_eq!(states(&round().await.unwrap()), deleted);
+    let back = round().await.unwrap();
+    assert!(states(&back).contains(&("trashed".to_owned(), FileState::Present)));
+    assert_eq!(back.observations.len(), 2);
+}
