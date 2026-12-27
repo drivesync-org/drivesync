@@ -21,6 +21,7 @@
 //!   and keeps the `eTag` of its contents;
 //! - the feed reports the root next to other items, without its `eTag`, and never the
 //!   Personal Vault, although the root counts it;
+//! - the size of a folder is negative after files are moved out of it;
 //! - an upload session is unknown after its upload is committed, and also after the item it
 //!   replaces changed;
 //! - restoring a file or a folder keeps its identity and those of its contents;
@@ -824,6 +825,7 @@ fn drive_item(drive: &Drive, id: &str) -> Option<Value> {
     if node.folder() {
         // The root also counts the Personal Vault, which the feed never reports.
         let hidden = usize::from(node.parents.is_empty());
+        item["size"] = json!(-1);
         item["folder"] = json!({ "childCount": drive.live_children(id).count() + hidden });
     } else if node.mime == BINARY {
         item["file"] = json!({

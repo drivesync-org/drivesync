@@ -68,7 +68,7 @@ struct Hashes {
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct Folder {
-    child_count: Option<u64>,
+    child_count: Option<i64>,
 }
 
 #[derive(Deserialize, Default)]
@@ -83,7 +83,8 @@ pub(super) struct DriveItem {
     id: String,
     name: Option<String>,
     e_tag: Option<String>,
-    size: Option<u64>,
+    /// The service recounts folders later, and one that lost files can have a negative size.
+    size: Option<i64>,
     file: Option<File>,
     folder: Option<Folder>,
     package: Option<Value>,
@@ -129,7 +130,8 @@ impl DriveItem {
         if self.id.is_empty() {
             return Err(invalid("id"));
         }
-        if file && self.size.is_none() {
+        let size = self.size.and_then(|size| u64::try_from(size).ok());
+        if file && size.is_none() {
             return Err(invalid("size"));
         }
         Ok(Item {
@@ -149,7 +151,7 @@ impl DriveItem {
                     .map(RemoteId),
             },
             kind,
-            size: self.size.filter(|_| file),
+            size: size.filter(|_| file),
             // The service computes the hash after an upload and may omit it at first.
             digest: self
                 .file
@@ -160,7 +162,9 @@ impl DriveItem {
             tag: self.e_tag.unwrap_or_default(),
             modified: self.last_modified_date_time.as_deref().and_then(timestamp),
             path: None,
-            children: self.folder.and_then(|folder| folder.child_count),
+            children: self
+                .folder
+                .and_then(|folder| u64::try_from(folder.child_count?).ok()),
             read_only: false,
         })
     }
