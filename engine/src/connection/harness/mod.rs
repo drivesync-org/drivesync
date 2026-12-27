@@ -598,7 +598,7 @@ impl Harness {
                 consent: url("consent"),
                 token: url("token"),
             },
-            Some("synthetic-client".into()),
+            "synthetic-client",
             320 * 1024,
         );
         let mut engine = Engine::open_with_providers(

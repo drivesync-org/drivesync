@@ -39,7 +39,11 @@ pub struct RegisteredProvider {
 /// Returns the registered implementations, without network or credential I/O.
 /// The returned vector is owned by the caller and cannot mutate the registry.
 pub fn list_providers() -> Vec<RegisteredProvider> {
-    vec![super::google::provider_catalog(), super::dropbox::catalog()]
+    vec![
+        super::google::provider_catalog(),
+        super::dropbox::catalog(),
+        super::onedrive::catalog(),
+    ]
 }
 
 #[cfg(test)]

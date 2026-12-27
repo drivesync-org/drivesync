@@ -100,6 +100,17 @@ mod tests {
     }
 
     #[test]
+    fn a_name_that_contains_another_one_is_written_once() {
+        assert_eq!(
+            named(
+                "Google Drive e Drive".into(),
+                &ProviderId("onedrive".into())
+            ),
+            "OneDrive e OneDrive"
+        );
+    }
+
+    #[test]
     fn whole_names_are_replaced_wherever_they_stand() {
         assert_eq!(replace("Drive", "Dropbox"), "Dropbox");
         assert_eq!(

@@ -11,17 +11,24 @@ use super::{
         Authorization, Call, Change, ChangePage, CloudError, CloudErrorKind as E, CloudProvider,
         CloudResult, Fragment, Item, OAuthApp, Person, Sent, Service, Storage, Target,
     },
-    ContentStrategy, NameRules,
+    ConnectionMethod, ContentStrategy, FolderAddress, NameRules, RegisteredProvider,
 };
-use crate::models::RemoteId;
+use crate::models::{ProviderId, RemoteId};
 use reqwest::{header, Method, RequestBuilder, Url};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use wire::{DriveItem, Page, UploadState};
 
 pub(crate) const ID: &str = "onedrive";
+/// Also names the root folder, which the service calls "root".
+const NAME: &str = "OneDrive";
 pub(crate) const CONTENT_STRATEGY: ContentStrategy = ContentStrategy::QuickXor;
 
+/// Public identifier of the "DriveSync" application. It is not a secret.
+const CLIENT_ID: &str = "d8ca1aff-b996-4f82-b34a-32d5e0319cc7";
+/// Microsoft ignores the port of a registered `http://localhost`, and accepts it followed by
+/// a slash.
+const REDIRECT: &str = "http://localhost";
 /// Fragments must be multiples of 320 KiB and smaller than 60 MiB.
 const FRAGMENT: usize = 10 * 320 * 1024;
 /// Stands for the session of an empty file, which upload sessions do not support.
@@ -29,6 +36,18 @@ const EMPTY: &str = "empty";
 const FIELDS: &str = "id,name,eTag,size,file,folder,package,remoteItem,root,parentReference,\
                       deleted,lastModifiedDateTime";
 const CONFLICT: &str = "@microsoft.graph.conflictBehavior";
+
+/// Catalog entry, available without an Engine.
+pub(crate) fn catalog() -> RegisteredProvider {
+    RegisteredProvider {
+        id: ProviderId(ID.into()),
+        name: NAME.into(),
+        icon_svg: include_str!("icon.svg"),
+        connection_method: ConnectionMethod::Browser,
+        personal_credentials: false,
+        folder_address: FolderAddress::Identity("https://onedrive.live.com/?id="),
+    }
+}
 
 /// Addresses of the service.
 #[derive(Clone)]
@@ -49,14 +68,13 @@ impl Default for Endpoints {
     }
 }
 
-/// The application is not registered with Microsoft yet, so sign-in is unavailable.
 pub(crate) fn provider() -> CloudProvider {
-    with_endpoints(Endpoints::default(), None, FRAGMENT)
+    with_endpoints(Endpoints::default(), CLIENT_ID, FRAGMENT)
 }
 
 pub(crate) fn with_endpoints(
     endpoints: Endpoints,
-    client_id: Option<String>,
+    client_id: &str,
     fragment: usize,
 ) -> CloudProvider {
     let http = Http::default();
@@ -68,12 +86,11 @@ pub(crate) fn with_endpoints(
                 token: endpoints.token.clone(),
                 scopes: &["User.Read", "Files.ReadWrite", "offline_access"],
                 parameters: &[("response_mode", "query")],
-                // Microsoft ignores the port of a registered `http://localhost`.
                 fixed_ports: false,
             },
-            app: client_id.map(|client_id| OAuthApp {
-                client_id,
-                redirect_uris: vec!["http://localhost".into()],
+            app: Some(OAuthApp {
+                client_id: client_id.into(),
+                redirect_uris: vec![REDIRECT.into()],
             }),
             storage: Box::new(OneDrive {
                 http: http.clone(),
@@ -515,6 +532,15 @@ mod tests {
         }
         assert!(drive.transfer("https://content.example.com/part").is_ok());
         assert!(drive.transfer("http://content.example.com/part").is_err());
+    }
+
+    #[test]
+    fn the_root_folder_has_the_name_of_the_service() {
+        let root: DriveItem = serde_json::from_value(json!({
+            "id": "A!1", "name": "root", "eTag": "e", "folder": {}, "root": {}
+        }))
+        .unwrap();
+        assert_eq!(root.item().unwrap().name, NAME);
     }
 
     #[test]

@@ -120,10 +120,13 @@ impl DriveItem {
         }
         Ok(Item {
             id: RemoteId(self.id),
-            name: self
-                .name
-                .filter(|name| !name.is_empty())
-                .ok_or_else(invalid)?,
+            name: match self.root {
+                Some(_) => super::NAME.into(),
+                None => self
+                    .name
+                    .filter(|name| !name.is_empty())
+                    .ok_or_else(invalid)?,
+            },
             parent: match self.root {
                 Some(_) => None,
                 None => self

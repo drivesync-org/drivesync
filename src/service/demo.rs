@@ -723,6 +723,7 @@ fn folders() -> Vec<(&'static str, &'static str, &'static str)> {
 fn root_name(provider: &str) -> &'static str {
     match provider {
         "dropbox" => "Dropbox",
+        "onedrive" => "OneDrive",
         _ => text("My Drive", "Meu Drive"),
     }
 }

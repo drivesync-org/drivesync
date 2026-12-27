@@ -15,12 +15,14 @@
 //! - finishing an upload again is accepted, and a new part at its start is refused with
 //!   another offset.
 //!
-//! The rest is an assumption, to be confirmed with the real services:
+//! The rest is an assumption, to be confirmed with the real services. For Graph,
+//! `scripts/harness/onedrive-assumptions.py` checks each one with a real account:
 //!
 //! - the offset that a finished Dropbox session reports counts its last part, a part there is
 //!   refused because the session is closed, and only the same request finishes it again, under
 //!   the same conditions;
 //! - the Graph feed does not report the contents of a folder that moved or was deleted;
+//! - moving a folder does not change the `eTag` of what is inside it;
 //! - a Graph session does not compare the replaced state when its last fragment arrives;
 //! - restoring a Graph item keeps its identity, and Graph also takes both forms of an accent
 //!   as one name;
