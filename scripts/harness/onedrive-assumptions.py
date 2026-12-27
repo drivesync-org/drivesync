@@ -139,16 +139,16 @@ def reported(client, folder, name, action):
     return root["id"] in seen, file["id"] in seen
 
 
-def folder_feed(client, folder, name, action):
+def folder_feed(client, folder, name, action, contents):
     root, inside = reported(client, folder, name, action)
-    return root and not inside, (
+    return root and inside == contents, (
         f"pasta {'avisada' if root else 'NÃO avisada'}, "
-        f"arquivo interno {'TAMBÉM avisado' if inside else 'não avisado'}"
+        f"arquivo interno {'também avisado' if inside else 'não avisado'}"
     )
 
 
 def deleted_folder(client, folder):
-    return folder_feed(client, folder, "apagada", client.trash)
+    return folder_feed(client, folder, "apagada", client.trash, True)
 
 
 def moved_folder(client, folder):
@@ -158,7 +158,7 @@ def moved_folder(client, folder):
         # The upload into the folder may have given it another eTag.
         client.change(client.item(root["id"]), parentReference={"id": target})
 
-    return folder_feed(client, folder, "movida", move)
+    return folder_feed(client, folder, "movida", move, False)
 
 
 def quiet_tag(client, folder):
@@ -189,9 +189,10 @@ def replaced_session(client, folder):
     session = client.call("POST", path, body, before["eTag"])["uploadUrl"]
     client.call("PUT", f"drive/items/{before['id']}/content", data=b"another")
     refused = refusal(lambda: session_part(session, b"last"))
-    return refused is None, (
-        f"a última parte foi RECUSADA ({refused})" if refused
-        else "a última parte substituiu a versão mais nova"
+    ended = refused is not None and refused.status in (404, 410)
+    return ended, (
+        f"a última parte foi recusada ({refused})" if refused
+        else "a última parte SUBSTITUIU a versão mais nova"
     )
 
 
@@ -246,11 +247,11 @@ def described_file(client, folder):
 CHECKS = (
     ("Restaurar um arquivo mantém o id", restored_file),
     ("Restaurar uma pasta mantém os ids dela e do conteúdo", restored_folder),
-    ("Apagar uma pasta avisa somente a pasta", deleted_folder),
+    ("Apagar uma pasta avisa também o conteúdo", deleted_folder),
     ("Mover uma pasta avisa somente a pasta", moved_folder),
     ("Mover uma pasta não muda a eTag do conteúdo", quiet_tag),
     ("Acento junto ou separado é o mesmo nome", accented_name),
-    ("Um envio não compara de novo a versão que substitui", replaced_session),
+    ("Um envio acaba quando o arquivo que substitui muda", replaced_session),
     ("Um envio concluído deixa de existir", committed_session),
     ("Uma alteração sobre versão antiga é recusada", stale_tag),
     ("Um nome ocupado é recusado", taken_name),

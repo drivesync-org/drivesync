@@ -183,6 +183,40 @@ async fn a_committed_cloud_upload_deleted_before_recovery_is_sent_again_suite_ex
     }
 }
 
+/// OneDrive forgets the session of a file that changed meanwhile, and Dropbox refuses to end it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_file_edited_in_the_cloud_during_its_upload_is_not_replaced_suite_regular() {
+    for service in CLOUDS {
+        let content = bytes(33, LARGE);
+        let h = Scenario::new("cloud-upload-overtaken")
+            .service(service)
+            .account("a", Seed::new().remote_file("file.bin", b"first"))
+            .launch(Mode::Plain)
+            .await;
+        h.converge("a").await;
+        let id = h.remote_id("a", "file.bin");
+        let gate = Gate::new();
+        h.inject(
+            "a",
+            Endpoint::UploadChunk,
+            Fault::Hold(gate.clone()),
+            Some(1),
+        );
+        h.local("a").write("file.bin", &content);
+        h.refresh("a").await;
+        h.wait_gate(&gate).await;
+        h.remote("a").modify(&id, b"edited in the cloud");
+        gate.release();
+        h.wait_until("the conflict", |h| {
+            h.blocker("a") == Some(crate::SynchronizationIssueKind::Conflict)
+        })
+        .await;
+        assert_eq!(h.remote("a").read(&id), b"edited in the cloud");
+        assert_eq!(h.local("a").read("file.bin"), content);
+        h.finish().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_folder_renamed_during_a_cloud_upload_is_not_created_again_suite_extended() {
     for service in CLOUDS {

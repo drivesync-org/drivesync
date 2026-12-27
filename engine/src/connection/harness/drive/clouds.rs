@@ -15,18 +15,22 @@
 //! - finishing an upload again is accepted, and a new part at its start is refused with
 //!   another offset.
 //!
-//! The rest is an assumption, to be confirmed with the real services. For Graph,
-//! `scripts/harness/onedrive-assumptions.py` checks each one with a real account:
+//! And with a real personal OneDrive account by `scripts/harness/onedrive-assumptions.py`:
+//!
+//! - deleting a folder also reports what was inside it, but moving it reports only the folder
+//!   and keeps the `eTag` of its contents;
+//! - an upload session is unknown after its upload is committed, and also after the item it
+//!   replaces changed;
+//! - restoring a file or a folder keeps its identity and those of its contents;
+//! - a letter and its accent, written apart or together, are one name, and changing only the
+//!   letter case of a name is accepted.
+//!
+//! The rest is an assumption, to be confirmed with the real services.
 //!
 //! - the offset that a finished Dropbox session reports counts its last part, a part there is
 //!   refused because the session is closed, and only the same request finishes it again, under
 //!   the same conditions;
-//! - the Graph feed does not report the contents of a folder that moved or was deleted;
-//! - moving a folder does not change the `eTag` of what is inside it;
-//! - a Graph session does not compare the replaced state when its last fragment arrives;
-//! - restoring a Graph item keeps its identity, and Graph also takes both forms of an accent
-//!   as one name;
-//! - a Graph session is unknown after its upload is committed;
+//! - the Graph feed does not report the contents of a folder that was restored;
 //! - Dropbox describes a document with the address that opens it, but may leave it out.
 use super::*;
 use crate::providers::ContentStrategy;
@@ -857,7 +861,8 @@ fn delta(drive: &Drive, request: &Request, base: &str) -> Reply {
     } else {
         let mut latest: BTreeMap<&str, u64> = BTreeMap::new();
         for (seq, id) in &drive.changes {
-            if *seq > from && !drive.clouds.derived.contains(seq) {
+            let own = !drive.clouds.derived.contains(seq);
+            if *seq > from && (own || drive.path(id).is_none()) {
                 latest.insert(id, *seq);
             }
         }
@@ -1032,7 +1037,7 @@ fn graph(
                     current(drive, id)?;
                     Target::Update {
                         id: (*id).into(),
-                        if_match: None,
+                        if_match: Some(graph_tag(drive, id)),
                         meta: Value::Null,
                     }
                 }
@@ -1098,6 +1103,19 @@ fn graph_commit(drive: &mut Drive, target: Target, bytes: Vec<u8>) -> Result<Rep
 fn graph_fragment(drive: &mut Drive, request: &Request, id: &str) -> Reply {
     if request.header("authorization").is_some() {
         return graph_error(401, "unauthenticated");
+    }
+    let replaced = drive
+        .clouds
+        .sessions
+        .get(id)
+        .is_some_and(|session| match &session.target {
+            Some(Target::Update { id, if_match, .. }) => {
+                drive.path(id).is_none() || *if_match != Some(graph_tag(drive, id))
+            }
+            _ => false,
+        });
+    if replaced {
+        drive.clouds.sessions.remove(id);
     }
     let Some(session) = drive.clouds.sessions.get_mut(id) else {
         return graph_error(404, "itemNotFound");

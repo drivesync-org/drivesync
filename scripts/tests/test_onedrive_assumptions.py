@@ -76,8 +76,8 @@ class Service:
                 del self.sessions[identity]
             if isinstance(target, tuple):
                 return self.create(*target, FILE)
-            if not self.agrees and target["eTag"] != version:
-                return 412, "resourceModified"
+            if self.agrees and target["eTag"] != version:
+                return 404, "itemNotFound"
             return self.write(target)
         path = path.removeprefix("/me/drive/")
         if path.startswith("root/delta"):
@@ -121,7 +121,7 @@ class Service:
         if method == "DELETE":
             inside = self.children(identity)
             self.trash[identity] = [self.items.pop(i["id"]) for i in [item, *inside]]
-            self.log += [i["id"] for i in ([item] if self.agrees else [item, *inside])]
+            self.log += [i["id"] for i in ([item, *inside] if self.agrees else [item])]
             return 204, None
         return 200, item
 
