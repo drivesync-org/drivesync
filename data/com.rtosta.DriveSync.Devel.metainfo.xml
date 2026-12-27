@@ -110,6 +110,8 @@
           <li xml:lang="pt_BR">Abra seus blocos de anotações do OneNote pela pasta sincronizada. Eles aparecem como um arquivo que abre no navegador.</li>
           <li>A new file that you move right after saving is now sent without opening DriveSync again, and a file that appeared in the cloud with the same name now shows up as a conflict that you can resolve.</li>
           <li xml:lang="pt_BR">Um arquivo novo movido logo depois de salvo agora é enviado sem precisar reabrir o DriveSync, e um arquivo que surgiu na nuvem com o mesmo nome agora aparece como um conflito que você pode resolver.</li>
+          <li>A very large file or a deletion no longer stops halfway when DriveSync has to renew its access to the account.</li>
+          <li xml:lang="pt_BR">Um arquivo muito grande ou uma exclusão não para mais no meio quando o DriveSync precisa renovar o acesso à conta.</li>
           <li>Work and school accounts can also sign in, but were not tested yet. Tell us about any problem with them.</li>
           <li xml:lang="pt_BR">Contas de trabalho e de escola também podem entrar, mas ainda não foram testadas. Conte para nós se houver algum problema com elas.</li>
         </ul>
