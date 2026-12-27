@@ -1148,6 +1148,48 @@ impl Orchestrator {
             None,
         );
     }
+    /// Releases the items that wait for a recovery the Inventory no longer asks for. An item can
+    /// be seen at a new path while its operation still runs, and that operation may then end
+    /// without an effect: nothing is left to recover, and nobody else would release it.
+    fn release_ended_recoveries(&mut self, results: &[operations::models::RecoveryResult]) -> bool {
+        // A record that could not be written leaves the ones after it out of the results.
+        if results.iter().any(|result| {
+            result
+                .inventory_write
+                .as_ref()
+                .is_none_or(|receipt| receipt.status != WriteStatus::Written)
+        }) {
+            return false;
+        }
+        let ended: Vec<_> = self
+            .blockers
+            .with_kinds(&[
+                SynchronizationIssueKind::RecoveryRequired,
+                SynchronizationIssueKind::TrashRecoveryRequired,
+            ])
+            .map(|(_, (item, _))| item)
+            // Results name their items by identity. Lock files are left out of them on purpose.
+            .filter(|item| item.item_id.is_some())
+            .filter(|item| !results.iter().any(|result| same_item(&result.item, item)))
+            .filter(|item| {
+                !item
+                    .local_path
+                    .as_deref()
+                    .is_some_and(crate::projections::libreoffice_lock_path)
+            })
+            .cloned()
+            .collect();
+        for item in &ended {
+            self.release(item);
+        }
+        if !ended.is_empty() {
+            let epoch = epochs::advance(&self.capture_epoch, &self.remote_epoch, true);
+            self.wait_for_refresh(epoch);
+            self.local_refresh.notify_one();
+            self.remote_refresh.notify_one();
+        }
+        !ended.is_empty()
+    }
     /// Retry observation-based recovery when the remote source returns; no blind command replay.
     async fn recover_pending(&mut self) {
         let checking = |item| {
@@ -1173,7 +1215,8 @@ impl Orchestrator {
         drop(recovery);
         match results {
             Ok(results) => {
-                let changed = self.recovery_failed || !results.is_empty();
+                let ended = self.release_ended_recoveries(&results);
+                let changed = self.recovery_failed || ended || !results.is_empty();
                 self.recovery_failed = false;
                 for result in results {
                     let confirmed = result.assessment.outcome

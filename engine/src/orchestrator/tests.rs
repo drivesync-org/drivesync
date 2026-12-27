@@ -2119,6 +2119,39 @@ async fn observation_invalidation_never_downgrades_an_uncertain_effect_to_an_ord
     }
 }
 
+/// A new file moves while its upload runs: seen at the new place, it waits for the recovery of an
+/// operation that then ends without an effect. No other event says that the wait is over.
+#[tokio::test]
+async fn an_operation_that_ended_without_an_effect_leaves_nothing_to_recover() {
+    let (operator, calls) = mock(OperationResultStatus::Succeeded);
+    let (mut worker, _stop) = direct(operator);
+    let mut moved = changed_file();
+    let ended = crate::inventory::models::PendingOperation {
+        id: crate::models::Id("upload".into()),
+        item_id: moved.identity.item_id.clone().unwrap(),
+        action: OperationAction::Upload,
+        state: crate::inventory::models::OperationState::Running,
+        remote_id: None,
+        applied_effect: None,
+        idempotency_key: None,
+        recovery: None,
+        recovery_diagnostic: None,
+        created_at: crate::models::Timestamp { unix_millis: 0 },
+        updated_at: crate::models::Timestamp { unix_millis: 0 },
+    };
+    moved.pending_operations.push(ended);
+    worker.process(moved.clone()).await;
+    let waiting = [SynchronizationIssueKind::RecoveryRequired];
+    assert!(worker.blockers.any_kind(&waiting));
+    // The Inventory has nothing to recover any more.
+    worker.recover_pending().await;
+    assert!(worker.blockers.is_empty() && worker.pending().is_empty());
+    moved.pending_operations.clear();
+    worker.refresh_after = None;
+    worker.process(moved).await;
+    assert!(!calls.requests.lock().unwrap().is_empty());
+}
+
 /// The service refuses an effect planned before the item changed there. That is a wait for the
 /// refresh, and a failure only when the same evidence keeps being refused.
 #[tokio::test]
