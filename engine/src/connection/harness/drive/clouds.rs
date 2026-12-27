@@ -801,6 +801,13 @@ fn graph_tag(drive: &Drive, id: &str) -> String {
     format!("\"{id},{}.{contents}\"", drive.nodes[id].version)
 }
 
+/// A digest as Graph writes it.
+fn base64_of(hex: &str) -> String {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let bytes = |at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap();
+    STANDARD.encode((0..hex.len()).step_by(2).map(bytes).collect::<Vec<_>>())
+}
+
 fn drive_item(drive: &Drive, id: &str) -> Option<Value> {
     drive.path(id)?;
     let node = &drive.nodes[id];
@@ -816,7 +823,7 @@ fn drive_item(drive: &Drive, id: &str) -> Option<Value> {
         item["folder"] = json!({ "childCount": drive.live_children(id).count() });
     } else if node.mime == BINARY {
         item["file"] = json!({
-            "mimeType": BINARY, "hashes": { "quickXorHash": node.digest },
+            "mimeType": BINARY, "hashes": { "quickXorHash": base64_of(&node.digest) },
         });
     } else {
         item["package"] = json!({ "type": "oneNote" });

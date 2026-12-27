@@ -6,6 +6,7 @@ does not use the Engine or its accounts: it signs in through the browser, keeps 
 token only in memory, works inside one new folder and moves that folder to the recycle bin
 at the end. It never changes or removes anything else in the account.
 """
+import base64
 import datetime
 import json
 import sys
@@ -87,6 +88,17 @@ def session_part(address, data):
     """Send a whole upload in one part. The address is authorized by itself."""
     headers = {"Content-Range": f"bytes 0-{len(data) - 1}/{len(data)}"}
     return open_request(urllib.request.Request(address, data, headers, method="PUT"))
+
+
+def quick_xor(data):
+    """The hash of the documentation: each byte lands 11 bits after the previous one."""
+    value = 0
+    for index, byte in enumerate(data):
+        shift = index * 11 % 160
+        spread = byte << shift
+        value ^= spread & (1 << 160) - 1 ^ spread >> 160
+    value ^= len(data) << 96
+    return base64.b64encode(value.to_bytes(20, "little")).decode()
 
 
 def equal(value):
@@ -236,11 +248,12 @@ def changed_case(client, folder):
 
 
 def described_file(client, folder):
-    item = client.item(client.upload(folder, "descricao.txt", b"content")["id"])
+    data = bytes(range(256)) * 3
+    item = client.item(client.upload(folder, "descricao.txt", data)["id"])
     digest = item["file"].get("hashes", {}).get("quickXorHash")
     parent = item["parentReference"]["id"] == folder
-    return bool(digest and parent), (
-        f"quickXorHash {'presente' if digest else 'AUSENTE'}, id da pasta {equal(parent)}"
+    return digest == quick_xor(data) and parent, (
+        f"quickXorHash {equal(digest == quick_xor(data)) if digest else 'AUSENTE'}, id da pasta {equal(parent)}"
     )
 
 
@@ -256,7 +269,7 @@ CHECKS = (
     ("Uma alteração sobre versão antiga é recusada", stale_tag),
     ("Um nome ocupado é recusado", taken_name),
     ("Trocar só maiúsculas e minúsculas é aceito", changed_case),
-    ("O arquivo traz o hash e o id da pasta", described_file),
+    ("O arquivo traz o hash do conteúdo e o id da pasta", described_file),
 )
 
 

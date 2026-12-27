@@ -1,11 +1,14 @@
 //! Response bodies of Microsoft Graph.
+use super::invalid;
 use crate::{
-    models::RemoteId,
+    models::{Checksum, RemoteId},
     providers::{
-        cloud::{CloudError, CloudErrorKind, CloudResult, Item, ItemKind},
+        cloud::{CloudResult, Item, ItemKind},
+        digest::hex,
         time::timestamp,
     },
 };
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -91,6 +94,15 @@ pub(super) struct DriveItem {
     last_modified_date_time: Option<String>,
 }
 
+/// The service writes the hash in Base64, and the Engine stores every digest in hexadecimal.
+fn checksum(hash: &str) -> CloudResult<Checksum> {
+    STANDARD
+        .decode(hash)
+        .ok()
+        .and_then(|bytes| super::CONTENT_STRATEGY.checksum(&hex(&bytes)))
+        .ok_or_else(|| invalid("quickXorHash"))
+}
+
 impl DriveItem {
     pub(super) fn id(&self) -> RemoteId {
         RemoteId(self.id.clone())
@@ -105,7 +117,6 @@ impl DriveItem {
     }
 
     pub(super) fn item(self) -> CloudResult<Item> {
-        let invalid = || CloudError::new(CloudErrorKind::InvalidResponse);
         // OneNote notebooks are packages, and items shared by others live in another drive.
         let kind = if self.is_folder() || self.root.is_some() {
             ItemKind::Folder
@@ -115,8 +126,11 @@ impl DriveItem {
             ItemKind::Unsupported
         };
         let file = kind == ItemKind::File;
-        if self.id.is_empty() || (file && self.size.is_none()) {
-            return Err(invalid());
+        if self.id.is_empty() {
+            return Err(invalid("id"));
+        }
+        if file && self.size.is_none() {
+            return Err(invalid("size"));
         }
         Ok(Item {
             id: RemoteId(self.id),
@@ -125,7 +139,7 @@ impl DriveItem {
                 None => self
                     .name
                     .filter(|name| !name.is_empty())
-                    .ok_or_else(invalid)?,
+                    .ok_or_else(|| invalid("name"))?,
             },
             parent: match self.root {
                 Some(_) => None,
@@ -141,7 +155,7 @@ impl DriveItem {
                 .file
                 .filter(|_| file)
                 .and_then(|file| file.hashes.quick_xor_hash)
-                .map(|hash| super::CONTENT_STRATEGY.checksum(&hash).ok_or_else(invalid))
+                .map(|hash| checksum(&hash))
                 .transpose()?,
             tag: self.e_tag.unwrap_or_default(),
             modified: self.last_modified_date_time.as_deref().and_then(timestamp),

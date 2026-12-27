@@ -166,6 +166,8 @@ impl RemoteObserveFailure {
             let _ = write!(text, ", HTTP {status}");
             let reason = provider.reason.as_deref().unwrap_or("not reported");
             let _ = write!(text, ", reason: {reason}");
+        } else if let Some(reason) = &provider.reason {
+            let _ = write!(text, ", reason: {reason}");
         }
         if let Some(seconds) = provider.retry_after_seconds {
             let _ = write!(text, ", retry after {seconds} s");

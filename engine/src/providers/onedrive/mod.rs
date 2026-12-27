@@ -138,11 +138,16 @@ fn decode<T: DeserializeOwned>(answer: &Answer) -> CloudResult<T> {
     if !answer.success() {
         return Err(failure(answer));
     }
-    serde_json::from_slice(&answer.body).map_err(|_| answer.failure(E::InvalidResponse, None))
+    serde_json::from_slice(&answer.body)
+        .map_err(|_| answer.failure(E::InvalidResponse, Some("json")))
 }
 
-fn invalid() -> CloudError {
-    CloudError::new(E::InvalidResponse)
+/// An answer whose `field` has an unexpected form.
+fn invalid(field: &str) -> CloudError {
+    CloudError {
+        reason: Some(field.into()),
+        ..CloudError::new(E::InvalidResponse)
+    }
 }
 
 impl OneDrive {
@@ -167,7 +172,7 @@ impl OneDrive {
             .filter(|url| {
                 url.origin() == self.graph.origin() && url.path().starts_with(self.graph.path())
             })
-            .ok_or_else(invalid)
+            .ok_or_else(|| invalid("pageAddress"))
     }
 
     /// An address the service authorized by itself, for one transfer.
@@ -175,7 +180,7 @@ impl OneDrive {
         Url::parse(value)
             .ok()
             .filter(|url| url.scheme() == "https" || url.origin() == self.graph.origin())
-            .ok_or_else(invalid)
+            .ok_or_else(|| invalid("transferAddress"))
     }
 
     async fn get<T: DeserializeOwned>(&self, token: &str, url: Url) -> CloudResult<T> {
@@ -330,7 +335,10 @@ impl Storage for OneDrive {
                         }
                     })
                     .collect::<CloudResult<_>>()?,
-                cursor: page.next.or(page.delta).ok_or_else(invalid)?,
+                cursor: page
+                    .next
+                    .or(page.delta)
+                    .ok_or_else(|| invalid("deltaLink"))?,
                 more,
             })
         })
@@ -411,7 +419,9 @@ impl Storage for OneDrive {
             if !answer.success() {
                 return Err(session_failure(&answer));
             }
-            decode::<UploadState>(&answer)?.offset().ok_or_else(invalid)
+            decode::<UploadState>(&answer)?
+                .offset()
+                .ok_or_else(|| invalid("nextExpectedRanges"))
         })
     }
 
@@ -455,7 +465,7 @@ impl Storage for OneDrive {
                 202 => decode::<UploadState>(&answer)?
                     .offset()
                     .map(Sent::More)
-                    .ok_or_else(invalid),
+                    .ok_or_else(|| invalid("nextExpectedRanges")),
                 200 | 201 => decode::<DriveItem>(&answer)?
                     .item()
                     .map(|item| Sent::Done(Box::new(item))),
@@ -541,6 +551,31 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(root.item().unwrap().name, NAME);
+    }
+
+    #[test]
+    fn the_hash_of_a_file_is_read_as_the_service_writes_it() {
+        let file = |hash: &str| -> CloudResult<Item> {
+            let item: DriveItem = serde_json::from_value(json!({
+                "id": "A!2", "name": "f", "eTag": "e", "size": 27,
+                "file": { "hashes": { "quickXorHash": hash } }
+            }))
+            .unwrap();
+            item.item()
+        };
+        // What a real account reported for this content.
+        let hash = "4pVjqoFZYgcHoYGDFqGTa2KHMrQ=";
+        let content = "criado na nuvem, versão 1\n";
+        assert_eq!(
+            file(hash).unwrap().digest,
+            Some(CONTENT_STRATEGY.digest(content.as_bytes()))
+        );
+        for other in ["YRAz", "0000000000000000000000000000000000000000"] {
+            assert_eq!(
+                file(other).unwrap_err().reason.as_deref(),
+                Some("quickXorHash")
+            );
+        }
     }
 
     #[test]

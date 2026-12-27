@@ -75,7 +75,7 @@ class Service:
             if self.agrees:
                 del self.sessions[identity]
             if isinstance(target, tuple):
-                return self.create(*target, FILE)
+                return self.create(*target, described(data))
             if self.agrees and target["eTag"] != version:
                 return 404, "itemNotFound"
             return self.write(target)
@@ -91,7 +91,7 @@ class Service:
             parent, _, rest = path.partition(":/")
             name, _, resource = rest.partition(":/")
             if resource == "content":
-                return self.create(parent, name, FILE)
+                return self.create(parent, name, described(data))
             if resource == "createUploadSession":
                 return self.session((parent, name), None)
             found = self.find(parent, name)
@@ -139,7 +139,8 @@ class Service:
         return 200, items[0]
 
 
-FILE = {"file": {"hashes": {"quickXorHash": "hash"}}}
+def described(data):
+    return {"file": {"hashes": {"quickXorHash": checker.quick_xor(data)}}}
 
 
 class AssumptionTests(unittest.TestCase):
@@ -181,6 +182,10 @@ class AssumptionTests(unittest.TestCase):
             server.shutdown()
             thread.join()
             server.server_close()
+
+    def test_the_hash_is_the_one_a_real_account_reported(self):
+        content = "criado na nuvem, versão 1\n".encode()
+        self.assertEqual(checker.quick_xor(content), "4pVjqoFZYgcHoYGDFqGTa2KHMrQ=")
 
     def test_a_service_that_agrees_confirms_every_assumption(self):
         self.assertEqual(self.run_against(True), [])
