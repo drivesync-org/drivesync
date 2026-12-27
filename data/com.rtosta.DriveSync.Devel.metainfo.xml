@@ -99,6 +99,20 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
+    <release version="0.1.6" date="2026-12-27" type="stable">
+      <description>
+        <p>This version adds OneDrive to the services that DriveSync keeps on your computer.</p>
+        <p xml:lang="pt_BR">Esta versão adiciona o OneDrive aos serviços que o DriveSync mantém no seu computador.</p>
+        <ul>
+          <li>Connect OneDrive accounts: just sign in with your browser. Changes, conflicts, deletions and online-only files work as with the other services.</li>
+          <li xml:lang="pt_BR">Conecte contas do OneDrive: basta entrar pelo navegador. Alterações, conflitos, exclusões e arquivos sob demanda funcionam como nos outros serviços.</li>
+          <li>Open your OneNote notebooks from the synchronized folder. They appear as a file that opens in the browser.</li>
+          <li xml:lang="pt_BR">Abra seus blocos de anotações do OneNote pela pasta sincronizada. Eles aparecem como um arquivo que abre no navegador.</li>
+          <li>Work and school accounts can also sign in, but were not tested yet. Tell us about any problem with them.</li>
+          <li xml:lang="pt_BR">Contas de trabalho e de escola também podem entrar, mas ainda não foram testadas. Conte para nós se houver algum problema com elas.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.5" date="2026-12-27" type="stable">
       <description>
         <p>This version brings the look of KDE Plasma and other desktops to the application itself, makes accounts with many files faster and avoids mixing two cloud folders by mistake.</p>

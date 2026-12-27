@@ -49,7 +49,7 @@ You need a 64-bit Intel or AMD computer with [Flatpak](https://flatpak.org/setup
 
 Open DriveSync from the application menu, add an account and follow the steps on the screen.
 
-- **Dropbox and OneDrive:** just sign in with your browser. OneDrive works with personal Microsoft accounts.
+- **Dropbox and OneDrive:** just sign in with your browser. OneDrive was tested with personal Microsoft accounts; work and school accounts can also sign in.
 - **Google Drive:** the first time, you also create a free personal access key on Google's website. It takes about five minutes, and the [step-by-step guide](docs/GOOGLE_CREDENTIALS.md) shows how.
 
 ## Update
