@@ -39,6 +39,8 @@ string_id!(
 pub struct GoogleSession {
     pub account_id: String,
     pub(super) access_token: String,
+    /// When the access ends, in milliseconds of Unix time, if known.
+    pub(crate) expires_at: Option<i64>,
 }
 
 impl GoogleSession {
@@ -47,6 +49,7 @@ impl GoogleSession {
         Self {
             account_id: account_id.into(),
             access_token: access_token.into(),
+            expires_at: None,
         }
     }
 }

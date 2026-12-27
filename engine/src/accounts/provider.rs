@@ -60,6 +60,23 @@ impl std::fmt::Debug for ProviderAuthorizationHandle {
 pub struct ProviderSessionHandle {
     pub(crate) account_id: AccountId,
     pub(crate) access_token: String,
+    /// When the access ends, in milliseconds of Unix time.
+    pub(crate) expires_at: i64,
+}
+impl ProviderSessionHandle {
+    /// Whether the session must be acquired again before another request.
+    pub(crate) fn expiring(&self) -> bool {
+        expiring(self.expires_at)
+    }
+}
+
+/// Access is renewed this long before it ends, so that the service does not refuse a request
+/// sent just before. The recorded end is also slightly late, because it is counted from when
+/// the answer arrived.
+const RENEWAL_MARGIN_MILLIS: i64 = 5 * 60 * 1000;
+
+pub(crate) fn expiring(expires_at: i64) -> bool {
+    now().is_ok_and(|now| expires_at.saturating_sub(RENEWAL_MARGIN_MILLIS) <= now.unix_millis)
 }
 impl std::fmt::Debug for ProviderSessionHandle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

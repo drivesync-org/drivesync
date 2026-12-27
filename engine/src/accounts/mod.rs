@@ -8,7 +8,7 @@ mod google_access;
 mod models;
 mod operations;
 mod provider;
-pub(crate) use provider::OAuthClient;
+pub(crate) use provider::{expiring, OAuthClient};
 pub use provider::{ProviderAuthorizationHandle, ProviderSessionHandle, ProviderTokens};
 mod storage;
 pub use models::*;

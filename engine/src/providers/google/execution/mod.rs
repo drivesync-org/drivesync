@@ -1420,7 +1420,8 @@ fn read_error(error: GoogleApiFailure) -> OperatorError {
     OperatorError {
         code,
         detail: None,
-        retryable: error.retryable,
+        // The next attempt starts with renewed access.
+        retryable: error.retryable || error.kind == GoogleApiError::AuthenticationRequired,
         effect: ExecutionEffect::NotApplied,
     }
 }

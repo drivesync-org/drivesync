@@ -25,7 +25,7 @@ use super::{
     models::*,
 };
 use crate::{
-    accounts::{Accounts, AcquireSessionRequest},
+    accounts::{Accounts, AcquireSessionRequest, ProviderSessionHandle},
     inventory::models::{
         RecoveryCheckpoint, RecoveryIssue, RecoveryRecord, RemoteState, TransferReference,
     },
@@ -47,7 +47,8 @@ pub(super) struct CloudOperator {
 /// One operation with its session and scope.
 struct Operation<'a> {
     storage: &'a dyn Storage,
-    token: String,
+    accounts: &'a Accounts,
+    session: tokio::sync::Mutex<ProviderSessionHandle>,
     ledger: Arc<Ledger>,
     config: &'a OperatorConfig,
     fs: &'a Filesystem,
@@ -80,7 +81,8 @@ impl CloudOperator {
         .map_err(|_| OperatorError::new(OperatorErrorKind::PermissionDenied))?;
         Ok(Operation {
             storage: self.service.storage.as_ref(),
-            token: session.session.access_token.clone(),
+            accounts: &self.accounts,
+            session: session.session.into(),
             ledger: self.ledgers.account(&config.account_id),
             config,
             fs,
@@ -170,7 +172,8 @@ fn read_error(error: CloudError) -> OperatorError {
             _ => OperatorErrorKind::Unavailable,
         },
         detail,
-        retryable: error.retryable(),
+        // The next attempt starts with renewed access.
+        retryable: error.retryable() || error.kind == CloudErrorKind::AuthorizationRequired,
         effect: ExecutionEffect::NotApplied,
     }
 }
@@ -252,6 +255,23 @@ fn placed(state: &RemoteState, parent: &RemoteId, name: &str) -> bool {
 }
 
 impl Operation<'_> {
+    /// Access for the next request. A long transfer can outlast the one it started with.
+    async fn token(&self) -> String {
+        let mut session = self.session.lock().await;
+        if session.expiring() {
+            let account_id = session.account_id.clone();
+            let renewed = self
+                .accounts
+                .acquire_session(AcquireSessionRequest { account_id })
+                .await;
+            // Otherwise the service decides whether the current access is still good.
+            if let Ok(renewed) = renewed {
+                *session = renewed.session;
+            }
+        }
+        session.access_token.clone()
+    }
+
     async fn run(
         &self,
         r: &ExecuteOperationRequest,
@@ -429,7 +449,8 @@ impl Operation<'_> {
                     }
                     activity::mutation(
                         Phase::Dispatch,
-                        self.storage.create_folder(&self.token, &folder, new),
+                        self.storage
+                            .create_folder(&self.token().await, &folder, new),
                     )
                     .await
                     .map_err(mutation_error)?
@@ -487,7 +508,8 @@ impl Operation<'_> {
                     .await?;
                 activity::mutation(
                     Phase::Dispatch,
-                    self.storage.relocate(&self.token, &source, &folder, new),
+                    self.storage
+                        .relocate(&self.token().await, &source, &folder, new),
                 )
                 .await
                 .map_err(mutation_error)?;
@@ -511,9 +533,12 @@ impl Operation<'_> {
                     .dispatchable(r, &ancestry, source, before, journal)
                     .await?;
                 self.trash_guard(r).await?;
-                activity::mutation(Phase::Trash, self.storage.trash(&self.token, &source))
-                    .await
-                    .map_err(mutation_error)?;
+                activity::mutation(
+                    Phase::Trash,
+                    self.storage.trash(&self.token().await, &source),
+                )
+                .await
+                .map_err(mutation_error)?;
                 let after = self
                     .verify(id()?)
                     .await
@@ -772,7 +797,8 @@ impl Operation<'_> {
         self.retained_local(&r.local)?;
         let restored = activity::mutation(
             Phase::Dispatch,
-            self.storage.restore(&self.token, &before.item, &folder),
+            self.storage
+                .restore(&self.token().await, &before.item, &folder),
         )
         .await
         .map_err(mutation_error)?;

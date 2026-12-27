@@ -101,6 +101,14 @@ pub(crate) struct FakeVault {
     fail_delete: AtomicBool,
     barrier: Mutex<Option<Arc<Barrier>>>,
 }
+impl FakeVault {
+    /// Makes every saved access due for renewal.
+    pub(crate) fn expire(&self) {
+        for credentials in self.entries.lock().unwrap().values_mut() {
+            credentials.expires_at = 0;
+        }
+    }
+}
 impl Vault for FakeVault {
     fn get(&self, key: &str) -> AccountsResult<Option<Credentials>> {
         let barrier = self.barrier.lock().unwrap().take();
@@ -424,6 +432,33 @@ async fn acc_13_refresh_preserves_refresh_token_and_identity() {
         .await
         .unwrap();
     assert_eq!(f.state(&a.id), AccountState::Connected);
+}
+/// The service may already refuse access that is recorded as good for a few more seconds.
+#[tokio::test]
+async fn access_is_renewed_before_it_ends() {
+    let f = Fixture::new();
+    let a = f.add("a").await;
+    for (left, renewed) in [(60_000, true), (600_000, false)] {
+        let before = now().unwrap().unix_millis + left;
+        let key = f.key(&a.id);
+        f.vault
+            .entries
+            .lock()
+            .unwrap()
+            .get_mut(&key)
+            .unwrap()
+            .expires_at = before;
+        let session = f
+            .accounts
+            .acquire_session(AcquireSessionRequest {
+                account_id: a.id.clone(),
+            })
+            .await
+            .unwrap()
+            .session;
+        assert_eq!(session.expires_at != before, renewed);
+        assert!(!session.expiring());
+    }
 }
 #[tokio::test]
 async fn acc_16_write_failure_leaves_recoverable_intent() {

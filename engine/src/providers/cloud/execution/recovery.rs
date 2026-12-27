@@ -349,7 +349,7 @@ impl Operation<'_> {
         let found = or(
             activity::request(
                 Phase::CheckDestination,
-                self.storage.child(&self.token, &folder.item, name),
+                self.storage.child(&self.token().await, &folder.item, name),
             )
             .await,
             RecoveryIssue::RemoteInconclusive,
@@ -496,7 +496,7 @@ impl Operation<'_> {
         let stored = activity::request(
             Phase::Resume,
             self.storage.upload_offset(
-                &self.token,
+                &self.token().await,
                 &transfer.session_uri,
                 transfer.confirmed_offset,
             ),

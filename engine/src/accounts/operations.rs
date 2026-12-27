@@ -448,7 +448,7 @@ impl Accounts {
                 if before.account.state == AccountState::ReauthorizationRequired {
                     return Err(error(AccountsError::AuthorizationFailed));
                 }
-                if value.expires_at <= now()?.unix_millis {
+                if provider::expiring(value.expires_at) {
                     let mut tokens = match access.refresh(&runtime, &value) {
                         Ok(tokens) => tokens,
                         Err(e) => {
@@ -487,6 +487,7 @@ impl Accounts {
                     session: ProviderSessionHandle {
                         account_id: request.account_id,
                         access_token: value.access,
+                        expires_at: value.expires_at,
                     },
                 })
             },

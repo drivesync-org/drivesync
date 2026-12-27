@@ -66,7 +66,12 @@ impl Request {
         }
         self.header("authorization")?
             .strip_prefix("Bearer access-")
-            .map(str::to_owned)
+            .map(|token| token.split('@').next().unwrap_or(token).to_owned())
+    }
+    /// When a token of limited life was issued, in milliseconds since the simulator started.
+    fn issued(&self) -> Option<u128> {
+        let token = self.header("authorization")?;
+        token.split_once('@')?.1.parse().ok()
     }
     fn segments(&self) -> Vec<&str> {
         self.path.split('/').filter(|s| !s.is_empty()).collect()
@@ -291,6 +296,8 @@ struct Inner {
     log: Vec<Logged>,
     diagnostics: Vec<Value>,
     unavailable: Vec<String>,
+    /// How long access lasts in these accounts. Elsewhere it never ends.
+    lifetimes: BTreeMap<String, Duration>,
     base: String,
     next_session: u64,
     causal_seq: u64,
@@ -352,6 +359,7 @@ impl DriveSim {
                 log: Vec::new(),
                 diagnostics: Vec::new(),
                 unavailable: Vec::new(),
+                lifetimes: BTreeMap::new(),
                 base: base.clone(),
                 next_session: 0,
                 causal_seq: 0,
@@ -503,6 +511,11 @@ impl DriveSim {
         for gate in gates {
             gate.release();
         }
+    }
+    /// Refuses the access granted so far to the account, and any new one after `lifetime`.
+    pub fn limit_access(&self, subject: &str, lifetime: Duration) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.lifetimes.insert(subject.into(), lifetime);
     }
     /// Makes every API request of the account fail with HTTP 503 until restored.
     pub fn set_unavailable(&self, subject: &str, unavailable: bool) {
@@ -729,7 +742,8 @@ impl DriveSim {
         started_causal: u64,
     ) -> (Reply, Option<u64>) {
         if endpoint == Endpoint::Token {
-            return (token(request), None);
+            let inner = self.inner.lock().unwrap();
+            return (token(request, &inner), None);
         }
         let Some(subject) = subject else {
             return (Reply::error(401), None);
@@ -738,6 +752,15 @@ impl DriveSim {
         let inner = &mut *guard;
         if inner.unavailable.iter().any(|s| s == subject) {
             return (Reply::error(503), None);
+        }
+        let expired = inner.lifetimes.get(subject).is_some_and(|lifetime| {
+            let age = inner.started.elapsed().as_millis();
+            request
+                .issued()
+                .is_none_or(|at| at + lifetime.as_millis() < age)
+        });
+        if expired && request.header("authorization").is_some() {
+            return (Reply::error(401), None);
         }
         if endpoint == Endpoint::UserInfo {
             return (
@@ -1084,7 +1107,7 @@ fn timestamp(tick: u64) -> String {
     )
 }
 
-fn token(request: &Request) -> Reply {
+fn token(request: &Request, inner: &Inner) -> Reply {
     let form: Vec<(String, String)> = String::from_utf8_lossy(&request.body)
         .split('&')
         .filter_map(|p| p.split_once('='))
@@ -1100,11 +1123,20 @@ fn token(request: &Request) -> Reply {
         _ => get("code").and_then(|c| c.strip_prefix("code-")),
     };
     match subject {
-        Some(subject) => Reply::json(
-            200,
-            json!({"access_token": format!("access-{subject}"), "token_type": "Bearer",
-                   "expires_in": 3600, "refresh_token": format!("refresh-{subject}")}),
-        ),
+        Some(subject) => {
+            let (access, seconds) = match inner.lifetimes.get(subject) {
+                Some(lifetime) => {
+                    let issued = inner.started.elapsed().as_millis();
+                    (format!("access-{subject}@{issued}"), lifetime.as_secs())
+                }
+                None => (format!("access-{subject}"), 3600),
+            };
+            Reply::json(
+                200,
+                json!({"access_token": access, "token_type": "Bearer",
+                       "expires_in": seconds, "refresh_token": format!("refresh-{subject}")}),
+            )
+        }
         None => Reply::json(400, json!({"error": "invalid_grant"})),
     }
 }

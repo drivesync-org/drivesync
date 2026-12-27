@@ -320,6 +320,8 @@ impl ProviderAuthorizationHandle {
 impl ProviderSessionHandle {
     /// The Google session of this account, without exposing its access token.
     pub fn google(&self) -> GoogleSession {
-        GoogleSession::new(self.account_id.0.clone(), self.access_token.clone())
+        let mut session = GoogleSession::new(self.account_id.0.clone(), self.access_token.clone());
+        session.expires_at = Some(self.expires_at);
+        session
     }
 }

@@ -84,8 +84,11 @@ impl Operation<'_> {
         // Another operation or the observer may read the same item meanwhile.
         for _ in 0..4 {
             let ticket = self.ledger.ticket();
-            let read =
-                activity::request(Phase::ReadMetadata, self.storage.item(&self.token, id)).await;
+            let read = activity::request(
+                Phase::ReadMetadata,
+                self.storage.item(&self.token().await, id),
+            )
+            .await;
             let (seen, present) = match read {
                 Ok(item) if item.id == *id => {
                     (self.ledger.observe(item, recorded, ticket).map(Some), true)
@@ -237,7 +240,7 @@ impl Operation<'_> {
             return Err(filesystem::stale());
         }
         let occupant = activity::page(
-            self.storage.child(&self.token, &folder.item, name),
+            self.storage.child(&self.token().await, &folder.item, name),
             |found| usize::from(found.is_some()),
         )
         .await
@@ -404,7 +407,7 @@ impl Operation<'_> {
                 let id = r.remote.id.as_ref().ok_or_else(filesystem::stale)?;
                 let folder = self.read(id, None).await?;
                 let occupied = activity::page(
-                    self.storage.has_children(&self.token, &folder.item),
+                    self.storage.has_children(&self.token().await, &folder.item),
                     |occupied| usize::from(*occupied),
                 )
                 .await

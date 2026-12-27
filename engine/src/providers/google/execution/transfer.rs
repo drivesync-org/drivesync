@@ -97,6 +97,22 @@ impl GoogleOperator {
         )
         .await
     }
+    /// A long upload can outlast the access it started with.
+    async fn renew(&self, session: &mut GoogleSession) {
+        if !session.expires_at.is_some_and(crate::accounts::expiring) {
+            return;
+        }
+        let account_id = AccountId(session.account_id.clone());
+        let renewed = self
+            .accounts
+            .acquire_session(AcquireSessionRequest { account_id })
+            .await;
+        // Otherwise the service decides whether the current access is still good.
+        if let Ok(renewed) = renewed {
+            *session = renewed.session.google();
+        }
+    }
+
     pub(super) async fn transfer(
         &self,
         session: &GoogleSession,
@@ -132,7 +148,9 @@ impl GoogleOperator {
         let result = span
             .within(async {
                 let mut block = UPLOAD_UNIT;
+                let mut session = session.clone();
                 loop {
+                    self.renew(&mut session).await;
                     let remaining = (total - offset).min(block) as usize;
                     let mut bytes = vec![0; remaining];
                     input
@@ -155,10 +173,10 @@ impl GoogleOperator {
                         .response(Phase::Upload, async {
                             if let Some(etag) = etag {
                                 self.client
-                                    .upload_chunk_conditional(session, &upload, chunk, etag)
+                                    .upload_chunk_conditional(&session, &upload, chunk, etag)
                                     .await
                             } else {
-                                self.client.upload_chunk(session, &upload, chunk).await
+                                self.client.upload_chunk(&session, &upload, chunk).await
                             }
                         })
                         .await

@@ -35,7 +35,8 @@ impl Operation<'_> {
     ) -> Result<TransferReference, CloudError> {
         let session_uri = activity::request(
             Phase::PrepareUpload,
-            self.storage.start_upload(&self.token, target, total),
+            self.storage
+                .start_upload(&self.token().await, target, total),
         )
         .await?;
         Ok(TransferReference {
@@ -127,8 +128,12 @@ impl Operation<'_> {
                     let sent = span
                         .response(
                             Phase::Upload,
-                            self.storage
-                                .send(&self.token, &transfer.session_uri, target, fragment),
+                            self.storage.send(
+                                &self.token().await,
+                                &transfer.session_uri,
+                                target,
+                                fragment,
+                            ),
                         )
                         .await
                         .map_err(mutation_error)?;
@@ -193,7 +198,7 @@ impl Operation<'_> {
         }
         let mut stream = activity::request(
             Phase::DownloadHeaders,
-            self.storage.download(&self.token, item, start),
+            self.storage.download(&self.token().await, item, start),
         )
         .await
         .map_err(read_error)?;

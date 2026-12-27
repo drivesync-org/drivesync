@@ -1447,6 +1447,13 @@ impl Harness {
         self.trace.action("clear faults".into());
         self.sim.clear_faults();
     }
+    /// Ends the current access of the account and limits how long each new one lasts.
+    pub fn limit_access(&self, label: &str, lifetime: Duration) {
+        self.trace
+            .action(format!("access limited[{label}]={lifetime:?}"));
+        self.sim.limit_access(&self.acct(label).subject, lifetime);
+        self.vault.expire();
+    }
     pub fn set_unavailable(&self, label: &str, unavailable: bool) {
         self.trace
             .action(format!("provider unavailable[{label}]={unavailable}"));

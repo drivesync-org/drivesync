@@ -5,6 +5,8 @@
 use super::{super::*, bytes};
 use drive::Mutation;
 
+const SERVICES: [Service; 3] = [Service::Google, Service::Dropbox, Service::OneDrive];
+
 macro_rules! isolated_recovery_case {
     ($name:ident, $scenario:expr) => {
         #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -1210,4 +1212,88 @@ async fn a_download_waiting_for_the_connection_can_be_given_up_suite_regular() {
     assert_eq!(std::fs::read(opened).unwrap(), content);
     h.converge("a").await;
     h.finish().await;
+}
+
+/// Access can end between two requests. What the service refused for that had no effect, so it is
+/// tried again by itself, and an answered deletion is not asked about again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_change_refused_as_access_ends_is_sent_again_suite_regular() {
+    for service in SERVICES {
+        let h = Scenario::new("access-ended")
+            .service(service)
+            .account(
+                "a",
+                Seed::new()
+                    .local_file("d/doc.txt", b"content")
+                    .local_file("name.txt", b"content"),
+            )
+            .launch(Mode::Configured)
+            .await;
+        h.converge("a").await;
+        let folder = h.remote_id("a", "d");
+        std::fs::remove_dir_all(h.local("a").path("d")).unwrap();
+        h.refresh("a").await;
+        // The folder is only asked about once it is empty.
+        for path in ["d/doc.txt", "d"] {
+            let asked = super::preferences::proposals(&h, "a", 1).await.remove(0);
+            assert_eq!(asked.path, std::path::Path::new(path));
+            h.inject("a", Endpoint::Update, Fault::Status(401), Some(1));
+            let account = h.acct("a").account.id.clone();
+            assert!(h
+                .engine
+                .answer_deletions(account, vec![asked.id], true)
+                .await
+                .unwrap());
+        }
+        h.converge("a").await;
+        assert!(h.remote("a").is_trashed(&folder), "{service:?}");
+
+        h.inject("a", Endpoint::Update, Fault::Status(401), Some(1));
+        h.local("a").rename("name.txt", "other.txt");
+        h.converge("a").await;
+        assert!(h.remote_has("a", "other.txt"), "{service:?}");
+
+        h.inject("a", Endpoint::UploadStart, Fault::Status(401), Some(1));
+        let content = bytes(43, LARGE);
+        h.local("a").write("new.bin", &content);
+        h.converge("a").await;
+        assert_eq!(h.remote("a").read(&h.remote_id("a", "new.bin")), content);
+        assert_eq!(h.faults_hit("a"), 4, "{service:?}");
+        h.finish().await;
+    }
+}
+
+/// A large file can take longer to send than the access it started with lasts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_upload_outlasts_the_access_it_started_with_suite_regular() {
+    for service in SERVICES {
+        let h = Scenario::new("access-during-upload")
+            .service(service)
+            .account("a", Seed::new().local_file("edited.bin", b"before"))
+            .launch(Mode::Plain)
+            .await;
+        h.converge("a").await;
+        h.limit_access("a", Duration::from_secs(2));
+        // The parts that Google receives are larger, so there are fewer of them.
+        let pause = if service == Service::Google {
+            1500
+        } else {
+            100
+        };
+        let slow = Fault::Delay(Duration::from_millis(pause));
+        h.inject("a", Endpoint::UploadChunk, slow, None);
+        for name in ["new.bin", "edited.bin"] {
+            let sessions = h.requests("a", Endpoint::UploadStart);
+            let content = bytes(47, LARGE);
+            h.local("a").write(name, &content);
+            h.converge("a").await;
+            assert_eq!(h.remote("a").read(&h.remote_id("a", name)), content);
+            assert_eq!(
+                h.requests("a", Endpoint::UploadStart),
+                sessions + 1,
+                "{service:?} {name}"
+            );
+        }
+        h.finish().await;
+    }
 }
