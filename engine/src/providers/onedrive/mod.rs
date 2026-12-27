@@ -138,8 +138,21 @@ fn decode<T: DeserializeOwned>(answer: &Answer) -> CloudResult<T> {
     if !answer.success() {
         return Err(failure(answer));
     }
-    serde_json::from_slice(&answer.body)
-        .map_err(|_| answer.failure(E::InvalidResponse, Some("json")))
+    serde_json::from_slice(&answer.body).map_err(|error| {
+        let field = refused_field(&answer.body, &error).unwrap_or("json");
+        answer.failure(E::InvalidResponse, Some(field))
+    })
+}
+
+/// The last field name before the point where the body stopped being understood. File names
+/// cannot be taken for one, because the service accepts neither quotes nor colons in them.
+fn refused_field<'a>(body: &'a [u8], error: &serde_json::Error) -> Option<&'a str> {
+    let line = body
+        .split(|byte| *byte == b'\n')
+        .nth(error.line().checked_sub(1)?)?;
+    let read = std::str::from_utf8(line.get(..error.column().min(line.len()))?).ok()?;
+    let before = &read[..read.rfind("\":")?];
+    Some(&before[before.rfind('"')? + 1..])
 }
 
 /// An answer whose `field` has an unexpected form.
@@ -521,6 +534,20 @@ impl Storage for OneDrive {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_answer_names_the_field_that_was_not_understood() {
+        let reason = |body: &str| {
+            let error = serde_json::from_str::<DriveItem>(body).err().unwrap();
+            refused_field(body.as_bytes(), &error).map(str::to_owned)
+        };
+        assert_eq!(
+            reason(r#"{"id":"1","name":"a.txt","size":"many","file":{}}"#).as_deref(),
+            Some("size")
+        );
+        assert_eq!(reason(""), None);
+        assert_eq!(reason("<html>"), None);
+    }
 
     #[test]
     fn tokens_and_content_only_go_to_addresses_of_the_service() {
