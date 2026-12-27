@@ -250,6 +250,60 @@ async fn the_empty_file_of_an_interrupted_upload_receives_its_content_suite_regu
     }
 }
 
+/// Someone creates a file with the same name while an upload is interrupted. The local item is
+/// already registered without a remote one, and the conflict must still reach the person.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_name_taken_during_an_interrupted_upload_is_a_conflict_to_answer_suite_regular() {
+    use crate::conflicts::{ConflictChoice, ResolveConflictRequest};
+    for service in CLOUDS {
+        for choice in [ConflictChoice::KeepLocal, ConflictChoice::KeepRemote] {
+            for other in [&b"another"[..], b""] {
+                let mut h = Scenario::new("taken-name")
+                    .service(service)
+                    .account("a", Seed::new().local_file("doc.txt", b"content"))
+                    .prepare()
+                    .await;
+                let gate = Gate::new();
+                let held = Fault::Hold(gate.clone());
+                h.inject("a", Endpoint::UploadChunk, held, Some(1));
+                h.start("a", Mode::Plain).await;
+                h.wait_gate(&gate).await;
+                let root = h.remote_root("a");
+                let id = h.remote("a").create_file(&root, "doc.txt", other);
+                gate.release();
+                let account = h.acct("a").account.id.clone();
+                let start = std::time::Instant::now();
+                let conflict = loop {
+                    let conflicts = h.engine.list_conflicts(account.clone()).await.unwrap();
+                    if let Some(conflict) = conflicts.into_iter().next() {
+                        break conflict;
+                    }
+                    let case = (service, choice, other.len());
+                    assert!(start.elapsed().as_secs() < 20, "{case:?}: {}", h.dump());
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                };
+                h.engine
+                    .resolve_conflict(ResolveConflictRequest {
+                        account_id: account,
+                        conflict_id: conflict.id,
+                        choice,
+                        expected_revision: conflict.revision,
+                    })
+                    .await
+                    .unwrap();
+                h.converge("a").await;
+                let kept = match choice {
+                    ConflictChoice::KeepLocal => b"content",
+                    ConflictChoice::KeepRemote => other,
+                };
+                assert_eq!(h.local("a").read("doc.txt"), kept);
+                assert_eq!(h.remote("a").read(&id), kept);
+                h.finish().await;
+            }
+        }
+    }
+}
+
 /// Graph refuses an empty body sent without its length.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn empty_files_reach_the_cloud_suite_regular() {

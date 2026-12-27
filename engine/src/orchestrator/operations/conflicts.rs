@@ -65,6 +65,22 @@ impl PersistingOperator {
                 identity.local_identity = local.identity.clone();
             }
         }
+        // An upload that did not end leaves the same gap on the other side: the local file is
+        // registered, and what took its name in the service is only a candidate.
+        if file.baseline.state == BaselineState::NeverSynced
+            && identity.remote_id.is_none()
+            && file.association_candidates.len() == 1
+        {
+            let candidate = &file.association_candidates[0];
+            if candidate.parents_correspond == Evidence::Known(true)
+                && candidate.remote.id.is_some()
+                && candidate.local.identity == identity.local_identity
+            {
+                local = candidate.local.clone();
+                remote = candidate.remote.clone();
+                identity.remote_id = remote.id.clone();
+            }
+        }
         if matches!(local.state, FileState::Unknown | FileState::Unavailable)
             || matches!(remote.state, FileState::Unknown | FileState::Unavailable)
         {
