@@ -16,6 +16,12 @@ pub enum ConnectionMethod {
 pub enum FolderAddress {
     /// This prefix followed by the folder identity, escaped as one URI path segment.
     Identity(&'static str),
+    /// Like `Identity` for a personal account, whose identities contain "!". Each organization
+    /// has its own website, so the folder of another account is reached from the page `work`.
+    Personal {
+        prefix: &'static str,
+        work: &'static str,
+    },
     /// This prefix followed by the names from below the root to the folder, each escaped as
     /// one URI path segment.
     Path(&'static str),

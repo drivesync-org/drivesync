@@ -235,7 +235,10 @@ pub(crate) fn remote_folder(
 fn remote_url(address: FolderAddress, configuration: &Configuration) -> String {
     let escaped = |segment: &str| glib::uri_escape_string(segment, None::<&str>, false);
     match address {
-        FolderAddress::Identity(prefix) => {
+        FolderAddress::Personal { work, .. } if !configuration.remote_id.contains('!') => {
+            work.to_owned()
+        }
+        FolderAddress::Identity(prefix) | FolderAddress::Personal { prefix, .. } => {
             format!("{prefix}{}", escaped(&configuration.remote_id))
         }
         // The saved path starts at the root. Services addressed by path refuse "/" in names,
@@ -302,6 +305,19 @@ mod tests {
         assert_eq!(
             remote_url(google, &configuration),
             "https://drive.google.com/drive/folders/folder-id"
+        );
+        let onedrive = FolderAddress::Personal {
+            prefix: "https://onedrive.live.com/?id=",
+            work: "https://onedrive.cloud.microsoft/",
+        };
+        assert_eq!(
+            remote_url(onedrive, &configuration),
+            "https://onedrive.cloud.microsoft/"
+        );
+        configuration.remote_id = "1B86!105".into();
+        assert_eq!(
+            remote_url(onedrive, &configuration),
+            "https://onedrive.live.com/?id=1B86%21105"
         );
         let dropbox = FolderAddress::Path("https://www.dropbox.com/home");
         configuration.remote_path = "Dropbox / Fotos 100% / ação".into();

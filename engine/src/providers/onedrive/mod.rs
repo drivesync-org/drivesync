@@ -46,7 +46,10 @@ pub(crate) fn catalog() -> RegisteredProvider {
         icon_svg: include_str!("icon.svg"),
         connection_method: ConnectionMethod::Browser,
         personal_credentials: false,
-        folder_address: FolderAddress::Identity(notebooks::HOME),
+        folder_address: FolderAddress::Personal {
+            prefix: notebooks::HOME,
+            work: "https://onedrive.cloud.microsoft/",
+        },
     }
 }
 
