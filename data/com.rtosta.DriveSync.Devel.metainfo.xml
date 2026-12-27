@@ -123,10 +123,16 @@
           <li xml:lang="pt_BR">Receba um aviso antes de usar, com outra pasta da nuvem, uma pasta local que ainda tem arquivos da anterior.</li>
           <li>Find a way to act on every synchronization problem.</li>
           <li xml:lang="pt_BR">Encontre uma forma de resolver cada problema de sincronização.</li>
-          <li>Fix duplicates and conflicts when a file was saved and moved right away.</li>
-          <li xml:lang="pt_BR">Correção de duplicatas e conflitos quando um arquivo era salvo e movido logo em seguida.</li>
+          <li>Fix duplicates and conflicts when a file was saved several times, or saved and moved right away.</li>
+          <li xml:lang="pt_BR">Correção de duplicatas e conflitos quando um arquivo era salvo várias vezes, ou salvo e movido logo em seguida.</li>
           <li>Fix files that stopped synchronizing after they replaced another file and were moved again.</li>
           <li xml:lang="pt_BR">Correção dos arquivos que paravam de sincronizar depois de substituir outro arquivo e ser movidos de novo.</li>
+          <li>Follow folder changes, moves and deletions on Google Drive much sooner, above all in accounts with many folders or deleted files.</li>
+          <li xml:lang="pt_BR">Acompanhe bem mais cedo as mudanças, os movimentos e as exclusões de pastas no Google Drive, principalmente em contas com muitas pastas ou arquivos apagados.</li>
+          <li>Choose what to keep when a file was edited on one side and deleted on the other.</li>
+          <li xml:lang="pt_BR">Escolha o que manter quando um arquivo foi editado de um lado e apagado do outro.</li>
+          <li>Fix files that waited or asked twice when they were saved, renamed, moved or deleted during a transfer.</li>
+          <li xml:lang="pt_BR">Correção dos arquivos que ficavam esperando ou perguntavam duas vezes ao ser salvos, renomeados, movidos ou apagados durante uma transferência.</li>
         </ul>
       </description>
     </release>
