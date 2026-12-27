@@ -250,6 +250,56 @@ async fn the_empty_file_of_an_interrupted_upload_receives_its_content_suite_regu
     }
 }
 
+/// The name that the upload took stays behind when the file moves before the upload ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_new_file_moved_while_it_is_sent_arrives_at_its_new_place_suite_regular() {
+    for service in CLOUDS {
+        for (endpoint, size) in [
+            (Endpoint::UploadStart, LARGE),
+            (Endpoint::UploadChunk, LARGE),
+            (Endpoint::UploadChunk, 101),
+        ] {
+            for (applied, lost) in [(false, false), (true, false), (false, true), (true, true)] {
+                if endpoint == Endpoint::UploadStart && applied && lost {
+                    // Nothing tells the empty file it leaves from one that a person created.
+                    continue;
+                }
+                let case = format!("{service:?} {endpoint:?} {size} applied={applied} lost={lost}");
+                let content = bytes(41, size);
+                let h = Scenario::new("new-file-moved")
+                    .service(service)
+                    .account("a", Seed::new().local_dir("d").local_dir("t"))
+                    .launch(Mode::Plain)
+                    .await;
+                h.converge("a").await;
+                let gate = Gate::new();
+                let fault = match (applied, lost) {
+                    (false, false) => Fault::Hold(gate.clone()),
+                    (true, false) => Fault::HoldAfterApply(gate.clone()),
+                    (false, true) => Fault::Drop,
+                    (true, true) => Fault::DropAfterApply,
+                };
+                h.inject("a", endpoint, fault, Some(1));
+                h.local("a").write_atomic("d/doc.bin", &content);
+                if lost {
+                    h.wait_until("the lost request", |h| h.faults_hit("a") == 1)
+                        .await;
+                } else {
+                    h.wait_gate(&gate).await;
+                }
+                h.local("a").rename("d/doc.bin", "t/doc.bin");
+                gate.release();
+                let done = tokio::time::timeout(Duration::from_secs(30), h.converge("a")).await;
+                assert!(done.is_ok(), "{case}: {}", h.dump());
+                let id = h.remote_id("a", "t/doc.bin");
+                assert_eq!(h.remote("a").read(&id), content, "{case}");
+                assert!(!h.remote_has("a", "d/doc.bin"), "{case}");
+                h.finish().await;
+            }
+        }
+    }
+}
+
 /// Someone creates a file with the same name while an upload is interrupted. The local item is
 /// already registered without a remote one, and the conflict must still reach the person.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]

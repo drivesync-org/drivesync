@@ -385,14 +385,23 @@ impl Operation<'_> {
                 remote,
             )),
             // Someone else holds the name, so this operation can no longer create it.
-            Some(_) => Ok(not_applied()),
+            Some(_) => Ok(self.abandoned(record).await),
             None if record.transfer.is_some()
                 && self.fs.check_remote_source(action, &record.local).is_ok() =>
             {
                 Ok(Answer::unknown(RecoveryIssue::TransferIncomplete))
             }
-            None => Ok(not_applied()),
+            None => Ok(self.abandoned(record).await),
         }
+    }
+
+    /// The creation will not continue: the file changed or left. Its session would keep the name
+    /// that it took in the service.
+    async fn abandoned(&self, record: &RecoveryRecord) -> RecoveryAssessment {
+        if let Some(transfer) = &record.transfer {
+            let _ = self.storage.cancel_upload(&transfer.session_uri).await;
+        }
+        not_applied()
     }
 
     /// Decides whether an interrupted content replacement reached the service. Every request of a
