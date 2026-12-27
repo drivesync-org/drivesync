@@ -98,7 +98,7 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
-    <release version="0.1.5" date="2026-12-26" type="stable">
+    <release version="0.1.5" date="2026-12-27" type="stable">
       <description>
         <p>This version brings the look of KDE Plasma and other desktops to the application itself, makes accounts with many files faster and avoids mixing two cloud folders by mistake.</p>
         <p xml:lang="pt_BR">Esta versão traz a aparência do KDE Plasma e de outros ambientes para o próprio aplicativo, deixa mais rápidas as contas com muitos arquivos e evita misturar duas pastas da nuvem por engano.</p>
@@ -133,6 +133,8 @@
           <li xml:lang="pt_BR">Escolha o que manter quando um arquivo foi editado de um lado e apagado do outro.</li>
           <li>Fix files that waited or asked twice when they were saved, renamed, moved or deleted during a transfer.</li>
           <li xml:lang="pt_BR">Correção dos arquivos que ficavam esperando ou perguntavam duas vezes ao ser salvos, renomeados, movidos ou apagados durante uma transferência.</li>
+          <li>Fix a conflict that appeared for a few seconds after files changed while DriveSync was closed.</li>
+          <li xml:lang="pt_BR">Correção de um conflito que aparecia por alguns segundos depois de alterar arquivos com o DriveSync fechado.</li>
         </ul>
       </description>
     </release>
