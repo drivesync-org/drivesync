@@ -4,7 +4,7 @@
 
 <h1 align="center">DriveSync</h1>
 
-<p align="center"><strong>Your Google Drive and Dropbox files on your Linux computer.</strong></p>
+<p align="center"><strong>Your Google Drive, Dropbox and OneDrive files on your Linux computer.</strong></p>
 
 <p align="center">
   <a href="https://drivesync-org.github.io/">Website</a> ·
@@ -22,7 +22,7 @@ DriveSync keeps folders on your computer and in the cloud up to date with each o
 
 ## What you can do
 
-- Use several Google Drive and Dropbox accounts at the same time.
+- Use several Google Drive, Dropbox and OneDrive accounts at the same time.
 - Choose which folder to synchronize in each account.
 - Save disk space by downloading files only when you open them.
 - Download large files without starting over: if the connection drops, DriveSync continues from where it stopped.
@@ -49,7 +49,7 @@ You need a 64-bit Intel or AMD computer with [Flatpak](https://flatpak.org/setup
 
 Open DriveSync from the application menu, add an account and follow the steps on the screen.
 
-- **Dropbox:** just sign in with your browser.
+- **Dropbox and OneDrive:** just sign in with your browser. OneDrive works with personal Microsoft accounts.
 - **Google Drive:** the first time, you also create a free personal access key on Google's website. It takes about five minutes, and the [step-by-step guide](docs/GOOGLE_CREDENTIALS.md) shows how.
 
 ## Update
@@ -117,4 +117,4 @@ I develop DriveSync in my spare time. If it is useful to you, you can support it
 
 Copyright (C) 2026 Rafael Tosta Santos. DriveSync is distributed under the [GNU General Public License, version 3.0 only](LICENSE).
 
-DriveSync is an independent project and is not affiliated with Google or Dropbox.
+DriveSync is an independent project and is not affiliated with Google, Dropbox or Microsoft.

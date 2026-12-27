@@ -1,6 +1,6 @@
 # Dropbox and OneDrive
 
-Dropbox HTTP API v2 and Microsoft Graph v1.0, for personal accounts, with OAuth 2.0 and PKCE as public clients. The interface offers Dropbox, still being validated with real accounts. OneDrive is not offered: only a simulated service has validated it.
+Dropbox HTTP API v2 and Microsoft Graph v1.0, for personal accounts, with OAuth 2.0 and PKCE as public clients. The interface offers both. Sign-in to OneDrive also accepts work and school accounts, which have not been validated: Graph restores deleted items only in personal accounts.
 
 Each service implements one interface, `Storage`: names, items, changes, transfers and recoverable changes. The shared layer turns it into sign-in, observation, execution and recovery, so the synchronization rules are written once.
 
