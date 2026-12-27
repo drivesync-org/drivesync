@@ -214,6 +214,12 @@ pub(crate) trait Storage: Send + Sync {
         false
     }
 
+    /// Whether an upload session takes the name of a new file at once, with an empty file that
+    /// stays when the upload is interrupted.
+    fn reserves_names(&self) -> bool {
+        false
+    }
+
     fn person<'a>(&'a self, token: &'a str) -> Call<'a, Person>;
     fn root<'a>(&'a self, token: &'a str) -> Call<'a, Item>;
     /// The current state of an item. A deleted item is `NotFound`.
@@ -273,6 +279,10 @@ pub(crate) trait Storage: Send + Sync {
         target: &'a Target,
         fragment: Fragment,
     ) -> Call<'a, Sent>;
+    /// Gives up a session whose upload was refused, with the name it may have taken.
+    fn cancel_upload<'a>(&'a self, _session: &'a str) -> Call<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
     /// Renames and moves an item in one request.
     fn relocate<'a>(
         &'a self,

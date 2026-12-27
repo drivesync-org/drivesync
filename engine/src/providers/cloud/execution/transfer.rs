@@ -19,7 +19,13 @@ impl Operation<'_> {
             .await
             .map_err(mutation_error)?;
         journal.checkpoint(RecoveryCheckpoint::Transfer(transfer.clone()))?;
-        self.transfer(r, target, transfer, journal).await
+        let session = transfer.session_uri.clone();
+        let result = self.transfer(r, target, transfer, journal).await;
+        if matches!(&result, Err(error) if error.effect == ExecutionEffect::NotApplied) {
+            // Nothing resumes it. Without this answer, the next attempt finds what it left.
+            let _ = self.storage.cancel_upload(&session).await;
+        }
+        result
     }
 
     pub(super) async fn open_session(

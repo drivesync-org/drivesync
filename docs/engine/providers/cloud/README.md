@@ -21,6 +21,10 @@ Each service implements one interface, `Storage`: names, items, changes, transfe
 - Dropbox documents that cannot be downloaded, and every `.paper`, `.papert`, `.gdoc`, `.gsheet`
   and `.gslides` file, are native references that open in the browser. Opening one asks the
   service for its current address, and falls back to its folder when there is none. Symbolic links are not supported.
+- An OneDrive upload session takes the name of a new file at once with an empty file, which its
+  feed does not report and which stays when the upload is interrupted. Files that fit in one
+  request are sent without a session, and an empty file in the place of a new one receives its
+  content.
 - OneNote notebooks are native references too, with the extension `.dsone`. The service also
   reports the files of a notebook, without a hash; whatever is inside an item that is not a
   folder is left out of the observation.

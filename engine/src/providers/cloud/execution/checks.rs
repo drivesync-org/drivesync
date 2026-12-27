@@ -185,6 +185,50 @@ impl Operation<'_> {
         except: Option<&RemoteId>,
         writes: bool,
     ) -> Result<Item, OperatorError> {
+        let (folder, occupant) = self.place(parent, name, writes).await?;
+        let occupant = occupant.filter(|item| writes || except.is_some() || item.name == name);
+        match (occupant.map(|item| item.id), except) {
+            (None, None) => Ok(folder),
+            (None, Some(_)) if writes => Ok(folder),
+            (Some(found), Some(expected)) if found == *expected => Ok(folder),
+            _ => Err(filesystem::stale()),
+        }
+    }
+
+    /// Where a new file of `size` bytes goes. The empty file that an interrupted upload left
+    /// with its name receives the content.
+    pub(super) async fn creation(
+        &self,
+        parent: &RemoteId,
+        name: &str,
+        size: &Evidence<u64>,
+    ) -> Result<Target, OperatorError> {
+        match self.place(parent, name, true).await? {
+            (parent, None) => Ok(Target::Create {
+                parent,
+                name: name.into(),
+            }),
+            (_, Some(item)) if self.reserved(size, &item) => Ok(Target::Replace(item)),
+            _ => Err(filesystem::stale()),
+        }
+    }
+
+    /// Whether `item` only holds the name for a file of `size` bytes. There is no content in it
+    /// to lose, whoever created it.
+    pub(super) fn reserved(&self, size: &Evidence<u64>, item: &Item) -> bool {
+        self.storage.reserves_names()
+            && matches!(size, Evidence::Known(size) if *size > 0)
+            && item.kind == ItemKind::File
+            && item.size == Some(0)
+    }
+
+    /// The folder `parent`, able to receive `name`, and the item that already has that name.
+    pub(super) async fn place(
+        &self,
+        parent: &RemoteId,
+        name: &str,
+        writes: bool,
+    ) -> Result<(Item, Option<Item>), OperatorError> {
         let (folder, _) = self.within(parent, None, None).await?;
         if folder.item.kind != ItemKind::Folder
             || folder.state.trashed != Evidence::Known(false)
@@ -198,13 +242,7 @@ impl Operation<'_> {
         )
         .await
         .map_err(read_error)?;
-        let occupant = occupant.filter(|item| writes || except.is_some() || item.name == name);
-        match (occupant.map(|item| item.id), except) {
-            (None, None) => Ok(folder.item),
-            (None, Some(_)) if writes => Ok(folder.item),
-            (Some(found), Some(expected)) if found == *expected => Ok(folder.item),
-            _ => Err(filesystem::stale()),
-        }
+        Ok((folder.item, occupant))
     }
 
     /// Folders whose place an effect on the tree depends on, recorded before its dispatch.

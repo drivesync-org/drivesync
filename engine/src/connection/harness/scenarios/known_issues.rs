@@ -181,7 +181,7 @@ async fn a_concurrent_rename_and_addition_leaves_no_stale_pending_item_suite_ext
 /// F5: a lost upload start must recover conclusively without losing its durable item identity.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_lost_upload_start_should_recover_and_converge_suite_regular() {
-    let content = vec![7u8; 90_000];
+    let content = vec![7u8; 400_000];
     let mut h = Scenario::new("f5")
         .account("a", Seed::new().local_file("lost.bin", &content))
         .prepare()

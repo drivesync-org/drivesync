@@ -32,8 +32,9 @@ const CLIENT_ID: &str = "d8ca1aff-b996-4f82-b34a-32d5e0319cc7";
 const REDIRECT: &str = "http://localhost";
 /// Fragments must be multiples of 320 KiB and smaller than 60 MiB.
 const FRAGMENT: usize = 10 * 320 * 1024;
-/// Stands for the session of an empty file, which upload sessions do not support.
-const EMPTY: &str = "empty";
+/// Stands for the session of a file sent whole in one request. Upload sessions do not take
+/// empty files, and leave an empty file in the place of a new one when they are interrupted.
+const WHOLE: &str = "whole";
 const FIELDS: &str = "id,name,eTag,size,file,folder,package,remoteItem,root,parentReference,\
                       deleted,lastModifiedDateTime";
 /// First letters of the extensions of Word, Excel and PowerPoint files. In work and school
@@ -261,6 +262,10 @@ impl Storage for OneDrive {
         })
     }
 
+    fn reserves_names(&self) -> bool {
+        true
+    }
+
     fn person<'a>(&'a self, token: &'a str) -> Call<'a, Person> {
         Box::pin(async move {
             let user: wire::User = self.get(token, address(&self.graph, &["me"])).await?;
@@ -419,8 +424,8 @@ impl Storage for OneDrive {
         total: u64,
     ) -> Call<'a, String> {
         Box::pin(async move {
-            if total == 0 {
-                return Ok(EMPTY.into());
+            if total <= self.fragment as u64 {
+                return Ok(WHOLE.into());
             }
             let segments = target_segments(target, "createUploadSession");
             let url = self.url(&segments.iter().map(String::as_str).collect::<Vec<_>>());
@@ -440,7 +445,7 @@ impl Storage for OneDrive {
 
     fn upload_offset<'a>(&'a self, _: &'a str, session: &'a str, _: u64) -> Call<'a, u64> {
         Box::pin(async move {
-            if session == EMPTY {
+            if session == WHOLE {
                 return Ok(0);
             }
             let request = self.http.request(Method::GET, self.transfer(session)?)?;
@@ -462,7 +467,7 @@ impl Storage for OneDrive {
         fragment: Fragment,
     ) -> Call<'a, Sent> {
         Box::pin(async move {
-            if session == EMPTY {
+            if session == WHOLE {
                 let segments = target_segments(target, "content");
                 let mut url = self.url(&segments.iter().map(String::as_str).collect::<Vec<_>>());
                 if matches!(target, Target::Create { .. }) {
@@ -499,6 +504,21 @@ impl Storage for OneDrive {
                     .item()
                     .map(|item| Sent::Done(Box::new(item))),
                 _ => Err(session_failure(&answer)),
+            }
+        })
+    }
+
+    fn cancel_upload<'a>(&'a self, session: &'a str) -> Call<'a, ()> {
+        Box::pin(async move {
+            if session == WHOLE {
+                return Ok(());
+            }
+            let request = self.http.request(Method::DELETE, self.transfer(session)?)?;
+            let answer = self.http.send(request).await?;
+            if answer.success() {
+                Ok(())
+            } else {
+                Err(session_failure(&answer))
             }
         })
     }
@@ -576,6 +596,18 @@ mod tests {
         );
         assert_eq!(reason(""), None);
         assert_eq!(reason("<html>"), None);
+    }
+
+    #[test]
+    fn an_empty_file_has_a_digest_although_the_service_omits_it() {
+        let digest = |size: u64| {
+            let body = json!({ "id": "1", "name": "a", "size": size, "file": { "hashes": {} } });
+            let item: DriveItem = serde_json::from_value(body).unwrap();
+            item.item().unwrap().digest
+        };
+        let nothing = CONTENT_STRATEGY.digest(&[]);
+        assert_eq!(digest(0), Some(nothing));
+        assert_eq!(digest(1), None);
     }
 
     #[test]

@@ -25,6 +25,8 @@
 //! - the feed reports the files of a OneNote notebook, without a hash;
 //! - an upload session is unknown after its upload is committed, and also after the item it
 //!   replaces changed;
+//! - an upload session of a new file takes its name at once with an empty file, which the feed
+//!   does not report and which stays when the upload is interrupted;
 //! - restoring a file or a folder keeps its identity and those of its contents;
 //! - a letter and its accent, written apart or together, are one name, and changing only the
 //!   letter case of a name is accepted.
@@ -34,6 +36,7 @@
 //! - the offset that a finished Dropbox session reports counts its last part, a part there is
 //!   refused because the session is closed, and only the same request finishes it again, under
 //!   the same conditions;
+//! - the empty file of an upload session has no hash, and leaves when the session is cancelled;
 //! - the Graph feed does not report the contents of a folder that was restored;
 //! - Dropbox describes a document with the address that opens it, but may leave it out.
 use super::*;
@@ -137,6 +140,8 @@ pub(super) struct State {
     /// Feed entries that only exist because a folder above them changed.
     derived: BTreeSet<u64>,
     sessions: HashMap<String, Session>,
+    /// Empty files that hold the names of uploads that did not end.
+    reserved: BTreeSet<String>,
     /// Cursors older than this are refused.
     oldest_cursor: u64,
     /// Documents arrive with a digest that is not the one of the bytes sent.
@@ -829,6 +834,8 @@ fn drive_item(drive: &Drive, id: &str) -> Option<Value> {
         let hidden = usize::from(node.parents.is_empty());
         item["size"] = json!(-1);
         item["folder"] = json!({ "childCount": drive.live_children(id).count() + hidden });
+    } else if drive.clouds.reserved.contains(id) {
+        item["file"] = json!({ "mimeType": BINARY });
     } else if node.mime == BINARY {
         item["file"] = json!({
             "mimeType": BINARY, "hashes": { "quickXorHash": base64_of(&node.digest) },
@@ -1100,6 +1107,22 @@ fn graph(
                 }
                 return graph_commit(drive, target, request.body.clone());
             }
+            let target = match target {
+                Target::Create { mut meta, .. } => {
+                    let text = |field: &str| meta[field].as_str().unwrap_or_default().to_owned();
+                    let id = drive
+                        .add(&text("parent"), &text("name"), Some(Vec::new()))
+                        .ok_or_else(denied)?;
+                    drive.clouds.derived.insert(drive.seq);
+                    drive.clouds.reserved.insert(id.clone());
+                    meta["reserved"] = json!(id);
+                    Target::Create {
+                        id: String::new(),
+                        meta,
+                    }
+                }
+                replaced => replaced,
+            };
             let id = format!("session-{session}");
             let subject = request.subject().unwrap_or_default();
             let url = format!("{base}/onedrive-content/{subject}/upload/{id}");
@@ -1125,6 +1148,7 @@ fn graph_commit(drive: &mut Drive, target: Target, mut bytes: Vec<u8>) -> Result
     let (status, id) = match target {
         Target::Update { id, .. } => {
             drive_item(drive, &id).ok_or_else(|| graph_error(404, "itemNotFound"))?;
+            drive.clouds.reserved.remove(&id);
             drive.set_content(&id, bytes);
             (200, id)
         }
@@ -1134,13 +1158,19 @@ fn graph_commit(drive: &mut Drive, target: Target, mut bytes: Vec<u8>) -> Result
                 meta["parent"].as_str().unwrap_or_default(),
             );
             drive_item(drive, parent).ok_or_else(|| graph_error(404, "itemNotFound"))?;
-            if drive.occupant(parent, name).is_some() {
-                return Err(graph_error(409, "nameAlreadyExists"));
+            match drive.occupant(parent, name) {
+                Some(id) if meta["reserved"] == id && drive.clouds.reserved.remove(&id) => {
+                    drive.set_content(&id, bytes);
+                    (201, id)
+                }
+                Some(_) => return Err(graph_error(409, "nameAlreadyExists")),
+                None => {
+                    let id = drive
+                        .add(parent, name, Some(bytes))
+                        .ok_or_else(|| graph_error(403, "accessDenied"))?;
+                    (201, id)
+                }
             }
-            let id = drive
-                .add(parent, name, Some(bytes))
-                .ok_or_else(|| graph_error(403, "accessDenied"))?;
-            (201, id)
         }
     };
     Ok(Reply::json(status, drive_item(drive, &id).unwrap()))
@@ -1166,6 +1196,18 @@ fn graph_fragment(drive: &mut Drive, request: &Request, id: &str) -> Reply {
     let Some(session) = drive.clouds.sessions.get_mut(id) else {
         return graph_error(404, "itemNotFound");
     };
+    if request.method == "DELETE" {
+        let session = drive.clouds.sessions.remove(id);
+        if let Some(Target::Create { meta, .. }) = session.and_then(|session| session.target) {
+            let reserved = meta["reserved"].as_str().unwrap_or_default();
+            if drive.clouds.reserved.remove(reserved) {
+                drive.nodes.remove(reserved);
+            }
+        }
+        let mut reply = Reply::json(204, Value::Null);
+        reply.body.clear();
+        return reply;
+    }
     let state =
         |session: &Session| json!({ "nextExpectedRanges": [format!("{}-", session.bytes.len())] });
     if request.method == "GET" {

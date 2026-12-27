@@ -183,6 +183,73 @@ async fn an_expired_cloud_upload_starts_again_after_a_crash_suite_extended() {
     }
 }
 
+/// OneDrive takes the name of a new file with an empty one as soon as its upload starts. That
+/// file stays when the upload is interrupted, and must not keep the content from arriving.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_empty_file_of_an_interrupted_upload_receives_its_content_suite_regular() {
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Interruption {
+        StartUnanswered,
+        PartRefused,
+        PartLost,
+        Crash,
+        CrashAndExpired,
+        /// The last read of the account, with the empty file in it, comes before the recovery.
+        CrashAndListed,
+    }
+    use Interruption::*;
+    for size in [101, LARGE] {
+        for interruption in [
+            StartUnanswered,
+            PartRefused,
+            PartLost,
+            Crash,
+            CrashAndExpired,
+            CrashAndListed,
+        ] {
+            let content = bytes(37, size);
+            let mut h = Scenario::new("onedrive-reserved-name")
+                .service(Service::OneDrive)
+                .account(
+                    "a",
+                    Seed::new()
+                        .local_file("d/doc.txt", &content)
+                        .remote_file("beside.txt", b"content"),
+                )
+                .prepare()
+                .await;
+            let gate = Gate::new();
+            let (endpoint, fault) = match interruption {
+                StartUnanswered => (Endpoint::UploadStart, Fault::DropAfterApply),
+                PartRefused => (Endpoint::UploadChunk, Fault::Status(403)),
+                PartLost => (Endpoint::UploadChunk, Fault::Drop),
+                _ => (Endpoint::UploadChunk, Fault::Hold(gate.clone())),
+            };
+            h.inject("a", endpoint, fault, Some(1));
+            h.start("a", Mode::Plain).await;
+            if matches!(interruption, Crash | CrashAndExpired | CrashAndListed) {
+                h.wait_gate(&gate).await;
+                if interruption == CrashAndListed {
+                    h.remote("a").expire_cursors();
+                }
+                h.crash_engine().await;
+                if interruption == CrashAndExpired {
+                    h.remote("a").expire_uploads();
+                }
+                gate.release();
+            }
+            h.converge("a").await;
+            assert_eq!(
+                h.remote("a").read(&h.remote_id("a", "d/doc.txt")),
+                content,
+                "{size} {interruption:?}"
+            );
+            assert_eq!(h.local("a").read("d/doc.txt"), content);
+            h.finish().await;
+        }
+    }
+}
+
 /// Graph refuses an empty body sent without its length.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn empty_files_reach_the_cloud_suite_regular() {

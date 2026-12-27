@@ -333,7 +333,8 @@ impl Operation<'_> {
         }
     }
 
-    /// The item that now holds the name this operation wanted to create.
+    /// The item that now holds the name this operation wanted to create, unless it is the empty
+    /// file that the interrupted upload left there.
     async fn created(&self, record: &RecoveryRecord) -> Found<Option<RemoteState>> {
         let (Some(parent), Some(name)) = (&record.command.parent_id, &record.command.name) else {
             return Err(unknown(RecoveryIssue::MissingCommand));
@@ -353,7 +354,7 @@ impl Operation<'_> {
             .await,
             RecoveryIssue::RemoteInconclusive,
         )?;
-        match found {
+        match found.filter(|item| !self.reserved(&record.local.size, item)) {
             Some(item) => or(
                 self.read(&item.id, None).await,
                 RecoveryIssue::RemoteInconclusive,
@@ -430,6 +431,19 @@ impl Operation<'_> {
             .unwrap_or_else(|assessment| *assessment)
     }
 
+    async fn restart(
+        &self,
+        target: Target,
+        total: u64,
+    ) -> Found<(Target, TransferReference, RecoveryCheckpoint)> {
+        let transfer = or(
+            self.open_session(&target, total).await,
+            RecoveryIssue::RemoteInconclusive,
+        )?;
+        let checkpoint = RecoveryCheckpoint::RestartTransfer(transfer.clone());
+        Ok((target, transfer, checkpoint))
+    }
+
     async fn resume(
         &self,
         record: &RecoveryRecord,
@@ -451,16 +465,22 @@ impl Operation<'_> {
         if record.local.size != Evidence::Known(transfer.total_bytes) {
             return Err(unknown(RecoveryIssue::SourceChanged));
         }
-        let folder = or(
-            self.destination(parent, name, None, true).await,
+        let (folder, occupant) = or(
+            self.place(parent, name, true).await,
             RecoveryIssue::DestinationChanged,
         )?;
+        if occupant
+            .as_ref()
+            .is_some_and(|item| !self.reserved(&record.local.size, item))
+        {
+            return Err(unknown(RecoveryIssue::DestinationChanged));
+        }
         if self.fs.root_identity().ok().as_ref() != Some(&record.root_identity)
             || self.fs.parent_identity(path).ok() != record.parent_identity
         {
             return Err(unknown(RecoveryIssue::ParentChanged));
         }
-        let target = Target::Create {
+        let create = Target::Create {
             parent: folder,
             name: name.clone(),
         };
@@ -473,22 +493,28 @@ impl Operation<'_> {
             ),
         )
         .await;
-        let (transfer, checkpoint) = match stored {
-            Ok(offset) if (transfer.confirmed_offset..=transfer.total_bytes).contains(&offset) => {
+        let expired = matches!(&stored, Err(error) if error.kind == CloudErrorKind::SessionExpired);
+        let (target, transfer, checkpoint) = match (stored, occupant) {
+            // A session that stored nothing yet is not worth more than the name it took.
+            (Ok(0), Some(item)) if transfer.confirmed_offset == 0 => {
+                self.restart(Target::Replace(item), transfer.total_bytes)
+                    .await?
+            }
+            (_, occupant) if expired => {
+                let target = occupant.map_or(create, Target::Replace);
+                self.restart(target, transfer.total_bytes).await?
+            }
+            (Ok(offset), _)
+                if (transfer.confirmed_offset..=transfer.total_bytes).contains(&offset) =>
+            {
                 let transfer = TransferReference {
                     confirmed_offset: offset,
                     ..transfer.clone()
                 };
-                (transfer.clone(), RecoveryCheckpoint::Transfer(transfer))
-            }
-            Err(error) if error.kind == CloudErrorKind::SessionExpired => {
-                let transfer = or(
-                    self.open_session(&target, transfer.total_bytes).await,
-                    RecoveryIssue::RemoteInconclusive,
-                )?;
                 (
+                    create,
                     transfer.clone(),
-                    RecoveryCheckpoint::RestartTransfer(transfer),
+                    RecoveryCheckpoint::Transfer(transfer),
                 )
             }
             _ => return Err(unknown(RecoveryIssue::RemoteInconclusive)),

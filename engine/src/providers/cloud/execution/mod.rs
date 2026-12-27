@@ -422,8 +422,8 @@ impl Operation<'_> {
                 }
                 let parent = op.parent_id.as_ref().ok_or_else(filesystem::invalid)?;
                 let new = op.name.as_deref().ok_or_else(filesystem::invalid)?;
-                let folder = self.destination(parent, new, None, true).await?;
                 let created = if op.action == OperationAction::CreateRemoteDirectory {
+                    let folder = self.destination(parent, new, None, true).await?;
                     if r.local.kind != Evidence::Known(FileKind::Directory) {
                         return Err(filesystem::stale());
                     }
@@ -434,10 +434,7 @@ impl Operation<'_> {
                     .await
                     .map_err(mutation_error)?
                 } else {
-                    let target = Target::Create {
-                        parent: folder,
-                        name: new.into(),
-                    };
+                    let target = self.creation(parent, new, &r.local.size).await?;
                     self.upload(r, &target, journal.ok_or_else(filesystem::stale)?)
                         .await?
                 };

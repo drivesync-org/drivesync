@@ -177,13 +177,16 @@ impl DriveItem {
             },
             kind,
             size: size.filter(|_| file),
-            // The service computes the hash after an upload and may omit it at first.
-            digest: self
-                .file
-                .filter(|_| file)
-                .and_then(|file| file.hashes.quick_xor_hash)
-                .map(|hash| checksum(&hash))
-                .transpose()?,
+            // The service computes the hash after an upload and may omit it at first. It is
+            // known without the service for a file that has nothing.
+            digest: match self.file.filter(|_| file) {
+                Some(file) => match file.hashes.quick_xor_hash {
+                    Some(hash) => Some(checksum(&hash)?),
+                    None if size == Some(0) => Some(super::CONTENT_STRATEGY.digest(&[])),
+                    None => None,
+                },
+                None => None,
+            },
             tag: self.e_tag.unwrap_or_default(),
             modified: self.last_modified_date_time.as_deref().and_then(timestamp),
             path: None,

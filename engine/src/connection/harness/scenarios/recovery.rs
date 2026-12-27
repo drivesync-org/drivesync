@@ -300,7 +300,9 @@ async fn a_slow_provider_delays_but_never_corrupts_suite_regular() {
 /// Nothing was sent before the session of an upload is known, so what changed since is sent once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_changed_source_after_a_lost_upload_start_is_sent_once_suite_extended() {
-    let content = bytes(12, 90_000);
+    // OneDrive has no session for a file that fits in one request.
+    const SIZE: usize = 400_000;
+    let content = bytes(12, SIZE);
     let mut h = Scenario::new("lost-request")
         .account("a", Seed::new().local_file("lost.bin", &content))
         .prepare()
@@ -314,7 +316,7 @@ async fn a_changed_source_after_a_lost_upload_start_is_sent_once_suite_extended(
     })
     .await;
     h.stop_sources("a").await;
-    let changed = bytes(13, 90_000);
+    let changed = bytes(13, SIZE);
     h.local("a").write("lost.bin", &changed);
     h.restart_engine().await;
     h.converge("a").await;
