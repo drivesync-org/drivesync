@@ -118,6 +118,66 @@ async fn local_trash_waits_for_yes_before_remote_effect_suite_regular() {
     .await;
 }
 
+/// Closing and opening the application is not an answer: the deletion is asked again and nothing
+/// leaves the service until the person says yes. The same holds for a renamed OneNote notebook.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_unanswered_deletion_is_asked_again_after_restart_suite_regular() {
+    let notebook = "application/vnd.drivesync.notebook";
+    for (service, native, name) in [
+        (Service::Google, None, "gone.txt"),
+        (Service::Dropbox, None, "gone.txt"),
+        (Service::OneDrive, None, "gone.txt"),
+        (Service::OneDrive, Some(notebook), "Bloco.dsone"),
+    ] {
+        for crash in [false, true] {
+            let seed = match native {
+                Some(mime) => Seed::new().native_file("Antigo", mime),
+                None => Seed::new().local_file(name, b"keep"),
+            };
+            let mut h = Scenario::new("unanswered-deletion")
+                .service(service)
+                .account("a", seed)
+                .launch(Mode::Configured)
+                .await;
+            h.converge("a").await;
+            if native.is_some() {
+                h.local("a").rename("Antigo.dsone", name);
+                h.converge("a").await;
+            }
+            let id = h.remote_id("a", name.trim_end_matches(".dsone"));
+            std::fs::remove_file(h.local("a").path(name)).unwrap();
+            h.refresh("a").await;
+            proposals(&h, "a", 1).await;
+            for _ in 0..2 {
+                if crash {
+                    h.crash_engine().await;
+                } else {
+                    h.restart_engine().await;
+                }
+                proposals(&h, "a", 1).await;
+                h.observe_cycles("a", 2).await;
+                assert!(
+                    !h.remote("a").is_trashed(&id),
+                    "{service:?} {name} crash={crash}"
+                );
+            }
+            let request = proposals(&h, "a", 1).await.remove(0);
+            let account = h.acct("a").account.id.clone();
+            assert!(h
+                .engine
+                .answer_deletions(account, vec![request.id], true)
+                .await
+                .unwrap());
+            h.converge("a").await;
+            assert!(
+                h.remote("a").is_trashed(&id),
+                "{service:?} {name} crash={crash}"
+            );
+            h.finish().await;
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn one_way_accounts_copy_only_the_selected_source_suite_regular() {
     for direction in [Direction::DownloadOnly, Direction::UploadOnly] {
