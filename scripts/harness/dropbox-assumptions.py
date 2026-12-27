@@ -7,18 +7,13 @@ token only in memory, works inside one new folder and moves that folder to the r
 deleted files at the end. It never reads, changes or removes anything else in the account.
 """
 import argparse
-import base64
 import datetime
-import hashlib
-import http.server
 import json
-import secrets
 import sys
 import time
-import urllib.error
-import urllib.parse
 import urllib.request
-import webbrowser
+
+from assumptions import Refused, open_request, refusal, run_checks, sign_in
 
 # The same public application and addresses as engine/src/providers/dropbox/mod.rs.
 APP_KEY = "7grkqa4nicmza86"
@@ -30,40 +25,9 @@ SCOPES = (
 CONSENT = "https://www.dropbox.com/oauth2/authorize"
 API = "https://api.dropboxapi.com"
 CONTENT = "https://content.dropboxapi.com"
-SIGN_IN_SECONDS = 300
-ATTEMPTS = 5
 
 COMPOSED = "caf\u00e9.txt"
 DECOMPOSED = "cafe\u0301.txt"
-
-
-class Refused(Exception):
-    """An answer other than success, with the summary the service gave."""
-
-    def __init__(self, status, summary):
-        super().__init__(f"HTTP {status}: {summary}")
-        self.status = status
-        self.summary = summary
-
-
-def open_request(request):
-    """Return the decoded answer, waiting when the service asks for it."""
-    for attempt in range(ATTEMPTS):
-        try:
-            with urllib.request.urlopen(request, timeout=60) as answer:
-                return json.loads(answer.read() or b"null")
-        except urllib.error.HTTPError as error:
-            text = error.read().decode("utf-8", "replace")
-            busy = error.code == 429 or "too_many_write_operations" in text
-            if busy and attempt + 1 < ATTEMPTS:
-                time.sleep(float(error.headers.get("Retry-After") or 2**attempt))
-                continue
-            try:
-                body = json.loads(text)
-                summary = body.get("error_summary") or body.get("error_description") or text
-            except (ValueError, AttributeError):
-                summary = text
-            raise Refused(error.code, summary[:300]) from None
 
 
 class Dropbox:
@@ -107,18 +71,6 @@ class Dropbox:
             cursor = page["cursor"]
             if not page["has_more"]:
                 return entries
-
-
-def refusal(action):
-    """The summary of the refusal, or None when the service accepted."""
-    try:
-        action()
-    except Refused as error:
-        return error.summary
-    return None
-
-
-# Each check returns whether the assumption holds and what was observed.
 
 
 def restored_identity(client, folder):
@@ -223,7 +175,8 @@ def committed_session(client, folder):
     def part(offset):
         cursor = {"session_id": started["session_id"], "offset": offset}
         more = {"cursor": cursor, "close": False}
-        return refusal(lambda: client.content("files/upload_session/append_v2", more, b""))
+        refused = refusal(lambda: client.content("files/upload_session/append_v2", more, b""))
+        return refused and refused.summary
 
     # At the start the service answers with the offset that follows what it stored.
     start, end = part(0), part(len(b"content"))
@@ -237,13 +190,15 @@ def committed_session(client, folder):
 
 def changed_case(client, folder):
     created = client.upload(f"{folder}/Letra.txt", b"content")
-    summary = refusal(
+    refused = refusal(
         lambda: client.call(
             "files/move_v2",
             {"from_path": created["id"], "to_path": f"{folder}/letra.txt", "autorename": False},
         )
     )
-    return summary is not None, f"recusado: {summary}" if summary else "a troca foi ACEITA"
+    return refused is not None, (
+        f"recusado: {refused.summary}" if refused else "a troca foi ACEITA"
+    )
 
 
 CHECKS = (
@@ -258,90 +213,6 @@ CHECKS = (
 )
 
 
-def run_checks(client, folder, output=print):
-    """Run every check, also after one fails. Return the titles that did not hold."""
-    failed = []
-    for title, check in CHECKS:
-        try:
-            holds, detail = check(client, folder)
-        except (Refused, KeyError, OSError) as error:
-            holds, detail = False, f"não foi possível verificar: {error!r}"
-        output(f"[{'OK' if holds else 'DIFERENTE'}] {title}\n     {detail}")
-        if not holds:
-            failed.append(title)
-    return failed
-
-
-def receive_code(port, state):
-    """Wait for the browser to return from the consent page."""
-    received = {}
-
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            url = urllib.parse.urlsplit(self.path)
-            values = dict(urllib.parse.parse_qsl(url.query))
-            valid = url.path == "/" and secrets.compare_digest(
-                values.get("state", "").encode(), state.encode()
-            )
-            if valid:
-                received.update(values)
-            body = (
-                "Pronto. Volte ao terminal." if valid else "Pedido desconhecido."
-            ).encode()
-            self.send_response(200 if valid else 404)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, *_):
-            """The address has the authorization code, so it is not logged."""
-
-    with http.server.HTTPServer(("127.0.0.1", port), Handler) as server:
-        server.timeout = 1
-        deadline = time.monotonic() + SIGN_IN_SECONDS
-        while not received and time.monotonic() < deadline:
-            server.handle_request()
-    if "code" not in received:
-        raise SystemExit(f"Login não concluído: {received.get('error', 'tempo esgotado')}.")
-    return received["code"]
-
-
-def sign_in(port):
-    verifier, state = secrets.token_urlsafe(64), secrets.token_urlsafe(32)
-    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
-    redirect = f"http://localhost:{port}/"
-    address = CONSENT + "?" + urllib.parse.urlencode(
-        {
-            "client_id": APP_KEY,
-            "response_type": "code",
-            "redirect_uri": redirect,
-            "code_challenge": challenge.rstrip(b"=").decode(),
-            "code_challenge_method": "S256",
-            "token_access_type": "online",
-            "scope": SCOPES,
-            "state": state,
-        }
-    )
-    print(f"Autorize no navegador. Se ele não abrir, use este endereço:\n{address}\n")
-    webbrowser.open(address)
-    answer = open_request(
-        urllib.request.Request(
-            f"{API}/oauth2/token",
-            urllib.parse.urlencode(
-                {
-                    "grant_type": "authorization_code",
-                    "code": receive_code(port, state),
-                    "client_id": APP_KEY,
-                    "redirect_uri": redirect,
-                    "code_verifier": verifier,
-                }
-            ).encode(),
-        )
-    )
-    return answer["access_token"]
-
-
 def main():
     parser = argparse.ArgumentParser(
         description="Confere no Dropbox real o que o servidor simulado supõe."
@@ -354,7 +225,9 @@ def main():
         help="porta de retorno do login, entre as cadastradas no Dropbox",
     )
     options = parser.parse_args()
-    client = Dropbox(sign_in(options.port))
+    parameters = {"token_access_type": "online", "scope": SCOPES}
+    token = sign_in(CONSENT, f"{API}/oauth2/token", APP_KEY, parameters, options.port)
+    client = Dropbox(token)
     try:
         account = client.call("users/get_current_account")
         folder = f"/DriveSync-teste-{datetime.datetime.now():%Y%m%d-%H%M%S}"
@@ -370,7 +243,7 @@ def main():
             )
             full = input("Ela está na raiz da conta? [s/N] ").strip().lower() == "s"
             print(f"[{'OK' if full else 'DIFERENTE'}] Acesso à conta inteira\n")
-            failed = run_checks(client, folder)
+            failed = run_checks(CHECKS, client, folder)
             input("\nTecle Enter para mover a pasta de teste para os excluídos. ")
         finally:
             client.call("files/delete_v2", {"path": folder})

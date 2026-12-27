@@ -2,16 +2,18 @@
 import importlib.util
 import json
 import pathlib
+import sys
 import threading
 import unicodedata
 import unittest
-import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import patch
 
+HARNESS = pathlib.Path(__file__).parents[1] / "harness"
+sys.path.insert(0, str(HARNESS))
 spec = importlib.util.spec_from_file_location(
     "dropbox_assumptions",
-    pathlib.Path(__file__).parents[1] / "harness/dropbox-assumptions.py",
+    HARNESS / "dropbox-assumptions.py",
 )
 checker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checker)
@@ -125,7 +127,7 @@ class AssumptionTests(unittest.TestCase):
             address = f"http://127.0.0.1:{server.server_port}"
             client = checker.Dropbox("token", address, address)
             with patch.object(checker.time, "sleep"):
-                return checker.run_checks(client, FOLDER, lambda _: None)
+                return checker.run_checks(checker.CHECKS, client, FOLDER, lambda _: None)
         finally:
             server.shutdown()
             thread.join()
@@ -137,30 +139,6 @@ class AssumptionTests(unittest.TestCase):
     def test_a_service_that_disagrees_confirms_none(self):
         titles = [title for title, _ in checker.CHECKS]
         self.assertEqual(self.run_against(False), titles)
-
-    def test_the_browser_return_is_accepted_only_with_its_state(self):
-        with HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler) as free:
-            port = free.server_port
-        codes = []
-        waiting = threading.Thread(
-            target=lambda: codes.append(checker.receive_code(port, "expected"))
-        )
-        waiting.start()
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        address = f"http://127.0.0.1:{port}/?code=value&state="
-        refused = None
-        for _ in range(50):
-            try:
-                opener.open(address + "other", timeout=5)
-            except urllib.error.HTTPError as error:
-                refused = error.code
-                break
-            except urllib.error.URLError:
-                threading.Event().wait(0.05)
-        self.assertEqual(refused, 404)
-        opener.open(address + "expected", timeout=5).close()
-        waiting.join(10)
-        self.assertEqual(codes, ["value"])
 
 
 if __name__ == "__main__":

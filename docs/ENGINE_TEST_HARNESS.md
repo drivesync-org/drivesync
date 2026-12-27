@@ -125,9 +125,9 @@ DRIVESYNC_HARNESS_PROVIDER=dropbox cargo test -p drivesync-engine --lib --offlin
 Scenarios about duplicate names, native documents, reserved identities or a listing for each folder describe Google
 Drive only and fail there. `scenarios/clouds.rs` holds what is specific to the
 other two services and always runs. The assumptions their simulation makes are listed in `harness/drive/clouds.rs`;
-confirm them with the real services before offering either one. For Dropbox,
-`scripts/harness/dropbox-assumptions.py` signs in through the browser and checks each one inside a new folder, which it
-then moves to the recoverable deleted files.
+confirm them with the real services. `scripts/harness/dropbox-assumptions.py` and
+`scripts/harness/onedrive-assumptions.py` sign in through the browser and check each one inside a new folder, which they
+then move to the recoverable deleted files.
 
 ## Coverage and limitations
 
