@@ -1070,6 +1070,9 @@ fn graph(
                 _ => return Err(missing()),
             };
             if method == "PUT" {
+                if request.header("content-length").is_none() {
+                    return Err(Reply::error(411));
+                }
                 return graph_commit(drive, target, request.body.clone());
             }
             let id = format!("session-{session}");

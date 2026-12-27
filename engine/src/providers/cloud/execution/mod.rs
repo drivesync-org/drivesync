@@ -155,6 +155,11 @@ impl RemoteExecutor for CloudOperator {
 }
 
 fn read_error(error: CloudError) -> OperatorError {
+    // The code alone does not tell which answer it stands for.
+    let detail = error.status.map(|status| {
+        let reason = error.reason.as_deref().unwrap_or("not reported");
+        format!("{:?}, HTTP {status}, reason: {reason}", error.kind)
+    });
     OperatorError {
         code: match error.kind {
             CloudErrorKind::PermissionDenied | CloudErrorKind::AuthorizationRequired => {
@@ -164,7 +169,7 @@ fn read_error(error: CloudError) -> OperatorError {
             CloudErrorKind::Unsupported => OperatorErrorKind::UnsupportedOperation,
             _ => OperatorErrorKind::Unavailable,
         },
-        detail: None,
+        detail,
         retryable: error.retryable(),
         effect: ExecutionEffect::NotApplied,
     }

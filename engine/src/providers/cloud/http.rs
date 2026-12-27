@@ -119,6 +119,8 @@ impl Http {
         bytes: Vec<u8>,
     ) -> CloudResult<Answer> {
         self.bandwidth.upload.take(bytes.len()).await;
+        // Without this, an empty body is sent without its length, which Graph refuses.
+        let request = request.header(header::CONTENT_LENGTH, bytes.len());
         let sending = Duration::from_secs(bytes.len() as u64 / SLOWEST_UPLOAD);
         self.send_within(request.body(bytes), TIMEOUT + sending)
             .await

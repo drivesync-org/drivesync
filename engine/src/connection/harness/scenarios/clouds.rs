@@ -183,6 +183,30 @@ async fn an_expired_cloud_upload_starts_again_after_a_crash_suite_extended() {
     }
 }
 
+/// Graph refuses an empty body sent without its length.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn empty_files_reach_the_cloud_suite_regular() {
+    for service in CLOUDS {
+        let h = Scenario::new("cloud-empty")
+            .service(service)
+            .account(
+                "a",
+                Seed::new()
+                    .local_file("new.txt", b"")
+                    .remote_file("emptied.txt", b"content"),
+            )
+            .launch(Mode::Plain)
+            .await;
+        h.converge("a").await;
+        assert!(h.remote_has("a", "new.txt"));
+        let id = h.remote_id("a", "emptied.txt");
+        h.local("a").write("emptied.txt", b"");
+        h.converge("a").await;
+        assert_eq!(h.remote("a").read(&id), b"");
+        h.finish().await;
+    }
+}
+
 /// The upload was committed, its answer was lost and the file left before the Engine came
 /// back. Its session no longer takes parts, and the local file is still to be sent.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
