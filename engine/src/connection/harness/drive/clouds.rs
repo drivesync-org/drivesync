@@ -19,6 +19,8 @@
 //!
 //! - deleting a folder also reports what was inside it, but moving it reports only the folder
 //!   and keeps the `eTag` of its contents;
+//! - the feed reports the root next to other items, without its `eTag`, and never the
+//!   Personal Vault, although the root counts it;
 //! - an upload session is unknown after its upload is committed, and also after the item it
 //!   replaces changed;
 //! - restoring a file or a folder keeps its identity and those of its contents;
@@ -820,7 +822,9 @@ fn drive_item(drive: &Drive, id: &str) -> Option<Value> {
         None => item["root"] = json!({}),
     }
     if node.folder() {
-        item["folder"] = json!({ "childCount": drive.live_children(id).count() });
+        // The root also counts the Personal Vault, which the feed never reports.
+        let hidden = usize::from(node.parents.is_empty());
+        item["folder"] = json!({ "childCount": drive.live_children(id).count() + hidden });
     } else if node.mime == BINARY {
         item["file"] = json!({
             "mimeType": BINARY, "hashes": { "quickXorHash": base64_of(&node.digest) },
@@ -878,13 +882,17 @@ fn delta(drive: &Drive, request: &Request, base: &str) -> Reply {
         let more = ordered.len() > PAGE;
         ordered.truncate(PAGE);
         let last = ordered.last().map_or(from, |(seq, _)| *seq);
+        // Any change also reports the root.
+        let root = (!ordered.is_empty())
+            .then(|| drive.nodes.values().find(|node| node.parents.is_empty()))
+            .flatten()
+            .and_then(|node| drive_item(drive, &node.id));
         (
-            ordered
-                .iter()
-                .map(|(_, id)| {
+            root.into_iter()
+                .chain(ordered.iter().map(|(_, id)| {
                     drive_item(drive, id)
                         .unwrap_or_else(|| json!({ "id": id, "deleted": { "state": "deleted" } }))
-                })
+                }))
                 .collect(),
             more.then(|| link(last.to_string())),
             link(drive.seq.to_string()),

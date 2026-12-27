@@ -94,6 +94,39 @@ async fn an_expired_cloud_cursor_lists_again_without_repeating_transfers_suite_r
     }
 }
 
+/// OneDrive reports the root with every change and counts in it an item that it never lists.
+/// Neither that nor what changes outside the synchronized folder needs another listing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_cloud_change_does_not_list_the_account_again_suite_regular() {
+    for (service, part) in CLOUDS.into_iter().flat_map(|s| [(s, false), (s, true)]) {
+        let mut h = Scenario::new("cloud-root-reported")
+            .service(service)
+            .account(
+                "a",
+                Seed::new()
+                    .remote_file("folder/first.txt", b"first")
+                    .remote_file("other/kept.txt", b"kept"),
+            )
+            .prepare()
+            .await;
+        let other = h.remote_id("a", "other");
+        if part {
+            let folder = h.remote_id("a", "folder");
+            h.set_remote_root("a", &folder);
+        }
+        h.start("a", Mode::Plain).await;
+        h.converge("a").await;
+        let lists = h.requests("a", Endpoint::List);
+        h.remote("a").create_file(&other, "outside.txt", b"outside");
+        h.remote("a")
+            .create_file(&h.remote_root("a"), "second.txt", b"second");
+        h.converge("a").await;
+        assert_eq!(h.local("a").read("second.txt"), b"second");
+        assert_eq!(h.requests("a", Endpoint::List), lists);
+        h.finish().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn lost_cloud_observations_are_not_mistaken_for_remote_edits_suite_regular() {
     for service in CLOUDS {

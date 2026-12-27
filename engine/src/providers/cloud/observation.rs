@@ -176,24 +176,6 @@ impl Tree {
         }
     }
 
-    /// Whether a folder that just arrived contains more than was reported. A folder moved
-    /// into the scope or restored brings contents the feed does not repeat.
-    fn misses_children(&self, arrived: &[&RemoteId]) -> bool {
-        let mut expected: BTreeMap<_, _> = arrived
-            .iter()
-            .filter_map(|id| Some((*id, self.items.get(id)?.children?)))
-            .filter(|(_, count)| *count > 0)
-            .collect();
-        if !expected.is_empty() {
-            for parent in self.items.values().filter_map(|item| item.parent.as_ref()) {
-                if let Some(count) = expected.get_mut(parent) {
-                    *count = count.saturating_sub(1);
-                }
-            }
-        }
-        expected.values().any(|count| *count > 0)
-    }
-
     /// Names each parent by identity and drops what is not below `root`. None when an item
     /// was reported without a folder that contains it.
     fn within(mut self, root: &Item) -> Option<BTreeMap<RemoteId, Item>> {
@@ -232,6 +214,27 @@ impl Tree {
         self.items.retain(|id, _| inside.get(id) == Some(&true));
         Some(self.items)
     }
+}
+
+/// Whether a folder that just arrived in the scope contains more than was reported. A folder
+/// moved into the scope or restored brings contents the feed does not repeat.
+///
+/// `items` excludes the root and what is outside the scope. A service may report those with
+/// any change, and count in them items that it never lists.
+fn misses_children(items: &BTreeMap<RemoteId, Item>, arrived: &[&RemoteId]) -> bool {
+    let mut expected: BTreeMap<_, _> = arrived
+        .iter()
+        .filter_map(|id| Some((*id, items.get(id)?.children?)))
+        .filter(|(_, count)| *count > 0)
+        .collect();
+    if !expected.is_empty() {
+        for parent in items.values().filter_map(|item| item.parent.as_ref()) {
+            if let Some(count) = expected.get_mut(parent) {
+                *count = count.saturating_sub(1);
+            }
+        }
+    }
+    expected.values().any(|count| *count > 0)
 }
 
 impl View {
@@ -574,10 +577,14 @@ impl CloudObserver {
                 .iter()
                 .filter(|id| !view.seen.contains_key(id))
                 .collect();
-            if tree.misses_children(&arrived) {
+            let items = tree.within(&root);
+            if items
+                .as_ref()
+                .is_some_and(|items| misses_children(items, &arrived))
+            {
                 return Err(Recovery::CaptureRequired);
             }
-            tree.within(&root)
+            items
         }
         .ok_or(Recovery::Coverage)?;
         let total = items.len();
