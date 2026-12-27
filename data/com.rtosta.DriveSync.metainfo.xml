@@ -108,6 +108,8 @@
           <li xml:lang="pt_BR">Conecte contas do OneDrive: basta entrar pelo navegador. Alterações, conflitos, exclusões e arquivos sob demanda funcionam como nos outros serviços.</li>
           <li>Open your OneNote notebooks from the synchronized folder. They appear as a file that opens in the browser.</li>
           <li xml:lang="pt_BR">Abra seus blocos de anotações do OneNote pela pasta sincronizada. Eles aparecem como um arquivo que abre no navegador.</li>
+          <li>A new file that you move right after saving is now sent without opening DriveSync again, and a file that appeared in the cloud with the same name now shows up as a conflict that you can resolve.</li>
+          <li xml:lang="pt_BR">Um arquivo novo movido logo depois de salvo agora é enviado sem precisar reabrir o DriveSync, e um arquivo que surgiu na nuvem com o mesmo nome agora aparece como um conflito que você pode resolver.</li>
           <li>Work and school accounts can also sign in, but were not tested yet. Tell us about any problem with them.</li>
           <li xml:lang="pt_BR">Contas de trabalho e de escola também podem entrar, mas ainda não foram testadas. Conte para nós se houver algum problema com elas.</li>
         </ul>
