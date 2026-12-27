@@ -98,8 +98,14 @@ account of the same address.
 
 ### OneDrive
 
-OneDrive also needs no credentials of your own. DriveSync supports personal
-Microsoft accounts; work and school accounts have not been validated.
+OneDrive also needs no credentials of your own. Personal, work and school Microsoft
+accounts can sign in. DriveSync was only tested with personal ones, and in the others:
+
+- the administrator of the organization may have to approve DriveSync;
+- a file deleted in OneDrive does not return there when you refuse its deletion, because
+  Microsoft only offers that to personal accounts;
+- Microsoft may add properties to Word, Excel and PowerPoint files that you send, and then
+  the file is also updated on this computer.
 
 1. Start adding a OneDrive account.
 2. Sign in to Microsoft in your browser, authorize access and return to DriveSync.

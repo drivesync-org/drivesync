@@ -453,6 +453,7 @@ impl Operation<'_> {
                 {
                     return Err(filesystem::stale().uncertain());
                 }
+                let after = self.as_sent(r, after);
                 if let Some(absent) = self.give_way(r, &created, &after, journal) {
                     return Ok(AppliedEffect {
                         remote_id: after.id.clone(),
@@ -546,10 +547,12 @@ impl Operation<'_> {
                     journal.ok_or_else(filesystem::stale)?,
                 )
                 .await?;
-                self.verify(id()?)
+                let after = self
+                    .verify(id()?)
                     .await
                     .map_err(OperatorError::uncertain)?
-                    .state
+                    .state;
+                self.as_sent(r, after)
             }
             // The file became a document, whose reference takes the place of the local copy.
             OperationAction::UpdateLocalContent if crate::projections::workspace(known()?) => {
@@ -683,6 +686,24 @@ impl Operation<'_> {
             remote: Some(remote),
             verified,
         })
+    }
+
+    /// The state that a finished upload produced. When the service altered the file as it
+    /// arrived, that is the sent content, one revision before what the service has now, so the
+    /// altered content reaches the computer as a later remote change instead of a conflict.
+    fn as_sent(&self, r: &ExecuteOperationRequest, after: RemoteState) -> RemoteState {
+        let altered = matches!(&after.name, Evidence::Known(name) if self.storage.alters(name))
+            && matches!(&after.checksum, Evidence::Known(_))
+            && !crate::evidence::equivalent(&r.local, &after);
+        match after.version {
+            Evidence::Known(version) if altered => RemoteState {
+                size: r.local.size.clone(),
+                checksum: r.local.checksum.clone(),
+                version: Evidence::Known(version - 1),
+                ..after
+            },
+            _ => after,
+        }
     }
 
     /// Moves the sent file to the trash when the service turned it into a document, whose

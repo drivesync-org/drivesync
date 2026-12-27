@@ -376,6 +376,27 @@ async fn a_name_only_the_service_takes_as_equal_is_refused_without_insisting_sui
 
 /// Type the Engine gives to Dropbox documents that cannot be downloaded, such as Paper.
 const DOCUMENT: &str = "application/vnd.drivesync.document";
+
+/// Work accounts of OneDrive write properties in Office files as soon as they arrive.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_file_altered_by_onedrive_as_it_arrives_reaches_the_computer_suite_regular() {
+    let h = Scenario::new("onedrive-altered-upload")
+        .service(Service::OneDrive)
+        .account("a", Seed::new().remote_file("old.docx", b"old"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    h.remote("a").alter_received_documents();
+    h.local("a").write("new.docx", b"new");
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("new.docx"), b"new with properties");
+    h.local("a").write("old.docx", b"edited");
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("old.docx"), b"edited with properties");
+    assert_eq!(h.blocker("a"), None);
+    h.finish().await;
+}
+
 /// Type the Engine gives to OneNote notebooks.
 const NOTEBOOK: &str = "application/vnd.drivesync.notebook";
 

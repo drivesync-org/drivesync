@@ -36,6 +36,9 @@ const FRAGMENT: usize = 10 * 320 * 1024;
 const EMPTY: &str = "empty";
 const FIELDS: &str = "id,name,eTag,size,file,folder,package,remoteItem,root,parentReference,\
                       deleted,lastModifiedDateTime";
+/// First letters of the extensions of Word, Excel and PowerPoint files. In work and school
+/// accounts the service writes properties in these files as soon as they arrive.
+const OFFICE: [&str; 6] = ["doc", "dot", "xls", "xlt", "ppt", "pot"];
 const CONFLICT: &str = "@microsoft.graph.conflictBehavior";
 
 /// Catalog entry, available without an Engine.
@@ -247,6 +250,15 @@ impl Storage for OneDrive {
 
     fn fragment(&self) -> usize {
         self.fragment
+    }
+
+    fn alters(&self, name: &str) -> bool {
+        name.rsplit_once('.').is_some_and(|(_, extension)| {
+            let extension = extension.to_ascii_lowercase();
+            OFFICE
+                .iter()
+                .any(|family| extension.starts_with(family) && extension.len() <= 4)
+        })
     }
 
     fn person<'a>(&'a self, token: &'a str) -> Call<'a, Person> {

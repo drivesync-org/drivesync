@@ -1,6 +1,6 @@
 # Dropbox and OneDrive
 
-Dropbox HTTP API v2 and Microsoft Graph v1.0, for personal accounts, with OAuth 2.0 and PKCE as public clients. The interface offers both. Sign-in to OneDrive also accepts work and school accounts, which have not been validated: Graph restores deleted items only in personal accounts.
+Dropbox HTTP API v2 and Microsoft Graph v1.0, with OAuth 2.0 and PKCE as public clients. The interface offers both. OneDrive accepts personal, work and school accounts, but only personal ones were validated with the real service. In the others, Graph does not restore deleted items, and may alter Office files as they arrive: the upload is confirmed with the content that was sent, and the altered content follows as a remote change.
 
 Each service implements one interface, `Storage`: names, items, changes, transfers and recoverable changes. The shared layer turns it into sign-in, observation, execution and recovery, so the synchronization rules are written once.
 

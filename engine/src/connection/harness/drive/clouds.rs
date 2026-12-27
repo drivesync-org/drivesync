@@ -105,7 +105,8 @@ impl Remote {
         });
     }
 
-    /// Makes the service report another content for the documents it receives from now on.
+    /// Makes the service report another content for the documents it receives from now on. In
+    /// a work account, OneDrive writes properties in the Office files it receives.
     pub fn alter_received_documents(&self) {
         self.with(|drive| drive.clouds.alters_documents = true);
     }
@@ -1117,7 +1118,10 @@ fn graph(
     }
 }
 
-fn graph_commit(drive: &mut Drive, target: Target, bytes: Vec<u8>) -> Result<Reply, Reply> {
+fn graph_commit(drive: &mut Drive, target: Target, mut bytes: Vec<u8>) -> Result<Reply, Reply> {
+    if drive.clouds.alters_documents {
+        bytes.extend_from_slice(b" with properties");
+    }
     let (status, id) = match target {
         Target::Update { id, .. } => {
             drive_item(drive, &id).ok_or_else(|| graph_error(404, "itemNotFound"))?;

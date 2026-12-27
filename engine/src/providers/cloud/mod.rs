@@ -209,6 +209,10 @@ pub(crate) trait Storage: Send + Sync {
     fn names(&self) -> NameRules;
     /// Bytes sent by every upload request except the last one of a file.
     fn fragment(&self) -> usize;
+    /// Whether the service may change the content of a file with this name when it arrives.
+    fn alters(&self, _name: &str) -> bool {
+        false
+    }
 
     fn person<'a>(&'a self, token: &'a str) -> Call<'a, Person>;
     fn root<'a>(&'a self, token: &'a str) -> Call<'a, Item>;
