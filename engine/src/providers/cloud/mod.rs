@@ -28,7 +28,9 @@ pub(crate) const FOLDER: &str = "application/vnd.drivesync.folder";
 /// MIME type of documents without transferable content that the service's website opens.
 /// Only Dropbox reports them, so `providers::native` attributes the type to it.
 pub(crate) const DOCUMENT: &str = "application/vnd.drivesync.document";
-/// MIME type of other items without transferable content, such as OneNote notebooks.
+/// MIME type of OneNote notebooks, which only OneDrive reports.
+pub(crate) const NOTEBOOK: &str = "application/vnd.drivesync.notebook";
+/// MIME type of other items without transferable content, such as symbolic links.
 pub(crate) const UNSUPPORTED: &str = "application/vnd.drivesync.unsupported";
 /// MIME type of every file. The declared type depends on the name, so it is not evidence.
 pub(crate) const FILE: &str = "application/octet-stream";
@@ -37,7 +39,7 @@ pub(crate) const FILE: &str = "application/octet-stream";
 pub(crate) fn kind(mime: &str) -> Option<super::RemoteKind> {
     match mime {
         FOLDER => Some(super::RemoteKind::Directory),
-        DOCUMENT => Some(super::RemoteKind::NativeDocument),
+        DOCUMENT | NOTEBOOK => Some(super::RemoteKind::NativeDocument),
         UNSUPPORTED => Some(super::RemoteKind::Unsupported),
         _ => None,
     }
@@ -48,6 +50,7 @@ pub(crate) enum ItemKind {
     File,
     Folder,
     Document,
+    Notebook,
     Unsupported,
 }
 
@@ -81,8 +84,9 @@ impl Item {
             && self.kind == other.kind
             && self.size == other.size
             && self.digest == other.digest
-            // The tag of a folder also changes with its children.
-            && (self.kind == ItemKind::Folder || self.tag == other.tag)
+            // The tag of a folder also changes with its children, and a notebook is one.
+            && (matches!(self.kind, ItemKind::Folder | ItemKind::Notebook)
+                || self.tag == other.tag)
     }
 }
 

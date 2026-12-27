@@ -376,6 +376,67 @@ async fn a_name_only_the_service_takes_as_equal_is_refused_without_insisting_sui
 
 /// Type the Engine gives to Dropbox documents that cannot be downloaded, such as Paper.
 const DOCUMENT: &str = "application/vnd.drivesync.document";
+/// Type the Engine gives to OneNote notebooks.
+const NOTEBOOK: &str = "application/vnd.drivesync.notebook";
+
+/// The files of a notebook have no hash and are not synchronized. The notebook behaves as any
+/// other native document, and its contents change without another transfer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn onenote_notebooks_are_references_that_open_in_the_browser_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::onenote_notebooks_are_references_that_open_in_the_browser_suite_regular"
+        ),
+        notebooks(),
+    )
+    .await;
+}
+
+async fn notebooks() {
+    for mode in [Mode::TrashPropagation, Mode::OnDemandTrash] {
+        let mut h = Scenario::new("onedrive-notebook")
+            .service(Service::OneDrive)
+            .account(
+                "a",
+                Seed::new()
+                    .remote_dir("Aulas")
+                    .native_file("Bloco", NOTEBOOK)
+                    .remote_file("beside.txt", b"content"),
+            )
+            .launch(mode)
+            .await;
+        h.converge("a").await;
+        assert_eq!(h.blocker("a"), None);
+        let id = h.remote_id("a", "Bloco");
+        let open = |h: &Harness, path: &str| {
+            let path = h.local("a").path(path);
+            let engine = h.engine.clone();
+            async move { engine.native_reference_url(path).await }
+        };
+        assert_eq!(
+            open(&h, "Bloco.dsone").await.unwrap(),
+            format!("https://onedrive.live.com/doc.aspx?resid={id}")
+        );
+        h.local("a").rename("Bloco.dsone", "Aulas/Caderno.dsone");
+        h.converge("a").await;
+        assert_eq!(h.remote_id("a", "Aulas/Caderno"), id);
+        h.remote("a").rename(&id, "Atas");
+        h.converge("a").await;
+        assert!(open(&h, "Aulas/Atas.dsone").await.is_ok());
+        h.restart_engine().await;
+        h.converge("a").await;
+        if mode == Mode::TrashPropagation {
+            h.remote("a").trash(&id);
+        } else {
+            h.local("a").trash("Aulas/Atas.dsone");
+        }
+        h.converge("a").await;
+        assert!(!h.local("a").exists("Aulas/Atas.dsone"));
+        assert_eq!(h.remote("a").trashed().len(), 1);
+        h.finish().await;
+    }
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn dropbox_documents_are_references_that_open_in_the_browser_suite_regular() {
@@ -870,6 +931,7 @@ async fn references_restored_after_their_deletion_return_to_the_provider_suite_r
         async {
             for (service, mime, name, reference) in [
                 (Service::Dropbox, DOCUMENT, "N.paper", "N.dspaper"),
+                (Service::OneDrive, NOTEBOOK, "N", "N.dsone"),
                 (
                     Service::Google,
                     "application/vnd.google-apps.spreadsheet",

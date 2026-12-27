@@ -59,6 +59,14 @@
     <generic-icon name="x-office-document"/>
     <magic priority="80"><match type="string" value="DriveSync native reference&#10;" offset="0"><match type="string" value="&quot;mime_type&quot;:&quot;application/vnd.drivesync.document&quot;" offset="26:16384"/></match></magic>
   </mime-type>
+  <mime-type type="application/x-drivesync-onenote-notebook">
+    <comment>DriveSync OneNote notebook reference</comment>
+    <comment xml:lang="pt_BR">Referência de bloco de anotações do OneNote do DriveSync</comment>
+    <glob pattern="*.dsone" weight="50"/>
+    <icon name="com.rtosta.DriveSync-document"/>
+    <generic-icon name="x-office-document"/>
+    <magic priority="80"><match type="string" value="DriveSync native reference&#10;" offset="0"><match type="string" value="&quot;mime_type&quot;:&quot;application/vnd.drivesync.notebook&quot;" offset="26:16384"/></match></magic>
+  </mime-type>
   <mime-type type="application/x-drivesync-cloud-pdf">
     <comment>PDF in the cloud (DriveSync)</comment>
     <comment xml:lang="pt_BR">PDF na nuvem (DriveSync)</comment>

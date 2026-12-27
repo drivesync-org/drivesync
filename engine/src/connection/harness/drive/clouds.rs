@@ -22,6 +22,7 @@
 //! - the feed reports the root next to other items, without its `eTag`, and never the
 //!   Personal Vault, although the root counts it;
 //! - the size of a folder is negative after files are moved out of it;
+//! - the feed reports the files of a OneNote notebook, without a hash;
 //! - an upload session is unknown after its upload is committed, and also after the item it
 //!   replaces changed;
 //! - restoring a file or a folder keeps its identity and those of its contents;
@@ -832,9 +833,26 @@ fn drive_item(drive: &Drive, id: &str) -> Option<Value> {
             "mimeType": BINARY, "hashes": { "quickXorHash": base64_of(&node.digest) },
         });
     } else {
+        item["size"] = json!(0);
+        item["folder"] = json!({ "childCount": 1 });
         item["package"] = json!({ "type": "oneNote" });
+        item["webUrl"] = json!(format!("https://onedrive.live.com/doc.aspx?resid={id}"));
     }
     Some(item)
+}
+
+/// An item as the feed reports it. A notebook brings its section, a file without a hash.
+fn reported(drive: &Drive, id: &str) -> Vec<Value> {
+    let Some(item) = drive_item(drive, id) else {
+        return Vec::new();
+    };
+    let section = item.get("package").map(|_| {
+        json!({
+            "id": format!("{id}-section"), "name": "Section.one", "eTag": item["eTag"],
+            "size": 7, "file": { "hashes": {} }, "parentReference": { "id": id },
+        })
+    });
+    [item].into_iter().chain(section).collect()
 }
 
 fn delta(drive: &Drive, request: &Request, base: &str) -> Reply {
@@ -863,7 +881,7 @@ fn delta(drive: &Drive, request: &Request, base: &str) -> Reply {
             .iter()
             .skip(skip)
             .take(PAGE)
-            .filter_map(|(_, id)| drive_item(drive, id))
+            .flat_map(|(_, id)| reported(drive, id))
             .collect();
         let end = skip + PAGE;
         (
@@ -891,9 +909,13 @@ fn delta(drive: &Drive, request: &Request, base: &str) -> Reply {
             .and_then(|node| drive_item(drive, &node.id));
         (
             root.into_iter()
-                .chain(ordered.iter().map(|(_, id)| {
-                    drive_item(drive, id)
-                        .unwrap_or_else(|| json!({ "id": id, "deleted": { "state": "deleted" } }))
+                .chain(ordered.iter().flat_map(|(_, id)| {
+                    let items = reported(drive, id);
+                    if items.is_empty() {
+                        vec![json!({ "id": id, "deleted": { "state": "deleted" } })]
+                    } else {
+                        items
+                    }
                 }))
                 .collect(),
             more.then(|| link(last.to_string())),

@@ -21,6 +21,9 @@ fn claim(mime: &str) -> Option<(&'static str, NativeReferenceType)> {
     if mime == super::cloud::DOCUMENT {
         return Some((super::dropbox::ID, super::dropbox::documents::REFERENCE));
     }
+    if mime == super::cloud::NOTEBOOK {
+        return Some((super::onedrive::ID, super::onedrive::notebooks::REFERENCE));
+    }
     super::google::workspace::reference_type(mime).map(|kind| (super::google::ID, kind))
 }
 
@@ -82,6 +85,9 @@ pub(crate) fn destination(provider: &ProviderId, id: &RemoteId, mime: &str) -> O
         owner if provider.0 != owner => None,
         super::google::ID => super::google::workspace::open_url(id, mime).map(Destination::Address),
         super::dropbox::ID if super::dropbox::documents::valid_id(id) => {
+            Some(Destination::Lookup(id.clone()))
+        }
+        super::onedrive::ID if super::onedrive::notebooks::valid_id(id) => {
             Some(Destination::Lookup(id.clone()))
         }
         _ => None,

@@ -1,5 +1,5 @@
 //! Increasing revisions for services that only offer opaque tags.
-use super::{Item, ItemKind, DOCUMENT, FILE, FOLDER, UNSUPPORTED};
+use super::{Item, ItemKind, DOCUMENT, FILE, FOLDER, NOTEBOOK, UNSUPPORTED};
 use crate::{
     inventory::models::RemoteState,
     models::{Evidence, FileState, RemoteCapabilities, RemoteId},
@@ -36,6 +36,7 @@ impl Seen {
                     ItemKind::File => FILE,
                     ItemKind::Folder => FOLDER,
                     ItemKind::Document => DOCUMENT,
+                    ItemKind::Notebook => NOTEBOOK,
                     ItemKind::Unsupported => UNSUPPORTED,
                 }
                 .into(),
@@ -130,6 +131,7 @@ fn recorded_deletion(id: &RemoteId, recorded: &RemoteState) -> Option<Seen> {
             kind: match mime.as_str() {
                 FOLDER => ItemKind::Folder,
                 DOCUMENT => ItemKind::Document,
+                NOTEBOOK => ItemKind::Notebook,
                 UNSUPPORTED => ItemKind::Unsupported,
                 _ => ItemKind::File,
             },

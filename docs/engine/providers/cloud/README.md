@@ -20,7 +20,10 @@ Each service implements one interface, `Storage`: names, items, changes, transfe
 - Dropbox compares the whole redirect address, so sign-in uses one of three registered ports.
 - Dropbox documents that cannot be downloaded, and every `.paper`, `.papert`, `.gdoc`, `.gsheet`
   and `.gslides` file, are native references that open in the browser. Opening one asks the
-  service for its current address, and falls back to its folder when there is none. OneNote notebooks and symbolic links are not supported.
+  service for its current address, and falls back to its folder when there is none. Symbolic links are not supported.
+- OneNote notebooks are native references too, with the extension `.dsone`. The service also
+  reports the files of a notebook, without a hash; whatever is inside an item that is not a
+  folder is left out of the observation.
 
 ## Safety
 

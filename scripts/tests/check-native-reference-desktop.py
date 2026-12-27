@@ -15,6 +15,8 @@ TYPES = [(f'application/vnd.google-apps.{category}', suffix,
           f'application/x-drivesync-google-{category}', category) for category, suffix in GOOGLE]
 TYPES.append(('application/vnd.drivesync.document', 'dsdbxdoc',
               'application/x-drivesync-dropbox-document', 'document'))
+TYPES.append(('application/vnd.drivesync.notebook', 'dsone',
+              'application/x-drivesync-onenote-notebook', 'document'))
 
 with tempfile.TemporaryDirectory(prefix='drivesync-native-mime-') as directory:
     root = Path(directory)

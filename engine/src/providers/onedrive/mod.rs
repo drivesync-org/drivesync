@@ -3,6 +3,7 @@
 //! See <https://learn.microsoft.com/graph/api/resources/onedrive>. Every change of an item
 //! is conditional on its `eTag`. Changes are read from the feed of the whole drive, because
 //! only that one is documented for every kind of account.
+pub(crate) mod notebooks;
 mod wire;
 
 use super::{
@@ -45,7 +46,7 @@ pub(crate) fn catalog() -> RegisteredProvider {
         icon_svg: include_str!("icon.svg"),
         connection_method: ConnectionMethod::Browser,
         personal_credentials: false,
-        folder_address: FolderAddress::Identity("https://onedrive.live.com/?id="),
+        folder_address: FolderAddress::Identity(notebooks::HOME),
     }
 }
 
@@ -515,6 +516,19 @@ impl Storage for OneDrive {
             } else {
                 Err(failure(&answer))
             }
+        })
+    }
+
+    fn document_address<'a>(&'a self, token: &'a str, id: &'a RemoteId) -> Call<'a, String> {
+        Box::pin(async move {
+            let mut url = self.url(&["items", &id.0]);
+            url.query_pairs_mut()
+                .append_pair("$select", &format!("{FIELDS},webUrl"));
+            let answer = self
+                .http
+                .send(self.request(Method::GET, url, token)?)
+                .await?;
+            decode::<DriveItem>(&answer)?.notebook_address()
         })
     }
 

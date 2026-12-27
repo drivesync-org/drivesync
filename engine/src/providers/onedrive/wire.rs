@@ -3,7 +3,7 @@ use super::invalid;
 use crate::{
     models::{Checksum, RemoteId},
     providers::{
-        cloud::{CloudResult, Item, ItemKind},
+        cloud::{CloudError, CloudErrorKind, CloudResult, Item, ItemKind},
         digest::hex,
         time::timestamp,
     },
@@ -78,6 +78,12 @@ struct File {
 }
 
 #[derive(Deserialize)]
+struct Package {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct DriveItem {
     id: String,
@@ -87,12 +93,13 @@ pub(super) struct DriveItem {
     size: Option<i64>,
     file: Option<File>,
     folder: Option<Folder>,
-    package: Option<Value>,
+    package: Option<Package>,
     remote_item: Option<Value>,
     root: Option<Value>,
     deleted: Option<Value>,
     parent_reference: Option<Parent>,
     last_modified_date_time: Option<String>,
+    web_url: Option<String>,
 }
 
 /// The service writes the hash in Base64, and the Engine stores every digest in hexadecimal.
@@ -117,10 +124,28 @@ impl DriveItem {
         self.folder.is_some() && self.package.is_none() && self.remote_item.is_none()
     }
 
+    fn is_notebook(&self) -> bool {
+        self.remote_item.is_none()
+            && self
+                .package
+                .as_ref()
+                .and_then(|package| package.kind.as_deref())
+                .is_some_and(|kind| kind.eq_ignore_ascii_case("oneNote"))
+    }
+
+    pub(super) fn notebook_address(self) -> CloudResult<String> {
+        if !self.is_notebook() {
+            return Err(CloudError::new(CloudErrorKind::InvalidRequest));
+        }
+        Ok(super::notebooks::address(&self.id(), self.web_url))
+    }
+
     pub(super) fn item(self) -> CloudResult<Item> {
-        // OneNote notebooks are packages, and items shared by others live in another drive.
+        // Other packages have no content, and items shared by others live in another drive.
         let kind = if self.is_folder() || self.root.is_some() {
             ItemKind::Folder
+        } else if self.is_notebook() {
+            ItemKind::Notebook
         } else if self.file.is_some() && self.package.is_none() && self.remote_item.is_none() {
             ItemKind::File
         } else {
@@ -164,6 +189,7 @@ impl DriveItem {
             path: None,
             children: self
                 .folder
+                .filter(|_| kind == ItemKind::Folder)
                 .and_then(|folder| u64::try_from(folder.child_count?).ok()),
             read_only: false,
         })

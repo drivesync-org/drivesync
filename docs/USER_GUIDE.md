@@ -114,7 +114,7 @@ Enable on-demand synchronization in the account preferences to keep supported re
 
 Native Google Workspace documents are represented by local DriveSync references and open in your browser. They are not offline copies or exported Office documents.
 
-Dropbox documents that cannot be downloaded, such as Paper, are represented the same way. A `.web`, `.paper`, `.gdoc`, `.gsheet` or `.gslides` file created on this computer in a Dropbox folder becomes a document in Dropbox. With synchronization in both directions, DriveSync then moves the local file to the trash and leaves its reference in its place.
+OneNote notebooks in OneDrive are represented the same way, as a `.dsone` file. Dropbox documents that cannot be downloaded, such as Paper, are too. A `.web`, `.paper`, `.gdoc`, `.gsheet` or `.gslides` file created on this computer in a Dropbox folder becomes a document in Dropbox. With synchronization in both directions, DriveSync then moves the local file to the trash and leaves its reference in its place.
 
 ### Performance
 

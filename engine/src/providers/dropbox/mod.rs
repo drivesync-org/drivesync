@@ -627,7 +627,7 @@ impl Storage for Dropbox {
     fn restore<'a>(&'a self, token: &'a str, item: &'a Item, parent: &'a Item) -> Call<'a, Item> {
         Box::pin(async move {
             match item.kind {
-                ItemKind::File | ItemKind::Document => {}
+                ItemKind::File | ItemKind::Document | ItemKind::Notebook => {}
                 ItemKind::Folder => return self.create_folder(token, parent, &item.name).await,
                 ItemKind::Unsupported => return Err(CloudError::new(E::Unsupported)),
             }

@@ -176,8 +176,9 @@ impl Tree {
         }
     }
 
-    /// Names each parent by identity and drops what is not below `root`. None when an item
-    /// was reported without a folder that contains it.
+    /// Names each parent by identity and drops what is not below `root`, or is inside an item
+    /// that is not a folder, such as the sections of a notebook. None when an item was
+    /// reported without a folder that contains it.
     fn within(mut self, root: &Item) -> Option<BTreeMap<RemoteId, Item>> {
         self.items.remove(&root.id);
         if let Some(base) = &root.path {
@@ -196,6 +197,10 @@ impl Tree {
             let mut next = Some(id);
             let mut found = false;
             while let Some(current) = next {
+                let holder = self.items.get(current).filter(|_| !chain.is_empty());
+                if holder.is_some_and(|item| item.kind != ItemKind::Folder) {
+                    break;
+                }
                 if let Some(known) = inside.get(current) {
                     found = *known;
                     break;
