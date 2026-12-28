@@ -94,6 +94,9 @@ pub(super) struct SetupState {
     pub(crate) on_demand: bool,
     pub(crate) preferences: drivesync_engine::SynchronizationPreferences,
     pub(crate) provider: Option<RegisteredProvider>,
+    /// The last provider chosen, whose credentials and choices are still here even after it
+    /// is unselected.
+    pub(crate) last_provider: Option<drivesync_engine::ProviderId>,
     pub(crate) account: Option<Account>,
     pub(crate) draft: SetupDraft,
     /// Empty keeps the current local display name; edits remain in memory until completion.
@@ -158,10 +161,9 @@ impl SetupState {
             .or_else(|| self.provider.as_ref().map(|provider| provider.id.clone()))
     }
     pub(crate) fn select_provider(&mut self, provider: RegisteredProvider) {
-        if self
-            .provider
-            .as_ref()
-            .is_some_and(|old| old.id != provider.id)
+        let last = self.last_provider.replace(provider.id.clone());
+        let last = self.provider.as_ref().map(|old| old.id.clone()).or(last);
+        if last.is_some_and(|last| last != provider.id)
             || self
                 .account
                 .as_ref()
@@ -458,6 +460,21 @@ mod tests {
         state.closed = true;
         assert!(!state.can_continue());
         assert!(!state.can_finish());
+    }
+    #[test]
+    fn unselecting_a_provider_does_not_hand_its_credentials_to_another() {
+        let providers = crate::services::setup::list_providers();
+        let mut state = SetupState::default();
+        state.select_provider(providers[0].clone());
+        state.credential_file = Some("/tmp/desktop.json".into());
+        state.draft.local_uri = Some("file:///tmp/selected".into());
+        state.provider = None;
+        state.select_provider(providers[0].clone());
+        assert!(state.credential_file.is_some());
+        state.provider = None;
+        state.select_provider(providers[1].clone());
+        assert!(state.credential_file.is_none());
+        assert!(state.draft.local_uri.is_none());
     }
     #[test]
     fn returning_through_all_steps_preserves_nondefault_sync_choices() {
