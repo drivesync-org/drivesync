@@ -129,6 +129,22 @@ confirm them with the real services. `scripts/harness/dropbox-assumptions.py` an
 `scripts/harness/onedrive-assumptions.py` sign in through the browser and check each one inside a new folder, which they
 then move to the recoverable deleted files.
 
+### Selected folders
+
+`Scenario::selected(account, [(folder, seed), …])` prepares an account with selected folders; each folder is then
+named like an account. `select` and `unselect` change the list for the next `start`. `scenarios/selected_folders.rs`
+covers one to five folders and `scenarios/selected_moves.rs` what goes from one to another.
+
+Setting `DRIVESYNC_HARNESS_FOLDERS` to a number from 1 to 5 runs the scenarios written for a single folder inside the
+first of that many selected folders, with the others synchronizing beside it:
+
+```sh
+DRIVESYNC_HARNESS_FOLDERS=5 cargo test -p drivesync-engine --lib --offline scenarios -- --skip selected_
+```
+
+The few scenarios about entry points or places that only a single folder has return at once there
+(`only_for_a_single_folder`). It combines with `DRIVESYNC_HARNESS_PROVIDER`.
+
 ## Coverage and limitations
 
 - DriveSim models only the Drive semantics currently used by these scenarios. It does not cover

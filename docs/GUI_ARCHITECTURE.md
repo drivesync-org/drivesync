@@ -35,6 +35,8 @@ The GUI presents only progress, safe errors and opaque authorization handles. Ac
 
 Home represents all accounts; account pages represent the selected account. Functional synchronization health is distinct from ongoing activities. Idle workers do not establish convergence. Present confirmed results, pending problems and uncertainty according to public Engine evidence.
 
+An account with selected folders is still one account everywhere: Home, account pages, notifications and desktop integration use the joined view of the Engine. Only the account preferences and the folder shortcuts list its folders, each with its own state.
+
 User decisions about conflicts are routed through public Engine contracts. The GUI does not independently resolve conflicts or infer destructive actions.
 
 Remote file-name collisions are resolved by the Engine and do not offer a manual choice in the diagnostic page. The page reports operational failures and continues to expose explicit review for content conflicts.

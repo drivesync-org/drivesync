@@ -61,6 +61,38 @@ a caller does not cancel a durable admitted operation while the Engine remains a
 callers receive `MaterializationCancelled` and the item stays available on demand. They
 also receive it when the item is deleted here while it is being requested.
 
+## Selected folders
+
+An account synchronizes either a single folder pair (`Engine::configure_synchronization_with_preferences`)
+or several selected cloud folders (`Engine::configure_selected_folders`), never both. Consumers
+always name the account: the account manager (`engine/src/connection/manager`) owns the list of
+folders, repeats each request for every one and joins their views, items, conflicts, deletions,
+activity and problems. Paths in a joined answer start with the name of the folder. A single folder
+is the same structure with one connection, which keeps the identity and the records it had before
+the manager existed.
+
+- Each selected folder has its own connection: worker, scope, Inventory and convergence. The
+  account has one sign-in, renewed once for all of them. One folder failing does not stop the rest.
+- `SelectedFolder::id` identifies the choice, not the cloud folder. A folder that is chosen again
+  needs a new one, so that files removed in between are never repeated as deletions.
+- Taking a folder off the list ends its synchronization and changes neither copy. Files placed
+  directly in the account's local folder are not synchronized.
+- A selected folder may contain another one. The two behave as two computers on one account.
+- `Engine::selected_folders` tells the state of each folder and the recent moves between them.
+
+An item moved from one selected folder to another is a new item in one and a deletion in the
+other. Before a deletion is proposed, the session asks the manager what the other folders already
+observed. The origin is only removed, without asking, when the destination holds the item on both
+sides; until then it waits (`SynchronizationWait::OtherFolder`), and without that proof the usual
+deletion review applies. A folder that cannot be read, such as one deleted in the service, only
+holds the deletions of the others for some seconds. An item that is only available on demand has no content to move, so its
+reference returns to the folder that it came from and the cloud does not change. Every removal
+still goes to the trash.
+
+The manager reads no provider by itself, and the provider modules do not know about it: each folder
+observes its cloud folder exactly as an account with a single one, so the number of requests grows
+with the number of folders.
+
 ## Account preferences and deletion review
 
 Configured account scopes use safe synchronization preferences by default: bidirectional synchronization, recoverable deletion propagation and per-deletion confirmation. Consumers can configure an explicit account policy and review pending deletion requests through the public Engine API. Opaque review IDs belong to the active account scope and current evidence; a response containing an expired ID grants no permission. Headless consumers that do not answer leave deletion effects pending.

@@ -12,6 +12,18 @@ Temporary authorization or root availability failures must not delete saved conf
 
 Implementation details and transaction contracts belong in Rustdoc and tests.
 
+## Synchronization modes
+
+After authorization, setup asks how the account synchronizes: *Single folder*, the whole account
+or one of its folders, or *Selected folders*, several of them, each synchronized apart. The mode
+belongs to the account for as long as it is connected. Changing it requires disconnecting and
+setting the account up again with an empty local folder; the list of selected folders can change
+at any time in the account preferences, but never becomes empty.
+
+A completed single folder is stored in `<hex of the account ID>.ini`, unchanged from the previous
+versions. Selected folders are stored in `<hex>.folders.ini`, which versions before 0.1.7 do not
+read: they see an account without folders instead of taking one of them for the whole account.
+
 ## Account synchronization preferences
 
 Setup includes account preferences after folder selection and before final review. Setup and account preferences share the same controls and defaults, including on-demand files, synchronization direction and recoverable deletion policy. Completed choices are saved atomically with the account's roots; provisional choices never start synchronization.

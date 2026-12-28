@@ -4,6 +4,8 @@ The application uses the `drivesync-engine` crate to open the account store, sta
 
 The connection layer composes the existing Accounts and Google Provider APIs. It owns the private Tokio executor, OAuth attempt lifecycle, cancellation, and the account removal guard. Accounts persist public metadata and credentials in their existing stores.
 
+The public Engine is the account manager (`manager/`): it maps an account to its connections, one for a single folder or one for each selected folder, and joins what they answer. `Connections` keeps the lifecycle of each connection and does not know about modes. See [selected folders](../../SYNCHRONIZATION_API.md#selected-folders).
+
 Signing out stops synchronization, cancels folder queries and pending reauthorization for the selected account, and waits for any in-flight mutation or credential write to settle before removing credentials. An unidentified sign-in still excludes removal because it can resolve to any saved account.
 
 Folder setup and preferences remain application services. Remote folder selection uses the existing account-scoped Drive reads. These flows do not start background file synchronization.

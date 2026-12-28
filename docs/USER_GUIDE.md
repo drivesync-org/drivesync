@@ -114,6 +114,33 @@ accounts can sign in. DriveSync was only tested with personal ones, and in the o
 
 The suggested local folder ends in `(OneDrive)`.
 
+### Single folder or selected folders
+
+After you sign in, choose what to synchronize:
+
+- **Single folder**: the whole account or one of its folders.
+- **Selected folders**: several folders of the account, each one synchronized separately. Use
+  **+** to add as many as you want, also folders inside other folders.
+
+With selected folders, each one gets its own folder inside the folder of the account, such as
+`~/DriveSync/<account>/Photos`. When two have the same name, the second becomes `Photos (2)`.
+Files that you save directly in the folder of the account, outside those folders, are not
+synchronized.
+
+- Add or remove folders later in the account preferences. Removing one only stops its
+  synchronization: the files stay on the computer and in the cloud.
+- On-demand files and the other account preferences apply to all of its folders.
+- When you move a downloaded file from one selected folder to another, DriveSync tells you about
+  it and takes it to the new folder in the cloud too. The old copy goes to the trash.
+- A file that was not downloaded yet cannot be moved this way. It goes back to its folder and
+  DriveSync warns you: open it first to download it, then move it.
+- If you select a folder and another one inside it, the same files exist twice on the computer.
+  Changing or deleting them in one place changes the other, as with two computers.
+- To change from one mode to the other, disconnect the account and add it again with an empty
+  local folder.
+- Many selected folders check the cloud more often than a single one. If you want most of the
+  account, a single folder is lighter.
+
 ### On-demand files
 
 Enable on-demand synchronization in the account preferences to keep supported remote files as local `.dsync` placeholders. Open a placeholder to download the file and launch it with your default application.
@@ -185,7 +212,7 @@ GNOME is the primary desktop target. Compatibility with other desktop environmen
 
 ## Synchronization and safety
 
-DriveSync only synchronizes configured folders. Each account supports one local and remote synchronization root pair.
+DriveSync only synchronizes configured folders. Each account synchronizes a single folder or several selected folders, as chosen when it was added.
 
 Deletion propagation is enabled by default, with explicit confirmation for each proposed deletion. Missing folder access is not treated as evidence of deletion. Unsupported operations and uncertain changes may require user attention. Do not modify the reserved `.drivesync` directory inside a synchronization root.
 
