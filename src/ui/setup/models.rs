@@ -216,13 +216,15 @@ impl SetupState {
                 return;
             }
             self.remote_folder = Some(location);
-            self.feedback = if self.folders_only {
-                gettextrs::gettext("Changes are checked before they are saved.")
-            } else {
-                gettextrs::gettext(
-                    "Remote folder selected. Nothing is saved until setup is completed.",
-                )
-            };
+            self.feedback.clear();
+        }
+    }
+    /// The local folder chosen for a single folder says nothing about where to suggest the
+    /// selected ones, and the other way around, so each mode starts with the default place.
+    pub(crate) fn choose_mode(&mut self, select_folders: bool) {
+        if self.select_folders != select_folders {
+            self.select_folders = select_folders;
+            self.draft.local_uri = None;
         }
     }
     fn add_folder(&mut self, location: &RemoteFolderLocation) {
@@ -588,5 +590,15 @@ mod remote_choice_tests {
         state.finish_remote_choice(3, &account.id, RemoteFolderPickerResult::Cancelled);
         assert!(state.busy);
         assert_eq!(state.remote_folder, Some(selected));
+    }
+
+    #[test]
+    fn a_local_folder_chosen_in_one_mode_is_not_suggested_in_the_other() {
+        let mut state = SetupState::default();
+        state.draft.local_uri = Some("file:///home/alex/Documents".into());
+        state.choose_mode(false);
+        assert!(state.draft.local_uri.is_some());
+        state.choose_mode(true);
+        assert!(state.draft.local_uri.is_none());
     }
 }

@@ -190,6 +190,7 @@ fn build_with_accounts(
     history_bin.add_breakpoint(history_breakpoint);
     let pages = gtk::Stack::new();
     let support = super::components::support_banner::SupportBanner::new();
+    let access = super::components::access_notice::AccessNotice::new();
     let home = super::pages::home::build(
         context,
         navigation,
@@ -202,7 +203,14 @@ fn build_with_accounts(
                 }
             }
         },
-        support.observer(),
+        {
+            let support = support.observer();
+            let access = access.observer(context.engine.borrow().clone());
+            move |health| {
+                support(health);
+                access(health);
+            }
+        },
     );
     pages.add_named(&home.widget, Some("home"));
     pages.add_named(&synchronization.widget, Some("account"));
@@ -240,18 +248,32 @@ fn build_with_accounts(
         .transform_to(|_, name: Option<String>| Some(name.as_deref() == Some("home")))
         .sync_create()
         .build();
-    // One suggestion at a time: the donation one takes the place of the extensions.
+    // One line at a time: the slower folders, then the donation, then the extensions.
     let show_extensions = {
         let banner = desktop_banner.downgrade();
         let support = support.widget.downgrade();
+        let access = access.widget.downgrade();
         move |wanted: bool| {
-            if let (Some(banner), Some(support)) = (banner.upgrade(), support.upgrade()) {
-                banner.set_revealed(wanted && !support.reveals_child());
+            if let (Some(banner), Some(support), Some(access)) =
+                (banner.upgrade(), support.upgrade(), access.upgrade())
+            {
+                banner.set_revealed(wanted && !support.reveals_child() && !access.is_revealed());
             }
         }
     };
     let update_extensions = show_extensions.clone();
     support.widget.connect_reveal_child_notify(move |_| {
+        update_extensions(crate::services::preferences::Preferences::load().show_extensions_banner);
+    });
+    let update_extensions = show_extensions.clone();
+    let hidden_support = support.widget.downgrade();
+    access.widget.connect_revealed_notify(move |access| {
+        if let Some(support) = hidden_support.upgrade() {
+            // Its visibility already follows the page, so the bar inside is hidden instead.
+            if let Some(bar) = support.child() {
+                bar.set_visible(!access.is_revealed());
+            }
+        }
         update_extensions(crate::services::preferences::Preferences::load().show_extensions_banner);
     });
     // Home may have revealed the suggestion before the handler above was connected.
@@ -269,6 +291,7 @@ fn build_with_accounts(
     });
     content.add_bottom_bar(&desktop_banner);
     content.add_bottom_bar(&support.widget);
+    content.add_bottom_bar(&access.widget);
     history_split.set_content(Some(&content));
     split.set_content(Some(&adw::NavigationPage::new(&history_bin, "DriveSync")));
     let show_account = Rc::new({

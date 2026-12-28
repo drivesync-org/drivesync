@@ -372,13 +372,6 @@ impl SetupDialog {
             state.folders_only,
         );
         self.folders.set_provider(state.provider_id());
-        self.folders.set_direct_access(
-            state
-                .draft
-                .local_uri
-                .as_deref()
-                .map(setup::is_direct_folder),
-        );
         self.folders.update(
             path.as_deref(),
             remote.as_deref(),

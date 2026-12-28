@@ -39,14 +39,14 @@ pub(super) fn editor(
     remote.add_suffix(&choose_remote);
     group.add(&remote);
     group.add(&local);
-    // The local folder of an account with selected folders holds the ones without a place of
-    // their own, so it stays where it is.
+    // Selected folders show their own local folders. The one of the account is only where new
+    // ones are suggested, so it stays where it is.
     let list = (!value.folders.is_empty()).then(SelectedFolders::new);
     if let Some(list) = &list {
         remote.set_visible(false);
-        choose_local.set_visible(false);
+        local.set_visible(false);
         list.widget().set_description(Some(&gettext(
-            "Each folder synchronizes separately. If you remove one or choose another local folder for it, the files that it already has stay where they are, on this computer and in the cloud.",
+            "Removing a folder does not delete its files.",
         )));
         list.on_add({
             let choose = choose_remote.downgrade();

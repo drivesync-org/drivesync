@@ -10,14 +10,12 @@ pub(in crate::ui::setup) struct FolderSelectionPage {
     root: gtk::Box,
     nickname: adw::EntryRow,
     account: adw::PreferencesGroup,
-    note: gtk::Label,
     updating_nickname: Rc<Cell<bool>>,
     local: FolderChoice,
     remote: adw::ActionRow,
     choose_remote: gtk::Button,
     remote_group: adw::PreferencesGroup,
     selected: SelectedFolders,
-    selected_note: gtk::Label,
 }
 impl FolderSelectionPage {
     pub(crate) fn new() -> Self {
@@ -55,46 +53,22 @@ impl FolderSelectionPage {
         remote_location.add_suffix(&choose_remote);
         remote_location.set_activatable_widget(Some(&choose_remote));
         remote.add(&remote_location);
-        remote.set_description(Some(&gettext(
-            "Choose a folder from your connected account.",
-        )));
         root.append(&remote);
         let selected = SelectedFolders::new();
         selected.widget().set_visible(false);
         root.append(selected.widget());
         let local = FolderChoice::new();
         root.append(local.widget());
-        let selected_note = gtk::Label::builder()
-            .label(gettext(
-                "Each folder is kept in a folder with the same name inside the local folder, unless you choose another place for it. Files that are already there are synchronized too.",
-            ))
-            .wrap(true)
-            .wrap_mode(gtk::pango::WrapMode::WordChar)
-            .css_classes(["dim-label"])
-            .visible(false)
-            .build();
-        root.append(&selected_note);
-        let note = gtk::Label::builder()
-            .label(gettext(
-                "Your choices are saved when you finish setup. You can go back to change them.",
-            ))
-            .wrap(true)
-            .wrap_mode(gtk::pango::WrapMode::WordChar)
-            .css_classes(["dim-label"])
-            .build();
-        root.append(&note);
         Self {
             root,
             nickname,
             account,
-            note,
             updating_nickname: Rc::new(Cell::new(false)),
             local,
             remote: remote_location,
             choose_remote,
             remote_group: remote,
             selected,
-            selected_note,
         }
     }
     pub(crate) fn widget(&self) -> &impl IsA<gtk::Widget> {
@@ -109,7 +83,6 @@ impl FolderSelectionPage {
     }
     pub(crate) fn set_folders_only(&self, folders_only: bool) {
         self.account.set_visible(!folders_only);
-        self.note.set_visible(!folders_only);
     }
     pub(crate) fn update(
         &self,
@@ -129,9 +102,6 @@ impl FolderSelectionPage {
             .set_subtitle(remote.unwrap_or(&gettext("Choose a folder")));
         self.choose_remote.set_sensitive(enabled);
     }
-    pub(crate) fn set_direct_access(&self, direct: Option<bool>) {
-        self.local.set_direct_access(direct);
-    }
     pub(crate) fn on_nickname(&self, callback: impl Fn(String) + 'static) {
         let updating = self.updating_nickname.clone();
         self.nickname.connect_changed(move |row| {
@@ -140,8 +110,9 @@ impl FolderSelectionPage {
             }
         });
     }
-    /// Shows the folders selected one by one, or the single remote folder without them. An
-    /// account that already synchronizes keeps its local folder and at least one selected one.
+    /// Shows the folders selected one by one, each with its own local folder, or the single
+    /// remote folder and the local one. An account that already synchronizes keeps at least one
+    /// selected folder.
     pub(crate) fn set_selected(
         &self,
         folders: Option<&[SelectedFolder]>,
@@ -151,8 +122,10 @@ impl FolderSelectionPage {
     ) {
         self.remote_group.set_visible(folders.is_none());
         self.selected.widget().set_visible(folders.is_some());
-        self.selected_note.set_visible(folders.is_some());
-        self.local.set_fixed(folders.is_some() && synchronizing);
+        // The place that is suggested for all of them is only asked for when there is none.
+        self.local
+            .widget()
+            .set_visible(folders.is_none() || local.is_none());
         if let Some(folders) = folders {
             self.selected
                 .update(folders, local.unwrap_or_default(), enabled, synchronizing);

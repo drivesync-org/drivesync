@@ -17,6 +17,7 @@ pub(crate) fn install(
     for (name, section) in [
         ("preferences", "general"),
         ("desktop-integration", "desktop"),
+        ("folder-access", "folder-access"),
     ] {
         let action = gtk::gio::SimpleAction::new(name, None);
         let weak_navigation = navigation.downgrade();
@@ -465,6 +466,7 @@ fn build_with_context(
         &super::configuration::build(context, navigation, toasts, selected_account),
         Some("accounts"),
     );
+    pages.add_named(&super::folder_access::build(context), Some("folder-access"));
     let sections = [
         ("general", "General", "preferences-system-symbolic"),
         (
@@ -478,6 +480,7 @@ fn build_with_context(
             "power-profile-performance-symbolic",
         ),
         ("accounts", "Accounts", "avatar-default-symbolic"),
+        ("folder-access", "Folder Access", "folder-symbolic"),
         (
             "desktop",
             "Desktop Integration",
@@ -509,7 +512,7 @@ fn build_with_context(
             .and_then(|index| list.row_at_index(index as i32))
             .as_ref(),
     );
-    if selected_section == "desktop" {
+    if matches!(selected_section, "desktop" | "folder-access") {
         split.set_show_content(true);
     }
     list.connect_row_activated(move |_, _| {

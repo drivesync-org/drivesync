@@ -226,13 +226,7 @@ impl Controller {
                     } else {
                         let mut state = owner.state.borrow_mut();
                         state.draft.local_uri = Some(uri);
-                        state.feedback = if state.folders_only {
-                            gettext("Changes are checked before they are saved.")
-                        } else {
-                            gettext(
-                                "Local folder selected. Nothing is saved until setup is completed.",
-                            )
-                        };
+                        state.feedback.clear();
                     }
                 }
                 Err(error)

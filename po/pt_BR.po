@@ -372,10 +372,6 @@ msgstr "Não foi possível validar a configuração da conta."
 msgid "Try again"
 msgstr "Tentar novamente"
 
-#: src/ui/setup/controller/folders.rs:190 src/ui/setup/tests.rs:123
-msgid "Local folder selected. Nothing is saved until setup is completed."
-msgstr "Pasta local selecionada. Nada será salvo até a configuração ser concluída."
-
 #: src/ui/components/remote_folder_picker/dialog.rs:18
 #: src/ui/components/remote_folder_picker/dialog.rs:45
 msgid "Select remote folder"
@@ -441,14 +437,6 @@ msgstr "Fechar"
 #: src/ui/setup/controller/folders.rs:14
 msgid "Loading remote folders…"
 msgstr "Carregando pastas remotas…"
-
-#: src/ui/setup/pages/folders.rs:57
-msgid "Choose a folder from your connected account."
-msgstr "Escolha uma pasta da sua conta conectada."
-
-#: src/ui/setup/models.rs:117
-msgid "Remote folder selected. Nothing is saved until setup is completed."
-msgstr "Pasta remota selecionada. Nada será salvo até a configuração ser concluída."
 
 #: src/core/error_messages.rs:66 src/ui/setup/models.rs:136
 msgid "Authorize Drive access again to browse your folders."
@@ -2215,9 +2203,6 @@ msgstr "Notificações"
 msgid "Please wait…"
 msgstr "Aguarde…"
 
-msgid "Your choices are saved when you finish setup. You can go back to change them."
-msgstr "Suas escolhas são salvas ao concluir a configuração. Você pode voltar para alterá-las."
-
 msgid "Checking folder access…"
 msgstr "Verificando o acesso à pasta…"
 
@@ -2561,14 +2546,6 @@ msgid_plural "All up to date: {total} items synchronized"
 msgstr[0] "Tudo em dia: {total} item sincronizado"
 msgstr[1] "Tudo em dia: {total} itens sincronizados"
 
-msgid "Folders inside ~/DriveSync are recommended: changes there are detected as soon as they happen."
-msgstr "Recomendamos pastas dentro de ~/DriveSync: as alterações nelas são detectadas assim que acontecem."
-
-msgid "DriveSync reads this folder directly and detects changes as soon as they happen."
-msgstr "O DriveSync lê esta pasta diretamente e detecta as alterações assim que acontecem."
-
-msgid "This folder is outside ~/DriveSync, so DriveSync reaches it through the desktop file portal. Changes made by other apps are found by periodic checks, which can take up to 30 seconds, and synchronization stops if the folder permission is revoked."
-msgstr "Esta pasta fica fora de ~/DriveSync, então o DriveSync a acessa pelo portal de arquivos do ambiente de trabalho. Alterações feitas por outros aplicativos são encontradas por verificações periódicas, que podem levar até 30 segundos, e a sincronização para se a permissão da pasta for revogada."
 
 msgid "Step-by-step guide"
 msgstr "Guia passo a passo"
@@ -2834,10 +2811,6 @@ msgstr "Você escolhe várias pastas da conta, e cada uma sincroniza separadamen
 msgid "To change this later, disconnect the account and add it again with an empty folder."
 msgstr "Para mudar isso depois, desconecte a conta e adicione-a de novo com uma pasta vazia."
 
-#: src/ui/setup/pages/folders.rs
-msgid "Each folder is kept in a folder with the same name inside the local folder, unless you choose another place for it. Files that are already there are synchronized too."
-msgstr "Cada pasta fica em uma pasta de mesmo nome dentro da pasta local, a menos que você escolha outro lugar para ela. Os arquivos que já estiverem lá também são sincronizados."
-
 #: src/ui/components/selected_folders.rs
 msgid "Synchronized folders"
 msgstr "Pastas sincronizadas"
@@ -2855,8 +2828,8 @@ msgid "Files placed directly in this folder are not synchronized."
 msgstr "Arquivos colocados diretamente nesta pasta não são sincronizados."
 
 #: src/ui/preferences/configuration/folders.rs
-msgid "Each folder synchronizes separately. If you remove one or choose another local folder for it, the files that it already has stay where they are, on this computer and in the cloud."
-msgstr "Cada pasta sincroniza separadamente. Se você remover uma ou escolher outra pasta local para ela, os arquivos que ela já tem ficam onde estão, neste computador e na nuvem."
+msgid "Removing a folder does not delete its files."
+msgstr "Remover uma pasta não apaga os arquivos dela."
 
 #: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "This item is going to another folder of the account. DriveSync will finish when it is synchronized there."
@@ -2917,3 +2890,48 @@ msgstr "Escolher a pasta local de {folder}"
 #: src/services/configuration/validation.rs
 msgid "“{folder}” and “{other}” cannot use the same folder of this computer, nor one inside the other. Choose another folder for one of them."
 msgstr "“{folder}” e “{other}” não podem usar a mesma pasta deste computador, nem uma dentro da outra. Escolha outra pasta para uma delas."
+
+msgid "Folder Access"
+msgstr "Acesso às pastas"
+
+msgid "Some folders take longer to notice changes."
+msgstr "Algumas pastas demoram mais para perceber alterações."
+
+msgid "See How to Solve"
+msgstr "Ver como resolver"
+
+msgid "Every folder is followed in real time"
+msgstr "Todas as pastas são acompanhadas na hora"
+
+msgid "There is nothing to adjust."
+msgstr "Não há nada para ajustar."
+
+msgid "Slower Folders"
+msgstr "Pastas mais lentas"
+
+msgid "Flatpak limits the access to these folders. Changes you make in them can take up to 30 seconds to be noticed."
+msgstr "O Flatpak limita o acesso a estas pastas. As alterações feitas nelas podem levar até 30 segundos para ser percebidas."
+
+msgid "Copy the folder path"
+msgstr "Copiar o caminho da pasta"
+
+msgid "How to Solve"
+msgstr "Como resolver"
+
+msgid "1. Open Flatseal and select DriveSync"
+msgstr "1. Abra o Flatseal e selecione o DriveSync"
+
+msgid "Flatseal is a free app. Select to install it."
+msgstr "O Flatseal é um aplicativo gratuito. Clique para instalar."
+
+msgid "2. Under Filesystem, add the folder to Other files"
+msgstr "2. Em Filesystem, adicione a pasta em Outros arquivos"
+
+msgid "Use the copy button above and paste the path."
+msgstr "Use o botão de copiar acima e cole o caminho."
+
+msgid "3. Choose Quit in the DriveSync menu and open it again"
+msgstr "3. Escolha Sair no menu do DriveSync e abra de novo"
+
+msgid "Your files and settings stay as they are."
+msgstr "Seus arquivos e configurações continuam como estão."

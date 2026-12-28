@@ -98,14 +98,10 @@ impl SelectedFolders {
                 .subtitle_lines(0)
                 .build();
             row.add_prefix(&gtk::Image::from_icon_name("folder-remote-symbolic"));
-            let button = |icon: &str, label: String, asked: &Callback| {
+            let button = |button: gtk::Button, label: String, asked: &Callback| {
                 let label = label.replace("{folder}", &folder.name);
-                let button = gtk::Button::builder()
-                    .icon_name(icon)
-                    .tooltip_text(&label)
-                    .valign(gtk::Align::Center)
-                    .css_classes(["flat"])
-                    .build();
+                button.set_tooltip_text(Some(&label));
+                button.set_valign(gtk::Align::Center);
                 button.update_property(&[gtk::accessible::Property::Label(&label)]);
                 let (id, asked) = (folder.id.clone(), asked.clone());
                 button.connect_clicked(move |_| {
@@ -118,16 +114,17 @@ impl SelectedFolders {
                 button
             };
             let place = button(
-                "folder-open-symbolic",
+                gtk::Button::with_label(&gettext("Choose…")),
                 gettext("Choose the local folder of {folder}"),
                 &self.placed,
             );
             place.set_widget_name("selected-folder-place");
             let remove = button(
-                "list-remove-symbolic",
+                gtk::Button::from_icon_name("list-remove-symbolic"),
                 gettext("Remove {folder}"),
                 &self.removed,
             );
+            remove.add_css_class("flat");
             self.group.add(&row);
             self.rows.borrow_mut().push((row, place, remove));
         }
