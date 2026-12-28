@@ -42,12 +42,25 @@ pub(super) fn editor(
     // Selected folders show their own local folders. The one of the account is only where new
     // ones are suggested, so it stays where it is.
     let list = (!value.folders.is_empty()).then(SelectedFolders::new);
+    // The selected folder whose remote folder is chosen again; none when one is added.
+    let replaced: Rc<RefCell<Option<String>>> = Rc::default();
     if let Some(list) = &list {
         remote.set_visible(false);
         local.set_visible(false);
+        list.widget().set_title(&gettext("Synchronized folders"));
         list.widget().set_description(Some(&gettext(
             "Removing a folder does not delete its files.",
         )));
+        list.on_replace({
+            let choose = choose_remote.downgrade();
+            let replaced = replaced.clone();
+            move |id| {
+                replaced.replace(Some(id));
+                if let Some(choose) = choose.upgrade() {
+                    choose.emit_clicked();
+                }
+            }
+        });
         list.on_add({
             let choose = choose_remote.downgrade();
             move || {
@@ -356,6 +369,7 @@ pub(super) fn editor(
         let picker = picker.clone();
         let account = account.clone();
         move |_| {
+            let replaced = replaced.take();
             let Some(parent) = group
                 .upgrade()
                 .and_then(|g| g.root())
@@ -417,9 +431,13 @@ pub(super) fn editor(
                                 if value.folders.is_empty() {
                                     value.remote_id = id;
                                     value.remote_path = path;
-                                } else if value.folders.iter().all(|f| f.remote_id != id) {
-                                    let folder = SelectedFolder::new(id, path, &value.folders);
-                                    value.folders.push(folder);
+                                } else {
+                                    SelectedFolder::choose(
+                                        &mut value.folders,
+                                        replaced.as_deref(),
+                                        id,
+                                        path,
+                                    );
                                 }
                             }
                             busy.set(false);

@@ -103,6 +103,8 @@ pub(super) struct SetupState {
     /// Folders are selected one by one instead of synchronizing a single one.
     pub(crate) select_folders: bool,
     pub(crate) folders: Vec<SelectedFolder>,
+    /// The selected folder whose remote folder is being chosen again.
+    pub(crate) replaced_folder: Option<String>,
     pub(crate) remote_authorization_required: bool,
     pub(crate) busy: bool,
     pub(crate) signing_in: bool,
@@ -228,14 +230,13 @@ impl SetupState {
         }
     }
     fn add_folder(&mut self, location: &RemoteFolderLocation) {
-        let id = &location.folder.id.0;
-        if self.folders.iter().any(|folder| &folder.remote_id == id) {
+        let replaced = self.replaced_folder.take();
+        let id = location.folder.id.0.clone();
+        if SelectedFolder::choose(&mut self.folders, replaced.as_deref(), id, path(location)) {
+            self.feedback.clear();
+        } else {
             self.feedback = gettextrs::gettext("This folder is already in the list.");
-            return;
         }
-        let folder = SelectedFolder::new(id.clone(), path(location), &self.folders);
-        self.folders.push(folder);
-        self.feedback.clear();
     }
     pub(crate) fn remote_response_is_current(
         &self,

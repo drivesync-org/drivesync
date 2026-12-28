@@ -124,7 +124,7 @@ After you sign in, choose what to synchronize:
 
 DriveSync suggests a local folder with the same name for each one, such as
 `~/DriveSync/<account>/Photos`. When two have the same name, the second becomes `Photos (2)`.
-Use **Choose…** beside a selected folder to keep it anywhere else, with any name, for
+Use **Choose…** beside the local folder of a selected one to keep it anywhere else, with any name, for
 example in `~/Documents`. Two selected folders cannot use the same local folder, nor one inside
 the other.
 

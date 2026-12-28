@@ -63,6 +63,32 @@ impl SelectedFolder {
         }
     }
 
+    /// Adds a cloud folder to `folders`, or puts it in the place of the one identified by
+    /// `replaced`, which keeps the local folder that the user chose. That is a new choice too.
+    /// Returns `false` when another folder of the list already holds it.
+    pub(crate) fn choose(
+        folders: &mut Vec<Self>,
+        replaced: Option<&str>,
+        remote_id: String,
+        remote_path: String,
+    ) -> bool {
+        let position = folders
+            .iter()
+            .position(|folder| Some(folder.id.as_str()) == replaced);
+        if let Some(same) = folders.iter().position(|f| f.remote_id == remote_id) {
+            return Some(same) == position;
+        }
+        let Some(position) = position else {
+            folders.push(Self::new(remote_id, remote_path, folders));
+            return true;
+        };
+        let old = folders.remove(position);
+        let mut folder = Self::new(remote_id, remote_path, folders);
+        folder.local = old.local;
+        folders.insert(position, folder);
+        true
+    }
+
     /// Where its files are kept, for the user. `root` is the account's local folder.
     pub(crate) fn display_path(&self, root: &str) -> String {
         match &self.local {
