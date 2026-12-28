@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     connection::synchronization::Session,
-    detectors::{File, ItemSelector},
+    detectors::{observation::LocalObservation, File, ItemSelector},
     inventory::models::BaselineState,
     models::{Evidence, FileKind, FileState, LocalIdentity, OperationAction, RemoteId, SyncRootId},
     orchestrator::{
@@ -67,6 +67,9 @@ struct State {
     split: BTreeSet<(AccountId, ItemId)>,
     /// References that could not go back.
     stuck: BTreeSet<(AccountId, ItemId)>,
+    /// References moved to another file system, which is a copy and a deletion. Their folder
+    /// writes them again, and then what was carried is removed.
+    carried: BTreeSet<(AccountId, ItemId)>,
     told: VecDeque<Told>,
     next: u64,
 }
@@ -194,6 +197,7 @@ impl Moves {
         state.staying.remove(connection);
         state.held.remove(connection);
         state.stuck.retain(|(from, _)| from != connection);
+        state.carried.retain(|(from, _)| from != connection);
         state.split.retain(|(from, _)| from != connection);
     }
 
@@ -353,6 +357,9 @@ impl Selected {
             }
         }
         let mut state = self.moves.state.lock().unwrap();
+        if answer == Departure::Keep && reference(&file).is_some() {
+            state.carried.insert(key.clone());
+        }
         if matches!(answer, Departure::Moved | Departure::Keep) {
             state.departures.remove(&key);
         } else {
@@ -545,12 +552,23 @@ impl Selected {
             // Something that was inside still has to come back.
             return Some(Departure::Unsettled);
         }
+        if reference(file).is_some() {
+            if entries
+                .iter()
+                .any(|entry| same_file(&entry.identity, identity))
+            {
+                return (!stuck).then_some(Departure::Unsettled);
+            }
+            let carried = entries.iter().any(|entry| {
+                written(&entry.representation).map(Placeholder::identity)
+                    == reference(file).map(Placeholder::identity)
+                    && on_another_device(&entry.identity, identity)
+            });
+            return carried.then_some(Departure::Keep);
+        }
         let entry = entries
             .iter()
             .find(|entry| same_file(&entry.identity, identity))?;
-        if reference(file).is_some() {
-            return (!stuck).then_some(Departure::Unsettled);
-        }
         let there = current(
             session,
             ItemSelector::Path(entry.path.clone().unwrap_or_default()),
@@ -675,8 +693,8 @@ impl Selected {
             let reading = {
                 let state = self.moves.state.lock().unwrap();
                 let waiting = sessions.values().filter(|(folder, _)| {
-                    let mut stuck = state.stuck.iter();
-                    stuck.any(|(from, _)| *from == folder.connection)
+                    let mut waiting = state.stuck.iter().chain(&state.carried);
+                    waiting.any(|(from, _)| *from == folder.connection)
                 });
                 let others = waiting
                     .map(|(_, owner)| owner.orchestrator.observations.generation(Source::Local))
@@ -702,15 +720,19 @@ impl Selected {
                     known.push((path.clone(), identity.clone()));
                 }
             }
+            let mut carried = BTreeSet::new();
             for (origin, strays) in strays {
                 let (from, owner) = &sessions[&origin];
-                self.give_back_to(from, owner, to, holder, &entries, strays)
-                    .await;
+                carried.extend(
+                    self.give_back_to(from, owner, to, holder, &entries, strays)
+                        .await,
+                );
             }
             let staying = entries
                 .iter()
                 .filter(|entry| foreign(&entry.representation).is_some())
                 .filter_map(|entry| stray(entry))
+                .filter(|(path, _, _)| !carried.contains(path))
                 .filter(|(path, _, _)| {
                     let root = &holder.orchestrator.config().roots.local_root;
                     root.join(path).symlink_metadata().is_ok()
@@ -728,20 +750,21 @@ impl Selected {
         }
     }
 
+    /// Returns the references that are only here until their folder writes them again.
     async fn give_back_to(
         self: &Arc<Self>,
         from: &Folder,
         owner: &Arc<Session>,
         to: &Folder,
         holder: &Arc<Session>,
-        entries: &[Arc<crate::detectors::observation::LocalObservation>],
+        entries: &[Arc<LocalObservation>],
         strays: Vec<(PathBuf, LocalIdentity)>,
-    ) {
+    ) -> Vec<PathBuf> {
         let detectors = owner.detectors.clone();
         let Ok(Ok((_, _, files))) =
             tokio::task::spawn_blocking(move || detectors.current_files()).await
         else {
-            return;
+            return Vec::new();
         };
         // Where each item of the origin was, by its identity on this computer.
         let mut origins: HashMap<(u64, u64), (&LocalIdentity, &Arc<File>)> = HashMap::new();
@@ -760,12 +783,46 @@ impl Selected {
             let item = file.identity.item_id.clone()?;
             same_identity(known, identity).then_some((path, item))
         };
-        let source_root = holder.orchestrator.config().roots.local_root.clone();
         let target_root = owner.orchestrator.config().roots.local_root.clone();
+        let written_by: HashMap<_, _> = files
+            .iter()
+            .filter_map(|file| Some((reference(file)?.identity(), file)))
+            .collect();
+        // Between file systems a move is a copy, which is only told by what the reference says.
+        // While the original is in its place, it is just another copy.
+        let carried = |path: &PathBuf, identity: &LocalIdentity| {
+            let entry = entries
+                .iter()
+                .find(|entry| entry.path.as_ref() == Some(path))?;
+            let file = written_by.get(written(&entry.representation)?.identity())?;
+            let known = file.baseline.local.as_ref()?;
+            let origin = known.path.clone()?;
+            on_another_device(&known.identity, identity)
+                .then_some((origin, file.identity.item_id.clone()?))
+        };
+        let source_root = holder.orchestrator.config().roots.local_root.clone();
         let mut plan: BTreeMap<PathBuf, (PathBuf, LocalIdentity, Vec<ItemId>)> = BTreeMap::new();
+        let mut waiting = Vec::new();
+        let mut returned = false;
         for (path, identity) in &strays {
             // A copy of a reference has another identity, and its original is still in place.
             let Some((origin, item)) = origin_of(identity) else {
+                let Some((origin, item)) = carried(path, identity) else {
+                    continue;
+                };
+                let key = (from.connection.clone(), item.clone());
+                if !target_root.join(&origin).exists() {
+                    self.moves.state.lock().unwrap().carried.insert(key);
+                    waiting.push(path.clone());
+                } else if self.moves.state.lock().unwrap().carried.remove(&key)
+                    && remove_carried(&source_root, path, identity)
+                {
+                    self.moves
+                        .tell(FolderMoveKind::Returned, &item, &origin, from, to);
+                    returned = true;
+                    self.leave_carried_folders(holder, &source_root, path, &origin)
+                        .await;
+                }
                 continue;
             };
             let mut target = (path.clone(), origin, identity.clone());
@@ -791,7 +848,6 @@ impl Selected {
                 .2
                 .push(item);
         }
-        let mut returned = false;
         for (source, (origin, identity, items)) in plan {
             // What was downloaded in a folder that goes back still belongs to its new place.
             let going_on: Vec<_> = going_on(&source, entries)
@@ -853,6 +909,29 @@ impl Selected {
             holder.orchestrator.request_refresh();
             self.announce();
         }
+        waiting
+    }
+
+    /// Removes the folders that were copied together with the reference that was at `path`,
+    /// unless the service has them or they hold something else.
+    async fn leave_carried_folders(
+        &self,
+        holder: &Arc<Session>,
+        root: &std::path::Path,
+        path: &std::path::Path,
+        origin: &std::path::Path,
+    ) {
+        for (here, there) in path.ancestors().zip(origin.ancestors()).skip(1) {
+            if here.file_name().is_none() || here.file_name() != there.file_name() {
+                break;
+            }
+            let known = current(holder, ItemSelector::Path(here.to_owned())).await;
+            if known.is_some_and(|folder| folder.identity.remote_id.is_some())
+                || std::fs::remove_dir(root.join(here)).is_err()
+            {
+                break;
+            }
+        }
     }
 }
 
@@ -860,7 +939,7 @@ impl Selected {
 /// the folder holds one.
 fn going_on(
     source: &std::path::Path,
-    entries: &[Arc<crate::detectors::observation::LocalObservation>],
+    entries: &[Arc<LocalObservation>],
 ) -> Vec<(PathBuf, LocalIdentity)> {
     let inside: Vec<_> = entries
         .iter()
@@ -883,7 +962,7 @@ fn going_on(
         .collect()
 }
 
-fn stray(entry: &crate::detectors::observation::LocalObservation) -> Option<Stray> {
+fn stray(entry: &LocalObservation) -> Option<Stray> {
     match (&entry.path, &entry.identity) {
         (Some(path), Evidence::Known(identity)) => {
             Some((path.clone(), identity.device_id, identity.inode))
@@ -900,15 +979,24 @@ fn same_file(evidence: &Evidence<LocalIdentity>, identity: &LocalIdentity) -> bo
     matches!(evidence, Evidence::Known(known) if same_identity(known, identity))
 }
 
-/// The scope that wrote the reference held by an observed file.
-fn foreign(representation: &Evidence<LocalRepresentation>) -> Option<&SyncRootId> {
+fn on_another_device(evidence: &Evidence<LocalIdentity>, identity: &LocalIdentity) -> bool {
+    matches!(evidence, Evidence::Known(known) if known.device_id != identity.device_id)
+}
+
+/// The reference held by an observed file.
+fn written(representation: &Evidence<LocalRepresentation>) -> Option<&Placeholder> {
     match representation {
         Evidence::Known(
             LocalRepresentation::Placeholder(descriptor)
             | LocalRepresentation::NativeReference(descriptor),
-        ) => Some(&descriptor.identity().sync_root_id),
+        ) => Some(descriptor),
         _ => None,
     }
+}
+
+/// The scope that wrote the reference held by an observed file.
+fn foreign(representation: &Evidence<LocalRepresentation>) -> Option<&SyncRootId> {
+    written(representation).map(|descriptor| &descriptor.identity().sync_root_id)
 }
 
 async fn current(session: &Arc<Session>, selector: ItemSelector) -> Option<File> {
@@ -917,6 +1005,20 @@ async fn current(session: &Arc<Session>, selector: ItemSelector) -> Option<File>
         .await
         .ok()?
         .ok()?
+}
+
+/// Removes what a move to another file system left, provided that it still is the observed file.
+fn remove_carried(
+    root: &std::path::Path,
+    path: &std::path::Path,
+    identity: &LocalIdentity,
+) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let path = root.join(path);
+    std::fs::symlink_metadata(&path).is_ok_and(|observed| {
+        observed.is_file()
+            && (observed.dev(), observed.ino()) == (identity.device_id, identity.inode)
+    }) && std::fs::remove_file(&path).is_ok()
 }
 
 /// Moves `source` to `place` inside `root` without replacing anything, provided that it still

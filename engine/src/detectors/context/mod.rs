@@ -38,6 +38,9 @@ pub(crate) use models::{
 /// Builds Analyzer input from one observation and its account-scoped persisted snapshot.
 pub(crate) struct Context {
     on_demand: std::sync::atomic::AtomicBool,
+    /// Whether files that were in the local folder before it was chosen may still stand for
+    /// remote items. Every round then needs the whole scope.
+    pairing: std::sync::atomic::AtomicBool,
     materializations: std::sync::Mutex<std::collections::BTreeSet<crate::models::ItemId>>,
     inventory: Inventory,
     config: ContextConfig,
@@ -101,6 +104,7 @@ impl Context {
         .map_err(|_| ContextError::InventoryUnavailable)?;
         Ok(Self {
             on_demand: std::sync::atomic::AtomicBool::new(config.on_demand),
+            pairing: std::sync::atomic::AtomicBool::new(false),
             materializations: Default::default(),
             inventory,
             config,
@@ -599,6 +603,23 @@ impl Context {
     }
     pub(super) fn on_demand(&self) -> bool {
         self.on_demand.load(std::sync::atomic::Ordering::Acquire)
+    }
+    /// Lets files that already have the place of a remote item stand for it on demand as well,
+    /// instead of only blocking its reference.
+    pub(super) fn pair_present_files(&self) {
+        self.pairing
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+    fn pairs_present_files(&self) -> bool {
+        self.on_demand() && self.pairing.load(std::sync::atomic::Ordering::Acquire)
+    }
+    fn present_files_paired(&self) {
+        self.pairing
+            .store(false, std::sync::atomic::Ordering::Release);
+    }
+    /// Whether pairing local files with remote items needs every record of the scope.
+    fn needs_whole_scope(&self) -> bool {
+        self.config.former.is_some() || self.pairs_present_files()
     }
 }
 

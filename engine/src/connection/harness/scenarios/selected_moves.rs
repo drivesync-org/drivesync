@@ -657,3 +657,59 @@ async fn a_deleted_folder_stops_alone_and_the_account_acts_as_one_suite_regular(
     )
     .await;
 }
+
+/// Moves as a file manager does between file systems: a copy, and then the original goes away.
+fn carry(from: (&Local, &str), to: (&Local, &str)) {
+    let (source, target) = (from.0.path(from.1), to.0.path(to.1));
+    assert!(
+        std::fs::rename(&source, &target).is_err(),
+        "one file system"
+    );
+    if source.is_dir() {
+        std::fs::create_dir(&target).unwrap();
+        for entry in std::fs::read_dir(&source).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), target.join(entry.file_name())).unwrap();
+        }
+        std::fs::remove_dir_all(&source).unwrap();
+    } else {
+        std::fs::copy(&source, &target).unwrap();
+        std::fs::remove_file(&source).unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn references_also_go_back_to_another_file_system_suite_regular() {
+    for service in SERVICES {
+        let h = Scenario::new("selected-moves-apart")
+            .service(service)
+            .selected("a", &seeds())
+            .apart("Photos")
+            .prepare()
+            .await;
+        demand(&h, "Photos").await;
+        h.converge_all().await;
+        let (photos, projects) = (h.local("Photos"), h.local("Projects"));
+        for name in ["here.txt.dsync", "trip"] {
+            carry((&photos, name), (&projects, name));
+            h.wait_until("the references to return", |_| {
+                photos.exists(name) && !projects.exists(name)
+            })
+            .await;
+            h.converge_all().await;
+            no_question(&h).await;
+        }
+        carry((&projects, "plan.txt.dsync"), (&photos, "plan.txt.dsync"));
+        h.wait_until("the reference to return", |_| {
+            projects.exists("plan.txt.dsync") && !photos.exists("plan.txt.dsync")
+        })
+        .await;
+        h.converge_all().await;
+        no_question(&h).await;
+        for name in ["here.txt.dsync", "trip/a.jpg.dsync"] {
+            let opened = h.engine.materialize_path(photos.path(name)).await;
+            assert!(opened.unwrap().exists());
+        }
+        h.finish().await;
+    }
+}

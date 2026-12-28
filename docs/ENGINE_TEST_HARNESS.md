@@ -132,7 +132,7 @@ then move to the recoverable deleted files.
 ### Selected folders
 
 `Scenario::selected(account, [(folder, seed), …])` prepares an account with selected folders; each folder is then
-named like an account. `select` and `unselect` change the list for the next `start`. `scenarios/selected_folders.rs`
+named like an account. `select` and `unselect` change the list for the next `start`, and `apart` keeps one of them on another file system. `scenarios/selected_folders.rs`
 covers one to five folders and `scenarios/selected_moves.rs` what goes from one to another.
 
 Setting `DRIVESYNC_HARNESS_FOLDERS` to a number from 1 to 5 runs the scenarios written for a single folder inside the

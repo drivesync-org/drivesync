@@ -75,8 +75,14 @@ the manager existed.
   account has one sign-in, renewed once for all of them. One folder failing does not stop the rest.
 - `SelectedFolder::id` identifies the choice, not the cloud folder. A folder that is chosen again
   needs a new one, so that files removed in between are never repeated as deletions.
-- Taking a folder off the list ends its synchronization and changes neither copy. Files placed
-  directly in the account's local folder are not synchronized.
+- `SelectedFolder::local_root` is any local folder, with any name, as long as it neither contains
+  nor lies inside another synchronized one. `SelectedFoldersRequest::local_root` is only where an
+  account proposes them; files placed directly there are not synchronized.
+- The local folder may already have files. New ones are sent, a file that is equal on both sides
+  is only recorded, and files with one name and different contents are a conflict. The same holds
+  on demand: a file that is already here stands for the cloud file of its name, and only what is
+  missing becomes a reference.
+- Taking a folder off the list ends its synchronization and changes neither copy.
 - A selected folder may contain another one. The two behave as two computers on one account.
 - `Engine::selected_folders` tells the state of each folder and the recent moves between them.
 
@@ -86,7 +92,9 @@ observed. The origin is only removed, without asking, when the destination holds
 sides; until then it waits (`SynchronizationWait::OtherFolder`), and without that proof the usual
 deletion review applies. A folder that cannot be read, such as one deleted in the service, only
 holds the deletions of the others for some seconds. An item that is only available on demand has no content to move, so its
-reference returns to the folder that it came from and the cloud does not change. Every removal
+reference returns to the folder that it came from and the cloud does not change. Between file
+systems, where a move is a copy and a deletion, the origin writes the reference again and only
+then the manager removes the copy. Every removal
 still goes to the trash.
 
 The manager reads no provider by itself, and the provider modules do not know about it: each folder

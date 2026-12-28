@@ -96,8 +96,7 @@ impl Engine {
             .await;
     }
 
-    /// Selects the cloud folders of an account, each with a local folder of its own inside
-    /// `local_root`. Folders that were already selected go on without a restart, unless the
+    /// Selects the cloud folders of an account, each with a local folder of its own. Folders that were already selected go on without a restart, unless the
     /// preferences changed, and the ones that are missing from the request stop. Removing a
     /// folder deletes nothing. A folder that cannot start is reported and does not hold back
     /// the others.
@@ -159,6 +158,7 @@ impl Engine {
                         state: self.inner.views.part(&folder.connection)?.state.clone(),
                         id: folder.choice,
                         name: folder.name,
+                        local_root: folder.local_root,
                         remote_root_id: folder.remote_root,
                     })
                 })

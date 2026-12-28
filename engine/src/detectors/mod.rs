@@ -243,6 +243,11 @@ pub(crate) fn verify_local_scope(
 }
 
 impl Detectors {
+    /// For a local folder that the user may have chosen with files in it. Called before the first
+    /// observation.
+    pub(crate) fn pair_present_files(&self) {
+        self.context.pair_present_files();
+    }
     pub(crate) fn set_on_demand(&self, enabled: bool) {
         self.context.set_on_demand(enabled);
     }

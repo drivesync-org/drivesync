@@ -474,7 +474,7 @@ impl Context {
             .recent
             .first()
             .map_or(delivered.view, |round| round.after);
-        if oldest != *view || unassessed > RECENT_LIMIT || self.config.former.is_some() {
+        if oldest != *view || unassessed > RECENT_LIMIT || self.needs_whole_scope() {
             return Ok(None);
         }
         let _sample = crate::performance::Sample::begin("context_capture_part");
@@ -767,7 +767,7 @@ impl Context {
         version: InventoryVersion,
     ) -> Result<Vec<Arc<File>>, ContextError> {
         if let Some((Basis::Facts(basis), mut files)) = captures.consolidated.take() {
-            if captures.complete() && self.config.former.is_none() {
+            if captures.complete() && !self.needs_whole_scope() {
                 let followed = self.advance(captures, &basis, &version, Seeds::default())?;
                 if let Some((facts, region)) = followed {
                     region.update(&mut files);
@@ -943,7 +943,7 @@ impl Context {
         if let Some(facts) = captures.delivered.as_ref().filter(|_| captures.complete()) {
             let mut seeds = Seeds::default();
             seeds.paths.clone_from(paths);
-            if self.config.former.is_none() {
+            if !self.needs_whole_scope() {
                 if let Some((_, region)) = self.advance(captures, facts, &version, seeds)? {
                     return Ok(region.files);
                 }
@@ -1056,9 +1056,15 @@ impl Context {
             &self.config.remote_root_id,
             NameRules::for_provider(&self.config.provider_id),
             self.on_demand(),
-            self.config.former.is_some(),
+            Pairing {
+                former: self.config.former.is_some(),
+                present: self.pairs_present_files(),
+            },
             trace,
         );
+        if view.paired_all && captures.complete() && self.on_demand() {
+            self.present_files_paired();
+        }
         let related = paths.map(|paths| Related::new(paths, &view));
         let records = Records::new(snapshots);
         let mut batch = trace.batch(Work::Build, total);
@@ -1213,7 +1219,10 @@ impl Context {
             &self.config.remote_root_id,
             NameRules::for_provider(&self.config.provider_id),
             self.on_demand(),
-            self.config.former.is_some(),
+            Pairing {
+                former: self.config.former.is_some(),
+                present: self.pairs_present_files(),
+            },
             trace,
         );
         self.enrich_view(file, &view);
@@ -2012,7 +2021,17 @@ pub(super) fn identity_key(
 type Siblings = (Arc<[String]>, Arc<[RemoteId]>);
 
 /// Derived once per round. These indexes accelerate reads without introducing identity claims.
+/// Which files, already in the local folder, stand for remote items that are not recorded yet.
+#[derive(Clone, Copy)]
+struct Pairing {
+    /// Those that a proven former connection left with the same content.
+    former: bool,
+    /// Any file in the place of the item.
+    present: bool,
+}
 struct View<'a> {
+    /// Whether no item waits to be paired with a file that was already here.
+    paired_all: bool,
     names: BTreeMap<RemoteId, String>,
     snapshots: &'a [InventorySnapshot],
     captures: &'a Captures,
@@ -2246,7 +2265,7 @@ impl<'a> View<'a> {
         root: &RemoteId,
         rules: NameRules,
         on_demand: bool,
-        reconnected: bool,
+        pairing: Pairing,
         trace: Trace<'_>,
     ) -> Self {
         let local = captures.locals(trace);
@@ -2451,11 +2470,20 @@ impl<'a> View<'a> {
         let mut matches: BTreeMap<_, Vec<_>> = BTreeMap::new();
         let mut siblings: BTreeMap<RemoteId, (Vec<String>, Vec<RemoteId>)> = BTreeMap::new();
         let mut projected = projected_paths(&remote, root, &names);
-        if on_demand && reconnected {
+        let mut paired = false;
+        if on_demand && (pairing.former || pairing.present) {
             // A former connection may have left the content itself, downloaded or created
             // here. The identical file represents the item, not a new placeholder beside it.
+            // In a folder chosen with its files, one with other content does too: as without
+            // on-demand access, both are then in conflict for the user to decide.
             for (id, path) in &mut projected {
-                let Some(entry) = remote.get(id).filter(|_| !by_remote.contains_key(id)) else {
+                let snapshot = by_remote.get(id);
+                let unsettled = snapshot.is_none_or(|snapshot| {
+                    snapshot.baseline.state != crate::inventory::models::BaselineState::Synced
+                        && snapshot.baseline.projection
+                            != Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut)
+                });
+                let Some(entry) = remote.get(id).filter(|_| unsettled) else {
                     continue;
                 };
                 let Ok(content) = crate::placeholder::content_path(path) else {
@@ -2464,10 +2492,16 @@ impl<'a> View<'a> {
                 let (Some(held), Evidence::Known(name)) = (local.get(&content), &entry.name) else {
                     continue;
                 };
-                if crate::evidence::equivalent(
-                    &local_state((*held).clone()),
-                    &remote_state((*entry).clone()),
-                ) {
+                let present = pairing.present && held.kind == Evidence::Known(FileKind::Regular);
+                paired |= present;
+                if present
+                    || (pairing.former
+                        && snapshot.is_none()
+                        && crate::evidence::equivalent(
+                            &local_state((*held).clone()),
+                            &remote_state((*entry).clone()),
+                        ))
+                {
                     names.insert(id.clone(), name.clone());
                     *path = content;
                 }
@@ -2526,6 +2560,7 @@ impl<'a> View<'a> {
             })
             .collect();
         let mut view = Self {
+            paired_all: !paired,
             names,
             snapshots,
             captures,

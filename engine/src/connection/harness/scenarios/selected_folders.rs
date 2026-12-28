@@ -514,3 +514,106 @@ async fn every_folder_uses_the_renewed_sign_in_suite_regular() {
         h.finish().await;
     }
 }
+
+/// A folder of the user, anywhere on the computer, that already has files. What only it has is
+/// new, what both sides have alike is recognized, and different content is for the user to
+/// decide. Nothing that was there is lost or replaced.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_folder_that_already_has_files_keeps_them_all_suite_regular() {
+    use crate::conflicts::{ConflictChoice, ResolveConflictRequest};
+    let seed = Seed::new()
+        .local_file("only here.txt", b"new to the cloud")
+        .local_file("album/only here.jpg", b"new inside")
+        .local_file("same.txt", b"alike")
+        .remote_file("same.txt", b"alike")
+        .local_file("album/same.jpg", b"alike inside")
+        .remote_file("album/same.jpg", b"alike inside")
+        .local_file("differs.txt", b"from the computer")
+        .remote_file("differs.txt", b"from the cloud")
+        .remote_file("only there.txt", b"new to the computer");
+    for service in SERVICES {
+        for demanded in [false, true] {
+            let mut h = Scenario::new("selected-with-files")
+                .service(service)
+                .selected("a", &[("Photos", seed.clone()), ("Music", Seed::new())])
+                .apart("Photos")
+                .prepare()
+                .await;
+            let photos = h.local("Photos");
+            assert!(!photos
+                .root
+                .starts_with(h.local("Music").root.parent().unwrap()));
+            let before: Vec<_> = ["same.txt", "album/same.jpg"]
+                .map(|name| (h.remote_id("Photos", name), photos.inode(name)))
+                .into();
+            if demanded {
+                let mut request = h.selection("Photos").unwrap();
+                request.on_demand = true;
+                let started = h
+                    .engine
+                    .configure_selected_folders(request, Default::default());
+                assert!(started.await.unwrap().failures.is_empty());
+            } else {
+                h.start("Photos", Mode::Configured).await;
+            }
+            h.wait_until("the new files and the conflict", |h| {
+                h.remote_has("Photos", "only here.txt")
+                    && h.remote_has("Photos", "album/only here.jpg")
+                    && photos.exists(if demanded {
+                        "only there.txt.dsync"
+                    } else {
+                        "only there.txt"
+                    })
+                    && h.unresolved_conflicts("Photos").len() == 1
+            })
+            .await;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let account = h.acct("Photos").account.id.clone();
+            let conflicts = h.engine.list_conflicts(account.clone()).await.unwrap();
+            assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+            let path = Some(PathBuf::from("Photos/differs.txt"));
+            assert_eq!(conflicts[0].local_path, path);
+            let differs = h.remote_id("Photos", "differs.txt");
+            assert_eq!(photos.read("differs.txt"), b"from the computer");
+            assert_eq!(h.remote("Photos").read(&differs), b"from the cloud");
+            for (name, content) in [
+                ("only here.txt", &b"new to the cloud"[..]),
+                ("album/only here.jpg", b"new inside"),
+                ("same.txt", b"alike"),
+                ("album/same.jpg", b"alike inside"),
+            ] {
+                assert_eq!(photos.read(name), content);
+                let id = h.remote_id("Photos", name);
+                assert_eq!(h.remote("Photos").read(&id), content);
+            }
+            let after: Vec<_> = ["same.txt", "album/same.jpg"]
+                .map(|name| (h.remote_id("Photos", name), photos.inode(name)))
+                .into();
+            assert_eq!(before, after, "what was alike is not sent or replaced");
+            h.engine
+                .resolve_conflict(ResolveConflictRequest {
+                    account_id: account,
+                    conflict_id: conflicts[0].id.clone(),
+                    expected_revision: conflicts[0].revision,
+                    choice: ConflictChoice::KeepLocal,
+                })
+                .await
+                .unwrap();
+            h.wait_until("the choice to be applied", |h| {
+                h.remote("Photos")
+                    .read(&h.remote_id("Photos", "differs.txt"))
+                    == b"from the computer"
+            })
+            .await;
+            h.converge_all().await;
+            no_question(&h, "Photos").await;
+            // The account names items by the folder, and the full path leads there too.
+            let states = h
+                .engine
+                .selected_folders(&h.acct("Photos").account.id)
+                .unwrap();
+            assert_eq!(states.folders[0].local_root, photos.root);
+            h.finish().await;
+        }
+    }
+}

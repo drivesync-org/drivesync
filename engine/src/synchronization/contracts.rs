@@ -19,13 +19,17 @@ pub struct SelectedFolder {
     /// again after it was removed needs a new one: what its files were before no longer counts,
     /// so files deleted in between are never taken for deletions to repeat on the other side.
     pub id: String,
-    /// Name of the local folder, directly inside the local folder of the account.
+    /// Plain name, different for each folder of the account. The paths that the account uses for
+    /// what is in this folder start with it, whatever the local folder is called.
     pub name: String,
+    /// Existing local folder, anywhere on this computer and apart from every other one.
+    pub local_root: Path,
     /// The same cloud folder cannot be selected twice.
     pub remote_root_id: RemoteId,
 }
 /// Every cloud folder chosen for an account. Each one is synchronized apart, with the same
-/// preferences. The local folders already exist; nothing else in `local_root` is synchronized.
+/// preferences. `local_root` is the folder that the account proposes for them. It is not synchronized
+/// itself, and a selected folder may be somewhere else.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SelectedFoldersRequest {
     pub account_id: AccountId,
@@ -55,6 +59,7 @@ pub struct SelectedFoldersView {
 pub struct SelectedFolderView {
     pub id: String,
     pub name: String,
+    pub local_root: Path,
     pub remote_root_id: RemoteId,
     pub state: crate::sync_view::State,
 }

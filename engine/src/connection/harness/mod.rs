@@ -175,6 +175,7 @@ pub(crate) struct Scenario {
     max_concurrent_operations: std::num::NonZeroUsize,
     accounts: Vec<(String, Seed)>,
     selected: Vec<(String, Vec<(String, Seed)>)>,
+    apart: Vec<&'static str>,
     deadline: tokio::time::Instant,
     started: tokio::time::Instant,
     limit: Duration,
@@ -187,6 +188,7 @@ impl Scenario {
             service: Service::selected(),
             accounts: Vec::new(),
             selected: Vec::new(),
+            apart: Vec::new(),
             max_concurrent_operations: std::num::NonZeroUsize::MIN,
             deadline: started + SCENARIO_TIMEOUT,
             started,
@@ -217,6 +219,12 @@ impl Scenario {
         self.selected.push((account.into(), folders));
         self
     }
+    /// Puts the local folder of a selected one outside of the account's, under another name and in
+    /// another file system, as a folder of the user can be.
+    pub fn apart(mut self, label: &'static str) -> Self {
+        self.apart.push(label);
+        self
+    }
     /// Overrides the default scenario limit for a deliberately long-running case.
     #[allow(dead_code)]
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
@@ -241,7 +249,7 @@ impl Scenario {
             harness.add_account(&label, seed).await;
         }
         for (account, folders) in self.selected {
-            harness.add_selected(&account, folders).await;
+            harness.add_selected(&account, folders, &self.apart).await;
         }
         harness
     }
@@ -254,6 +262,7 @@ pub(crate) struct Harness {
     max_concurrent_operations: std::num::NonZeroUsize,
     unique: String,
     pub directory: PathBuf,
+    elsewhere: Option<PathBuf>,
     pub sim: DriveSim,
     vault: Arc<FakeVault>,
     pub engine: Engine,
@@ -591,6 +600,7 @@ impl Harness {
             service: Service::selected(),
             unique,
             directory,
+            elsewhere: None,
             sim,
             vault,
             engine,
@@ -897,7 +907,12 @@ impl Harness {
     }
 
     /// Signs one account in and selects `folders` of it, each label naming its own folder.
-    pub async fn add_selected(&mut self, account: &str, folders: Vec<(String, Seed)>) {
+    pub async fn add_selected(
+        &mut self,
+        account: &str,
+        folders: Vec<(String, Seed)>,
+        apart: &[&str],
+    ) {
         self.stage(format!("preparing account {account}"));
         let subject = format!("{account}-{}", self.unique);
         let root = self.service.root(&subject);
@@ -906,9 +921,22 @@ impl Harness {
         let base = self.directory.join(format!("local-{account}"));
         for (label, seed) in folders {
             let folder = self.sim.account(&subject).create_folder(&root, &label);
-            let place = (base.join(&label), Some(Choice::new(base.clone(), &label)));
+            let root = if apart.contains(&label.as_str()) {
+                self.elsewhere(&label)
+            } else {
+                base.join(&label)
+            };
+            let place = (root, Some(Choice::new(base.clone(), &label)));
             self.place(&label, subject.clone(), signed.clone(), folder, place, seed);
         }
+    }
+
+    /// A folder in memory, which is another file system than the one of the scenario.
+    fn elsewhere(&mut self, label: &str) -> PathBuf {
+        let name = format!("drivesync-harness-{}-{}", std::process::id(), self.unique);
+        let root = PathBuf::from("/dev/shm").join(name);
+        self.elsewhere = Some(root.clone());
+        root.join(format!("My {label}"))
     }
 
     /// Selects one more folder of the account of `beside`; takes effect at the next start.
@@ -1014,6 +1042,7 @@ impl Harness {
                 Some(crate::SelectedFolder {
                     id: choice.id.clone(),
                     name: choice.name.clone(),
+                    local_root: other.local.root.clone(),
                     remote_root_id: crate::models::RemoteId(other.remote_root.clone()),
                 })
             })
@@ -1853,6 +1882,9 @@ impl Drop for Harness {
                 let _ = std::fs::remove_dir_all(base.unwrap_or(&account.local.root));
             }
             let _ = std::fs::remove_dir_all(&self.directory);
+            if let Some(elsewhere) = &self.elsewhere {
+                let _ = std::fs::remove_dir_all(elsewhere);
+            }
         }
     }
 }

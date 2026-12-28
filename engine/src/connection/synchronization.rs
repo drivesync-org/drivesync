@@ -652,6 +652,9 @@ impl Connections {
                                 error(SynchronizationErrorKind::InventoryUnavailable),
                             )
                         })?;
+                        if selected.is_some() {
+                            detectors.pair_present_files();
+                        }
                         let orchestrator = orchestrator::open(
                             config,
                             directory,

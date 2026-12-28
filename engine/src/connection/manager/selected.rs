@@ -10,8 +10,9 @@ use std::{
 /// One selected folder and the connection that synchronizes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Folder {
-    /// Folder directly inside the account's local folder.
+    /// First part of the paths that the account uses for what is in this folder.
     pub(super) name: String,
+    pub(super) local_root: PathBuf,
     pub(super) choice: String,
     pub(super) connection: AccountId,
     pub(super) remote_root: RemoteId,
@@ -81,6 +82,7 @@ impl Selected {
             .iter()
             .map(|folder| Folder {
                 name: folder.name.clone(),
+                local_root: folder.local_root.clone(),
                 choice: folder.id.clone(),
                 connection: self.account.folder(&folder.id),
                 remote_root: folder.remote_root_id.clone(),
@@ -113,7 +115,7 @@ impl Selected {
                 .configure_synchronization_with_preferences(
                     StartSynchronizationRequest {
                         account_id: folder.connection.clone(),
-                        local_root: request.local_root.join(&folder.name),
+                        local_root: folder.local_root.clone(),
                         remote_root_id: folder.remote_root.clone(),
                         on_demand: request.on_demand,
                     },
@@ -139,29 +141,33 @@ impl Selected {
         item: &SynchronizationItem,
     ) -> Option<(AccountId, SynchronizationItem)> {
         let path = item.local_path.as_ref()?;
-        let relative = path.strip_prefix(self.root()).unwrap_or(path);
-        let mut parts = relative.components();
-        let name = parts.next()?.as_os_str().to_owned();
-        let folder = self
-            .folders()
-            .into_iter()
-            .find(|folder| *folder.name == *name)?;
+        let (connection, inside) = self.folders().into_iter().find_map(|folder| {
+            // A full path names its place on this computer, wherever the folder is.
+            let start = if path.is_absolute() {
+                &folder.local_root
+            } else {
+                std::path::Path::new(&folder.name)
+            };
+            let inside = path.strip_prefix(start).ok()?.to_owned();
+            Some((folder.connection, inside))
+        })?;
         Some((
-            folder.connection,
+            connection,
             SynchronizationItem {
-                local_path: Some(parts.as_path().to_owned()),
+                local_path: Some(inside),
                 ..item.clone()
             },
         ))
     }
 }
 
-/// Every folder needs an identifier, a name directly inside the account's folder and a cloud
-/// folder of its own.
+/// Every folder needs an identifier, a plain name, and folders of its own on both sides. That no
+/// other synchronization uses the local one is checked when it starts.
 pub(super) fn validate(request: &SelectedFoldersRequest) -> EngineResult<()> {
     let mut names = BTreeSet::new();
     let mut choices = BTreeSet::new();
     let mut remotes = BTreeSet::new();
+    let mut places = BTreeSet::new();
     let valid = !request.account_id.is_folder()
         && request.local_root.is_absolute()
         && request.folders.iter().all(|folder| {
@@ -170,10 +176,12 @@ pub(super) fn validate(request: &SelectedFoldersRequest) -> EngineResult<()> {
             matches!(parts.next(), Some(std::path::Component::Normal(name)) if name == path.as_os_str())
                 && parts.next().is_none()
                 && !folder.name.starts_with(".drivesync")
+                && folder.local_root.is_absolute()
                 && !folder.id.is_empty()
                 && !folder.remote_root_id.0.trim().is_empty()
                 && choices.insert(folder.id.clone())
                 && names.insert(folder.name.clone())
+                && places.insert(folder.local_root.clone())
                 && remotes.insert(folder.remote_root_id.0.clone())
         });
     if valid {
