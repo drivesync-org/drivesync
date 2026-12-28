@@ -2835,8 +2835,8 @@ msgid "To change this later, disconnect the account and add it again with an emp
 msgstr "Para mudar isso depois, desconecte a conta e adicione-a de novo com uma pasta vazia."
 
 #: src/ui/setup/pages/folders.rs
-msgid "Each folder gets its own folder inside the local folder. Files placed outside them are not synchronized."
-msgstr "Cada pasta ganha a sua própria pasta dentro da pasta local. Arquivos colocados fora delas não são sincronizados."
+msgid "Each folder is kept in a folder with the same name inside the local folder, unless you choose another place for it. Files that are already there are synchronized too."
+msgstr "Cada pasta fica em uma pasta de mesmo nome dentro da pasta local, a menos que você escolha outro lugar para ela. Os arquivos que já estiverem lá também são sincronizados."
 
 #: src/ui/components/selected_folders.rs
 msgid "Synchronized folders"
@@ -2855,8 +2855,8 @@ msgid "Files placed directly in this folder are not synchronized."
 msgstr "Arquivos colocados diretamente nesta pasta não são sincronizados."
 
 #: src/ui/preferences/configuration/folders.rs
-msgid "Each folder synchronizes separately. Removing one only ends its synchronization: the files stay where they are, on this computer and in the cloud."
-msgstr "Cada pasta sincroniza separadamente. Remover uma só encerra a sincronização dela: os arquivos ficam onde estão, neste computador e na nuvem."
+msgid "Each folder synchronizes separately. If you remove one or choose another local folder for it, the files that it already has stay where they are, on this computer and in the cloud."
+msgstr "Cada pasta sincroniza separadamente. Se você remover uma ou escolher outra pasta local para ela, os arquivos que ela já tem ficam onde estão, neste computador e na nuvem."
 
 #: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "This item is going to another folder of the account. DriveSync will finish when it is synchronized there."
@@ -2909,3 +2909,11 @@ msgstr "{count} itens voltaram para “{from}” porque não estão baixados. Ba
 #: src/services/notifications/mod.rs
 msgid "Items that are not downloaded cannot go to another folder of the account. Download them first. Nothing changed in the cloud."
 msgstr "Itens que não estão baixados não podem ir para outra pasta da conta. Baixe-os primeiro. Nada mudou na nuvem."
+
+#: src/ui/components/selected_folders.rs
+msgid "Choose the local folder of {folder}"
+msgstr "Escolher a pasta local de {folder}"
+
+#: src/services/configuration/validation.rs
+msgid "“{folder}” and “{other}” cannot use the same folder of this computer, nor one inside the other. Choose another folder for one of them."
+msgstr "“{folder}” e “{other}” não podem usar a mesma pasta deste computador, nem uma dentro da outra. Escolha outra pasta para uma delas."

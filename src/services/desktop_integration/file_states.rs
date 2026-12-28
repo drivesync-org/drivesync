@@ -353,14 +353,13 @@ async fn collect(engine: &Engine, requested: &HashSet<String>) -> Vec<FileState>
         .await
     {
         for account in accounts.accounts {
-            let Some(configured) = files::local_root(&account.id) else {
-                continue;
-            };
-            let relative: BTreeSet<_> = requested
+            let places = files::places(&account.id);
+            let relative: BTreeSet<_> = places
                 .iter()
-                .filter_map(|path| Path::new(path).strip_prefix(&configured).ok())
-                .filter(|path| !path.as_os_str().is_empty())
-                .map(Path::to_path_buf)
+                .flat_map(|place| {
+                    let paths = requested.iter();
+                    paths.filter_map(|path| place.item(Path::new(path)))
+                })
                 .collect();
             if relative.is_empty() {
                 continue;
@@ -374,14 +373,14 @@ async fn collect(engine: &Engine, requested: &HashSet<String>) -> Vec<FileState>
             let root = engine
                 .account_synchronization_view(&account.id)
                 .and_then(|view| view.root.clone());
-            if files::local_root(&account.id).as_ref() != Some(&configured) {
+            if files::places(&account.id) != places {
                 continue;
             }
             for item in catalog.items {
                 let Some(relative) = &item.item.local_path else {
                     continue;
                 };
-                let Some(absolute) = native_item_path(Path::new(&configured), relative) else {
+                let Some(absolute) = places.iter().find_map(|place| place.native(relative)) else {
                     continue;
                 };
                 let Some(path) = absolute.to_str().filter(|path| requested.contains(*path)) else {
@@ -440,17 +439,6 @@ fn transfer_fraction(progress: &drivesync_engine::sync_view::Progress) -> f64 {
         let fraction = (quantity.processed as f64 / quantity.total.unwrap() as f64).clamp(0.0, 1.0);
         (fraction * 100.0).floor() / 100.0
     })
-}
-
-fn native_item_path(root: &Path, relative: &Path) -> Option<std::path::PathBuf> {
-    if relative.is_absolute()
-        || relative
-            .components()
-            .any(|part| matches!(part, std::path::Component::ParentDir))
-    {
-        return None;
-    }
-    crate::services::local_folder::validated_native_path(&root.join(relative))
 }
 
 #[cfg(test)]
@@ -538,20 +526,5 @@ mod tests {
             progress.quantities[0].total = None;
             assert_eq!(transfer_fraction(&progress), -1.0);
         }
-    }
-
-    #[test]
-    fn item_paths_use_only_native_roots_and_cannot_escape() {
-        assert_eq!(
-            native_item_path(Path::new("/home/user/Drive"), Path::new("nested/file.txt")),
-            Some("/home/user/Drive/nested/file.txt".into())
-        );
-        for relative in ["/etc/passwd", "../outside", "nested/../../outside"] {
-            assert!(native_item_path(Path::new("/home/user/Drive"), Path::new(relative)).is_none());
-        }
-        assert!(
-            native_item_path(Path::new("/run/flatpak/doc/grant/Drive"), Path::new("file"))
-                .is_none()
-        );
     }
 }

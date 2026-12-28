@@ -355,3 +355,76 @@ fn selected_folders_are_stored_where_earlier_versions_do_not_look() {
         assert!(decode(&encoded.replace("name=Photos", &format!("name={name}"))).is_err());
     }
 }
+
+#[test]
+fn a_selected_folder_can_be_kept_in_any_local_folder() {
+    let path = std::path::Path::new;
+    let mut value = selected(&["My Drive / Reports", "My Drive / Photos"]);
+    let first = value.folders[0].id.clone();
+    let documents = LocalFolder {
+        uri: "file:///home/alex/Documents".into(),
+        display_path: "/home/alex/Documents".into(),
+    };
+    value.folders[0].keep_in(documents.clone());
+    // The files of the previous place must not look deleted in the new one.
+    let moved = value.folders[0].id.clone();
+    assert_ne!(moved, first);
+    value.folders[0].keep_in(documents.clone());
+    assert_eq!(value.folders[0].id, moved);
+
+    let encoded = value.encode();
+    let decode = |text: &str| Configuration::decode(&value.account_id, text);
+    assert_eq!(decode(&encoded).unwrap(), value);
+    assert!(decode(&encoded.replace("file:///home/alex", "https://host")).is_err());
+
+    let pairs = value.pairs();
+    assert_eq!(pairs[0].local_uri, documents.uri);
+    assert_eq!(pairs[0].local_display_path, documents.display_path);
+    assert_eq!(pairs[1].local_uri, "file:///tmp/with%20spaces/Photos");
+    for item in ["Reports/2026/a.txt", "/home/alex/Documents/2026/a.txt"] {
+        let pair = value.pair_of(Some(path(item))).unwrap();
+        assert_eq!(pair.remote_path, "My Drive / Reports");
+        let file = value.file_of(path(item)).unwrap();
+        assert_eq!(file.uri(), "file:///home/alex/Documents/2026/a.txt");
+    }
+    assert_eq!(
+        value.file_of(path("Photos/a.jpg")).unwrap().uri(),
+        "file:///tmp/with%20spaces/Photos/a.jpg"
+    );
+    assert!(value.file_of(path("Documents/a.txt")).is_none());
+    assert_eq!(
+        fixture().file_of(path("Reports/a.txt")).unwrap().uri(),
+        "file:///tmp/with%20spaces/Reports/a.txt"
+    );
+
+    assert!(value.uses_account_folder());
+    let request = super::synchronization::selected_request(&value).unwrap();
+    assert_eq!(request.folders[0].name, "Reports");
+    assert_eq!(request.folders[0].local_root, path("/home/alex/Documents"));
+    assert_eq!(
+        request.folders[1].local_root,
+        path("/tmp/with spaces/Photos")
+    );
+}
+
+#[test]
+fn selected_folders_cannot_share_a_local_folder() {
+    use super::validation::check_places;
+    let mut value = selected(&["My Drive / Reports", "My Drive / Photos"]);
+    assert!(check_places(&value).is_ok());
+    let mut place = |place: &str| {
+        value.folders[0].keep_in(LocalFolder {
+            uri: gio::File::for_path(place).uri().into(),
+            display_path: place.into(),
+        });
+        check_places(&value)
+    };
+    for shared in [
+        "/tmp/with spaces/Photos",
+        "/tmp/with spaces",
+        "/tmp/with spaces/Photos/inside",
+    ] {
+        assert!(place(shared).is_err(), "{shared}");
+    }
+    assert!(place("/tmp/with spaces/Photos 2").is_ok());
+}

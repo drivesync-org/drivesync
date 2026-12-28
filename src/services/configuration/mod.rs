@@ -5,7 +5,7 @@ mod synchronization;
 mod validation;
 use adw::gtk::{self, gio, prelude::FileExt};
 use gettextrs::gettext;
-pub(crate) use models::{Configuration, Saved, SelectedFolder, Start};
+pub(crate) use models::{Configuration, Leftover, LocalFolder, Saved, SelectedFolder, Start};
 #[cfg(test)]
 use storage::file;
 use storage::{file_of, write};
@@ -56,18 +56,16 @@ pub(crate) async fn restart(
         Start::Blocked(cause) => Err(cause),
     }
 }
-/// Counts what another cloud folder left in the chosen local folder; see
+/// Counts what another cloud folder left in the chosen local folders; see
 /// [`crate::client::EngineClient::leftover_items`]. Choices that keep the saved pair of
 /// folders are not asked about again.
 pub(crate) async fn leftover_items(
     engine: &drivesync_engine::Engine,
     value: &Configuration,
 ) -> usize {
-    let mut value = value.clone();
-    let Ok(uri) = crate::services::local_folder::operational_uri(&value.local_uri).await else {
+    let Ok(value) = synchronization::reachable(value.clone()).await else {
         return 0;
     };
-    value.local_uri = uri;
     let saved = match load(&value.account_id).await {
         Ok(Some(saved)) => saved.pairs(),
         _ => Vec::new(),
@@ -90,6 +88,30 @@ pub(crate) async fn leftover_items(
     }
     left
 }
+/// The chosen local folders that still have something of another cloud folder, each apart.
+pub(crate) async fn leftovers(
+    engine: &crate::client::EngineClient,
+    value: &Configuration,
+) -> Vec<Leftover> {
+    let mut left = Vec::new();
+    for (index, pair) in value.pairs().into_iter().enumerate() {
+        let folder = value.folders.get(index);
+        let items = engine
+            .leftover_items(&Configuration {
+                folders: folder.cloned().into_iter().collect(),
+                ..value.clone()
+            })
+            .await;
+        if items > 0 {
+            left.push(Leftover {
+                folder: folder.map(|folder| folder.id.clone()),
+                path: pair.local_display_path,
+                items,
+            });
+        }
+    }
+    left
+}
 /// Tells that the choices were stored but the user has to solve `cause`.
 pub(crate) fn blocked_message(cause: &str) -> String {
     gettext("Your choices were saved, but synchronization has not started. {cause}")
@@ -107,7 +129,8 @@ async fn create_folders(value: &Configuration) -> Result<(), String> {
         _ => Vec::new(),
     };
     for (folder, pair) in value.folders.iter().zip(value.pairs()) {
-        if known.iter().any(|known| known.id == folder.id) {
+        // One that the user chose already exists.
+        if folder.local.is_some() || known.iter().any(|known| known.id == folder.id) {
             continue;
         }
         let created = gio::File::for_uri(&pair.local_uri)
@@ -135,7 +158,7 @@ async fn save_checked_to(
     if value.local_display_path.is_empty() {
         value.local_display_path = crate::services::local_folder::display(&value.local_uri);
     }
-    value.local_uri = crate::services::local_folder::operational_uri(&value.local_uri)
+    value = synchronization::reachable(value)
         .await
         .map_err(|_| gettext("The selected folder is unavailable. Choose another folder."))?;
     let saved = load(&value.account_id).await.ok().flatten();

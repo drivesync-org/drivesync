@@ -249,6 +249,52 @@ impl Controller {
             }
         });
     }
+    /// Asks for the local folder of one of the selected folders.
+    pub(super) fn choose_place(self: &Rc<Self>, id: String) {
+        let Some(window) = self.view.window() else {
+            return;
+        };
+        let (folder, local) = {
+            let mut state = self.state.borrow_mut();
+            let Some(folder) = state.folders.iter().find(|folder| folder.id == id) else {
+                return;
+            };
+            let folder = folder.clone();
+            state.busy = true;
+            (folder, state.draft.local_uri.clone().unwrap_or_default())
+        };
+        self.render();
+        let owner = self.clone();
+        let window = window.downgrade();
+        gtk::glib::spawn_future_local(async move {
+            let Some(window) = window.upgrade() else {
+                return;
+            };
+            let chosen =
+                crate::ui::components::selected_folders::choose_place(&window, &folder, &local)
+                    .await;
+            drop(window);
+            if owner.state.borrow().closed || owner.state.borrow().closing {
+                return;
+            }
+            {
+                let mut state = owner.state.borrow_mut();
+                state.busy = false;
+                match chosen {
+                    Ok(Some(place)) => {
+                        let mut folders = state.folders.iter_mut();
+                        if let Some(folder) = folders.find(|folder| folder.id == id) {
+                            folder.keep_in(place);
+                        }
+                        state.feedback.clear();
+                    }
+                    Ok(None) => {}
+                    Err(message) => state.feedback = message,
+                }
+            }
+            owner.render();
+        });
+    }
     /// Existing completed identities return to the dashboard without replacing setup.
     pub(super) async fn preserve_completed_account(
         self: &Rc<Self>,

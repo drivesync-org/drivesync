@@ -12,20 +12,17 @@ pub(crate) struct Configuration {
     /// The cloud folder of an account that synchronizes a single one; empty otherwise.
     pub remote_id: String,
     pub remote_path: String,
-    /// The folders of an account with selected folders, each inside `local_uri`; empty for an
-    /// account with a single folder.
+    /// The folders of an account with selected folders, each inside `local_uri` unless it was
+    /// given another place; empty for an account with a single folder.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub folders: Vec<SelectedFolder>,
 }
 
-impl Configuration {
-    /// Names of the selected folders, inside the account's local folder.
-    pub(crate) fn folder_names(&self) -> Vec<String> {
-        self.folders
-            .iter()
-            .map(|folder| folder.name.clone())
-            .collect()
-    }
+/// A folder of this computer: see the fields of [`Configuration`].
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct LocalFolder {
+    pub uri: String,
+    pub display_path: String,
 }
 
 /// One cloud folder of an account with selected folders.
@@ -33,10 +30,13 @@ impl Configuration {
 pub(crate) struct SelectedFolder {
     /// Identifies this choice; a folder that is chosen again gets a new one.
     pub id: String,
-    /// Name of its folder inside the account's local folder.
+    /// Tells it from the others, and names its folder inside the account's local folder.
     pub name: String,
     pub remote_id: String,
     pub remote_path: String,
+    /// The folder that the user chose for it, if not the one named after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local: Option<LocalFolder>,
 }
 
 impl SelectedFolder {
@@ -59,6 +59,24 @@ impl SelectedFolder {
             name,
             remote_id,
             remote_path,
+            local: None,
+        }
+    }
+
+    /// Where its files are kept, for the user. `root` is the account's local folder.
+    pub(crate) fn display_path(&self, root: &str) -> String {
+        match &self.local {
+            Some(local) => local.display_path.clone(),
+            None => format!("{}/{}", root.trim_end_matches('/'), self.name),
+        }
+    }
+
+    /// Keeps its files in another folder from now on. That is a new choice, which starts by
+    /// comparing both sides: what is missing in the new place was never deleted there.
+    pub(crate) fn keep_in(&mut self, local: LocalFolder) {
+        if self.local.as_ref() != Some(&local) {
+            self.local = Some(local);
+            self.id = adw::gtk::glib::uuid_string_random().into();
         }
     }
 }
@@ -78,15 +96,14 @@ impl Configuration {
     fn pair(&self, folder: &SelectedFolder) -> Self {
         use adw::gtk::{gio, prelude::FileExt};
         Self {
-            local_uri: gio::File::for_uri(&self.local_uri)
-                .child(&folder.name)
-                .uri()
-                .into(),
-            local_display_path: format!(
-                "{}/{}",
-                self.local_display_path.trim_end_matches('/'),
-                folder.name
-            ),
+            local_uri: match &folder.local {
+                Some(local) => local.uri.clone(),
+                None => gio::File::for_uri(&self.local_uri)
+                    .child(&folder.name)
+                    .uri()
+                    .into(),
+            },
+            local_display_path: folder.display_path(&self.local_display_path),
             remote_id: folder.remote_id.clone(),
             remote_path: folder.remote_path.clone(),
             folders: Vec::new(),
@@ -94,23 +111,54 @@ impl Configuration {
         }
     }
 
-    /// The pair that holds `path`, given from the account's local folder or in full. Without a
-    /// path it is only known when there is a single one.
+    /// The pair that holds `path`, given in full or as the Engine names the items of an account:
+    /// starting with the name of the selected folder. Without a path it is only known when there
+    /// is a single one.
     pub(crate) fn pair_of(&self, path: Option<&std::path::Path>) -> Option<Self> {
         if self.folders.len() < 2 {
             return self.pairs().pop();
         }
         let path = path?;
-        let root = std::path::Path::new(&self.local_display_path);
-        let first = path
-            .strip_prefix(root)
-            .unwrap_or(path)
-            .components()
-            .next()?;
+        if path.is_absolute() {
+            let mut pairs = self.pairs().into_iter();
+            return pairs.find(|pair| path.starts_with(&pair.local_display_path));
+        }
+        self.folder_of(path).map(|(folder, _)| self.pair(folder))
+    }
+
+    /// The selected folder of an item, and the path of the item inside it.
+    fn folder_of<'a>(
+        &self,
+        path: &'a std::path::Path,
+    ) -> Option<(&SelectedFolder, &'a std::path::Path)> {
         self.folders
             .iter()
-            .find(|folder| std::ffi::OsStr::new(&folder.name) == first.as_os_str())
-            .map(|folder| self.pair(folder))
+            .find_map(|folder| Some((folder, path.strip_prefix(&folder.name).ok()?)))
+    }
+
+    /// The file of an item, whose path is given as in [`Self::pair_of`].
+    pub(crate) fn file_of(&self, path: &std::path::Path) -> Option<adw::gtk::gio::File> {
+        use adw::gtk::{gio, prelude::FileExt};
+        if path.is_absolute() {
+            return Some(gio::File::for_path(path));
+        }
+        let (root, path) = if self.folders.is_empty() {
+            (self.local_uri.clone(), path)
+        } else {
+            let (folder, path) = self.folder_of(path)?;
+            (self.pair(folder).local_uri, path)
+        };
+        let root = gio::File::for_uri(&root);
+        Some(if path.as_os_str().is_empty() {
+            root
+        } else {
+            root.resolve_relative_path(path)
+        })
+    }
+
+    /// Whether some files are kept inside the account's local folder.
+    pub(crate) fn uses_account_folder(&self) -> bool {
+        self.folders.is_empty() || self.folders.iter().any(|folder| folder.local.is_none())
     }
 }
 
@@ -130,4 +178,13 @@ pub(crate) struct Saved {
     #[serde(flatten)]
     pub configuration: Configuration,
     pub start: Start,
+}
+
+/// What another cloud folder left in a chosen local folder.
+pub(crate) struct Leftover {
+    /// The selected folder that is kept there, unless the account has a single one.
+    pub folder: Option<String>,
+    /// The local folder, for the user.
+    pub path: String,
+    pub items: usize,
 }

@@ -58,7 +58,7 @@ async fn open_file(
     let mut roots = Vec::new();
     for account in accounts {
         if let Ok(Some(config)) = crate::services::configuration::load(&account.id).await {
-            roots.push(config.local_uri);
+            roots.extend(config.pairs().into_iter().map(|pair| pair.local_uri));
         }
     }
     if super::other_profile::take(file, &roots, context).await {

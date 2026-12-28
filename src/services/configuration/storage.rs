@@ -1,5 +1,5 @@
 //! Existing versioned GKeyFile format and atomic configuration storage.
-use super::{Configuration, SelectedFolder};
+use super::{Configuration, LocalFolder, SelectedFolder};
 use adw::gtk::{gio, glib};
 use drivesync_engine::AccountId;
 use gio::prelude::*;
@@ -31,6 +31,10 @@ impl Configuration {
             key.set_string(&group, "name", &folder.name);
             key.set_string(&group, "remote-id", &folder.remote_id);
             key.set_string(&group, "remote-path", &folder.remote_path);
+            if let Some(local) = &folder.local {
+                key.set_string(&group, "local-uri", &local.uri);
+                key.set_string(&group, "local-display-path", &local.display_path);
+            }
         }
         key.set_string(
             "Synchronization",
@@ -63,7 +67,16 @@ impl Configuration {
         let mut folders = Vec::new();
         while key.has_group(&folder_group(folders.len())) {
             let group = folder_group(folders.len());
+            let local = if key.has_key(&group, "local-uri")? {
+                Some(LocalFolder {
+                    uri: key.string(&group, "local-uri")?.into(),
+                    display_path: key.string(&group, "local-display-path")?.into(),
+                })
+            } else {
+                None
+            };
             folders.push(SelectedFolder {
+                local,
                 id: key.string(&group, "id")?.into(),
                 name: key.string(&group, "name")?.into(),
                 remote_id: key.string(&group, "remote-id")?.into(),
@@ -104,7 +117,9 @@ impl Configuration {
             || value.pairs().iter().any(|pair| {
                 pair.remote_id.is_empty()
                     || pair.remote_path.is_empty()
-                    || pair.local_uri.is_empty()
+                    || !pair.local_uri.starts_with("file://")
+                    || gio::File::for_uri(&pair.local_uri).path().is_none()
+                    || pair.local_display_path.is_empty()
             });
         if incomplete
             || !value.local_uri.starts_with("file://")

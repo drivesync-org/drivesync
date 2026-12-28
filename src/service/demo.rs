@@ -1058,6 +1058,7 @@ impl Demo {
                                 json!({
                                     "id": folder.id,
                                     "name": folder.name,
+                                    "local_root": folder.display_path(&saved.local_display_path),
                                     "remote_root_id": folder.remote_id,
                                     "state": view["state"],
                                 })

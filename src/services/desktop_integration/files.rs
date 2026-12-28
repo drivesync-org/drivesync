@@ -6,7 +6,7 @@ use drivesync_engine::AccountId;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
-    path::Path,
+    path::{Path, PathBuf},
     rc::{Rc, Weak},
 };
 
@@ -21,7 +21,7 @@ pub(super) struct RootSnapshot {
 pub(super) type Roots = Rc<RefCell<RootSnapshot>>;
 
 thread_local! {
-    static CONFIGURED: RefCell<BTreeMap<AccountId, Place>> = const { RefCell::new(BTreeMap::new()) };
+    static CONFIGURED: RefCell<BTreeMap<AccountId, Vec<Place>>> = const { RefCell::new(BTreeMap::new()) };
     static LISTENER: RefCell<Weak<RefCell<Shared>>> = const { RefCell::new(Weak::new()) };
 }
 
@@ -33,28 +33,37 @@ pub(super) fn empty() -> Roots {
     }))
 }
 
-/// Local folder of an account, as saved.
-struct Place {
-    root: String,
-    /// Names of the selected folders inside `root`. Empty for an account with a single folder,
-    /// which is `root` itself.
-    folders: Vec<String>,
+/// A folder that an account synchronizes.
+#[derive(Clone, PartialEq)]
+pub(super) struct Place {
+    /// Name of the selected folder, with which the Engine starts the paths of its items. An
+    /// account with a single folder has none.
+    name: Option<String>,
+    path: String,
 }
 
 impl Place {
-    /// Folders that the account synchronizes. The one that only groups selected folders is not
-    /// among them.
-    fn roots(&self) -> Vec<(Option<&str>, String)> {
-        if self.folders.is_empty() {
-            return vec![(None, self.root.clone())];
+    /// How the Engine names an item, given its native path.
+    pub(super) fn item(&self, path: &Path) -> Option<PathBuf> {
+        let inside = path.strip_prefix(&self.path).ok()?;
+        match &self.name {
+            None => (!inside.as_os_str().is_empty()).then(|| inside.to_owned()),
+            Some(name) if inside.as_os_str().is_empty() => Some(name.into()),
+            Some(name) => Some(Path::new(name).join(inside)),
         }
-        self.folders
-            .iter()
-            .filter_map(|name| {
-                let path = Path::new(&self.root).join(name);
-                Some((Some(name.as_str()), path.to_str()?.to_owned()))
-            })
-            .collect()
+    }
+
+    /// Native path of an item, given as the Engine names it.
+    pub(super) fn native(&self, item: &Path) -> Option<PathBuf> {
+        let inside = match &self.name {
+            Some(name) => item.strip_prefix(name).ok()?,
+            None => item,
+        };
+        let plain = |part| matches!(part, std::path::Component::Normal(_));
+        if !inside.components().all(plain) {
+            return None;
+        }
+        crate::services::local_folder::validated_native_path(&Path::new(&self.path).join(inside))
     }
 }
 
@@ -67,21 +76,26 @@ struct Root {
 }
 
 /// Called on the application main context after a saved configuration is restored or changed.
-/// `folders` names the selected folders inside `path`, if the account has them.
-pub(crate) fn configured(id: &AccountId, path: Option<&Path>, folders: &[String]) {
+/// An account has the folder at `path`, or selected `folders` with their names, or nothing.
+pub(crate) fn configured(id: &AccountId, path: Option<&Path>, folders: &[(String, PathBuf)]) {
+    let place = |name: Option<&String>, path: &Path| {
+        let path = crate::services::local_folder::validated_native_path(path)?;
+        Some(Place {
+            name: name.cloned(),
+            path: path.to_str()?.to_owned(),
+        })
+    };
+    let single = path.and_then(|path| place(None, path));
+    let selected = folders
+        .iter()
+        .filter_map(|(name, path)| place(Some(name), path));
+    let places: Vec<_> = single.into_iter().chain(selected).collect();
     CONFIGURED.with(|roots| {
         let mut roots = roots.borrow_mut();
-        roots.remove(id);
-        if let Some(path) = path.and_then(crate::services::local_folder::validated_native_path) {
-            if let Some(value) = path.to_str().filter(|value| !value.contains('\0')) {
-                roots.insert(
-                    id.clone(),
-                    Place {
-                        root: value.to_owned(),
-                        folders: folders.to_vec(),
-                    },
-                );
-            }
+        if places.is_empty() {
+            roots.remove(id);
+        } else {
+            roots.insert(id.clone(), places);
         }
     });
     LISTENER.with(|listener| {
@@ -162,24 +176,24 @@ impl Shared {
         }
         CONFIGURED.with(|configured| {
             let mut published = Vec::new();
-            for (id, place) in configured.borrow().iter() {
+            for (id, places) in configured.borrow().iter() {
                 let Some(account) = self.view.accounts.get(id) else {
                     continue;
                 };
                 let provider = self.metadata.get(id).map(|meta| meta.provider.clone());
-                let views = if place.folders.is_empty() {
+                let views = if places.iter().all(|place| place.name.is_none()) {
                     Vec::new()
                 } else {
                     super::file_states::folder_views(id)
                 };
-                for (name, path) in place.roots() {
+                for Place { name, path } in places {
                     // A folder without a view of its own answers for the whole account.
                     let view = views
                         .iter()
-                        .find(|(folder, _)| Some(folder.as_str()) == name)
+                        .find(|(folder, _)| Some(folder) == name.as_ref())
                         .map_or(account, |(_, view)| view);
                     published.push(Root {
-                        path,
+                        path: path.clone(),
                         state: root_state(view),
                         provider: provider.clone(),
                     });
@@ -287,7 +301,7 @@ pub(super) fn open_root(
         configured
             .borrow()
             .iter()
-            .find(|(_, place)| place.roots().iter().any(|(_, root)| *root == path))
+            .find(|(_, places)| places.iter().any(|place| place.path == path))
             .map(|(id, _)| id.clone())
     });
     if !file_details_shared()
@@ -310,21 +324,17 @@ pub(super) fn open_root(
     invocation.return_value(Some(&().to_variant()));
 }
 
-/// Native local folder of an account. The paths of its items start there, also when only
-/// selected folders inside it are published.
-pub(super) fn local_root(id: &AccountId) -> Option<String> {
-    CONFIGURED.with(|roots| roots.borrow().get(id).map(|place| place.root.clone()))
+/// The folders that an account synchronizes.
+pub(super) fn places(id: &AccountId) -> Vec<Place> {
+    CONFIGURED.with(|roots| roots.borrow().get(id).cloned().unwrap_or_default())
 }
 
 /// Whether a path is a synchronized folder or lies inside one.
 pub(super) fn within_configured_root(path: &str) -> bool {
     CONFIGURED.with(|roots| {
-        roots.borrow().values().any(|place| {
-            place
-                .roots()
-                .iter()
-                .any(|(_, root)| Path::new(path).starts_with(root))
-        })
+        let roots = roots.borrow();
+        let mut places = roots.values().flatten();
+        places.any(|place| Path::new(path).starts_with(&place.path))
     })
 }
 
@@ -357,7 +367,7 @@ mod tests {
     fn configured_roots_reject_sandbox_and_invalid_paths() {
         let id = AccountId("files-path-test".into());
         configured(&id, Some(Path::new("/home/user/Drive")), &[]);
-        assert_eq!(local_root(&id), Some("/home/user/Drive".into()));
+        assert_eq!(places(&id)[0].path, "/home/user/Drive");
         for invalid in [
             "/run/flatpak/doc/grant/Drive",
             "relative",
@@ -366,6 +376,37 @@ mod tests {
             configured(&id, Some(Path::new(invalid)), &[]);
             assert!(CONFIGURED.with(|roots| !roots.borrow().contains_key(&id)));
         }
+    }
+
+    #[test]
+    fn items_are_named_as_the_engine_does_and_cannot_escape() {
+        let place = |name: Option<&str>, path: &str| Place {
+            name: name.map(str::to_owned),
+            path: path.into(),
+        };
+        let single = place(None, "/home/user/Drive");
+        let selected = place(Some("Reports"), "/home/user/Documents");
+        for (place, item, path) in [
+            (&single, "nested/a.txt", "/home/user/Drive/nested/a.txt"),
+            (&selected, "Reports/a.txt", "/home/user/Documents/a.txt"),
+            (&selected, "Reports", "/home/user/Documents"),
+        ] {
+            assert_eq!(place.item(Path::new(path)), Some(item.into()));
+            assert_eq!(place.native(Path::new(item)), Some(path.into()));
+        }
+        assert_eq!(single.item(Path::new("/home/user/Drive")), None);
+        assert_eq!(selected.item(Path::new("/home/user/Reports/a")), None);
+        for item in [
+            "/etc/passwd",
+            "../outside",
+            "Reports/../../outside",
+            "Other/a",
+        ] {
+            assert_eq!(selected.native(Path::new(item)), None);
+        }
+        assert_eq!(single.native(Path::new("nested/../../outside")), None);
+        let portal = place(None, "/run/flatpak/doc/grant/Drive");
+        assert_eq!(portal.native(Path::new("file")), None);
     }
 
     #[test]

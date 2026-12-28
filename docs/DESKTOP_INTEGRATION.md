@@ -422,8 +422,9 @@ the shared paths; this is not authentication of Nautilus. Desktop1 remains path-
 Non-UTF-8 paths are omitted rather than converted lossily.
 
 An account with selected folders publishes each of them as a root, with its own state and the
-provider of the account. The local folder of the account only groups them, so it is not a root
-and has no state, and neither do other files beside them.
+provider of the account. A root can be any folder of the user, such as `~/Documents`. The local
+folder of the account only proposes a place for them, so it is not a root and has no state, and
+neither do other files beside them.
 
 ### Root states and actions
 

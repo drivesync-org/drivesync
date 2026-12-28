@@ -12,6 +12,7 @@ pub(super) enum Event {
     Provider(ProviderId, bool),
     SelectFolders(bool),
     RemoveFolder(String),
+    PlaceFolder(String),
     Preferences(bool, drivesync_engine::SynchronizationPreferences),
     Back,
     Continue,
@@ -261,6 +262,9 @@ impl SetupDialog {
         self.folders
             .on_remove(move |folder| cb(Event::RemoveFolder(folder)));
         let cb = callback.clone();
+        self.folders
+            .on_place(move |folder| cb(Event::PlaceFolder(folder)));
+        let cb = callback.clone();
         self.folders.on_choose(move || cb(Event::ChooseLocal));
         let cb = callback.clone();
         self.folders
@@ -396,7 +400,16 @@ impl SetupDialog {
         self.review.update(
             provider,
             &review_account,
-            path.as_deref().unwrap_or(""),
+            &if state.select_folders {
+                let local = path.as_deref().unwrap_or_default();
+                let places = state
+                    .folders
+                    .iter()
+                    .map(|folder| folder.display_path(local));
+                places.collect::<Vec<_>>().join("\n")
+            } else {
+                path.clone().unwrap_or_default()
+            },
             remote.as_deref().unwrap_or(""),
             (state.on_demand, state.preferences),
         );

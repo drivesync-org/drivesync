@@ -66,7 +66,7 @@ impl FolderSelectionPage {
         root.append(local.widget());
         let selected_note = gtk::Label::builder()
             .label(gettext(
-                "Each folder gets its own folder inside the local folder. Files placed outside them are not synchronized.",
+                "Each folder is kept in a folder with the same name inside the local folder, unless you choose another place for it. Files that are already there are synchronized too.",
             ))
             .wrap(true)
             .wrap_mode(gtk::pango::WrapMode::WordChar)
@@ -160,6 +160,9 @@ impl FolderSelectionPage {
     }
     pub(crate) fn on_remove(&self, callback: impl Fn(String) + 'static) {
         self.selected.on_remove(callback);
+    }
+    pub(crate) fn on_place(&self, callback: impl Fn(String) + 'static) {
+        self.selected.on_place(callback);
     }
     pub(crate) fn on_choose_remote(&self, callback: impl Fn() + Clone + 'static) {
         self.selected.on_add(callback.clone());

@@ -208,13 +208,70 @@ pub(super) fn selected_request(config: &Configuration) -> Option<SelectedFolders
         folders: config
             .folders
             .iter()
-            .map(|folder| SelectedFolder {
-                id: folder.id.clone(),
-                name: folder.name.clone(),
-                remote_root_id: drivesync_engine::models::RemoteId(folder.remote_id.clone()),
+            .zip(config.pairs())
+            .map(|(folder, pair)| {
+                Some(SelectedFolder {
+                    id: folder.id.clone(),
+                    name: folder.name.clone(),
+                    local_root: gio::File::for_uri(&pair.local_uri).path()?,
+                    remote_root_id: drivesync_engine::models::RemoteId(folder.remote_id.clone()),
+                })
             })
-            .collect(),
+            .collect::<Option<_>>()?,
     })
+}
+
+/// The same choices with the paths that the sandbox sees now. A selected folder that cannot be
+/// reached keeps its saved path, so that it fails alone. Only when none can be reached there is
+/// nothing to hand over.
+pub(super) async fn reachable(
+    mut config: Configuration,
+) -> Result<Configuration, adw::gtk::glib::Error> {
+    use crate::services::local_folder::operational_uri;
+    let mut reached = config.folders.is_empty();
+    let mut failure = None;
+    for local in config.folders.iter_mut().filter_map(|f| f.local.as_mut()) {
+        match operational_uri(&local.uri).await {
+            Ok(uri) => {
+                local.uri = uri;
+                reached = true;
+            }
+            Err(error) => failure = Some(error),
+        }
+    }
+    if config.uses_account_folder() {
+        match operational_uri(&config.local_uri).await {
+            Ok(uri) => {
+                config.local_uri = uri;
+                failure = None;
+            }
+            Err(error) if config.folders.is_empty() => return Err(error),
+            Err(error) => failure = failure.or(Some(error)),
+        }
+    }
+    match failure {
+        Some(error) if !reached => Err(error),
+        _ => Ok(config),
+    }
+}
+
+/// Tells file managers which folders are synchronized. Returns whether all of them could be
+/// told.
+fn publish(engine: &crate::client::EngineClient, config: &Configuration) -> bool {
+    use crate::services::local_folder::native_path;
+    if config.folders.is_empty() {
+        let native = native_path(&config.local_uri);
+        engine.publish_root(&config.account_id, native.as_deref(), &[]);
+        return native.is_some();
+    }
+    let folders: Vec<_> = config
+        .folders
+        .iter()
+        .zip(config.pairs())
+        .filter_map(|(folder, pair)| Some((folder.name.clone(), native_path(&pair.local_uri)?)))
+        .collect();
+    engine.publish_root(&config.account_id, None, &folders);
+    folders.len() == config.folders.len()
 }
 
 /// Hands completed account scopes to the Engine during application startup.
@@ -224,15 +281,12 @@ pub(crate) async fn restore_synchronization(
 ) {
     for account in accounts {
         match load(&account.id).await {
-            Ok(Some(mut config)) => {
-                let Ok(uri) =
-                    crate::services::local_folder::operational_uri(&config.local_uri).await
-                else {
+            Ok(Some(config)) => {
+                let Ok(config) = reachable(config).await else {
                     // A missing portal grant is an unavailable root, never an empty tree.
                     retry_restoration(engine.clone(), account.id.clone());
                     continue;
                 };
-                config.local_uri = uri;
                 let _ = super::write(&super::storage::file_of(&config), &config).await;
                 apply_synchronization(engine, &config).await;
             }
@@ -249,16 +303,9 @@ pub(super) async fn apply_synchronization(
 ) -> Start {
     // The saved URI resolves to the sandbox-visible document-portal path when applicable.
     let failure = configure(engine, config).await.err();
-    if failure.as_ref().is_none_or(|failure| failure.started) {
-        let native = crate::services::local_folder::native_path(&config.local_uri);
-        engine.publish_root(
-            &config.account_id,
-            native.as_deref(),
-            &config.folder_names(),
-        );
-        if native.is_none() && failure.is_none() {
-            retry_native_publication(engine.clone(), config.account_id.clone());
-        }
+    let started = failure.as_ref().is_none_or(|failure| failure.started);
+    if started && !publish(engine, config) && failure.is_none() {
+        retry_native_publication(engine.clone(), config.account_id.clone());
     }
     match failure {
         None => Start::Started,
@@ -315,23 +362,19 @@ fn retry_restoration(engine: crate::client::EngineClient, account_id: drivesync_
                     if !task_coordinator.is_current(&account_id, ticket) {
                         break;
                     }
-                    let mut config = match load(&account_id).await {
+                    let config = match load(&account_id).await {
                         Ok(Some(config)) => config,
                         Ok(None) => break,
                         Err(error) if error.matches(gio::IOErrorEnum::InvalidData) => break,
                         Err(_) => continue,
                     };
-                    let uri =
-                        match crate::services::local_folder::operational_uri(&config.local_uri)
-                            .await
-                        {
-                            Ok(uri) => uri,
-                            Err(error) if error.matches(gio::IOErrorEnum::Failed) => continue,
-                            // Revoked grants and missing directories require user repair;
-                            // identity mismatches are rejected by Engine admission below.
-                            Err(_) => break,
-                        };
-                    config.local_uri = uri;
+                    let config = match reachable(config).await {
+                        Ok(config) => config,
+                        Err(error) if error.matches(gio::IOErrorEnum::Failed) => continue,
+                        // Revoked grants and missing directories require user repair;
+                        // identity mismatches are rejected by Engine admission below.
+                        Err(_) => break,
+                    };
                     let _ = super::write(&super::storage::file_of(&config), &config).await;
                     if let Err(failure) = configure(&engine, &config).await {
                         if failure.recoverable() {
@@ -339,11 +382,9 @@ fn retry_restoration(engine: crate::client::EngineClient, account_id: drivesync_
                         }
                         break;
                     }
-                    let native = crate::services::local_folder::native_path(&config.local_uri);
-                    engine.publish_root(&account_id, native.as_deref(), &config.folder_names());
                     // Starting publication replaces this ticket. Its guard cannot erase
                     // the new task because finalization is conditional on the ticket ID.
-                    if native.is_none() {
+                    if !publish(&engine, &config) {
                         retry_native_publication(engine.clone(), account_id.clone());
                     }
                     break;
@@ -383,9 +424,7 @@ fn retry_native_publication(
                         Err(error) if error.matches(gio::IOErrorEnum::InvalidData) => break,
                         Err(_) => continue,
                     };
-                    let native = crate::services::local_folder::native_path(&config.local_uri);
-                    engine.publish_root(&account_id, native.as_deref(), &config.folder_names());
-                    if native.is_some() {
+                    if publish(&engine, &config) {
                         break;
                     }
                 }

@@ -146,7 +146,7 @@ fn render(
     cards.append(&local);
 }
 
-/// One line for the local folder and one for each selected folder, whose state labels are
+/// One line for the local folder, if it holds any of them, and one for each selected folder, whose state labels are
 /// returned by the identifier of the choice.
 fn render_selected(
     cards: &gtk::Box,
@@ -154,41 +154,52 @@ fn render_selected(
     configuration: &Configuration,
     provider: &ProviderId,
 ) -> Vec<(String, glib::WeakRef<gtk::Label>)> {
-    let local = card(
-        "folder-symbolic",
-        "folder-open-symbolic",
-        &gettext("Folder on this computer"),
-        &local_path(&configuration.local_display_path),
-    );
-    local.set_widget_name("folder-shortcut-local");
-    let (uri, notes) = (configuration.local_uri.clone(), feedback.downgrade());
-    local.connect_clicked(move |button| {
-        launch(button, Target::Local(uri.clone()), notes.clone());
-    });
-    cards.append(&local);
-    let note = gtk::Label::builder()
-        .label(gettext(
-            "Files placed directly in this folder are not synchronized.",
-        ))
-        .xalign(0.0)
-        .wrap(true)
-        .margin_start(70)
-        .margin_end(12)
-        .margin_bottom(9)
-        .css_classes(["caption", "dim-label"])
-        .build();
-    note.set_widget_name("folder-shortcut-note");
-    cards.append(&note);
+    if configuration.uses_account_folder() {
+        let local = card(
+            "folder-symbolic",
+            "folder-open-symbolic",
+            &gettext("Folder on this computer"),
+            &local_path(&configuration.local_display_path),
+        );
+        local.set_widget_name("folder-shortcut-local");
+        let (uri, notes) = (configuration.local_uri.clone(), feedback.downgrade());
+        local.connect_clicked(move |button| {
+            launch(button, Target::Local(uri.clone()), notes.clone());
+        });
+        cards.append(&local);
+        let note = gtk::Label::builder()
+            .label(gettext(
+                "Files placed directly in this folder are not synchronized.",
+            ))
+            .xalign(0.0)
+            .wrap(true)
+            .margin_start(70)
+            .margin_end(12)
+            .margin_bottom(9)
+            .css_classes(["caption", "dim-label"])
+            .build();
+        note.set_widget_name("folder-shortcut-note");
+        cards.append(&note);
+    }
     let mut states = Vec::new();
     for (folder, pair) in configuration.folders.iter().zip(configuration.pairs()) {
-        cards.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        if cards.first_child().is_some() {
+            cards.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        }
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         line.set_widget_name("folder-shortcut-selected");
         let open = card(
             "folder-remote-symbolic",
             "folder-open-symbolic",
             &folder.name,
-            &folder.remote_path,
+            &match &folder.local {
+                Some(local) => format!(
+                    "{}\n{}",
+                    folder.remote_path,
+                    local_path(&local.display_path)
+                ),
+                None => folder.remote_path.clone(),
+            },
         );
         let (uri, notes) = (pair.local_uri.clone(), feedback.downgrade());
         open.connect_clicked(move |button| {

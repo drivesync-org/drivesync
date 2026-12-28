@@ -398,13 +398,10 @@ pub(super) fn places(account: &Account, cloud: bool, path: Option<&Path>) -> Vec
             move |parent| {
                 let (path, account) = (path.clone(), account.clone());
                 async move {
-                    // Items are named inside the synchronized folder.
-                    let folder = configuration::load(&account).await.ok().flatten();
-                    let file = match folder {
-                        _ if path.is_absolute() => gio::File::for_path(&path),
-                        Some(saved) => {
-                            gio::File::for_uri(&saved.local_uri).resolve_relative_path(&path)
-                        }
+                    let saved = configuration::load(&account).await.ok().flatten();
+                    let file = match saved.and_then(|saved| saved.file_of(&path)) {
+                        Some(file) => file,
+                        None if path.is_absolute() => gio::File::for_path(&path),
                         None => return false,
                     };
                     gtk::FileLauncher::new(Some(&file))

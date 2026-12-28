@@ -270,6 +270,10 @@ impl Controller {
                 state.folders.retain(|folder| folder.id != id);
                 state.feedback.clear();
             }
+            Event::PlaceFolder(id) => {
+                self.choose_place(id);
+                return;
+            }
             Event::Preferences(on_demand, preferences) => {
                 let mut state = self.state.borrow_mut();
                 state.on_demand = on_demand;

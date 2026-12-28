@@ -159,12 +159,15 @@ fn desktop_duty(
     arguments: &str,
 ) -> Option<Option<()>> {
     Some(match method {
-        contract::PUBLISH_ROOT => decode::<(AccountId, Option<std::path::PathBuf>, Vec<String>)>(
-            arguments,
-        )
-        .map(|(account, path, folders)| {
-            desktop_integration::configured_root(&account, path.as_deref(), &folders)
-        }),
+        contract::PUBLISH_ROOT => {
+            type Folders = Vec<(String, std::path::PathBuf)>;
+            decode::<(AccountId, Option<std::path::PathBuf>, Folders)>(arguments)
+                // Callers of earlier versions only know accounts with a single folder.
+                .or_else(|| decode(arguments).map(|(account, path)| (account, path, Vec::new())))
+                .map(|(account, path, folders)| {
+                    desktop_integration::configured_root(&account, path.as_deref(), &folders)
+                })
+        }
         contract::SHARE_DETAILS => decode::<(bool,)>(arguments)
             .map(|(value,)| desktop_integration::set_share_details(desktop, value)),
         contract::SHOW_SERVICE_LOGOS => decode::<(bool,)>(arguments)

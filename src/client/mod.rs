@@ -128,13 +128,13 @@ impl EngineClient {
         }
     }
 
-    /// Publishes the local folder of an account to desktop integration, with the names of the
-    /// selected folders inside it, if the account has them.
+    /// Publishes the local folder of an account to desktop integration, or its selected folders
+    /// with their names.
     pub(crate) fn publish_root(
         &self,
         account: &AccountId,
         path: Option<&std::path::Path>,
-        folders: &[String],
+        folders: &[(String, std::path::PathBuf)],
     ) {
         match &self.backend {
             Backend::InProcess(_) => {

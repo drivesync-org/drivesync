@@ -4,7 +4,7 @@ use crate::ui::components::remote_folder_picker::{
     engine_source::EngineFolderSource, RemoteFolderPicker, RemoteFolderPickerConfig,
     RemoteFolderPickerResult,
 };
-use crate::ui::components::selected_folders::SelectedFolders;
+use crate::ui::components::selected_folders::{choose_place, SelectedFolders};
 use adw::{gtk, prelude::*};
 use drivesync_engine::Account;
 use gettextrs::gettext;
@@ -39,14 +39,14 @@ pub(super) fn editor(
     remote.add_suffix(&choose_remote);
     group.add(&remote);
     group.add(&local);
-    // The local folder of an account with selected folders holds the folder of each one, so it
-    // stays where it is.
+    // The local folder of an account with selected folders holds the ones without a place of
+    // their own, so it stays where it is.
     let list = (!value.folders.is_empty()).then(SelectedFolders::new);
     if let Some(list) = &list {
         remote.set_visible(false);
         choose_local.set_visible(false);
         list.widget().set_description(Some(&gettext(
-            "Each folder synchronizes separately. Removing one only ends its synchronization: the files stay where they are, on this computer and in the cloud.",
+            "Each folder synchronizes separately. If you remove one or choose another local folder for it, the files that it already has stay where they are, on this computer and in the cloud.",
         )));
         list.on_add({
             let choose = choose_remote.downgrade();
@@ -128,6 +128,63 @@ pub(super) fn editor(
             }
         });
     }
+    // Asks for the local folder of one of the selected folders.
+    let place: Rc<dyn Fn(String)> = Rc::new({
+        let group = group.downgrade();
+        let current = current.clone();
+        let busy = busy.clone();
+        let render = render.clone();
+        let feedback = feedback.downgrade();
+        move |id| {
+            let Some(parent) = group
+                .upgrade()
+                .and_then(|g| g.root())
+                .and_downcast::<gtk::Window>()
+            else {
+                return;
+            };
+            let (folder, local) = {
+                let current = current.borrow();
+                let Some(folder) = current.folders.iter().find(|folder| folder.id == id) else {
+                    return;
+                };
+                (folder.clone(), current.local_uri.clone())
+            };
+            if busy.replace(true) {
+                return;
+            }
+            render();
+            let group = group.clone();
+            let current = current.clone();
+            let busy = busy.clone();
+            let render = render.clone();
+            let feedback = feedback.clone();
+            gtk::glib::spawn_future_local(async move {
+                let chosen = choose_place(&parent, &folder, &local).await;
+                busy.set(false);
+                if !group.upgrade().is_some_and(|g| g.is_mapped()) {
+                    return;
+                }
+                if let Ok(Some(place)) = &chosen {
+                    let mut current = current.borrow_mut();
+                    let mut folders = current.folders.iter_mut();
+                    if let Some(folder) = folders.find(|folder| folder.id == id) {
+                        folder.keep_in(place.clone());
+                    }
+                }
+                if let Some(banner) = feedback.upgrade() {
+                    let problem = chosen.err();
+                    banner.set_title(problem.as_deref().unwrap_or_default());
+                    banner.set_revealed(problem.is_some());
+                }
+                render();
+            });
+        }
+    });
+    if let Some(list) = &list {
+        let place = place.clone();
+        list.on_place(move |id| place(id));
+    }
     options.on_changed({
         let current = current.clone();
         let render = render.clone();
@@ -162,6 +219,8 @@ pub(super) fn editor(
         let feedback = feedback.downgrade();
         let toasts = toasts.downgrade();
         let choose_local = choose_local.downgrade();
+        let group = group.downgrade();
+        let place = place.clone();
         move |_| {
             if busy.replace(true) {
                 return;
@@ -179,23 +238,27 @@ pub(super) fn editor(
             let feedback = feedback.clone();
             let toasts = toasts.clone();
             let choose_local = choose_local.clone();
+            let group = group.clone();
+            let place = place.clone();
             gtk::glib::spawn_future_local(async move {
-                let left = engine.leftover_items(&value).await;
-                if left > 0 {
+                for left in configuration::leftovers(&engine, &value).await {
                     use crate::ui::components::confirmation::{mixed_folders, MixedFolders};
-                    let folder = value.local_display_path.clone();
-                    let answer = match choose_local.upgrade().filter(|b| b.is_mapped()) {
-                        Some(parent) => mixed_folders(&parent, &folder, left).await,
+                    let answer = match group.upgrade().filter(|group| group.is_mapped()) {
+                        Some(parent) => mixed_folders(&parent, &left.path, left.items).await,
                         None => MixedFolders::Cancel,
                     };
                     if answer != MixedFolders::UseAnyway {
                         busy.set(false);
                         render();
-                        if let Some(choose) = choose_local
-                            .upgrade()
-                            .filter(|_| answer == MixedFolders::ChooseAnother)
-                        {
-                            choose.emit_clicked();
+                        if answer == MixedFolders::ChooseAnother {
+                            match left.folder {
+                                Some(folder) => place(folder),
+                                None => {
+                                    if let Some(choose) = choose_local.upgrade() {
+                                        choose.emit_clicked();
+                                    }
+                                }
+                            }
                         }
                         return;
                     }

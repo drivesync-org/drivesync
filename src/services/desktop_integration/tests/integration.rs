@@ -941,7 +941,13 @@ fn selected_folders_are_published_instead_of_the_one_that_groups_them() {
     )));
     files::attach(&shared);
     let local = std::path::Path::new("/home/user/Drive");
-    let folders = |names: &[&str]| -> Vec<String> { names.iter().map(|n| n.to_string()).collect() };
+    let folders = |places: &[(&str, &str)]| -> Vec<(String, std::path::PathBuf)> {
+        let places = places.iter();
+        places
+            .map(|(name, path)| (name.to_string(), path.into()))
+            .collect()
+    };
+    let documents = ("Reports", "/home/user/Documents");
     let published = || {
         let shared = shared.borrow();
         let roots = shared.roots.borrow();
@@ -951,26 +957,26 @@ fn selected_folders_are_published_instead_of_the_one_that_groups_them() {
         assert!(roots.providers.1.values().all(|value| value == "google"));
         paths
     };
-    files::configured(&id, Some(local), &folders(&["Pictures", "Documents"]));
+    files::configured(
+        &id,
+        None,
+        &folders(&[("Pictures", "/home/user/Drive/Pictures"), documents]),
+    );
     assert_eq!(
         published(),
-        ["/home/user/Drive/Documents", "/home/user/Drive/Pictures"]
+        ["/home/user/Documents", "/home/user/Drive/Pictures"]
     );
-    // Items are still named from the local folder of the account, but a file beside the
-    // selected folders is not synchronized.
-    assert_eq!(files::local_root(&id).as_deref(), Some("/home/user/Drive"));
-    assert!(files::within_configured_root(
-        "/home/user/Drive/Documents/a"
-    ));
+    // A file beside the selected folders is not synchronized.
+    assert!(files::within_configured_root("/home/user/Documents/a"));
     for outside in [
         "/home/user/Drive",
         "/home/user/Drive/a",
-        "/home/user/Drive/Documents 2",
+        "/home/user/Documents 2",
     ] {
         assert!(!files::within_configured_root(outside));
     }
-    files::configured(&id, Some(local), &folders(&["Documents"]));
-    assert_eq!(published(), ["/home/user/Drive/Documents"]);
+    files::configured(&id, None, &folders(&[documents]));
+    assert_eq!(published(), ["/home/user/Documents"]);
     files::configured(&id, Some(local), &[]);
     assert_eq!(published(), ["/home/user/Drive"]);
     files::configured(&id, None, &[]);

@@ -1404,6 +1404,15 @@ fn folders_are_selected_one_by_one() {
         super::dialog::Event::RemoveFolder(id) => {
             chosen.borrow_mut().folders.retain(|folder| folder.id != id);
         }
+        super::dialog::Event::PlaceFolder(id) => {
+            let mut state = chosen.borrow_mut();
+            let mut folders = state.folders.iter_mut();
+            let folder = folders.find(|folder| folder.id == id).unwrap();
+            folder.keep_in(crate::services::configuration::LocalFolder {
+                uri: "file:///home/alex/Pictures".into(),
+                display_path: "/home/alex/Pictures".into(),
+            });
+        }
         super::dialog::Event::ChooseRemote => choices.set(choices.get() + 1),
         _ => {}
     }));
@@ -1460,7 +1469,19 @@ fn folders_are_selected_one_by_one() {
     view.render(&state.borrow());
     assert!(next.is_sensitive());
     capture_setup_page(&window, "selected-folders-list");
-    let remove = button_with_tooltip(window.upcast_ref(), "Photos (2)").unwrap();
+    let place = button_with_tooltip(window.upcast_ref(), "Choose the local folder of Photos");
+    place.unwrap().emit_clicked();
+    view.render(&state.borrow());
+    let places = |state: &SetupState| -> Vec<_> {
+        let folders = state.folders.iter();
+        folders.map(|folder| folder.display_path("/x")).collect()
+    };
+    assert_eq!(
+        places(&state.borrow()),
+        ["/home/alex/Pictures", "/x/Photos (2)", "/x/Projects"]
+    );
+    capture_setup_page(&window, "selected-folders-placed");
+    let remove = button_with_tooltip(window.upcast_ref(), "Remove Photos (2)").unwrap();
     remove.emit_clicked();
     let names: Vec<_> = state
         .borrow()

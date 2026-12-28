@@ -270,7 +270,8 @@ same ones.
 "remote_path", "on_demand", "preferences"}`; `preferences` is the synchronization
 `Preferences` below. An account with selected folders also has `folders`, a list of `{"id",
 "name", "remote_id", "remote_path"}` with one entry per cloud folder: `name` is its folder
-inside `local_uri`, `id` is a new unique text for each choice, and the `remote_id` and
+inside `local_uri`, unless the entry also has `local`, `{"uri", "display_path"}` of another local
+folder, which must exist; no two folders may be the same or contain each other. `id` is a new unique text for each choice, also when only the local folder changes, and the `remote_id` and
 `remote_path` of the account are empty. An account keeps its mode until it is disconnected. In the answer of `SaveConfiguration`, `start` tells what happened after
 saving: `"Started"`; `"Retrying"`, when the service tries again by itself; or
 `{"Blocked": cause}`, when the user has to act on the translated `cause`, usually by choosing
@@ -315,7 +316,7 @@ service; the [Google credentials guide](GOOGLE_CREDENTIALS.md) explains how user
 | --- | --- | --- |
 | `ConfigureSynchronization` | `StartRequest`, `Preferences` | → `Status`. Starts or reconfigures the account's synchronization. |
 | `ConfigureSelectedFolders` | `SelectedRequest`, `Preferences` | → `{"failures": [{"name", "error"}]}` with the folders that did not start. Replaces the account's list of folders: new ones start and missing ones stop, without changing files on either side. |
-| `SelectedFolders` | `account_id` | `{"local_root", "folders", "moves"}` or `null` for an account with a single folder, not wrapped in `Ok`. Each folder has `id`, `name`, `remote_root_id` and its own `state`. `moves` tells what went from one folder to another. |
+| `SelectedFolders` | `account_id` | `{"local_root", "folders", "moves"}` or `null` for an account with a single folder, not wrapped in `Ok`. Each folder has `id`, `name`, `local_root`, `remote_root_id` and its own `state`. `moves` tells what went from one folder to another. |
 | `StopSynchronization` | `account_id` | → `Status`. Stops safely; nothing is deleted. |
 | `SynchronizationStatus` | `account_id` | → `Status`. |
 | `SetPerformance` | `PerformanceSettings` | → `null`. Applies to all accounts immediately. |
@@ -328,7 +329,8 @@ service; the [Google credentials guide](GOOGLE_CREDENTIALS.md) explains how user
 - `StartRequest` is `{"account_id", "local_root", "remote_root_id", "on_demand": bool}`.
   `on_demand` keeps new remote files as placeholders until opened.
 - `SelectedRequest` is `{"account_id", "local_root", "on_demand", "folders": [{"id", "name",
-  "remote_root_id"}]}`. The local folders already exist inside `local_root`.
+  "local_root", "remote_root_id"}]}`. The `local_root` of each folder already exists and may be
+  anywhere; the one of the account is not synchronized.
 - `Preferences` is `{"direction", "propagate_deletions": bool, "confirm_deletions": bool}`;
   `direction` is `Bidirectional`, `DownloadOnly` or `UploadOnly`. DriveSync's defaults
   are `Bidirectional`, `true`, `true`.
@@ -448,15 +450,15 @@ clients rarely need them.
 
 | Method | Arguments | Result |
 | --- | --- | --- |
-| `PublishRoot` | `account_id`, `path` or `null` | `null`. Publishes or removes the account's folder in `Files1`. |
+| `PublishRoot` | `account_id`, `path` or `null`, optional `folders` | `null`. Publishes or removes the account's folder in `Files1`. For selected folders, `path` is `null` and `folders` is a list of `[name, path]`. |
 | `ShareDetails` | `bool` | `null`. Turns detail sharing on or off until the service stops. |
 | `ShowServiceLogos` | `bool` | `null`. Turns the folder providers of `Files1` on or off until the service stops. |
 | `AccountsChanged` | `null` | `null`. Refreshes account names in the status interfaces. |
 
 ## Limitations
 
-- An account synchronizes one pair of folders, or several selected cloud folders inside one
-  local folder. Views, items and status join them under the account; paths start with the
+- An account synchronizes one pair of folders, or several selected cloud folders, each
+  with its own local folder. Views, items and status join them under the account; paths start with the
   name of the selected folder.
 - The API exists only while the service runs. `Engine1` can start it; the status
   interfaces cannot.

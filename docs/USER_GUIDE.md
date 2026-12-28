@@ -122,13 +122,27 @@ After you sign in, choose what to synchronize:
 - **Selected folders**: several folders of the account, each one synchronized separately. Use
   **+** to add as many as you want, also folders inside other folders.
 
-With selected folders, each one gets its own folder inside the folder of the account, such as
+DriveSync suggests a local folder with the same name for each one, such as
 `~/DriveSync/<account>/Photos`. When two have the same name, the second becomes `Photos (2)`.
-Files that you save directly in the folder of the account, outside those folders, are not
-synchronized.
+Use the folder button beside a selected folder to keep it anywhere else, with any name, for
+example in `~/Documents`. Two selected folders cannot use the same local folder, nor one inside
+the other.
+
+The local folder that you choose can already have files:
+
+- Files that only exist on the computer are new, so they are sent to the cloud.
+- Files that are equal on both sides are recognized and not transferred again.
+- Files with the same name and different contents become a conflict for you to decide. Until
+  then, both versions are kept.
+
+Files that you save directly in `~/DriveSync/<account>`, outside the selected folders, are not
+synchronized. In the file manager, the logo of the service and the status appear on each selected
+folder, not on the folder of the account.
 
 - Add or remove folders later in the account preferences. Removing one only stops its
   synchronization: the files stay on the computer and in the cloud.
+- You can also choose another local folder later. The files stay in the old one, which stops
+  synchronizing, and the new one is compared with the cloud from the start.
 - On-demand files and the other account preferences apply to all of its folders.
 - When you move a downloaded file from one selected folder to another, DriveSync tells you about
   it and takes it to the new folder in the cloud too. The old copy goes to the trash.

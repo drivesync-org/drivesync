@@ -54,14 +54,20 @@ impl Controller {
         gtk::glib::spawn_future_local(async move {
             #[cfg(test)]
             let left = match owner.leftover_fixture.take() {
-                0 if owner.remote_fixture.get() => 0,
-                0 => engine.leftover_items(&value).await,
-                left => left,
+                0 if owner.remote_fixture.get() => Vec::new(),
+                0 => crate::services::configuration::leftovers(&engine, &value).await,
+                items => vec![crate::services::configuration::Leftover {
+                    folder: None,
+                    path: value.local_display_path.clone(),
+                    items,
+                }],
             };
             #[cfg(not(test))]
-            let left = engine.leftover_items(&value).await;
-            if left > 0 && !owner.accepts_mixed_folders(&value, left).await {
-                return;
+            let left = crate::services::configuration::leftovers(&engine, &value).await;
+            for left in left {
+                if !owner.accepts_mixed_folders(left).await {
+                    return;
+                }
             }
             #[cfg(test)]
             let result = if owner.remote_fixture.get() {
@@ -140,14 +146,13 @@ impl Controller {
     /// Asks before mixing two cloud folders; unless accepted, the choices stay editable.
     async fn accepts_mixed_folders(
         self: &Rc<Self>,
-        value: &crate::services::configuration::Configuration,
-        left: usize,
+        left: crate::services::configuration::Leftover,
     ) -> bool {
         use crate::ui::components::confirmation::{mixed_folders, MixedFolders};
         let answer = if self.state.borrow().closing {
             MixedFolders::Cancel
         } else {
-            mixed_folders(self.view.widget(), &value.local_display_path, left).await
+            mixed_folders(self.view.widget(), &left.path, left.items).await
         };
         if answer == MixedFolders::UseAnyway && !self.state.borrow().closing {
             return true;
@@ -158,7 +163,10 @@ impl Controller {
         if answer == MixedFolders::ChooseAnother && editable {
             self.state.borrow_mut().step = Step::Folders;
             self.render();
-            self.choose_local();
+            match left.folder {
+                Some(folder) => self.choose_place(folder),
+                None => self.choose_local(),
+            }
         }
         false
     }

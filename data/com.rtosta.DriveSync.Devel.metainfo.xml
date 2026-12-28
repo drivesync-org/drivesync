@@ -106,6 +106,8 @@
         <ul>
           <li>When you add an account, choose between a single folder, as before, and selected folders. With selected folders, add as many as you want, with one sign-in.</li>
           <li xml:lang="pt_BR">Ao adicionar uma conta, escolha entre pasta única, como antes, e pastas selecionadas. Com pastas selecionadas, adicione quantas quiser, com um só login.</li>
+          <li>Keep each selected folder where you want, such as in Documents or Pictures, with any name. If the folder already has files, the new ones are sent and the ones that differ from the cloud become conflicts that you decide.</li>
+          <li xml:lang="pt_BR">Guarde cada pasta selecionada onde quiser, como em Documentos ou Imagens, com qualquer nome. Se a pasta já tiver arquivos, os novos são enviados e os que forem diferentes dos da nuvem viram conflitos para você decidir.</li>
           <li>See the status of each selected folder, and add or remove folders later in the account preferences. Removing a folder keeps its files on the computer and in the cloud.</li>
           <li xml:lang="pt_BR">Veja o status de cada pasta selecionada e adicione ou remova pastas depois, nas preferências da conta. Remover uma pasta mantém os arquivos dela no computador e na nuvem.</li>
           <li>Move downloaded files from one selected folder to another: DriveSync takes them to the new folder in the cloud and tells you about it. A file that was not downloaded yet goes back to its folder.</li>
