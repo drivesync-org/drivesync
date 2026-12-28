@@ -20,7 +20,7 @@ The coordinator restricts executable plans to the configured synchronization dir
 
 Deletion review is account- and session-scoped. Consent covers only the displayed current item evidence and proposed target. Changed evidence, scope replacement and restart invalidate pending review IDs; a later revision of a remote file with the same content, name and folder is not changed evidence. A declined request preserves the destination. Unrelated work continues while review is pending. An admitted durable intent retains its ordinary conditional recovery semantics; consent never bypasses execution preconditions or recoverable trash requirements.
 
-A session that belongs to one of several selected folders asks the others, through `neighbors`, before it proposes a deletion or lets an item leave its scope. An account with a single folder has no neighbors and decides exactly as described above. See [selected folders](SYNCHRONIZATION_API.md#selected-folders).
+A session that belongs to one of several selected folders asks the others, through `neighbors`, before it proposes a deletion or lets an item leave its scope. In such a session, what comes back changed after a deletion that both sides confirmed is a new item, not a conflict with the copy in the trash. An account with a single folder has no neighbors and decides exactly as described above. See [selected folders](SYNCHRONIZATION_API.md#selected-folders).
 
 ## Verifications that stop
 

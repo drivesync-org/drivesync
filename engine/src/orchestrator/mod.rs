@@ -2036,6 +2036,24 @@ impl Orchestrator {
                     .insert(id.clone(), decision_fingerprint(&file));
             }
         }
+        // What moved to another folder ended here. If it comes back changed it is a new item, and
+        // the deleted copy, which stays in the trash of the service, is not a version of it.
+        if self.consent.neighbors.get().is_some()
+            && matches!(
+                decision.status,
+                DecisionStatus::Conflict | DecisionStatus::Defer
+            )
+            && came_back_changed(&file)
+        {
+            if let Ok(items) = self.operator.end_deleted(&file).await {
+                self.forgotten.extend(items);
+                self.release(&item);
+                self.read_both();
+                outcome.decision = DecisionStatus::Defer;
+                self.settle();
+                return outcome;
+            }
+        }
         if decision.status == DecisionStatus::Conflict
             && (file
                 .prior_conflict
@@ -2164,6 +2182,16 @@ impl Orchestrator {
                 }
                 neighbors::Departure::Unrelated | neighbors::Departure::Keep => {}
             }
+        }
+        if decision.trash_tree_blocked() {
+            eprintln!(
+                "ZZ {:?}\nL {:?}\nR {:?}\nB {:?}\nT {:?}",
+                decision.status,
+                file.local,
+                file.remote,
+                file.baseline,
+                file.environment.trash_tree_safe
+            );
         }
         if decision.status != DecisionStatus::Ready
             && !(decision.status == DecisionStatus::Adopt
@@ -2471,6 +2499,39 @@ fn departed(file: &File) -> bool {
             FileState::OutsideScope | FileState::Unknown
         )
         && file.association_candidates.is_empty()
+}
+
+/// A file or folder whose deletion both sides had already confirmed is here again, but not as it
+/// was: one that comes back unchanged to its place is taken out of the trash of the service. The
+/// item is not known as present when something else took its place meanwhile.
+fn came_back_changed(file: &File) -> bool {
+    use crate::models::{Evidence, FileKind, FileState};
+    let (Some(local), Some(remote)) = (&file.baseline.local, &file.baseline.remote) else {
+        return false;
+    };
+    let read = match file.local.state {
+        FileState::Present => {
+            file.local.kind == Evidence::Known(FileKind::Directory)
+                || matches!(file.local.checksum, Evidence::Known(_))
+        }
+        FileState::Unknown => {
+            [
+                file.observations.local_coverage,
+                file.observations.remote_coverage,
+            ] == [ObservationCoverage::Complete; 2]
+        }
+        _ => false,
+    };
+    file.identity.item_id.is_some()
+        && file.environment.restore_deletion.is_none()
+        && file.baseline.state == crate::inventory::models::BaselineState::Synced
+        && read
+        && crate::placeholder::descriptor(&file.local).is_none()
+        && local.state == FileState::Absent
+        && [&file.remote, remote].into_iter().all(|remote| {
+            remote.state == FileState::Absent && remote.trashed == Evidence::Known(true)
+        })
+        && !crate::evidence::returned_after_deletion(&file.local, &file.remote, local, remote)
 }
 
 fn activity(action: OperationAction) -> SynchronizationActivity {

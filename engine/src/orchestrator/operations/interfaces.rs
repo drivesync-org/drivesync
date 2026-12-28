@@ -46,6 +46,15 @@ pub(crate) trait Operator: Send + Sync {
     {
         Box::pin(async { Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation)) })
     }
+    /// Drops the record of an item whose deletion both sides confirmed, and nothing else, so that
+    /// what is at its place now is read as new.
+    fn end_deleted<'a>(
+        &'a self,
+        _file: &'a crate::detectors::File,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<crate::models::ItemId>, OperatorError>> + Send + 'a>>
+    {
+        Box::pin(async { Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation)) })
+    }
     fn recover_with<'a>(&'a self, checking: RecoveryObserver<'a>) -> RecoveryFuture<'a>;
     #[cfg(test)]
     fn recover(&self) -> RecoveryFuture<'_> {

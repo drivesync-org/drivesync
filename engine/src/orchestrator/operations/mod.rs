@@ -1198,6 +1198,17 @@ impl Operator for PersistingOperator {
             self.take_departed(file, guard)
         })
     }
+    fn end_deleted<'a>(
+        &'a self,
+        file: &'a crate::detectors::File,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Vec<ItemId>, OperatorError>> + Send + 'a>,
+    > {
+        Box::pin(async move {
+            let _guard = self.gate.read().await;
+            self.end_deleted_record(file)
+        })
+    }
     fn recover_with<'a>(
         &'a self,
         checking: interfaces::RecoveryObserver<'a>,

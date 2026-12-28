@@ -1,3 +1,5 @@
+//! Ends what a selected folder knows about an item that left it.
+//!
 //! Takes the local copy of an item that the service moved to another selected folder.
 //!
 //! The item is no longer in this scope and is not in the trash of the service either, so none of
@@ -41,6 +43,57 @@ impl ExecutionJournal for Receipt {
 }
 
 impl PersistingOperator {
+    /// Ends the record of a deletion that both sides confirmed. No file is touched: the copy in
+    /// the trash of the service stays there.
+    pub(super) fn end_deleted_record(&self, file: &File) -> Result<Vec<ItemId>, OperatorError> {
+        let item = file
+            .identity
+            .item_id
+            .clone()
+            .ok_or_else(filesystem::stale)?;
+        let scope = InventoryScopeQuery {
+            account_id: self.config.account_id.clone(),
+            sync_root_id: self.config.sync_root_id.clone(),
+        };
+        if file.identity.account_id != scope.account_id
+            || file.identity.sync_root_id != scope.sync_root_id
+        {
+            return Err(filesystem::stale());
+        }
+        let lookup = self.inventory.lookup_with_context(
+            InventoryLookup {
+                account_id: scope.account_id.clone(),
+                sync_root_id: scope.sync_root_id.clone(),
+                item_id: Some(item.clone()),
+                remote_id: None,
+                local_identity: Evidence::NotCollected,
+                local_path: None,
+            },
+            None,
+        );
+        let stored = lookup.snapshot.ok_or_else(filesystem::stale)?;
+        let deleted = stored.baseline.state == BaselineState::Synced
+            && matches!((&stored.baseline.local, &stored.baseline.remote), (Some(local), Some(remote))
+                if local.state == FileState::Absent
+                    && remote.state == FileState::Absent
+                    && remote.trashed == Evidence::Known(true));
+        let unfinished = stored.pending_operations.iter().any(|operation| {
+            matches!(
+                operation.state,
+                OperationState::Pending
+                    | OperationState::Running
+                    | OperationState::AppliedUnconfirmed
+            )
+        });
+        if !deleted || unfinished || file.inventory_revision != Some(stored.revision) {
+            return Err(filesystem::stale());
+        }
+        self.inventory
+            .forget(&scope, &[(item.clone(), stored.revision)])
+            .map_err(|_| filesystem::stale())?;
+        Ok(vec![item])
+    }
+
     pub(super) fn take_departed(
         &self,
         file: &File,

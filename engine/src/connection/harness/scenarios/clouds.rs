@@ -1159,6 +1159,10 @@ async fn references_restored_after_their_deletion_return_to_the_provider_suite_r
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_conflict_recorded_meanwhile_does_not_hold_back_a_restored_file_suite_regular() {
+    // With selected folders, what comes back changed is a new item: see `selected_moves`.
+    if only_for_a_single_folder() {
+        return;
+    }
     super::super::run_isolated_trash_test(
         concat!(
             module_path!(),

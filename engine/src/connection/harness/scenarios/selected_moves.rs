@@ -217,6 +217,50 @@ async fn a_deletion_made_while_closed_is_not_held_suite_regular() {
     }
 }
 
+/// Once a move ended, whatever comes back to the first folder is new there. It may have another
+/// name, another place or other content, and none of that is a conflict with the old copy.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_comes_back_changed_is_not_a_conflict_suite_regular() {
+    for service in SERVICES {
+        for closed in [false, true] {
+            let mut h = synchronized(service, Mode::Configured).await;
+            let [photos, projects, music] = NAMES.map(|name| h.local(name));
+            for (from, to, name) in [
+                (&photos, &projects, "here.txt"),
+                (&projects, &music, "plan.txt"),
+                (&photos, &music, "trip"),
+            ] {
+                rename((from, name), (to, name));
+            }
+            settled_in(&h, "here.txt", b"kept", "Projects").await;
+            settled_in(&h, "plan.txt", b"plan", "Music").await;
+            settled_in(&h, "trip/b.jpg", b"b picture", "Music").await;
+
+            if closed {
+                h.crash_engine().await;
+            }
+            // Something else already took the place that the folder had.
+            photos.write("trip/new.txt", b"new trip");
+            rename((&projects, "here.txt"), (&photos, "renamed.txt"));
+            music.write("plan.txt", b"plan with changes");
+            rename((&music, "plan.txt"), (&projects, "plan.txt"));
+            rename((&music, "trip"), (&photos, "old trip"));
+            if closed {
+                h.start("Photos", Mode::Configured).await;
+            }
+            settled_in(&h, "renamed.txt", b"kept", "Photos").await;
+            settled_in(&h, "plan.txt", b"plan with changes", "Projects").await;
+            settled_in(&h, "old trip/a.jpg", b"a picture", "Photos").await;
+            settled_in(&h, "old trip/b.jpg", b"b picture", "Photos").await;
+            settled_in(&h, "trip/new.txt", b"new trip", "Photos").await;
+            for label in NAMES {
+                assert!(h.unresolved_conflicts(label).is_empty(), "{label}");
+            }
+            h.finish().await;
+        }
+    }
+}
+
 /// The new place may already have another file with that name in the service.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_name_in_use_in_the_new_place_loses_nothing_suite_regular() {
