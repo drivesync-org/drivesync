@@ -124,7 +124,7 @@ After you sign in, choose what to synchronize:
 
 DriveSync suggests a local folder with the same name for each one, such as
 `~/DriveSync/<account>/Photos`. When two have the same name, the second becomes `Photos (2)`.
-Use the folder button beside a selected folder to keep it anywhere else, with any name, for
+Use **Choose…** beside a selected folder to keep it anywhere else, with any name, for
 example in `~/Documents`. Two selected folders cannot use the same local folder, nor one inside
 the other.
 
@@ -181,8 +181,9 @@ Portal, so DriveSync needs no broad file-system permission, but the portal does
 not report file changes. DriveSync then checks the folder periodically: every
 local check interval while files change, and up to every 30 seconds while
 nothing changes. Its own operations are noticed immediately. Synchronization
-stops if the folder permission is revoked, and the setup screen explains this
-when you choose such a folder.
+stops if the folder permission is revoked. Once synchronized, a line at the bottom
+of the window leads to **Preferences → Folder Access**, which lists these folders and
+how to solve it.
 
 Give each remote folder its own local folder. If the local folder you choose still has
 items that were synchronized with another remote folder or account, DriveSync asks before
@@ -196,7 +197,9 @@ To get immediate change detection for another folder, for example
 flatpak override --user --filesystem=~/GoogleDrive com.rtosta.DriveSync
 ```
 
-You can also grant the same access with Flatseal, then restart DriveSync. To
+You can also grant the same access with Flatseal, under **Filesystem → Other files**.
+Then quit DriveSync from the menu and open it again; there is no need to choose the
+folder again. To
 remove the permission:
 
 ```bash

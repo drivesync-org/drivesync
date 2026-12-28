@@ -128,8 +128,6 @@ pub(crate) fn exercise(
     state.account_nickname = "Trabalho".into();
     state.draft.local_uri =
         Some("file:///run/user/1000/doc/fixture-portal-grant/Downloads/Google%20Drive".into());
-    state.feedback =
-        gettextrs::gettext("Local folder selected. Nothing is saved until setup is completed.");
     let root = crate::ui::components::remote_folder_picker::MockFolderSource::default().root();
     state.remote_folder = Some(
         crate::ui::components::remote_folder_picker::RemoteFolderLocation {
@@ -1399,7 +1397,7 @@ fn folders_are_selected_one_by_one() {
     let choices = asked.clone();
     view.on_event(std::rc::Rc::new(move |event| match event {
         super::dialog::Event::SelectFolders(selected) => {
-            chosen.borrow_mut().select_folders = selected;
+            chosen.borrow_mut().choose_mode(selected);
         }
         super::dialog::Event::RemoveFolder(id) => {
             chosen.borrow_mut().folders.retain(|folder| folder.id != id);
@@ -1469,7 +1467,10 @@ fn folders_are_selected_one_by_one() {
     view.render(&state.borrow());
     assert!(next.is_sensitive());
     capture_setup_page(&window, "selected-folders-list");
-    let place = button_with_tooltip(window.upcast_ref(), "Choose the local folder of Photos");
+    let labelled =
+        |label: &str, folder: &str| gettextrs::gettext(label).replace("{folder}", folder);
+    let tip = labelled("Choose the local folder of {folder}", "Photos");
+    let place = button_with_tooltip(window.upcast_ref(), &tip);
     place.unwrap().emit_clicked();
     view.render(&state.borrow());
     let places = |state: &SetupState| -> Vec<_> {
@@ -1481,7 +1482,11 @@ fn folders_are_selected_one_by_one() {
         ["/home/alex/Pictures", "/x/Photos (2)", "/x/Projects"]
     );
     capture_setup_page(&window, "selected-folders-placed");
-    let remove = button_with_tooltip(window.upcast_ref(), "Remove Photos (2)").unwrap();
+    let remove = button_with_tooltip(
+        window.upcast_ref(),
+        &labelled("Remove {folder}", "Photos (2)"),
+    )
+    .unwrap();
     remove.emit_clicked();
     let names: Vec<_> = state
         .borrow()
@@ -1494,11 +1499,12 @@ fn folders_are_selected_one_by_one() {
     view.render(&state.borrow());
     capture_setup_page(&window, "selected-review");
 
-    // The folders of an account that already synchronizes stay where they are.
+    // Only the folders of the list say where they are kept.
+    assert!(!find(window.upcast_ref(), "setup-choose-local").is_mapped());
     state.borrow_mut().step = Step::Folders;
     state.borrow_mut().folders_only = true;
     view.render(&state.borrow());
-    assert!(!find(window.upcast_ref(), "setup-choose-local").is_visible());
+    assert!(!find(window.upcast_ref(), "setup-choose-local").is_mapped());
     capture_setup_page(&window, "selected-folders-edit");
     window.close();
 }

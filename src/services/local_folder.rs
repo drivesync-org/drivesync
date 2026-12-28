@@ -59,11 +59,14 @@ pub(crate) fn default_folder_name(label: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-/// Whether a configured URI is read directly rather than through the Document Portal.
-pub(crate) fn is_direct_uri(uri: &str) -> bool {
+/// Whether the folder is only reached through the Document Portal, which does not tell changes
+/// made by other applications. The Engine follows the native folder as soon as the sandbox
+/// can also reach it; its private directory proves that this is the real one.
+pub(crate) fn is_limited(uri: &str) -> bool {
     gio::File::for_uri(uri)
         .path()
-        .is_some_and(|path| !is_portal(&path) && is_direct(&path))
+        .is_some_and(|path| is_portal(&path))
+        && !native_path(uri).is_some_and(|native| native.join(".drivesync").is_dir())
 }
 
 /// Creates the account's default folder and returns its URI; `None` if unavailable.

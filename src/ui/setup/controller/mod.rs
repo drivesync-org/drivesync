@@ -264,7 +264,7 @@ impl Controller {
                     self.state.borrow_mut().select_provider(provider.clone());
                 }
             }
-            Event::SelectFolders(selected) => self.state.borrow_mut().select_folders = selected,
+            Event::SelectFolders(selected) => self.state.borrow_mut().choose_mode(selected),
             Event::RemoveFolder(id) => {
                 let mut state = self.state.borrow_mut();
                 state.folders.retain(|folder| folder.id != id);

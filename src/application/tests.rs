@@ -136,8 +136,8 @@ fn account_only_layout_and_initial_name_editor() {
         .unwrap()
         .downcast::<gtk::ListBox>()
         .unwrap();
-    assert!(sections.row_at_index(4).is_some());
-    assert!(sections.row_at_index(5).is_none());
+    assert!(sections.row_at_index(5).is_some());
+    assert!(sections.row_at_index(6).is_none());
     // Automatic mode shows the Engine defaults without allowing changes.
     let local = find(preferences.upcast_ref(), "preferences-local-check-interval")
         .unwrap()
@@ -416,6 +416,20 @@ fn donation_suggestion_replaces_the_extensions_banner() {
             assert!(window.width() <= width);
         }
     }
+    let access = find(dashboard.upcast_ref(), "dashboard-folder-access-banner")
+        .unwrap()
+        .downcast::<adw::Banner>()
+        .unwrap();
+    let suggestion = support.child().unwrap();
+    assert!(!access.is_revealed() && suggestion.get_visible());
+    access.set_revealed(true);
+    assert!(!extensions.is_revealed() && !suggestion.get_visible());
+    if std::env::var_os("DRIVESYNC_UI_PREVIEW_DIR").is_some() {
+        window.set_default_size(960, 720);
+        capture_dialog(window.upcast_ref(), "folder-access-banner");
+    }
+    access.set_revealed(false);
+    assert!(suggestion.get_visible());
     find(dashboard.upcast_ref(), "dashboard-support-dismiss")
         .unwrap()
         .downcast::<gtk::Button>()

@@ -16,10 +16,5 @@ pub(crate) fn display_path(uri: &str) -> String {
     super::local_folder::display(uri)
 }
 
-/// Whether the folder is read directly, with native change notifications.
-pub(crate) fn is_direct_folder(uri: &str) -> bool {
-    super::local_folder::is_direct_uri(uri)
-}
-
 #[cfg(test)]
 mod tests;
