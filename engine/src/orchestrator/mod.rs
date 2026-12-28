@@ -2183,16 +2183,6 @@ impl Orchestrator {
                 neighbors::Departure::Unrelated | neighbors::Departure::Keep => {}
             }
         }
-        if decision.trash_tree_blocked() {
-            eprintln!(
-                "ZZ {:?}\nL {:?}\nR {:?}\nB {:?}\nT {:?}",
-                decision.status,
-                file.local,
-                file.remote,
-                file.baseline,
-                file.environment.trash_tree_safe
-            );
-        }
         if decision.status != DecisionStatus::Ready
             && !(decision.status == DecisionStatus::Adopt
                 && decision.execution.status == ExecutionStatus::Executable
