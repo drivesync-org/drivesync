@@ -891,7 +891,7 @@ fn files_snapshots_share_native_paths_across_configuration_and_privacy_changes()
         true,
     )));
     files::attach(&shared);
-    files::configured(&id, Some(std::path::Path::new("/home/user/Drive")));
+    files::configured(&id, Some(std::path::Path::new("/home/user/Drive")), &[]);
     {
         let shared = shared.borrow();
         let roots = shared.roots.borrow();
@@ -902,9 +902,9 @@ fn files_snapshots_share_native_paths_across_configuration_and_privacy_changes()
         );
     }
     let revision = shared.borrow().roots.borrow().paths.0;
-    files::configured(&id, Some(std::path::Path::new("/home/user/Drive")));
+    files::configured(&id, Some(std::path::Path::new("/home/user/Drive")), &[]);
     assert_eq!(shared.borrow().roots.borrow().paths.0, revision);
-    files::configured(&id, Some(std::path::Path::new("/home/user/Other")));
+    files::configured(&id, Some(std::path::Path::new("/home/user/Other")), &[]);
     assert_eq!(
         shared.borrow().roots.borrow().paths.1,
         vec!["/home/user/Other"]
@@ -926,8 +926,54 @@ fn files_snapshots_share_native_paths_across_configuration_and_privacy_changes()
         shared.borrow().roots.borrow().paths.1,
         vec!["/home/user/Other"]
     );
-    files::configured(&id, None);
+    files::configured(&id, None, &[]);
     assert!(shared.borrow().roots.borrow().states.1.is_empty());
+}
+
+#[test]
+fn selected_folders_are_published_instead_of_the_one_that_groups_them() {
+    use crate::services::desktop_integration::files;
+    let id = AccountId("files-selected-test".into());
+    let shared = std::rc::Rc::new(std::cell::RefCell::new(shared_with(
+        view_with_accounts(1, &[&id.0], Summary::NotStarted, Convergence::Pending),
+        metadata_with(&[(&id.0, "Work")]),
+        true,
+    )));
+    files::attach(&shared);
+    let local = std::path::Path::new("/home/user/Drive");
+    let folders = |names: &[&str]| -> Vec<String> { names.iter().map(|n| n.to_string()).collect() };
+    let published = || {
+        let shared = shared.borrow();
+        let roots = shared.roots.borrow();
+        let paths = roots.paths.1.clone();
+        assert_eq!(roots.states.1.keys().cloned().collect::<Vec<_>>(), paths);
+        assert_eq!(roots.providers.1.keys().cloned().collect::<Vec<_>>(), paths);
+        assert!(roots.providers.1.values().all(|value| value == "google"));
+        paths
+    };
+    files::configured(&id, Some(local), &folders(&["Pictures", "Documents"]));
+    assert_eq!(
+        published(),
+        ["/home/user/Drive/Documents", "/home/user/Drive/Pictures"]
+    );
+    // Items are still named from the local folder of the account, but a file beside the
+    // selected folders is not synchronized.
+    assert_eq!(files::local_root(&id).as_deref(), Some("/home/user/Drive"));
+    assert!(files::within_configured_root(
+        "/home/user/Drive/Documents/a"
+    ));
+    for outside in [
+        "/home/user/Drive",
+        "/home/user/Drive/a",
+        "/home/user/Drive/Documents 2",
+    ] {
+        assert!(!files::within_configured_root(outside));
+    }
+    files::configured(&id, Some(local), &folders(&["Documents"]));
+    assert_eq!(published(), ["/home/user/Drive/Documents"]);
+    files::configured(&id, Some(local), &[]);
+    assert_eq!(published(), ["/home/user/Drive"]);
+    files::configured(&id, None, &[]);
 }
 
 #[test]
@@ -946,7 +992,7 @@ fn files_methods_and_signals_use_the_same_native_namespace() {
         true,
     )));
     files::attach(&shared);
-    files::configured(&id, Some(std::path::Path::new("/home/user/Drive")));
+    files::configured(&id, Some(std::path::Path::new("/home/user/Drive")), &[]);
     let provider =
         |value: &str| BTreeMap::from([(String::from("/home/user/Drive"), String::from(value))]);
     // The provider is not known before the account metadata arrives.
@@ -1036,7 +1082,7 @@ fn files_methods_and_signals_use_the_same_native_namespace() {
         },
     );
     shared.borrow_mut().dbus = Some(service);
-    files::configured(&id, Some(std::path::Path::new("/home/user/Other")));
+    files::configured(&id, Some(std::path::Path::new("/home/user/Other")), &[]);
     assert!(pump_until(&context, || signals.borrow().len() == 3));
     for (signal, parameters) in signals.borrow().iter() {
         if signal == "SyncRootsChanged" {
@@ -1076,7 +1122,7 @@ fn files_methods_and_signals_use_the_same_native_namespace() {
     .0
     .is_empty());
     drop(subscription);
-    files::configured(&id, None);
+    files::configured(&id, None, &[]);
     shared.borrow_mut().dbus.take();
     drop(client);
     drain(&context);

@@ -197,7 +197,7 @@ pub(super) async fn write(file: &gio::File, value: &Configuration) -> Result<(),
 }
 /// Called only after the owning account has been disconnected successfully.
 pub(crate) async fn remove(id: &AccountId) -> Result<(), glib::Error> {
-    crate::services::desktop_integration::configured_root(id, None);
+    crate::services::desktop_integration::configured_root(id, None, &[]);
     for file in [folders_file(id), file(id)] {
         match file.delete_future(glib::Priority::DEFAULT).await {
             Ok(()) => {}

@@ -21,7 +21,7 @@ pub(super) struct RootSnapshot {
 pub(super) type Roots = Rc<RefCell<RootSnapshot>>;
 
 thread_local! {
-    static CONFIGURED: RefCell<BTreeMap<AccountId, String>> = const { RefCell::new(BTreeMap::new()) };
+    static CONFIGURED: RefCell<BTreeMap<AccountId, Place>> = const { RefCell::new(BTreeMap::new()) };
     static LISTENER: RefCell<Weak<RefCell<Shared>>> = const { RefCell::new(Weak::new()) };
 }
 
@@ -33,14 +33,54 @@ pub(super) fn empty() -> Roots {
     }))
 }
 
+/// Local folder of an account, as saved.
+struct Place {
+    root: String,
+    /// Names of the selected folders inside `root`. Empty for an account with a single folder,
+    /// which is `root` itself.
+    folders: Vec<String>,
+}
+
+impl Place {
+    /// Folders that the account synchronizes. The one that only groups selected folders is not
+    /// among them.
+    fn roots(&self) -> Vec<(Option<&str>, String)> {
+        if self.folders.is_empty() {
+            return vec![(None, self.root.clone())];
+        }
+        self.folders
+            .iter()
+            .filter_map(|name| {
+                let path = Path::new(&self.root).join(name);
+                Some((Some(name.as_str()), path.to_str()?.to_owned()))
+            })
+            .collect()
+    }
+}
+
+/// A synchronized folder, as file managers see it.
+struct Root {
+    path: String,
+    state: &'static str,
+    /// Absent until the metadata of the account arrives.
+    provider: Option<String>,
+}
+
 /// Called on the application main context after a saved configuration is restored or changed.
-pub(crate) fn configured(id: &AccountId, path: Option<&Path>) {
+/// `folders` names the selected folders inside `path`, if the account has them.
+pub(crate) fn configured(id: &AccountId, path: Option<&Path>, folders: &[String]) {
     CONFIGURED.with(|roots| {
         let mut roots = roots.borrow_mut();
         roots.remove(id);
         if let Some(path) = path.and_then(crate::services::local_folder::validated_native_path) {
             if let Some(value) = path.to_str().filter(|value| !value.contains('\0')) {
-                roots.insert(id.clone(), value.to_owned());
+                roots.insert(
+                    id.clone(),
+                    Place {
+                        root: value.to_owned(),
+                        folders: folders.to_vec(),
+                    },
+                );
             }
         }
     });
@@ -72,39 +112,24 @@ impl Shared {
         if self.stopped {
             return;
         }
-        let paths = if self.details_shared {
-            CONFIGURED.with(|roots| {
-                roots
-                    .borrow()
-                    .iter()
-                    .filter(|(id, _)| self.view.accounts.contains_key(*id))
-                    .map(|(_, path)| path.clone())
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect()
-            })
-        } else {
-            Vec::new()
-        };
-        let states = CONFIGURED.with(|configured| {
-            let mut states = BTreeMap::new();
-            if self.details_shared {
-                for (id, path) in configured.borrow().iter() {
-                    if let Some(view) = self.view.accounts.get(id) {
-                        let state = root_state(view);
-                        states
-                            .entry(path.clone())
-                            .and_modify(|old: &mut String| {
-                                if state_priority(state) > state_priority(old) {
-                                    *old = state.into();
-                                }
-                            })
-                            .or_insert_with(|| state.into());
-                    }
-                }
-            }
+        let published = self.published();
+        let paths = published
+            .iter()
+            .map(|root| root.path.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let mut states = BTreeMap::<String, String>::new();
+        for root in &published {
             states
-        });
+                .entry(root.path.clone())
+                .and_modify(|old| {
+                    if state_priority(root.state) > state_priority(old) {
+                        *old = root.state.into();
+                    }
+                })
+                .or_insert_with(|| root.state.into());
+        }
         let changed = {
             let mut roots = self.roots.borrow_mut();
             if roots.states.1 == states {
@@ -118,7 +143,7 @@ impl Shared {
         if let (Some(parameters), Some(dbus)) = (changed, &self.dbus) {
             dbus.emit_root_states(&parameters);
         }
-        self.publish_providers();
+        self.publish_providers(&published);
         if let Some(parameters) = replace(&self.roots, paths) {
             // Consumers discard file details on a root change and query visible items again.
             super::file_states::reset();
@@ -130,20 +155,47 @@ impl Shared {
 }
 
 impl Shared {
-    fn publish_providers(&self) {
-        let providers = if self.details_shared && self.service_logos {
-            CONFIGURED.with(|roots| {
-                providers(
-                    roots
-                        .borrow()
+    /// Synchronized folders of the known accounts, or none while sharing is disabled.
+    fn published(&self) -> Vec<Root> {
+        if !self.details_shared {
+            return Vec::new();
+        }
+        CONFIGURED.with(|configured| {
+            let mut published = Vec::new();
+            for (id, place) in configured.borrow().iter() {
+                let Some(account) = self.view.accounts.get(id) else {
+                    continue;
+                };
+                let provider = self.metadata.get(id).map(|meta| meta.provider.clone());
+                let views = if place.folders.is_empty() {
+                    Vec::new()
+                } else {
+                    super::file_states::folder_views(id)
+                };
+                for (name, path) in place.roots() {
+                    // A folder without a view of its own answers for the whole account.
+                    let view = views
                         .iter()
-                        .filter(|(id, _)| self.view.accounts.contains_key(*id))
-                        .map(|(id, path)| {
-                            let provider = self.metadata.get(id).map(|meta| meta.provider.as_str());
-                            (path.as_str(), provider)
-                        }),
-                )
-            })
+                        .find(|(folder, _)| Some(folder.as_str()) == name)
+                        .map_or(account, |(_, view)| view);
+                    published.push(Root {
+                        path,
+                        state: root_state(view),
+                        provider: provider.clone(),
+                    });
+                }
+            }
+            published
+        })
+    }
+
+    fn publish_providers(&self, published: &[Root]) {
+        let providers = if self.service_logos {
+            providers(
+                published
+                    .iter()
+                    .map(|root| (root.path.as_str(), root.provider.as_deref())),
+            )
         } else {
             BTreeMap::new()
         };
@@ -235,7 +287,7 @@ pub(super) fn open_root(
         configured
             .borrow()
             .iter()
-            .find(|(_, value)| **value == path)
+            .find(|(_, place)| place.roots().iter().any(|(_, root)| *root == path))
             .map(|(id, _)| id.clone())
     });
     if !file_details_shared()
@@ -258,18 +310,21 @@ pub(super) fn open_root(
     invocation.return_value(Some(&().to_variant()));
 }
 
-/// Configured native root of an account, as published to file managers.
-pub(super) fn configured_root(id: &AccountId) -> Option<String> {
-    CONFIGURED.with(|roots| roots.borrow().get(id).cloned())
+/// Native local folder of an account. The paths of its items start there, also when only
+/// selected folders inside it are published.
+pub(super) fn local_root(id: &AccountId) -> Option<String> {
+    CONFIGURED.with(|roots| roots.borrow().get(id).map(|place| place.root.clone()))
 }
 
-/// Whether a path lies inside any currently configured root.
+/// Whether a path is a synchronized folder or lies inside one.
 pub(super) fn within_configured_root(path: &str) -> bool {
     CONFIGURED.with(|roots| {
-        roots
-            .borrow()
-            .values()
-            .any(|root| Path::new(path).starts_with(root))
+        roots.borrow().values().any(|place| {
+            place
+                .roots()
+                .iter()
+                .any(|(_, root)| Path::new(path).starts_with(root))
+        })
     })
 }
 
@@ -301,17 +356,14 @@ mod tests {
     #[test]
     fn configured_roots_reject_sandbox_and_invalid_paths() {
         let id = AccountId("files-path-test".into());
-        configured(&id, Some(Path::new("/home/user/Drive")));
-        assert_eq!(
-            CONFIGURED.with(|roots| roots.borrow().get(&id).cloned()),
-            Some("/home/user/Drive".into())
-        );
+        configured(&id, Some(Path::new("/home/user/Drive")), &[]);
+        assert_eq!(local_root(&id), Some("/home/user/Drive".into()));
         for invalid in [
             "/run/flatpak/doc/grant/Drive",
             "relative",
             "/tmp/../outside",
         ] {
-            configured(&id, Some(Path::new(invalid)));
+            configured(&id, Some(Path::new(invalid)), &[]);
             assert!(CONFIGURED.with(|roots| !roots.borrow().contains_key(&id)));
         }
     }

@@ -128,15 +128,25 @@ impl EngineClient {
         }
     }
 
-    /// Publishes the local folder of an account to desktop integration.
-    pub(crate) fn publish_root(&self, account: &AccountId, path: Option<&std::path::Path>) {
+    /// Publishes the local folder of an account to desktop integration, with the names of the
+    /// selected folders inside it, if the account has them.
+    pub(crate) fn publish_root(
+        &self,
+        account: &AccountId,
+        path: Option<&std::path::Path>,
+        folders: &[String],
+    ) {
         match &self.backend {
             Backend::InProcess(_) => {
-                crate::services::desktop_integration::configured_root(account, path)
+                crate::services::desktop_integration::configured_root(account, path, folders)
             }
             Backend::Bus(bus) => bus.notify(
                 contract::PUBLISH_ROOT,
-                (account.clone(), path.map(std::path::Path::to_path_buf)),
+                (
+                    account.clone(),
+                    path.map(std::path::Path::to_path_buf),
+                    folders.to_vec(),
+                ),
             ),
         }
     }

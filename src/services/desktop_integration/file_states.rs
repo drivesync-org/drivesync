@@ -126,6 +126,23 @@ pub(super) fn detach_engine() {
     drop(consumers);
 }
 
+/// Views of the selected folders of an account, by name.
+pub(super) fn folder_views(
+    account: &drivesync_engine::AccountId,
+) -> Vec<(
+    String,
+    std::sync::Arc<drivesync_engine::sync_view::AccountView>,
+)> {
+    WORKER.with(|worker| {
+        let worker = worker.borrow();
+        let views = worker
+            .engine
+            .as_ref()
+            .and_then(|engine| engine.selected_folder_views(account));
+        views.unwrap_or_default()
+    })
+}
+
 /// Follows the caller until it leaves the bus; a caller already followed is left as is.
 fn follow(invocation: &gio::DBusMethodInvocation) {
     let Some(name) = invocation.sender().map(|name| name.to_string()) else {
@@ -336,7 +353,7 @@ async fn collect(engine: &Engine, requested: &HashSet<String>) -> Vec<FileState>
         .await
     {
         for account in accounts.accounts {
-            let Some(configured) = files::configured_root(&account.id) else {
+            let Some(configured) = files::local_root(&account.id) else {
                 continue;
             };
             let relative: BTreeSet<_> = requested
@@ -357,7 +374,7 @@ async fn collect(engine: &Engine, requested: &HashSet<String>) -> Vec<FileState>
             let root = engine
                 .account_synchronization_view(&account.id)
                 .and_then(|view| view.root.clone());
-            if files::configured_root(&account.id).as_ref() != Some(&configured) {
+            if files::local_root(&account.id).as_ref() != Some(&configured) {
                 continue;
             }
             for item in catalog.items {

@@ -139,7 +139,7 @@ pub(crate) async fn disconnect(
         })
         .await?;
     let removed = super::configuration::remove(&account_id).await.is_ok();
-    engine.publish_root(&account_id, None);
+    engine.publish_root(&account_id, None, &[]);
     Ok(removed)
 }
 

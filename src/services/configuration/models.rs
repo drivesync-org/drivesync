@@ -18,6 +18,16 @@ pub(crate) struct Configuration {
     pub folders: Vec<SelectedFolder>,
 }
 
+impl Configuration {
+    /// Names of the selected folders, inside the account's local folder.
+    pub(crate) fn folder_names(&self) -> Vec<String> {
+        self.folders
+            .iter()
+            .map(|folder| folder.name.clone())
+            .collect()
+    }
+}
+
 /// One cloud folder of an account with selected folders.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct SelectedFolder {

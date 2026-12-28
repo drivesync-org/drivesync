@@ -251,7 +251,11 @@ pub(super) async fn apply_synchronization(
     let failure = configure(engine, config).await.err();
     if failure.as_ref().is_none_or(|failure| failure.started) {
         let native = crate::services::local_folder::native_path(&config.local_uri);
-        engine.publish_root(&config.account_id, native.as_deref());
+        engine.publish_root(
+            &config.account_id,
+            native.as_deref(),
+            &config.folder_names(),
+        );
         if native.is_none() && failure.is_none() {
             retry_native_publication(engine.clone(), config.account_id.clone());
         }
@@ -336,7 +340,7 @@ fn retry_restoration(engine: crate::client::EngineClient, account_id: drivesync_
                         break;
                     }
                     let native = crate::services::local_folder::native_path(&config.local_uri);
-                    engine.publish_root(&account_id, native.as_deref());
+                    engine.publish_root(&account_id, native.as_deref(), &config.folder_names());
                     // Starting publication replaces this ticket. Its guard cannot erase
                     // the new task because finalization is conditional on the ticket ID.
                     if native.is_none() {
@@ -380,7 +384,7 @@ fn retry_native_publication(
                         Err(_) => continue,
                     };
                     let native = crate::services::local_folder::native_path(&config.local_uri);
-                    engine.publish_root(&account_id, native.as_deref());
+                    engine.publish_root(&account_id, native.as_deref(), &config.folder_names());
                     if native.is_some() {
                         break;
                     }

@@ -421,6 +421,10 @@ it publishes an empty list. Any application with access to the session bus may r
 the shared paths; this is not authentication of Nautilus. Desktop1 remains path-free.
 Non-UTF-8 paths are omitted rather than converted lossily.
 
+An account with selected folders publishes each of them as a root, with its own state and the
+provider of the account. The local folder of the account only groups them, so it is not a root
+and has no state, and neither do other files beside them.
+
 ### Root states and actions
 
 `GetRootStates() → (t, a{ss})` returns a revision and complete mapping of published native root paths to state keys. `RootStatesChanged(t, a{ss})` replaces that mapping. Its revision is independent of the root-list and Desktop1 revisions. States are `attention`, `pending`, `checking`, `syncing` and `synced`; consumers must tolerate unknown values. Sharing disabled publishes an empty mapping. If accounts share a path, the most urgent state wins in that order. A root emblem alone denotes management, not a convergence proof. Attention and pending intervention take precedence. Running downloads, uploads, folder creation, moves, renames, trash and shortcut projection produce `syncing`, including during initial checking. Routine verification and waiting do not. Healthy idle roots produce `synced`.

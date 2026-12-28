@@ -167,6 +167,24 @@ impl Engine {
         })
     }
 
+    /// Name and latest view of each selected folder of the account, or `None` for an account
+    /// with a single folder.
+    pub fn selected_folder_views(
+        &self,
+        account_id: &AccountId,
+    ) -> Option<Vec<(String, Arc<AccountView>)>> {
+        let selected = self.inner.manager.selected(account_id)?;
+        Some(
+            selected
+                .folders()
+                .into_iter()
+                .filter_map(|folder| {
+                    Some((folder.name, self.inner.views.part(&folder.connection)?))
+                })
+                .collect(),
+        )
+    }
+
     /// Starts one bounded coordination worker for an explicitly configured account.
     /// Identical running configuration is idempotent; changing an active scope requires stopping it.
     /// Read-only producers start immediately; mutations still require an executable Analyzer plan.
