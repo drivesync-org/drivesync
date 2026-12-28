@@ -3,6 +3,7 @@ mod conflicts;
 mod deletions;
 mod folder_mix;
 mod items;
+mod manager;
 mod models;
 mod native_references;
 mod on_demand;
@@ -12,6 +13,7 @@ mod sign_in;
 mod synchronization;
 mod views;
 use crate::{accounts::*, providers::Providers};
+use manager::Connections;
 // Connection tests drive the Google provider directly.
 #[cfg(test)]
 use crate::providers::google::*;
@@ -51,6 +53,14 @@ struct Inner {
     pause: tokio::sync::watch::Sender<Option<crate::AutomaticPause>>,
     #[cfg(test)]
     sources_enabled: bool,
+}
+impl Inner {
+    fn runtime(&self) -> &Runtime {
+        self.executor
+            .0
+            .as_ref()
+            .expect("executor is live while Engine is owned")
+    }
 }
 #[cfg(test)]
 impl Inner {
@@ -208,11 +218,7 @@ impl Engine {
         })
     }
     fn runtime(&self) -> &Runtime {
-        self.inner
-            .executor
-            .0
-            .as_ref()
-            .expect("executor is live while Engine is owned")
+        self.inner.runtime()
     }
     /// Lists metadata locally; no Google session, keyring or network is consulted.
     pub async fn list_accounts(
@@ -222,62 +228,6 @@ impl Engine {
         let accounts = self.inner.accounts.clone();
         self.runtime()
             .spawn_blocking(move || accounts.list(request).map_err(EngineError::from))
-            .await
-            .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
-    }
-    /// Disconnects one account by deleting its local credentials and metadata.
-    /// No local/remote files are deleted and Google authorization is not revoked.
-    /// Stops synchronization and cancels folder browsing and pending reauthorization.
-    /// Waits for in-flight mutations and credential writes before removing the account.
-    /// An unidentified sign-in can still exclude removal until its identity is resolved.
-    /// Dropping the future does not roll back a durable removal already started.
-    pub async fn disconnect_account(
-        &self,
-        request: RemoveAccountRequest,
-    ) -> EngineResult<RemoveAccountResult> {
-        let inner = self.inner.clone();
-        self.runtime()
-            .spawn(async move {
-                let worker = {
-                    let sessions = inner.synchronizations.lock().await;
-                    let session = sessions.get(&request.account_id);
-                    session.map(|session| session.orchestrator.clone())
-                };
-                if let Some(worker) = worker.filter(|worker| !worker.stopping()) {
-                    worker.refused_references().await;
-                }
-                // Serialize removal against scope replacement, and release operation leases first.
-                let account_id = request.account_id.clone();
-                let ownership = inner.ownership.account(&account_id);
-                let _transition = ownership.transition.lock().await;
-                let _admission = ownership.admission.lock().await;
-                ownership.cancel_queries.send_replace(());
-                inner.cancel_reauthorization(&account_id);
-                let session = inner
-                    .synchronizations
-                    .lock()
-                    .await
-                    .get(&account_id)
-                    .cloned();
-                if let Some(session) = session {
-                    session.stop().await;
-                }
-                // The transition and admission locks prevent new account work from
-                // slipping in between draining and durable removal.
-                drop(ownership.gate.write().await);
-                let result = inner
-                    .accounts
-                    .remove(request)
-                    .await
-                    .map_err(EngineError::from);
-                if result.is_ok() {
-                    inner.synchronizations.lock().await.remove(&account_id);
-                    inner.providers.forget_account(&account_id);
-                    inner.views.remove(&account_id);
-                    ownership.synchronization_changed.send_replace(None);
-                }
-                result
-            })
             .await
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
     }

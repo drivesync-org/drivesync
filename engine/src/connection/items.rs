@@ -6,22 +6,15 @@ use crate::{
     EngineError, EngineErrorKind, EngineResult, SynchronizationErrorKind,
 };
 use std::collections::BTreeSet;
-impl Engine {
-    /// Returns all known items in a started account scope, including deferred and remote-only
-    /// items. None means no session. A stopped session retains facts but makes no fresh sync claim.
-    /// No provider request or filesystem scan is initiated by this read-only query.
-    pub async fn item_synchronization_states(
+impl Connections {
+    pub(super) async fn item_synchronization_states(
         &self,
         account_id: AccountId,
     ) -> EngineResult<Option<ItemCatalog>> {
         self.item_states(account_id, None).await
     }
 
-    /// The items at `paths`, relative to the account's folder, with the same states as
-    /// [`Self::item_synchronization_states`]. Paths without a known item are left out, and
-    /// `subtree_state` is absent because it needs every descendant. Meant for a reader that
-    /// follows a few files: the scope's full item list is neither built nor kept for it.
-    pub async fn path_synchronization_states(
+    pub(super) async fn path_synchronization_states(
         &self,
         account_id: AccountId,
         paths: BTreeSet<Path>,

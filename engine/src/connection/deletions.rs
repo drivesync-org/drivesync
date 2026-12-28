@@ -1,9 +1,8 @@
 //! Account-scoped review of current deletion proposals; no UI or credentials cross this API.
 use super::*;
 use crate::{AccountId, DeletionRequest, EngineResult, SynchronizationErrorKind};
-impl Engine {
-    /// Lists only unanswered, current proposals in the active account scope.
-    pub async fn pending_deletions(
+impl Connections {
+    pub(super) async fn pending_deletions(
         &self,
         account_id: AccountId,
     ) -> EngineResult<Vec<DeletionRequest>> {
@@ -18,8 +17,7 @@ impl Engine {
             .await
             .map_err(|_| super::synchronization::error(SynchronizationErrorKind::Stopped))?
     }
-    /// Rejects the whole answer if any ID has expired; approval never covers later proposals.
-    pub async fn answer_deletions(
+    pub(super) async fn answer_deletions(
         &self,
         account_id: AccountId,
         ids: Vec<String>,

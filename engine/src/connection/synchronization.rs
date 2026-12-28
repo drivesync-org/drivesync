@@ -169,7 +169,7 @@ impl Inner {
 }
 /// Observes an account across worker creation, replacement and shutdown.
 pub struct SynchronizationMonitor {
-    engine: Engine,
+    inner: Arc<Inner>,
     stopped: SynchronizationStatus,
     lifecycle: tokio::sync::watch::Receiver<Option<EngineError>>,
     worker: Option<SynchronizationSubscription>,
@@ -188,8 +188,8 @@ impl SynchronizationMonitor {
 
     /// Reads the current status, including a startup failure if the worker could not be opened.
     pub async fn current(&mut self) -> EngineResult<SynchronizationStatus> {
-        let engine = self.engine.clone();
-        let session = engine.inner.session(&self.stopped.account_id).await;
+        let inner = self.inner.clone();
+        let session = inner.session(&self.stopped.account_id).await;
         if self.lifecycle.has_changed().unwrap_or(false) {
             self.binding_changed();
         }
@@ -343,11 +343,10 @@ impl Engine {
             changed
         });
     }
+}
 
-    /// Starts one bounded coordination worker for an explicitly configured account.
-    /// Identical running configuration is idempotent; changing an active scope requires stopping it.
-    /// Read-only producers start immediately; mutations still require an executable Analyzer plan.
-    pub async fn start_synchronization(
+impl Connections {
+    pub(super) async fn start_synchronization(
         &self,
         request: StartSynchronizationRequest,
     ) -> EngineResult<SynchronizationStatus> {
@@ -364,10 +363,7 @@ impl Engine {
         .await
     }
 
-    /// Applies saved roots independently of observers. A scope change drains the old worker
-    /// before the new scope can admit operations. Configuring the scope enables recoverable
-    /// trash propagation with explicit deletion review for confirmed replicas, including after restoration.
-    pub async fn configure_synchronization(
+    pub(super) async fn configure_synchronization(
         &self,
         request: StartSynchronizationRequest,
     ) -> EngineResult<SynchronizationStatus> {
@@ -378,10 +374,9 @@ impl Engine {
         .await
     }
 
-    /// Observes one account without configuring or starting a worker.
-    pub fn monitor_synchronization(&self, account_id: AccountId) -> SynchronizationMonitor {
+    pub(super) fn monitor_synchronization(&self, account_id: AccountId) -> SynchronizationMonitor {
         SynchronizationMonitor {
-            engine: self.clone(),
+            inner: self.inner.clone(),
             lifecycle: self
                 .inner
                 .ownership
@@ -394,9 +389,7 @@ impl Engine {
         }
     }
 
-    /// Starts an exact scope with explicit permission to associate equivalent preexisting replicas.
-    /// Permission lasts only for this worker session.
-    pub async fn start_synchronization_with_initial_association(
+    pub(super) async fn start_synchronization_with_initial_association(
         &self,
         request: StartSynchronizationRequest,
     ) -> EngineResult<SynchronizationStatus> {
@@ -413,9 +406,7 @@ impl Engine {
         .await
     }
 
-    /// Explicitly enables recoverable trash propagation for this worker session only.
-    /// Low-level startup and initial-association startup leave this policy disabled.
-    pub async fn start_synchronization_with_trash_propagation(
+    pub(super) async fn start_synchronization_with_trash_propagation(
         &self,
         request: StartSynchronizationRequest,
     ) -> EngineResult<SynchronizationStatus> {
@@ -432,12 +423,7 @@ impl Engine {
         .await
     }
 
-    /// Configures one account with explicit direction and recoverable deletion policy.
-    ///
-    /// Choosing the two folders of an account also associates the replicas that already match in
-    /// them: the same folder, or a file with the same content, at the same place. Nothing is
-    /// transferred or replaced; different content remains a conflict.
-    pub async fn configure_synchronization_with_preferences(
+    pub(super) async fn configure_synchronization_with_preferences(
         &self,
         request: StartSynchronizationRequest,
         preferences: SynchronizationPreferences,
@@ -739,9 +725,7 @@ impl Engine {
             .await
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
     }
-    /// Stops admission and waits for the current operation's real receipt and worker termination.
-    /// An uncertain operation is left in Inventory for recovery and is never automatically replayed.
-    pub async fn stop_synchronization(
+    pub(super) async fn stop_synchronization(
         &self,
         account_id: AccountId,
     ) -> EngineResult<SynchronizationStatus> {
@@ -757,9 +741,7 @@ impl Engine {
             .await
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
     }
-    /// Attests captured replica convergence without equating an idle queue with completion.
-    /// Busy/unreadable Inventory or a replaced root returns an error rather than partial proof.
-    pub async fn synchronization_audit(
+    pub(super) async fn synchronization_audit(
         &self,
         account_id: AccountId,
     ) -> EngineResult<SynchronizationAudit> {
@@ -778,10 +760,7 @@ impl Engine {
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
     }
 
-    /// Reads both replicas of the account completely, verifies them again and gives every item
-    /// that failed another attempt now. Requests no effect of its own: differences follow the
-    /// ordinary analysis, policy and consent.
-    pub async fn retry_verification(&self, account_id: AccountId) -> EngineResult<()> {
+    pub(super) async fn retry_verification(&self, account_id: AccountId) -> EngineResult<()> {
         let worker = {
             let session = self.inner.session(&account_id).await;
             session
@@ -796,11 +775,7 @@ impl Engine {
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
     }
 
-    /// Forgets what DriveSync recorded about an item that it cannot settle, and about everything
-    /// inside a folder, and compares both copies as if they were new. No copy is changed or
-    /// removed by this: equal ones are associated, different ones become a conflict and an item
-    /// present on one side only is copied to the other, even if it had been deleted there.
-    pub async fn compare_again(
+    pub(super) async fn compare_again(
         &self,
         account_id: AccountId,
         item: crate::SynchronizationItem,
@@ -819,11 +794,7 @@ impl Engine {
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
     }
 
-    /// Puts aside the notice of an item that cannot be settled now. The item stays unsynchronized
-    /// and the account is not reported as synchronized because of it. The notice returns with
-    /// another problem, when a solved one comes back, and with the next session. Returns `false`
-    /// when the item has no notice that can be put aside, as with conflicts and deletions.
-    pub async fn dismiss_problem(
+    pub(super) async fn dismiss_problem(
         &self,
         account_id: AccountId,
         item: crate::SynchronizationItem,
@@ -842,8 +813,7 @@ impl Engine {
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
     }
 
-    /// Returns the newest confirmed user-visible effects for the account's configured roots.
-    pub async fn recent_synchronization_activity(
+    pub(super) async fn recent_synchronization_activity(
         &self,
         account_id: AccountId,
         limit: usize,
@@ -885,8 +855,7 @@ impl Engine {
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
     }
 
-    /// Latest account status without I/O, authentication, or a connectivity claim.
-    pub async fn synchronization_status(
+    pub(super) async fn synchronization_status(
         &self,
         account_id: AccountId,
     ) -> EngineResult<SynchronizationStatus> {
@@ -895,8 +864,7 @@ impl Engine {
             SynchronizationStatus::new(account_id, SynchronizationState::Stopped)
         }))
     }
-    /// Subscribes to the latest state of an existing worker, usable from a GLib executor.
-    pub async fn subscribe_synchronization(
+    pub(super) async fn subscribe_synchronization(
         &self,
         account_id: AccountId,
     ) -> EngineResult<SynchronizationSubscription> {
@@ -905,6 +873,9 @@ impl Engine {
             .map(|session| session.orchestrator.subscribe())
             .ok_or_else(|| error(SynchronizationErrorKind::NotStarted))
     }
+}
+
+impl Engine {
     /// Normalized Observation ingress for Engine-owned integrations. Raw File/Decision/Operation
     /// values are never exposed as application commands or synthesized around an incomplete Context.
     #[allow(dead_code)] // Preserves normalized ingress for Engine-owned integrations.

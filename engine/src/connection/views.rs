@@ -189,12 +189,8 @@ impl Publications {
     }
 }
 
-impl Engine {
-    /// Latest initialization failure, or the reason the remote folder is being read again
-    /// (see [`crate::REMOTE_READ_FAILURE`]), verifications that stopped (see
-    /// [`crate::VERIFICATION_UNFINISHED`]) and bounded execution failures from the current
-    /// session. Initialization details clear only after successful admission or removal.
-    pub fn synchronization_failure_details(
+impl Connections {
+    pub(super) fn synchronization_failure_details(
         &self,
         id: &AccountId,
     ) -> Vec<crate::SynchronizationFailureDetail> {
@@ -261,12 +257,7 @@ impl Engine {
         unread.chain(stopped).chain(executed).collect()
     }
 
-    /// Latest Engine-wide state, including accounts without a running scope.
-    pub fn synchronization_view(&self) -> Arc<EngineView> {
-        self.inner.views.0.lock().unwrap().global.borrow().clone()
-    }
-    /// Latest state for a known account. Removal makes it absent immediately.
-    pub fn account_synchronization_view(&self, id: &AccountId) -> Option<Arc<AccountView>> {
+    pub(super) fn account_synchronization_view(&self, id: &AccountId) -> Option<Arc<AccountView>> {
         self.inner
             .views
             .0
@@ -276,12 +267,7 @@ impl Engine {
             .get(id)
             .map(|s| s.borrow().clone())
     }
-    /// Coalescing global notifications include roster changes.
-    pub fn subscribe_synchronization_view(&self) -> ViewSubscription<EngineView> {
-        ViewSubscription(self.inner.views.0.lock().unwrap().global.subscribe())
-    }
-    /// Survives worker replacement. Removing the account closes its publication channel.
-    pub fn subscribe_account_synchronization_view(
+    pub(super) fn subscribe_account_synchronization_view(
         &self,
         id: &AccountId,
     ) -> Option<ViewSubscription<AccountView>> {
@@ -295,5 +281,16 @@ impl Engine {
                 .get(id)?
                 .subscribe(),
         ))
+    }
+}
+
+impl Engine {
+    /// Latest Engine-wide state, including accounts without a running scope.
+    pub fn synchronization_view(&self) -> Arc<EngineView> {
+        self.inner.views.0.lock().unwrap().global.borrow().clone()
+    }
+    /// Coalescing global notifications include roster changes.
+    pub fn subscribe_synchronization_view(&self) -> ViewSubscription<EngineView> {
+        ViewSubscription(self.inner.views.0.lock().unwrap().global.subscribe())
     }
 }

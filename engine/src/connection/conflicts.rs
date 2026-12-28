@@ -5,9 +5,8 @@ use crate::{
     inventory::{models::*, Inventory, InventoryConfig},
     models::{Evidence, FileState, Id},
 };
-impl Engine {
-    /// Reads durable conflicts after the selected scope has been configured, including after restart.
-    pub async fn list_conflicts(
+impl Connections {
+    pub(super) async fn list_conflicts(
         &self,
         account_id: crate::AccountId,
     ) -> Result<Vec<ConflictSummary>, ConflictError> {
@@ -74,8 +73,7 @@ impl Engine {
             .await
             .map_err(|_| ConflictError::Unavailable)?
     }
-    /// Checks the exact conflict identity, including records retired by verified convergence.
-    pub async fn conflict_resolution_status(
+    pub(super) async fn conflict_resolution_status(
         &self,
         account_id: crate::AccountId,
         conflict_id: Id,
@@ -127,8 +125,7 @@ impl Engine {
             .map_err(|_| ConflictError::Unavailable)?
     }
 
-    /// Records one explicit choice for a reviewed revision. Actual I/O rechecks both replicas.
-    pub async fn resolve_conflict(
+    pub(super) async fn resolve_conflict(
         &self,
         request: ResolveConflictRequest,
     ) -> Result<(), ConflictError> {

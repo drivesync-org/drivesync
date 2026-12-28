@@ -10,10 +10,12 @@ use crate::{
 /// How long a failed attempt may stay without the worker's verdict on trying again.
 const VERDICT: std::time::Duration = std::time::Duration::from_secs(10);
 
-impl Engine {
-    /// Change retrieval policy without restarting the worker or evicting local content.
-    /// Applications persist this choice with their existing synchronization configuration.
-    pub async fn set_on_demand(&self, account_id: AccountId, enabled: bool) -> EngineResult<()> {
+impl Connections {
+    pub(super) async fn set_on_demand(
+        &self,
+        account_id: AccountId,
+        enabled: bool,
+    ) -> EngineResult<()> {
         let inner = self.inner.clone();
         self.runtime()
             .spawn(async move {
@@ -32,12 +34,11 @@ impl Engine {
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
     }
 
-    /// Materialize one associated logical item and return its confirmed absolute content path.
-    /// An attempt that will be repeated by itself, as after a lost connection, is not a failure:
-    /// the caller keeps waiting until the content arrives or the request is given up.
-    /// Concurrent calls coalesce through the account worker. A caller that stops waiting does not
-    /// cancel an admitted durable operation; `cancel_materialization` does. Descriptors never establish an association by themselves.
-    pub async fn materialize(&self, account_id: AccountId, item_id: ItemId) -> EngineResult<Path> {
+    pub(super) async fn materialize(
+        &self,
+        account_id: AccountId,
+        item_id: ItemId,
+    ) -> EngineResult<Path> {
         let inner = self.inner.clone();
         self.runtime()
             .spawn(async move {
@@ -230,11 +231,7 @@ impl Engine {
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
     }
 
-    /// Give up a requested download that is running or waiting for its next attempt, leaving the item available on
-    /// demand. Its callers receive `MaterializationCancelled`. Returns false when no such
-    /// download is running: automatic synchronization cannot be cancelled per file. A download
-    /// whose content is already being published finishes normally.
-    pub async fn cancel_materialization(
+    pub(super) async fn cancel_materialization(
         &self,
         account_id: AccountId,
         item_id: ItemId,
@@ -324,7 +321,7 @@ impl Engine {
                             LocalRepresentation::Placeholder(_) | LocalRepresentation::Content
                         )
                     ) {
-                        return self.materialize(account, item.clone()).await;
+                        return self.connections().materialize(account, item.clone()).await;
                     }
                 }
                 if file.observations.local_coverage
