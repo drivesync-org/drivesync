@@ -3,6 +3,7 @@ mod activation;
 pub(super) use activation::ActivationPage;
 mod connection;
 mod folders;
+mod mode;
 mod preferences;
 mod provider;
 pub(super) use preferences::PreferencesPage;
@@ -10,6 +11,7 @@ mod review;
 use adw::{gtk, prelude::*};
 pub(super) use connection::ConnectionPage;
 pub(super) use folders::FolderSelectionPage;
+pub(super) use mode::ModePage;
 pub(super) use provider::ProviderPage;
 pub(super) use review::ReviewPage;
 /// Shared content margins and rhythm for setup steps after provider selection.

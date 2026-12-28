@@ -138,7 +138,8 @@ impl SynchronizationView {
         account: Option<&Account>,
     ) {
         self.stop();
-        self.folder_shortcuts.set_account(account);
+        self.folder_shortcuts
+            .set_account(account, context.engine.borrow().as_ref());
         let Some(account) = account.cloned() else {
             self.global.set(true);
             self.widget.set_visible(false);

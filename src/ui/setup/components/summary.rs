@@ -32,6 +32,11 @@ impl Summary {
         self.account
             .set_subtitle(&format!("{provider} · {account}"));
         self.local.set_subtitle(local);
+        self.remote.set_title(&if remote.contains('\n') {
+            gettext("Synchronized folders")
+        } else {
+            gettext("Remote folder")
+        });
         self.remote.set_subtitle(remote);
     }
 }

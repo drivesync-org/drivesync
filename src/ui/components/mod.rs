@@ -7,6 +7,7 @@ pub(crate) use widgets::{application_icon, content, open_uri, row, scroll, svg_i
 pub(crate) mod confirmation;
 
 pub(crate) mod folder_shortcuts;
+pub(crate) mod selected_folders;
 
 pub(crate) mod google_setup_guide;
 pub(crate) mod remote_folder_picker;

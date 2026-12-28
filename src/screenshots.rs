@@ -223,6 +223,7 @@ pub(crate) fn context(accounts: &[Account]) -> crate::application::Context {
                         fictional("My Drive", "Meu Drive"),
                         account.display_name.as_deref().unwrap()
                     ),
+                    folders: Vec::new(),
                 },
             )
             .await;

@@ -1937,26 +1937,26 @@ msgstr "Código-fonte"
 msgid "Privacy Policy"
 msgstr "Política de privacidade"
 
-msgid "1 of 7 · Choose provider"
-msgstr "1 de 7 · Escolher provedor"
+msgid "1 of 8 · Choose provider"
+msgstr "1 de 8 · Escolher provedor"
 
-msgid "2 of 7 · Personal credentials"
-msgstr "2 de 7 · Credenciais pessoais"
+msgid "2 of 8 · Personal credentials"
+msgstr "2 de 8 · Credenciais pessoais"
 
-msgid "3 of 7 · Authenticate Google account"
-msgstr "3 de 7 · Autenticar conta Google"
+msgid "3 of 8 · Authenticate Google account"
+msgstr "3 de 8 · Autenticar conta Google"
 
-msgid "4 of 7 · Enable Google Drive API"
-msgstr "4 de 7 · Ativar API do Google Drive"
+msgid "4 of 8 · Enable Google Drive API"
+msgstr "4 de 8 · Ativar API do Google Drive"
 
-msgid "5 of 7 · Choose folders"
-msgstr "5 de 7 · Escolher pastas"
+msgid "6 of 8 · Choose folders"
+msgstr "6 de 8 · Escolher pastas"
 
-msgid "6 of 7 · Account preferences"
-msgstr "6 de 7 · Preferências da conta"
+msgid "7 of 8 · Account preferences"
+msgstr "7 de 8 · Preferências da conta"
 
-msgid "7 of 7 · Review configuration"
-msgstr "7 de 7 · Revisar configuração"
+msgid "8 of 8 · Review configuration"
+msgstr "8 de 8 · Revisar configuração"
 
 msgid "Create or import credentials"
 msgstr "Criar ou importar credenciais"
@@ -2606,20 +2606,20 @@ msgstr "Abrir a página de download no navegador"
 msgid "Open the website in your browser"
 msgstr "Abrir o site no navegador"
 
-msgid "1 of 5 · Choose provider"
-msgstr "1 de 5 · Escolher provedor"
+msgid "1 of 6 · Choose provider"
+msgstr "1 de 6 · Escolher provedor"
 
-msgid "2 of 5 · Sign in"
-msgstr "2 de 5 · Entrar na conta"
+msgid "2 of 6 · Sign in"
+msgstr "2 de 6 · Entrar na conta"
 
-msgid "3 of 5 · Choose folders"
-msgstr "3 de 5 · Escolher pastas"
+msgid "4 of 6 · Choose folders"
+msgstr "4 de 6 · Escolher pastas"
 
-msgid "4 of 5 · Account preferences"
-msgstr "4 de 5 · Preferências da conta"
+msgid "5 of 6 · Account preferences"
+msgstr "5 de 6 · Preferências da conta"
 
-msgid "5 of 5 · Review configuration"
-msgstr "5 de 5 · Revisar configuração"
+msgid "6 of 6 · Review configuration"
+msgstr "6 de 6 · Revisar configuração"
 
 msgid "Connect your {provider} account"
 msgstr "Conecte sua conta do {provider}"
@@ -2781,3 +2781,131 @@ msgstr "Mantendo o item…"
 
 msgid "Conflict resolved."
 msgstr "Conflito resolvido."
+
+#: src/ui/setup/models.rs
+msgid "3 of 6 · Choose how to synchronize"
+msgstr "3 de 6 · Escolher como sincronizar"
+
+#: src/ui/setup/models.rs
+msgid "5 of 8 · Choose how to synchronize"
+msgstr "5 de 8 · Escolher como sincronizar"
+
+#: src/ui/setup/models.rs
+msgid "This folder is already in the list."
+msgstr "Esta pasta já está na lista."
+
+#: src/ui/setup/pages/mode.rs
+msgid "Account"
+msgstr "Conta"
+
+#: src/ui/setup/pages/mode.rs
+msgid "Photos"
+msgstr "Fotos"
+
+#: src/ui/setup/pages/mode.rs
+msgid "Projects"
+msgstr "Projetos"
+
+#: src/ui/setup/pages/mode.rs
+msgid "How do you want to synchronize?"
+msgstr "Como você quer sincronizar?"
+
+#: src/ui/setup/pages/mode.rs
+msgid "Choose how the folders of this account are kept on this computer."
+msgstr "Escolha como as pastas desta conta ficam neste computador."
+
+#: src/ui/setup/pages/mode.rs
+msgid "Single folder"
+msgstr "Pasta única"
+
+#: src/ui/setup/pages/mode.rs
+msgid "Synchronizes the whole account or one of its folders."
+msgstr "Sincroniza a conta inteira ou uma pasta dela."
+
+#: src/ui/setup/pages/mode.rs
+msgid "Selected folders"
+msgstr "Pastas selecionadas"
+
+#: src/ui/setup/pages/mode.rs
+msgid "You choose several folders of the account, and each one synchronizes separately."
+msgstr "Você escolhe várias pastas da conta, e cada uma sincroniza separadamente."
+
+#: src/ui/setup/pages/mode.rs
+msgid "To change this later, disconnect the account and add it again with an empty folder."
+msgstr "Para mudar isso depois, desconecte a conta e adicione-a de novo com uma pasta vazia."
+
+#: src/ui/setup/pages/folders.rs
+msgid "Each folder gets its own folder inside the local folder. Files placed outside them are not synchronized."
+msgstr "Cada pasta ganha a sua própria pasta dentro da pasta local. Arquivos colocados fora delas não são sincronizados."
+
+#: src/ui/components/selected_folders.rs
+msgid "Synchronized folders"
+msgstr "Pastas sincronizadas"
+
+#: src/ui/components/selected_folders.rs
+msgid "Add Folder"
+msgstr "Adicionar pasta"
+
+#: src/ui/components/selected_folders.rs
+msgid "Remove {folder}"
+msgstr "Remover {folder}"
+
+#: src/ui/components/folder_shortcuts.rs
+msgid "Files placed directly in this folder are not synchronized."
+msgstr "Arquivos colocados diretamente nesta pasta não são sincronizados."
+
+#: src/ui/preferences/configuration/folders.rs
+msgid "Each folder synchronizes separately. Removing one only ends its synchronization: the files stay where they are, on this computer and in the cloud."
+msgstr "Cada pasta sincroniza separadamente. Remover uma só encerra a sincronização dela: os arquivos ficam onde estão, neste computador e na nuvem."
+
+#: src/ui/dashboard/presentation/synchronization/mod.rs
+msgid "This item is going to another folder of the account. DriveSync will finish when it is synchronized there."
+msgstr "Este item está indo para outra pasta da conta. O DriveSync termina quando ele estiver sincronizado lá."
+
+#: src/services/sync_presentation.rs
+msgid "Synchronizing"
+msgstr "Sincronizando"
+
+#: src/services/configuration/mod.rs
+msgid "To change how this account synchronizes, disconnect it and add it again with an empty folder."
+msgstr "Para mudar como esta conta sincroniza, desconecte-a e adicione-a de novo com uma pasta vazia."
+
+#: src/services/configuration/mod.rs
+msgid "The folder {folder} could not be created on this computer."
+msgstr "Não foi possível criar a pasta {folder} neste computador."
+
+#: src/services/notifications/mod.rs
+msgid "Item moved to another folder"
+msgstr "Item movido para outra pasta"
+
+#: src/services/notifications/mod.rs
+msgid "Items moved to another folder"
+msgstr "Itens movidos para outra pasta"
+
+#: src/services/notifications/mod.rs
+msgid "“{name}” went from “{from}” to “{to}”. In the cloud, it was added to the new folder and the old copy went to the trash."
+msgstr "“{name}” foi de “{from}” para “{to}”. Na nuvem, ele foi adicionado à nova pasta e a cópia antiga foi para a lixeira."
+
+#: src/services/notifications/mod.rs
+msgid "{count} items went from “{from}” to “{to}”. In the cloud, they were added to the new folder and the old copies went to the trash."
+msgstr "{count} itens foram de “{from}” para “{to}”. Na nuvem, eles foram adicionados à nova pasta e as cópias antigas foram para a lixeira."
+
+#: src/services/notifications/mod.rs
+msgid "Item returned to its folder"
+msgstr "Item devolvido à pasta de origem"
+
+#: src/services/notifications/mod.rs
+msgid "Items returned to their folder"
+msgstr "Itens devolvidos à pasta de origem"
+
+#: src/services/notifications/mod.rs
+msgid "“{name}” went back to “{from}” because it is not downloaded. Download it before moving it to “{to}”. Nothing changed in the cloud."
+msgstr "“{name}” voltou para “{from}” porque não está baixado. Baixe-o antes de mover para “{to}”. Nada mudou na nuvem."
+
+#: src/services/notifications/mod.rs
+msgid "{count} items went back to “{from}” because they are not downloaded. Download them before moving them to “{to}”. Nothing changed in the cloud."
+msgstr "{count} itens voltaram para “{from}” porque não estão baixados. Baixe-os antes de mover para “{to}”. Nada mudou na nuvem."
+
+#: src/services/notifications/mod.rs
+msgid "Items that are not downloaded cannot go to another folder of the account. Download them first. Nothing changed in the cloud."
+msgstr "Itens que não estão baixados não podem ir para outra pasta da conta. Baixe-os primeiro. Nada mudou na nuvem."

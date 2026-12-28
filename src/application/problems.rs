@@ -8,7 +8,7 @@ use adw::{
     gtk::{gio, glib},
     prelude::*,
 };
-use drivesync_engine::{AccountId, ListAccountsRequest};
+use drivesync_engine::{AccountId, FolderMove, ListAccountsRequest};
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
@@ -59,11 +59,20 @@ async fn open_page(app: glib::WeakRef<adw::Application>, account: String, page: 
 pub(crate) async fn monitor(app: gio::Application, engine: crate::client::EngineClient) {
     let app = app.downgrade();
     let mut trackers = BTreeMap::<(AccountId, Kind), Tracker>::new();
+    let mut moves = BTreeMap::<AccountId, MoveTracker>::new();
     loop {
         glib::timeout_future_seconds(INTERVAL).await;
         let Some(app) = app.upgrade() else { break };
         let view = engine.synchronization_view();
         let now = Instant::now();
+        for account in view.accounts.keys() {
+            let folders = engine.selected_folders(account.clone()).await;
+            let Some(folders) = folders else { continue };
+            for told in moves.entry(account.clone()).or_default().due(folders.moves) {
+                notifications::send(&app, Event::FolderMove(account, &told));
+            }
+        }
+        moves.retain(|account, _| view.accounts.contains_key(account));
         let mut due = Vec::new();
         for (account, state) in &view.accounts {
             let attention = &state.state.attention;
@@ -121,6 +130,30 @@ pub(crate) async fn monitor(app: gio::Application, engine: crate::client::Engine
                 }
             }
         }
+    }
+}
+
+/// Moves between the selected folders of one account. One is told once it stopped growing, so a
+/// folder with many files is announced as a whole.
+#[derive(Default)]
+struct MoveTracker {
+    /// Items of each known move, and whether that count was already told.
+    known: BTreeMap<u64, (usize, bool)>,
+}
+
+impl MoveTracker {
+    fn due(&mut self, moves: Vec<FolderMove>) -> Vec<FolderMove> {
+        self.known.retain(|id, _| moves.iter().any(|m| m.id == *id));
+        moves
+            .into_iter()
+            .filter(|moved| match self.known.get_mut(&moved.id) {
+                Some((items, told)) if *items == moved.items => !std::mem::replace(told, true),
+                _ => {
+                    self.known.insert(moved.id, (moved.items, false));
+                    false
+                }
+            })
+            .collect()
     }
 }
 
@@ -188,6 +221,26 @@ impl Tracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_move_is_told_once_when_it_stops_growing_and_again_if_it_grows() {
+        let moved = |items| FolderMove {
+            id: 1,
+            kind: drivesync_engine::FolderMoveKind::Moved,
+            name: "Trip".into(),
+            items,
+            from: "Photos".into(),
+            to: "Projects".into(),
+        };
+        let mut tracker = MoveTracker::default();
+        assert!(tracker.due(vec![moved(1)]).is_empty());
+        assert!(tracker.due(vec![moved(5)]).is_empty());
+        assert_eq!(tracker.due(vec![moved(5)]), [moved(5)]);
+        assert!(tracker.due(vec![moved(5)]).is_empty());
+        assert!(tracker.due(vec![moved(6)]).is_empty());
+        assert_eq!(tracker.due(vec![moved(6)]), [moved(6)]);
+        assert!(tracker.due(Vec::new()).is_empty());
+    }
 
     #[test]
     fn announces_persistent_counts_once() {

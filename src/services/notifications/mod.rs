@@ -15,6 +15,8 @@ pub(crate) enum Topic<'a> {
     Deletions(&'a AccountId),
     SyncErrors(&'a AccountId),
     SyncConflicts(&'a AccountId),
+    /// Items that went to another selected folder; each move has a notice of its own.
+    FolderMove(&'a AccountId, u64),
 }
 
 impl Topic<'_> {
@@ -25,6 +27,7 @@ impl Topic<'_> {
             Self::Deletions(account) => format!("deletions-{}", account.0),
             Self::SyncErrors(account) => format!("sync-errors-{}", account.0),
             Self::SyncConflicts(account) => format!("sync-conflicts-{}", account.0),
+            Self::FolderMove(account, id) => format!("folder-move-{}-{id}", account.0),
         }
     }
 }
@@ -55,6 +58,8 @@ pub(crate) enum Event<'a> {
     SyncErrors(Problems<'a>),
     /// Current conflict count of one account; one notice per account.
     SyncConflicts(Problems<'a>),
+    /// Items went from one selected folder of an account to another.
+    FolderMove(&'a AccountId, &'a drivesync_engine::FolderMove),
 }
 
 /// Account-grouped synchronization problems.
@@ -100,6 +105,7 @@ impl<'a> Event<'a> {
             }
             Self::SyncErrors(problems) => Topic::SyncErrors(problems.account),
             Self::SyncConflicts(problems) => Topic::SyncConflicts(problems.account),
+            Self::FolderMove(account, moved) => Topic::FolderMove(account, moved.id),
         }
     }
 
@@ -116,6 +122,7 @@ impl<'a> Event<'a> {
                 }
                 Self::SyncErrors(_) => preferences.sync_errors,
                 Self::SyncConflicts(_) => preferences.sync_conflicts,
+                Self::FolderMove(..) => true,
             }
     }
 
@@ -185,6 +192,7 @@ impl<'a> Event<'a> {
                     ),
                 ));
             }
+            Self::FolderMove(_, moved) => folder_move(moved, preferences.show_file_names),
             Self::DeletionsChanged(_) => (
                 gettext("The deletion list changed"),
                 Some(gettext(
@@ -199,6 +207,43 @@ impl<'a> Event<'a> {
             buttons: Vec::new(),
         })
     }
+}
+
+/// Tells a move between selected folders, which the service sees as a new item and a deletion.
+fn folder_move(moved: &drivesync_engine::FolderMove, names: bool) -> (String, Option<String>) {
+    use drivesync_engine::FolderMoveKind;
+    let one = moved.items == 1;
+    let (title, body) = match (moved.kind, one) {
+        (FolderMoveKind::Moved, true) => (
+            gettext("Item moved to another folder"),
+            gettext("“{name}” went from “{from}” to “{to}”. In the cloud, it was added to the new folder and the old copy went to the trash."),
+        ),
+        (FolderMoveKind::Moved, false) => (
+            gettext("Items moved to another folder"),
+            gettext("{count} items went from “{from}” to “{to}”. In the cloud, they were added to the new folder and the old copies went to the trash."),
+        ),
+        (FolderMoveKind::Returned, true) => (
+            gettext("Item returned to its folder"),
+            gettext("“{name}” went back to “{from}” because it is not downloaded. Download it before moving it to “{to}”. Nothing changed in the cloud."),
+        ),
+        (FolderMoveKind::Returned, false) => (
+            gettext("Items returned to their folder"),
+            gettext("{count} items went back to “{from}” because they are not downloaded. Download them before moving them to “{to}”. Nothing changed in the cloud."),
+        ),
+    };
+    let body = match (names, moved.kind) {
+        (true, _) => Some(
+            body.replace("{count}", &moved.items.to_string())
+                .replace("{from}", &moved.from)
+                .replace("{to}", &moved.to)
+                .replace("{name}", &moved.name),
+        ),
+        (false, FolderMoveKind::Moved) => None,
+        (false, FolderMoveKind::Returned) => Some(gettext(
+            "Items that are not downloaded cannot go to another folder of the account. Download them first. Nothing changed in the cloud.",
+        )),
+    };
+    (title, body)
 }
 
 impl Problems<'_> {

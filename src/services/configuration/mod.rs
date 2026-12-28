@@ -3,10 +3,12 @@ mod models;
 mod storage;
 mod synchronization;
 mod validation;
-use adw::gtk::gio;
+use adw::gtk::{self, gio, prelude::FileExt};
 use gettextrs::gettext;
-pub(crate) use models::{Configuration, Saved, Start};
-use storage::{file, write};
+pub(crate) use models::{Configuration, Saved, SelectedFolder, Start};
+#[cfg(test)]
+use storage::file;
+use storage::{file_of, write};
 pub(crate) use storage::{load, remove};
 use synchronization::apply_synchronization;
 pub(crate) use synchronization::restore_synchronization;
@@ -17,13 +19,13 @@ pub(crate) async fn save_checked(
     engine: &crate::client::EngineClient,
     value: Configuration,
 ) -> Result<Saved, String> {
-    let target = file(&value.account_id);
+    let target = file_of(&value);
     save_checked_to(engine, value, &target, None).await
 }
 /// Saves `value` without the checks of [`save_checked`]; only the demonstration
 /// profile, whose accounts are fictional, may skip them.
 pub(crate) async fn store_unchecked(value: &Configuration) -> Result<(), adw::gtk::glib::Error> {
-    write(&file(&value.account_id), value).await
+    write(&file_of(value), value).await
 }
 /// Final setup also applies an optional local nickname through the Accounts API.
 pub(crate) async fn save_checked_with_nickname(
@@ -31,7 +33,7 @@ pub(crate) async fn save_checked_with_nickname(
     value: Configuration,
     nickname: &str,
 ) -> Result<Saved, String> {
-    let target = file(&value.account_id);
+    let target = file_of(&value);
     save_checked_to(engine, value, &target, Some(nickname)).await
 }
 /// Starts the synchronization of the saved choices again, after a stop that nothing repeats.
@@ -66,18 +68,27 @@ pub(crate) async fn leftover_items(
         return 0;
     };
     value.local_uri = uri;
-    if let Ok(Some(saved)) = load(&value.account_id).await {
-        if (&saved.local_uri, &saved.remote_id) == (&value.local_uri, &value.remote_id) {
-            return 0;
-        }
-    }
-    let Some(request) = synchronization::request(&value) else {
-        return 0;
+    let saved = match load(&value.account_id).await {
+        Ok(Some(saved)) => saved.pairs(),
+        _ => Vec::new(),
     };
-    engine
-        .items_of_other_remote_folders(request)
-        .await
-        .unwrap_or_default()
+    let mut left = 0;
+    for pair in value.pairs() {
+        let kept = saved.iter().any(|saved| {
+            (&saved.local_uri, &saved.remote_id) == (&pair.local_uri, &pair.remote_id)
+        });
+        if kept {
+            continue;
+        }
+        let Some(request) = synchronization::request(&pair) else {
+            continue;
+        };
+        left += engine
+            .items_of_other_remote_folders(request)
+            .await
+            .unwrap_or_default();
+    }
+    left
 }
 /// Tells that the choices were stored but the user has to solve `cause`.
 pub(crate) fn blocked_message(cause: &str) -> String {
@@ -87,6 +98,33 @@ pub(crate) fn blocked_message(cause: &str) -> String {
 /// Tells that the choices were stored and the start is being tried again.
 pub(crate) fn retrying_message() -> String {
     gettext("Synchronization has not started yet. DriveSync will try again automatically.")
+}
+/// Creates the local folders of newly selected cloud folders. One that was already saved and is
+/// missing is never created again: it would look like everything in it had been deleted.
+async fn create_folders(value: &Configuration) -> Result<(), String> {
+    let known = match load(&value.account_id).await {
+        Ok(Some(saved)) => saved.folders,
+        _ => Vec::new(),
+    };
+    for (folder, pair) in value.folders.iter().zip(value.pairs()) {
+        if known.iter().any(|known| known.id == folder.id) {
+            continue;
+        }
+        let created = gio::File::for_uri(&pair.local_uri)
+            .make_directory_future(gtk::glib::Priority::DEFAULT)
+            .await;
+        match created {
+            Ok(()) => {}
+            Err(error) if error.matches(gio::IOErrorEnum::Exists) => {}
+            Err(_) => {
+                return Err(
+                    gettext("The folder {folder} could not be created on this computer.")
+                        .replace("{folder}", &pair.local_display_path),
+                )
+            }
+        }
+    }
+    Ok(())
 }
 async fn save_checked_to(
     engine: &crate::client::EngineClient,
@@ -100,7 +138,13 @@ async fn save_checked_to(
     value.local_uri = crate::services::local_folder::operational_uri(&value.local_uri)
         .await
         .map_err(|_| gettext("The selected folder is unavailable. Choose another folder."))?;
+    let saved = load(&value.account_id).await.ok().flatten();
+    if saved.is_some_and(|saved| saved.folders.is_empty() != value.folders.is_empty()) {
+        // One way of synchronizing cannot take over what the other recorded.
+        return Err(gettext("To change how this account synchronizes, disconnect it and add it again with an empty folder."));
+    }
     let account = validation::validate(engine, &value).await?;
+    create_folders(&value).await?;
     let name = nickname.map(str::trim).filter(|name| !name.is_empty());
     let changed = name.is_some() && name != account.display_name.as_deref();
     if changed {

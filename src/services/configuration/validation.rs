@@ -22,9 +22,24 @@ pub(super) async fn validate(
     crate::services::setup::check_local_folder(&value.local_uri)
         .await
         .map_err(|_| gettext("The selected folder is unavailable. Choose another folder."))?;
-    engine
-        .remote_folder(value.account_id.clone(), value.remote_id.clone())
-        .await
-        .map_err(|e| crate::services::service_name::account_error(&e, Some(&account.provider)))?;
+    let saved = super::load(&value.account_id).await.ok().flatten();
+    for pair in value.pairs() {
+        // A selected folder that is gone from the cloud must not hold back the others.
+        let known = saved.as_ref().is_some_and(|saved| {
+            saved
+                .folders
+                .iter()
+                .any(|folder| folder.remote_id == pair.remote_id)
+        });
+        if known && !value.folders.is_empty() {
+            continue;
+        }
+        engine
+            .remote_folder(value.account_id.clone(), pair.remote_id)
+            .await
+            .map_err(|e| {
+                crate::services::service_name::account_error(&e, Some(&account.provider))
+            })?;
+    }
     Ok(account.clone())
 }

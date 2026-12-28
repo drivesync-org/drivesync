@@ -1,9 +1,10 @@
 //! Account preferences with local nicknames and completed folder choices.
-use crate::services::configuration::{self, Configuration, Saved, Start};
+use crate::services::configuration::{self, Configuration, Saved, SelectedFolder, Start};
 use crate::ui::components::remote_folder_picker::{
     engine_source::EngineFolderSource, RemoteFolderPicker, RemoteFolderPickerConfig,
     RemoteFolderPickerResult,
 };
+use crate::ui::components::selected_folders::SelectedFolders;
 use adw::{gtk, prelude::*};
 use drivesync_engine::Account;
 use gettextrs::gettext;
@@ -17,13 +18,13 @@ pub(super) fn editor(
     account: &Account,
     value: Configuration,
     toasts: &adw::ToastOverlay,
-) -> adw::PreferencesGroup {
+) -> (adw::PreferencesGroup, Option<SelectedFolders>) {
     let group = adw::PreferencesGroup::builder()
         .title(gettext("Synchronization"))
         .description(gettext("Changes are checked before they are saved."))
         .build();
     let current = Rc::new(RefCell::new(value.clone()));
-    let saved = Rc::new(RefCell::new(value));
+    let saved = Rc::new(RefCell::new(value.clone()));
     let busy = Rc::new(Cell::new(false));
     let local = crate::ui::row(&gettext("Local folder"), "", "folder-symbolic");
     local.set_widget_name("preferences-local-folder");
@@ -38,6 +39,24 @@ pub(super) fn editor(
     remote.add_suffix(&choose_remote);
     group.add(&remote);
     group.add(&local);
+    // The local folder of an account with selected folders holds the folder of each one, so it
+    // stays where it is.
+    let list = (!value.folders.is_empty()).then(SelectedFolders::new);
+    if let Some(list) = &list {
+        remote.set_visible(false);
+        choose_local.set_visible(false);
+        list.widget().set_description(Some(&gettext(
+            "Each folder synchronizes separately. Removing one only ends its synchronization: the files stay where they are, on this computer and in the cloud.",
+        )));
+        list.on_add({
+            let choose = choose_remote.downgrade();
+            move || {
+                if let Some(choose) = choose.upgrade() {
+                    choose.emit_clicked();
+                }
+            }
+        });
+    }
     let options =
         crate::ui::components::synchronization_options::SynchronizationOptions::new(&group);
     options.set_provider(Some(account.provider.clone()));
@@ -67,6 +86,7 @@ pub(super) fn editor(
         let saved = saved.clone();
         let busy = busy.clone();
         let update_options = options.updater();
+        let list = list.clone();
         Rc::new(move || {
             if let Some(group) = group.upgrade() {
                 group.set_sensitive(!busy.get());
@@ -81,6 +101,9 @@ pub(super) fn editor(
             if let Some(remote) = remote.upgrade() {
                 remote.set_subtitle(&value.remote_path);
             }
+            if let Some(list) = &list {
+                list.update(&value.folders, &value.local_display_path, !busy.get(), true);
+            }
             update_options(value.on_demand, value.preferences);
             let changed = *value != *saved.borrow();
             if let Some(save) = save.upgrade() {
@@ -92,6 +115,19 @@ pub(super) fn editor(
         })
     };
     render();
+    if let Some(list) = &list {
+        list.on_remove({
+            let current = current.clone();
+            let render = render.clone();
+            move |id| {
+                current
+                    .borrow_mut()
+                    .folders
+                    .retain(|folder| folder.id != id);
+                render();
+            }
+        });
+    }
     options.on_changed({
         let current = current.clone();
         let render = render.clone();
@@ -307,14 +343,21 @@ pub(super) fn editor(
                         let holder = Rc::downgrade(&picker);
                         dialog.connect_response(move |result| {
                             if let RemoteFolderPickerResult::Selected(location) = result {
-                                let mut value = current.borrow_mut();
-                                value.remote_id = location.folder.id.0;
-                                value.remote_path = location
+                                let path = location
                                     .path
                                     .iter()
                                     .map(|f| f.name.as_str())
                                     .collect::<Vec<_>>()
                                     .join(" / ");
+                                let id = location.folder.id.0;
+                                let mut value = current.borrow_mut();
+                                if value.folders.is_empty() {
+                                    value.remote_id = id;
+                                    value.remote_path = path;
+                                } else if value.folders.iter().all(|f| f.remote_id != id) {
+                                    let folder = SelectedFolder::new(id, path, &value.folders);
+                                    value.folders.push(folder);
+                                }
                             }
                             busy.set(false);
                             render();
@@ -348,5 +391,70 @@ pub(super) fn editor(
             });
         }
     });
-    group
+    (group, list)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires an isolated GTK display and data directory"]
+    fn an_account_with_selected_folders_edits_its_list() {
+        if let Ok(directory) = std::env::var("DRIVESYNC_UI_LOCALE_DIR") {
+            crate::core::i18n::init();
+            gettextrs::bindtextdomain("drivesync", directory).unwrap();
+        }
+        adw::init().unwrap();
+        let directory = gtk::glib::user_data_dir().join("selected-folders-editor");
+        let engine = gtk::glib::MainContext::default()
+            .block_on(drivesync_engine::Engine::open(
+                drivesync_engine::EngineConfig {
+                    data_directory: directory,
+                    application_id: "com.rtosta.DriveSync.EditorFixture".into(),
+                    google_oauth_file: None,
+                },
+            ))
+            .unwrap();
+        let account = Account {
+            id: drivesync_engine::AccountId("editor".into()),
+            provider: drivesync_engine::ProviderId("google".into()),
+            provider_user_id: "editor".into(),
+            email: None,
+            display_name: None,
+            state: drivesync_engine::AccountState::Connected,
+            created_at: drivesync_engine::Timestamp { unix_millis: 0 },
+            updated_at: drivesync_engine::Timestamp { unix_millis: 0 },
+        };
+        let mut value = Configuration {
+            remote_id: String::new(),
+            remote_path: String::new(),
+            on_demand: false,
+            preferences: Default::default(),
+            account_id: account.id.clone(),
+            local_uri: "file:///home/alex/DriveSync/Personal".into(),
+            local_display_path: "/home/alex/DriveSync/Personal".into(),
+            folders: Vec::new(),
+        };
+        for path in ["My Drive / Photos", "My Drive / Projects"] {
+            let folder = SelectedFolder::new(path.into(), path.into(), &value.folders);
+            value.folders.push(folder);
+        }
+        let toasts = adw::ToastOverlay::new();
+        let engine = crate::client::EngineClient::in_process(engine);
+        let (options, folders) = editor(&engine, &account, value, &toasts);
+        let folders = folders.unwrap();
+        let page = adw::PreferencesPage::new();
+        page.add(folders.widget());
+        page.add(&options);
+        toasts.set_child(Some(&page));
+        let window = adw::Window::builder()
+            .content(&toasts)
+            .default_width(680)
+            .default_height(820)
+            .build();
+        window.present();
+        crate::ui::setup::tests::capture_setup_page(&window, "preferences-selected-folders");
+        window.close();
+    }
 }

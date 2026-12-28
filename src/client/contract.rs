@@ -78,6 +78,8 @@ pub(crate) const METHODS: &[&str] = &[
     "RemoteFolderRoot",
     "ListRemoteFolders",
     "ConfigureSynchronization",
+    "ConfigureSelectedFolders",
+    "SelectedFolders",
     "StopSynchronization",
     "SynchronizationStatus",
     "SetPerformance",

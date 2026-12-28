@@ -308,6 +308,9 @@ async fn dispatch(engine: &Engine, method: &str, arguments: &str) -> Option<Stri
         "ListRemoteFolders" => call!(request: _ => engine.list_remote_folders(request).await),
         "ConfigureSynchronization" => call!(request: _, preferences: _ =>
             engine.configure_synchronization_with_preferences(request, preferences).await),
+        "ConfigureSelectedFolders" => call!(request: _, preferences: _ =>
+            engine.configure_selected_folders(request, preferences).await),
+        "SelectedFolders" => call!(account: AccountId => engine.selected_folders(&account)),
         "StopSynchronization" => call!(account: AccountId =>
             engine.stop_synchronization(account).await),
         "SynchronizationStatus" => call!(account: AccountId =>

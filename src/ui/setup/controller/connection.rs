@@ -383,6 +383,7 @@ impl Controller {
                 {
                     state.draft = setup::SetupDraft::default();
                     state.remote_folder = None;
+                    state.folders.clear();
                 }
                 state.activation_url = None;
                 state.remote_authorization_required = false;

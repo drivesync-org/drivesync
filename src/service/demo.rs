@@ -230,6 +230,7 @@ impl DemoAccount {
             local_uri,
             remote_id: self.remote.0.to_owned(),
             remote_path: self.remote.1.clone(),
+            folders: Vec::new(),
         }
     }
 
@@ -1023,7 +1024,7 @@ impl Demo {
                     .collect();
                 ok(json!({ "folders": children, "next_page_token": null }))
             }
-            "ConfigureSynchronization" => {
+            "ConfigureSynchronization" | "ConfigureSelectedFolders" => {
                 let (request, preferences) = args!(Value, SynchronizationPreferences);
                 let account = id(&request)?;
                 if let Some(known) = self.state.borrow_mut().account_mut(&account) {
@@ -1036,7 +1037,39 @@ impl Demo {
                         };
                 }
                 self.changed();
-                ok(status(&account, "Idle"))
+                if method == "ConfigureSelectedFolders" {
+                    ok(drivesync_engine::SelectedFoldersResult::default())
+                } else {
+                    ok(status(&account, "Idle"))
+                }
+            }
+            "SelectedFolders" => {
+                let (account,) = args!(AccountId);
+                let saved = configuration::load(&account).await.ok().flatten();
+                let state = self.state.borrow();
+                let view = state.account(&account.0)?.view(state.tick, state.revision);
+                let folders = saved
+                    .filter(|saved| !saved.folders.is_empty())
+                    .map(|saved| {
+                        let folders: Vec<Value> = saved
+                            .folders
+                            .iter()
+                            .map(|folder| {
+                                json!({
+                                    "id": folder.id,
+                                    "name": folder.name,
+                                    "remote_root_id": folder.remote_id,
+                                    "state": view["state"],
+                                })
+                            })
+                            .collect();
+                        json!({
+                            "local_root": saved.local_display_path,
+                            "folders": folders,
+                            "moves": [],
+                        })
+                    });
+                encode(&folders)
             }
             "StopSynchronization" => {
                 let (account,) = args!(String);

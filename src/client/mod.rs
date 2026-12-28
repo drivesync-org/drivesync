@@ -16,9 +16,9 @@ use drivesync_engine::{
     DeletionRequest, Engine, EngineResult, FinishSignInRequest, FinishSignInResult,
     ListAccountsRequest, ListAccountsResult, ListRemoteFoldersRequest, PerformanceSettings,
     ProviderId, RecentActivity, RemoteFolder, RemoteFolderPage, RemoveAccountRequest,
-    RemoveAccountResult, StartSynchronizationRequest, SynchronizationFailureDetail,
-    SynchronizationItem, SynchronizationPreferences, SynchronizationStatus, UpdateAccountRequest,
-    UpdateAccountResult,
+    RemoveAccountResult, SelectedFoldersRequest, SelectedFoldersResult, SelectedFoldersView,
+    StartSynchronizationRequest, SynchronizationFailureDetail, SynchronizationItem,
+    SynchronizationPreferences, SynchronizationStatus, UpdateAccountRequest, UpdateAccountResult,
 };
 use std::{rc::Rc, sync::Arc};
 
@@ -304,6 +304,26 @@ impl EngineClient {
     ) -> EngineResult<SynchronizationStatus> {
         route!(self, engine_call, "ConfigureSynchronization", (request, preferences), engine =>
             engine.configure_synchronization_with_preferences(request, preferences).await)
+    }
+
+    pub(crate) async fn configure_selected_folders(
+        &self,
+        request: SelectedFoldersRequest,
+        preferences: SynchronizationPreferences,
+    ) -> EngineResult<SelectedFoldersResult> {
+        route!(self, engine_call, "ConfigureSelectedFolders", (request, preferences), engine =>
+            engine.configure_selected_folders(request, preferences).await)
+    }
+
+    /// The selected folders of the account one by one; `None` when it has a single folder.
+    pub(crate) async fn selected_folders(
+        &self,
+        account_id: AccountId,
+    ) -> Option<SelectedFoldersView> {
+        match &self.backend {
+            Backend::InProcess(engine) => engine.selected_folders(&account_id),
+            Backend::Bus(bus) => bus.call("SelectedFolders", &(account_id,)).await.flatten(),
+        }
     }
 
     pub(crate) async fn stop_synchronization(

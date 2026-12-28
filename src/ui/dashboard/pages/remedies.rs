@@ -422,14 +422,16 @@ pub(super) fn places(account: &Account, cloud: bool, path: Option<&Path>) -> Vec
             &account.provider,
         ));
         let account = account.clone();
+        let path = path.map(Path::to_owned);
         launch(
             &button,
             gettext("Could not open the folder"),
             move |parent| {
-                let account = account.clone();
+                let (account, path) = (account.clone(), path.clone());
                 async move {
                     let saved = configuration::load(&account.id).await.ok().flatten();
-                    let Some(url) = saved.and_then(|saved| {
+                    let pair = saved.and_then(|saved| saved.pair_of(path.as_deref()));
+                    let Some(url) = pair.and_then(|saved| {
                         crate::ui::components::folder_shortcuts::remote_folder(
                             &account.provider,
                             &saved,

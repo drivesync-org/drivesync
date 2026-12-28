@@ -205,7 +205,7 @@ pub(crate) fn render(
     settle();
     sample(&account_body, SyncHealth::Checking, true);
     let shortcuts = crate::ui::components::folder_shortcuts::FolderShortcuts::new();
-    shortcuts.set_account(Some(&accounts[1]));
+    shortcuts.set_account(Some(&accounts[1]), None);
     account_body.insert_child_after(&shortcuts.widget, account_body.first_child().as_ref());
     find(&page, "dashboard-sync-problems").set_visible(false);
     stack.set_visible_child_name("account");

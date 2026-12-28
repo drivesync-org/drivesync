@@ -66,7 +66,7 @@ pub(crate) fn exercise(
     let progress = find(dialog.upcast_ref(), "setup-progress")
         .downcast::<gtk::ProgressBar>()
         .unwrap();
-    assert_eq!(progress.fraction(), 1.0 / 7.0);
+    assert_eq!(progress.fraction(), 1.0 / 8.0);
     capture(dialog.upcast_ref(), "setup-provider");
     state.select_provider(providers[0].clone());
     state.step = Step::Credentials;
@@ -905,7 +905,7 @@ fn header_centers(window: &gtk::Window, step: &str) -> (f32, f32) {
     )
 }
 
-fn capture_setup_page(window: &adw::Window, name: &str) {
+pub(crate) fn capture_setup_page(window: &adw::Window, name: &str) {
     if let Ok(directory) = std::env::var("DRIVESYNC_UI_PREVIEW_DIR") {
         let settle = gtk::glib::MainLoop::new(None, false);
         let done = settle.clone();
@@ -1060,6 +1060,7 @@ fn personal_credentials_presentation() {
             Step::Credentials,
             Step::Connection,
             Step::Activation,
+            Step::Mode,
             Step::Folders,
             Step::Preferences,
             Step::Review,
@@ -1142,6 +1143,7 @@ fn existing_account_folder_editor_preserves_saved_configuration_on_cancel() {
         local_display_path: "/tmp/folder-editor".into(),
         remote_id: "remote-folder".into(),
         remote_path: "My Drive / Existing".into(),
+        folders: Vec::new(),
         on_demand: true,
         preferences: Default::default(),
     };
@@ -1228,6 +1230,7 @@ fn setup_adapts_to_narrow_windows_and_large_text() {
                 Step::Provider,
                 Step::Credentials,
                 Step::Activation,
+                Step::Mode,
                 Step::Folders,
                 Step::Preferences,
                 Step::Review,
@@ -1356,4 +1359,141 @@ fn saved_setup_that_did_not_start_stays_open_with_its_cause() {
     assert!(!feedback.is_visible());
     next.emit_clicked();
     wait_until(|| host.widget_name() == "drivesync-dashboard");
+}
+
+#[test]
+#[ignore = "requires an isolated GTK display"]
+fn folders_are_selected_one_by_one() {
+    use crate::ui::components::remote_folder_picker::{
+        MockFolderSource, RemoteFolderLocation, RemoteFolderPickerResult,
+    };
+    if let Ok(directory) = std::env::var("DRIVESYNC_UI_LOCALE_DIR") {
+        crate::core::i18n::init();
+        gettextrs::bindtextdomain("drivesync", directory).unwrap();
+    }
+    adw::init().unwrap();
+    let providers = crate::services::setup::list_providers();
+    let window = adw::Window::builder()
+        .default_width(760)
+        .default_height(680)
+        .build();
+    let view = SetupDialog::new(window.upcast_ref(), &providers);
+    window.set_content(Some(view.widget()));
+    window.present();
+    let state = std::rc::Rc::new(std::cell::RefCell::new(SetupState {
+        provider: Some(providers[0].clone()),
+        account: Some(Account {
+            id: drivesync_engine::AccountId("selected-fixture".into()),
+            provider: providers[0].id.clone(),
+            provider_user_id: "fixture".into(),
+            email: Some("alex@example.com".into()),
+            display_name: None,
+            state: drivesync_engine::AccountState::Connected,
+            created_at: drivesync_engine::Timestamp { unix_millis: 0 },
+            updated_at: drivesync_engine::Timestamp { unix_millis: 0 },
+        }),
+        step: Step::Mode,
+        ..Default::default()
+    }));
+    let (chosen, asked) = (state.clone(), std::rc::Rc::new(std::cell::Cell::new(0)));
+    let choices = asked.clone();
+    view.on_event(std::rc::Rc::new(move |event| match event {
+        super::dialog::Event::SelectFolders(selected) => {
+            chosen.borrow_mut().select_folders = selected;
+        }
+        super::dialog::Event::RemoveFolder(id) => {
+            chosen.borrow_mut().folders.retain(|folder| folder.id != id);
+        }
+        super::dialog::Event::ChooseRemote => choices.set(choices.get() + 1),
+        _ => {}
+    }));
+    view.render(&state.borrow());
+    let next = find(window.upcast_ref(), "setup-continue");
+    assert!(next.is_sensitive());
+    capture_setup_page(&window, "selected-mode-single");
+    find(window.upcast_ref(), "setup-mode-selected-choice")
+        .downcast::<gtk::CheckButton>()
+        .unwrap()
+        .set_active(true);
+    assert!(state.borrow().select_folders);
+    capture_setup_page(&window, "selected-mode-selected");
+
+    state.borrow_mut().step = Step::Folders;
+    state.borrow_mut().draft.local_uri = Some("file:///home/alex/DriveSync/Personal".into());
+    view.render(&state.borrow());
+    assert!(!next.is_sensitive());
+    assert!(!find(window.upcast_ref(), "setup-remote-folder").is_mapped());
+    capture_setup_page(&window, "selected-folders-empty");
+    find(window.upcast_ref(), "selected-folders-add")
+        .downcast::<adw::ButtonRow>()
+        .unwrap()
+        .emit_by_name::<()>("activated", &[]);
+    assert_eq!(asked.get(), 1);
+
+    let root = MockFolderSource::default().root();
+    let choose = |id: &str, names: &[&str]| {
+        let path: Vec<_> = std::iter::once(root.clone())
+            .chain(names.iter().map(|name| {
+                let mut folder = root.clone();
+                folder.id.0 = format!("{id}-{name}");
+                folder.name = (*name).into();
+                folder
+            }))
+            .collect();
+        let folder = path.last().unwrap().clone();
+        let mut state = state.borrow_mut();
+        let account = state.account.as_ref().unwrap().id.clone();
+        let generation = state.generation;
+        state.finish_remote_choice(
+            generation,
+            &account,
+            RemoteFolderPickerResult::Selected(RemoteFolderLocation { folder, path }),
+        );
+    };
+    choose("a", &["Photos"]);
+    choose("b", &["Trips", "Photos"]);
+    choose("a", &["Photos"]);
+    assert_eq!(state.borrow().folders.len(), 2);
+    assert!(!state.borrow().feedback.is_empty());
+    choose("c", &["Projects"]);
+    assert!(state.borrow().feedback.is_empty());
+    view.render(&state.borrow());
+    assert!(next.is_sensitive());
+    capture_setup_page(&window, "selected-folders-list");
+    let remove = button_with_tooltip(window.upcast_ref(), "Photos (2)").unwrap();
+    remove.emit_clicked();
+    let names: Vec<_> = state
+        .borrow()
+        .folders
+        .iter()
+        .map(|f| f.name.clone())
+        .collect();
+    assert_eq!(names, ["Photos", "Projects"]);
+    state.borrow_mut().step = Step::Review;
+    view.render(&state.borrow());
+    capture_setup_page(&window, "selected-review");
+
+    // The folders of an account that already synchronizes stay where they are.
+    state.borrow_mut().step = Step::Folders;
+    state.borrow_mut().folders_only = true;
+    view.render(&state.borrow());
+    assert!(!find(window.upcast_ref(), "setup-choose-local").is_visible());
+    capture_setup_page(&window, "selected-folders-edit");
+    window.close();
+}
+
+fn button_with_tooltip(widget: &gtk::Widget, text: &str) -> Option<gtk::Button> {
+    if let Some(button) = widget.downcast_ref::<gtk::Button>() {
+        if button.tooltip_text().is_some_and(|tip| tip.contains(text)) {
+            return Some(button.clone());
+        }
+    }
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        if let Some(found) = button_with_tooltip(&current, text) {
+            return Some(found);
+        }
+        child = current.next_sibling();
+    }
+    None
 }

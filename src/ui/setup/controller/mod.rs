@@ -100,6 +100,8 @@ impl Controller {
                     state.draft.local_uri = Some(value.local_uri);
                     state.on_demand = value.on_demand;
                     state.preferences = value.preferences;
+                    state.select_folders = !value.folders.is_empty();
+                    state.folders = value.folders;
                     let folder = crate::ui::components::remote_folder_picker::RemoteFolder {
                         id: crate::ui::components::remote_folder_picker::RemoteFolderId(
                             value.remote_id,
@@ -163,7 +165,7 @@ impl Controller {
             state.provider = providers.iter().find(|v| v.id == account.provider).cloned();
             state.account = Some(account);
             state.step = if state.authorized() {
-                Step::Folders
+                Step::Mode
             } else {
                 Step::Connection
             };
@@ -262,6 +264,12 @@ impl Controller {
                     self.state.borrow_mut().select_provider(provider.clone());
                 }
             }
+            Event::SelectFolders(selected) => self.state.borrow_mut().select_folders = selected,
+            Event::RemoveFolder(id) => {
+                let mut state = self.state.borrow_mut();
+                state.folders.retain(|folder| folder.id != id);
+                state.feedback.clear();
+            }
             Event::Preferences(on_demand, preferences) => {
                 let mut state = self.state.borrow_mut();
                 state.on_demand = on_demand;
@@ -279,7 +287,11 @@ impl Controller {
                 }
                 let step = self.state.borrow().step;
                 match step {
-                    Step::Provider | Step::Credentials | Step::Connection | Step::Folders => {
+                    Step::Provider
+                    | Step::Credentials
+                    | Step::Connection
+                    | Step::Mode
+                    | Step::Folders => {
                         let next = self.state.borrow().next_step();
                         self.state.borrow_mut().step = next;
                         self.propose_default_local_folder();
@@ -368,6 +380,7 @@ impl Controller {
             .is_some_and(|root| root.widget_name() == "drivesync-dashboard");
         let (window, owner) =
             Self::build_mode(context, navigation, toasts, Some(account), separate);
+        owner.state.borrow_mut().step = Step::Folders;
         owner.state.borrow_mut().draft.local_uri = Some(uri);
         owner.remote_fixture.set(true);
         owner.start_fixture.replace(start);

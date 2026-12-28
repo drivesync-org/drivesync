@@ -1,5 +1,8 @@
 //! Folder choices remain drafts until supported by engine configuration APIs.
 use super::super::components::FolderChoice;
+use crate::{
+    services::configuration::SelectedFolder, ui::components::selected_folders::SelectedFolders,
+};
 use adw::{gtk, prelude::*};
 use gettextrs::gettext;
 use std::{cell::Cell, rc::Rc};
@@ -12,6 +15,9 @@ pub(in crate::ui::setup) struct FolderSelectionPage {
     local: FolderChoice,
     remote: adw::ActionRow,
     choose_remote: gtk::Button,
+    remote_group: adw::PreferencesGroup,
+    selected: SelectedFolders,
+    selected_note: gtk::Label,
 }
 impl FolderSelectionPage {
     pub(crate) fn new() -> Self {
@@ -53,8 +59,21 @@ impl FolderSelectionPage {
             "Choose a folder from your connected account.",
         )));
         root.append(&remote);
+        let selected = SelectedFolders::new();
+        selected.widget().set_visible(false);
+        root.append(selected.widget());
         let local = FolderChoice::new();
         root.append(local.widget());
+        let selected_note = gtk::Label::builder()
+            .label(gettext(
+                "Each folder gets its own folder inside the local folder. Files placed outside them are not synchronized.",
+            ))
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .css_classes(["dim-label"])
+            .visible(false)
+            .build();
+        root.append(&selected_note);
         let note = gtk::Label::builder()
             .label(gettext(
                 "Your choices are saved when you finish setup. You can go back to change them.",
@@ -73,6 +92,9 @@ impl FolderSelectionPage {
             local,
             remote: remote_location,
             choose_remote,
+            remote_group: remote,
+            selected,
+            selected_note,
         }
     }
     pub(crate) fn widget(&self) -> &impl IsA<gtk::Widget> {
@@ -118,7 +140,29 @@ impl FolderSelectionPage {
             }
         });
     }
-    pub(crate) fn on_choose_remote(&self, callback: impl Fn() + 'static) {
+    /// Shows the folders selected one by one, or the single remote folder without them. An
+    /// account that already synchronizes keeps its local folder and at least one selected one.
+    pub(crate) fn set_selected(
+        &self,
+        folders: Option<&[SelectedFolder]>,
+        local: Option<&str>,
+        enabled: bool,
+        synchronizing: bool,
+    ) {
+        self.remote_group.set_visible(folders.is_none());
+        self.selected.widget().set_visible(folders.is_some());
+        self.selected_note.set_visible(folders.is_some());
+        self.local.set_fixed(folders.is_some() && synchronizing);
+        if let Some(folders) = folders {
+            self.selected
+                .update(folders, local.unwrap_or_default(), enabled, synchronizing);
+        }
+    }
+    pub(crate) fn on_remove(&self, callback: impl Fn(String) + 'static) {
+        self.selected.on_remove(callback);
+    }
+    pub(crate) fn on_choose_remote(&self, callback: impl Fn() + Clone + 'static) {
+        self.selected.on_add(callback.clone());
         self.choose_remote.connect_clicked(move |_| callback());
     }
     pub(crate) fn on_choose(&self, callback: impl Fn() + 'static) {

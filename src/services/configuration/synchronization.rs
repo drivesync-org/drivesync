@@ -2,7 +2,8 @@
 use super::{load, Configuration, Start};
 use adw::gtk::gio;
 use drivesync_engine::{
-    Account, EngineErrorKind, StartSynchronizationRequest, SynchronizationErrorKind,
+    Account, EngineErrorKind, SelectedFolder, SelectedFoldersRequest, StartSynchronizationRequest,
+    SynchronizationErrorKind,
 };
 use gettextrs::gettext;
 use gio::prelude::*;
@@ -125,6 +126,97 @@ pub(super) fn request(config: &Configuration) -> Option<StartSynchronizationRequ
     })
 }
 
+/// Hands the saved folders to the Engine. Selected folders start apart, so the ones that could
+/// not are told by the first of them, and the others go on.
+async fn configure(
+    engine: &crate::client::EngineClient,
+    config: &Configuration,
+) -> Result<(), Failure> {
+    let unavailable = || Failure {
+        started: false,
+        folder: None,
+        error: None,
+    };
+    if config.folders.is_empty() {
+        let request = request(config).ok_or_else(unavailable)?;
+        return engine
+            .configure_synchronization_with_preferences(request, config.preferences)
+            .await
+            .map(|_| ())
+            .map_err(|error| Failure {
+                started: false,
+                folder: None,
+                error: Some(error),
+            });
+    }
+    let request = selected_request(config).ok_or_else(unavailable)?;
+    let result = engine
+        .configure_selected_folders(request, config.preferences)
+        .await
+        .map_err(|error| Failure {
+            started: false,
+            folder: None,
+            error: Some(error),
+        })?;
+    let started = result.failures.len() < config.folders.len();
+    // A passing failure is tried again anyway, so the one that needs the user is told first.
+    let failure = result
+        .failures
+        .into_iter()
+        .min_by_key(|failure| recoverable_start_error(&failure.error));
+    match failure {
+        None => Ok(()),
+        Some(failure) => Err(Failure {
+            started,
+            folder: Some(failure.name),
+            error: Some(failure.error),
+        }),
+    }
+}
+
+struct Failure {
+    /// Whether another folder of the account is synchronizing.
+    started: bool,
+    folder: Option<String>,
+    /// Absent when the saved local folder has no path to hand over.
+    error: Option<drivesync_engine::EngineError>,
+}
+
+impl Failure {
+    fn start(&self) -> Start {
+        let Some(error) = &self.error else {
+            return Start::Blocked(gettext(
+                "The selected folder is unavailable. Choose another folder.",
+            ));
+        };
+        match (start_failure(error), &self.folder) {
+            (Start::Blocked(cause), Some(folder)) => Start::Blocked(format!("{folder}: {cause}")),
+            (start, _) => start,
+        }
+    }
+
+    fn recoverable(&self) -> bool {
+        self.error.as_ref().is_some_and(recoverable_start_error)
+    }
+}
+
+pub(super) fn selected_request(config: &Configuration) -> Option<SelectedFoldersRequest> {
+    Some(SelectedFoldersRequest {
+        account_id: config.account_id.clone(),
+        local_root: gio::File::for_uri(&config.local_uri).path()?,
+        on_demand: config.on_demand,
+        folders: config
+            .folders
+            .iter()
+            .map(|folder| SelectedFolder {
+                id: folder.id.clone(),
+                name: folder.name.clone(),
+                remote_root_id: drivesync_engine::models::RemoteId(folder.remote_id.clone()),
+            })
+            .collect(),
+    })
+}
+
 /// Hands completed account scopes to the Engine during application startup.
 pub(crate) async fn restore_synchronization(
     engine: &crate::client::EngineClient,
@@ -141,7 +233,7 @@ pub(crate) async fn restore_synchronization(
                     continue;
                 };
                 config.local_uri = uri;
-                let _ = super::write(&super::storage::file(&account.id), &config).await;
+                let _ = super::write(&super::storage::file_of(&config), &config).await;
                 apply_synchronization(engine, &config).await;
             }
             Ok(None) => {}
@@ -156,26 +248,21 @@ pub(super) async fn apply_synchronization(
     config: &Configuration,
 ) -> Start {
     // The saved URI resolves to the sandbox-visible document-portal path when applicable.
-    let Some(request) = request(config) else {
-        return Start::Blocked(gettext(
-            "The selected folder is unavailable. Choose another folder.",
-        ));
-    };
-    match engine
-        .configure_synchronization_with_preferences(request, config.preferences)
-        .await
-    {
-        Ok(_) => {
-            let native = crate::services::local_folder::native_path(&config.local_uri);
-            engine.publish_root(&config.account_id, native.as_deref());
-            if native.is_none() {
-                retry_native_publication(engine.clone(), config.account_id.clone());
-            }
-            Start::Started
+    let failure = configure(engine, config).await.err();
+    if failure.as_ref().is_none_or(|failure| failure.started) {
+        let native = crate::services::local_folder::native_path(&config.local_uri);
+        engine.publish_root(&config.account_id, native.as_deref());
+        if native.is_none() && failure.is_none() {
+            retry_native_publication(engine.clone(), config.account_id.clone());
         }
-        Err(error) => {
-            retry_restoration(engine.clone(), config.account_id.clone());
-            start_failure(&error)
+    }
+    match failure {
+        None => Start::Started,
+        Some(failure) => {
+            if failure.error.is_some() {
+                retry_restoration(engine.clone(), config.account_id.clone());
+            }
+            failure.start()
         }
     }
 }
@@ -241,15 +328,9 @@ fn retry_restoration(engine: crate::client::EngineClient, account_id: drivesync_
                             Err(_) => break,
                         };
                     config.local_uri = uri;
-                    let _ = super::write(&super::storage::file(&account_id), &config).await;
-                    let Some(request) = request(&config) else {
-                        break;
-                    };
-                    if let Err(error) = engine
-                        .configure_synchronization_with_preferences(request, config.preferences)
-                        .await
-                    {
-                        if recoverable_start_error(&error) {
+                    let _ = super::write(&super::storage::file_of(&config), &config).await;
+                    if let Err(failure) = configure(&engine, &config).await {
+                        if failure.recoverable() {
                             continue;
                         }
                         break;

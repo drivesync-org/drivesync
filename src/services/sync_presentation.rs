@@ -106,6 +106,23 @@ pub(crate) fn health(health: SyncHealth) -> StatusPresentation {
     }
 }
 
+/// Short state of one selected folder of an account.
+pub(crate) fn folder(state: &drivesync_engine::sync_view::State) -> (String, Tone) {
+    use drivesync_engine::sync_view::Summary;
+    if !state.available || state.attention.has_problem() {
+        return (gettext("Attention required"), Tone::Warning);
+    }
+    match state.summary {
+        Summary::Synchronized => (gettext("Synchronized"), Tone::Success),
+        Summary::Synchronizing => (gettext("Synchronizing"), Tone::Neutral),
+        Summary::Paused => (gettext("Synchronization paused"), Tone::Neutral),
+        Summary::NeedsAttention | Summary::Stopped | Summary::Unavailable => {
+            (gettext("Attention required"), Tone::Warning)
+        }
+        _ => (gettext("Verifying synchronization"), Tone::Neutral),
+    }
+}
+
 /// Status of the global Home card. Problems keep precedence over an automatic
 /// pause, which is never presented as a problem.
 pub(crate) fn home(health: SyncHealth, paused: Option<PauseReason>) -> StatusPresentation {

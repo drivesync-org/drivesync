@@ -2,7 +2,6 @@ use super::storage::read;
 use super::*;
 use adw::gtk::glib;
 use drivesync_engine::AccountId;
-use gio::prelude::*;
 fn fixture() -> Configuration {
     Configuration {
         on_demand: false,
@@ -12,6 +11,7 @@ fn fixture() -> Configuration {
         local_display_path: "/tmp/with spaces".into(),
         remote_id: "opaque:/folder".into(),
         remote_path: "My Drive / Folder".into(),
+        folders: Vec::new(),
     }
 }
 #[test]
@@ -291,4 +291,67 @@ fn a_saved_configuration_tells_whether_it_started() {
         configuration
     );
     assert_eq!(serde_json::from_value::<Saved>(encoded).unwrap(), saved);
+}
+
+fn selected(paths: &[&str]) -> Configuration {
+    let mut folders = Vec::new();
+    for path in paths {
+        let folder = SelectedFolder::new(format!("id of {path}"), (*path).into(), &folders);
+        folders.push(folder);
+    }
+    Configuration {
+        remote_id: String::new(),
+        remote_path: String::new(),
+        folders,
+        ..fixture()
+    }
+}
+
+#[test]
+fn selected_folders_have_their_own_names_and_places() {
+    let value = selected(&[
+        "My Drive / Photos",
+        "My Drive / Trips / photos",
+        "My Drive / Projects",
+        "My Drive / a%b / Photos",
+    ]);
+    let names: Vec<_> = value.folders.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["Photos", "photos (2)", "Projects", "Photos (3)"]);
+    let pairs = value.pairs();
+    assert_eq!(pairs.len(), 4);
+    assert_eq!(pairs[1].local_uri, "file:///tmp/with%20spaces/photos%20(2)");
+    assert_eq!(pairs[1].local_display_path, "/tmp/with spaces/photos (2)");
+    assert_eq!(pairs[1].remote_id, "id of My Drive / Trips / photos");
+    assert!(pairs.iter().all(|pair| pair.folders.is_empty()));
+    let owner = |path: &str| {
+        value
+            .pair_of(Some(std::path::Path::new(path)))
+            .map(|pair| pair.remote_path)
+    };
+    let photos = Some("My Drive / Trips / photos".to_owned());
+    assert_eq!(owner("photos (2)/a.jpg"), photos);
+    assert_eq!(owner("/tmp/with spaces/photos (2)/a.jpg"), photos);
+    assert_eq!(owner("loose.txt"), None);
+    assert_eq!(value.pair_of(None), None);
+    assert_eq!(fixture().pair_of(None), Some(fixture()));
+}
+
+#[test]
+fn selected_folders_are_stored_where_earlier_versions_do_not_look() {
+    let value = selected(&["My Drive / Photos", "My Drive / Projects"]);
+    let encoded = value.encode();
+    let decode = |text: &str| Configuration::decode(&value.account_id, text);
+    assert_eq!(decode(&encoded).unwrap(), value);
+    assert!(!fixture().encode().contains("Folder 1"));
+    assert_ne!(
+        super::storage::file_of(&value).uri(),
+        super::storage::file_of(&fixture()).uri()
+    );
+    assert_eq!(
+        super::storage::file_of(&fixture()).uri(),
+        file(&value.account_id).uri()
+    );
+    for name in ["..", "a/b", "", "/etc"] {
+        assert!(decode(&encoded.replace("name=Photos", &format!("name={name}"))).is_err());
+    }
 }

@@ -11,3 +11,15 @@
     border-radius: 12px;
     background-color: alpha(@accent_color, 0.08);
 }
+.setup-mode {
+    padding: 18px;
+    border: 2px solid transparent;
+}
+.setup-mode-active {
+    border-color: @accent_color;
+}
+.setup-mode-example {
+    padding: 12px;
+    border-radius: 8px;
+    background-color: alpha(currentColor, 0.05);
+}

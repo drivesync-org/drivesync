@@ -136,7 +136,13 @@ pub(super) fn build(
                                 detail.remove(&loading);
                                 let incomplete = matches!(result, Ok(None));
                                 match result {
-                                    Ok(Some(value)) => detail.add(&editor(&engine, &account, value, &toasts)),
+                                    Ok(Some(value)) => {
+                                        let (options, folders) = editor(&engine, &account, value, &toasts);
+                                        if let Some(folders) = folders {
+                                            detail.add(folders.widget());
+                                        }
+                                        detail.add(&options);
+                                    }
                                     Ok(None) => (),
                                     Err(_) => {
                                         let group = adw::PreferencesGroup::new();

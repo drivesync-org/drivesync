@@ -10,6 +10,8 @@ use std::rc::Rc;
 
 pub(super) enum Event {
     Provider(ProviderId, bool),
+    SelectFolders(bool),
+    RemoveFolder(String),
     Preferences(bool, drivesync_engine::SynchronizationPreferences),
     Back,
     Continue,
@@ -41,6 +43,7 @@ pub(super) struct SetupDialog {
     spinner: adw::Spinner,
     provider: ProviderPage,
     connection: ConnectionPage,
+    mode: ModePage,
     folders: FolderSelectionPage,
     review: ReviewPage,
     preferences: PreferencesPage,
@@ -82,6 +85,7 @@ impl SetupDialog {
             .build();
         let provider = ProviderPage::new(providers);
         let connection = ConnectionPage::new();
+        let mode = ModePage::new();
         let folders = FolderSelectionPage::new();
         let review = ReviewPage::new();
         let preferences = PreferencesPage::new();
@@ -97,6 +101,10 @@ impl SetupDialog {
         connection_scroll.set_widget_name("setup-connection-scroll");
         connection_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
         stack.add_named(&connection_scroll, Some("connection"));
+        let mode_scroll = crate::ui::scroll(mode.widget(), 760);
+        mode_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+        mode_scroll.set_widget_name("setup-mode-scroll");
+        stack.add_named(&mode_scroll, Some("mode"));
         let configuration_scroll = crate::ui::scroll(folders.widget(), 760);
         configuration_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
         configuration_scroll.set_widget_name("setup-folders-scroll");
@@ -207,6 +215,7 @@ impl SetupDialog {
             spinner,
             provider,
             connection,
+            mode,
             folders,
             review,
             preferences,
@@ -245,6 +254,12 @@ impl SetupDialog {
         let cb = callback.clone();
         self.connection
             .on_import(move || cb(Event::ImportCredentials));
+        let cb = callback.clone();
+        self.mode
+            .on_changed(move |selected| cb(Event::SelectFolders(selected)));
+        let cb = callback.clone();
+        self.folders
+            .on_remove(move |folder| cb(Event::RemoveFolder(folder)));
         let cb = callback.clone();
         self.folders.on_choose(move || cb(Event::ChooseLocal));
         let cb = callback.clone();
@@ -344,7 +359,14 @@ impl SetupDialog {
                 .unwrap_or_else(|| setup::display_path(uri))
         });
         let remote = state.remote_path();
+        self.mode.update(state.select_folders, !state.busy);
         self.folders.set_folders_only(state.folders_only);
+        self.folders.set_selected(
+            state.select_folders.then_some(state.folders.as_slice()),
+            path.as_deref(),
+            !state.busy && state.authorized(),
+            state.folders_only,
+        );
         self.folders.set_provider(state.provider_id());
         self.folders.set_direct_access(
             state

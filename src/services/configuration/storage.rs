@@ -1,5 +1,5 @@
 //! Existing versioned GKeyFile format and atomic configuration storage.
-use super::Configuration;
+use super::{Configuration, SelectedFolder};
 use adw::gtk::{gio, glib};
 use drivesync_engine::AccountId;
 use gio::prelude::*;
@@ -21,8 +21,17 @@ impl Configuration {
             "local-display-path",
             &self.local_display_path,
         );
-        key.set_string("Configuration", "remote-id", &self.remote_id);
-        key.set_string("Configuration", "remote-path", &self.remote_path);
+        if self.folders.is_empty() {
+            key.set_string("Configuration", "remote-id", &self.remote_id);
+            key.set_string("Configuration", "remote-path", &self.remote_path);
+        }
+        for (index, folder) in self.folders.iter().enumerate() {
+            let group = folder_group(index);
+            key.set_string(&group, "id", &folder.id);
+            key.set_string(&group, "name", &folder.name);
+            key.set_string(&group, "remote-id", &folder.remote_id);
+            key.set_string(&group, "remote-path", &folder.remote_path);
+        }
         key.set_string(
             "Synchronization",
             "direction",
@@ -51,6 +60,23 @@ impl Configuration {
         if version != 0 || key.string("Configuration", "account-id")?.as_str() != account_id.0 {
             return Err(invalid());
         }
+        let mut folders = Vec::new();
+        while key.has_group(&folder_group(folders.len())) {
+            let group = folder_group(folders.len());
+            folders.push(SelectedFolder {
+                id: key.string(&group, "id")?.into(),
+                name: key.string(&group, "name")?.into(),
+                remote_id: key.string(&group, "remote-id")?.into(),
+                remote_path: key.string(&group, "remote-path")?.into(),
+            });
+        }
+        let single = |name| -> Result<String, glib::Error> {
+            if folders.is_empty() {
+                Ok(key.string("Configuration", name)?.into())
+            } else {
+                Ok(String::new())
+            }
+        };
         let value = Self {
             preferences: drivesync_engine::SynchronizationPreferences {
                 direction: match key.string("Synchronization", "direction")?.as_str() {
@@ -66,11 +92,21 @@ impl Configuration {
             account_id: account_id.clone(),
             local_uri: key.string("Configuration", "local-uri")?.into(),
             local_display_path: key.string("Configuration", "local-display-path")?.into(),
-            remote_id: key.string("Configuration", "remote-id")?.into(),
-            remote_path: key.string("Configuration", "remote-path")?.into(),
+            remote_id: single("remote-id")?,
+            remote_path: single("remote-path")?,
+            folders,
         };
-        if value.remote_id.is_empty()
-            || value.remote_path.is_empty()
+        // The names are checked first, since only a plain one can be joined to the local folder.
+        let incomplete = value
+            .folders
+            .iter()
+            .any(|folder| folder.id.is_empty() || !is_folder_name(&folder.name))
+            || value.pairs().iter().any(|pair| {
+                pair.remote_id.is_empty()
+                    || pair.remote_path.is_empty()
+                    || pair.local_uri.is_empty()
+            });
+        if incomplete
             || !value.local_uri.starts_with("file://")
             || gio::File::for_uri(&value.local_uri).path().is_none()
             || value.local_display_path.is_empty()
@@ -80,13 +116,38 @@ impl Configuration {
         Ok(value)
     }
 }
-pub(super) fn file(id: &AccountId) -> gio::File {
+fn folder_group(index: usize) -> String {
+    format!("Folder {}", index + 1)
+}
+/// Whether `name` stays directly inside the folder that it is joined to.
+fn is_folder_name(name: &str) -> bool {
+    let mut parts = std::path::Path::new(name).components();
+    matches!(parts.next(), Some(std::path::Component::Normal(part)) if part == name)
+        && parts.next().is_none()
+}
+fn stored(id: &AccountId, suffix: &str) -> gio::File {
     let name: String = id.0.bytes().map(|b| format!("{b:02x}")).collect();
     gio::File::for_path(
         glib::user_config_dir()
             .join("drivesync/connections")
-            .join(format!("{name}.ini")),
+            .join(format!("{name}{suffix}")),
     )
+}
+/// Where the choices of an account with a single folder are stored.
+pub(super) fn file(id: &AccountId) -> gio::File {
+    stored(id, ".ini")
+}
+/// Where the choices of an account with selected folders are stored. Versions that do not know
+/// them must not take one of the folders for the whole account, so they never read this file.
+fn folders_file(id: &AccountId) -> gio::File {
+    stored(id, ".folders.ini")
+}
+pub(super) fn file_of(value: &Configuration) -> gio::File {
+    if value.folders.is_empty() {
+        file(&value.account_id)
+    } else {
+        folders_file(&value.account_id)
+    }
 }
 pub(super) async fn read(
     file: &gio::File,
@@ -102,7 +163,10 @@ pub(super) async fn read(
 }
 /// Absence is incomplete setup; unreadable or malformed settings are never absence.
 pub(crate) async fn load(id: &AccountId) -> Result<Option<Configuration>, glib::Error> {
-    read(&file(id), id).await
+    match read(&folders_file(id), id).await? {
+        Some(value) => Ok(Some(value)),
+        None => read(&file(id), id).await,
+    }
 }
 pub(super) async fn write(file: &gio::File, value: &Configuration) -> Result<(), glib::Error> {
     use std::os::unix::fs::DirBuilderExt;
@@ -134,9 +198,12 @@ pub(super) async fn write(file: &gio::File, value: &Configuration) -> Result<(),
 /// Called only after the owning account has been disconnected successfully.
 pub(crate) async fn remove(id: &AccountId) -> Result<(), glib::Error> {
     crate::services::desktop_integration::configured_root(id, None);
-    match file(id).delete_future(glib::Priority::DEFAULT).await {
-        Ok(()) => Ok(()),
-        Err(e) if e.matches(gio::IOErrorEnum::NotFound) => Ok(()),
-        Err(e) => Err(e),
+    for file in [folders_file(id), file(id)] {
+        match file.delete_future(glib::Priority::DEFAULT).await {
+            Ok(()) => {}
+            Err(e) if e.matches(gio::IOErrorEnum::NotFound) => {}
+            Err(e) => return Err(e),
+        }
     }
+    Ok(())
 }

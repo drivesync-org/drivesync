@@ -22,6 +22,7 @@ impl FolderChoice {
             .label(gettext("Choose…"))
             .valign(gtk::Align::Center)
             .build();
+        choose.set_widget_name("setup-choose-local");
         location.add_suffix(&choose);
         location.set_activatable_widget(Some(&choose));
         root.add(&location);
@@ -47,6 +48,11 @@ impl FolderChoice {
             Some(false) => gettext("This folder is outside ~/DriveSync, so DriveSync reaches it through the desktop file portal. Changes made by other apps are found by periodic checks, which can take up to 30 seconds, and synchronization stops if the folder permission is revoked."),
         };
         self.root.set_description(Some(&description));
+    }
+    /// Whether the folder can no longer be changed.
+    pub(crate) fn set_fixed(&self, fixed: bool) {
+        self.choose.set_visible(!fixed);
+        self.location.set_activatable(!fixed);
     }
     pub(crate) fn on_choose(&self, callback: impl Fn() + 'static) {
         self.choose.connect_clicked(move |_| callback());

@@ -1,4 +1,5 @@
 //! Setup navigation and operation state, independent of widget structure.
+use crate::services::configuration::SelectedFolder;
 use crate::services::setup::{RegisteredProvider, SetupDraft};
 use crate::ui::components::remote_folder_picker::{RemoteFolderLocation, RemoteFolderPickerResult};
 use drivesync_engine::{Account, AccountState, SignInId};
@@ -10,6 +11,7 @@ pub(super) enum Step {
     Credentials,
     Connection,
     Activation,
+    Mode,
     Folders,
     Preferences,
     Review,
@@ -21,6 +23,7 @@ impl Step {
             Self::Credentials => "credentials",
             Self::Connection => "connection",
             Self::Activation => "activation",
+            Self::Mode => "mode",
             Self::Folders => "folders",
             Self::Preferences => "preferences",
             Self::Review => "review",
@@ -28,24 +31,26 @@ impl Step {
     }
     fn personal_credentials_title(self) -> String {
         match self {
-            Self::Provider => gettextrs::gettext("1 of 7 · Choose provider"),
-            Self::Credentials => gettextrs::gettext("2 of 7 · Personal credentials"),
-            Self::Connection => gettextrs::gettext("3 of 7 · Authenticate Google account"),
-            Self::Activation => gettextrs::gettext("4 of 7 · Enable Google Drive API"),
-            Self::Folders => gettextrs::gettext("5 of 7 · Choose folders"),
-            Self::Preferences => gettextrs::gettext("6 of 7 · Account preferences"),
-            Self::Review => gettextrs::gettext("7 of 7 · Review configuration"),
+            Self::Provider => gettextrs::gettext("1 of 8 · Choose provider"),
+            Self::Credentials => gettextrs::gettext("2 of 8 · Personal credentials"),
+            Self::Connection => gettextrs::gettext("3 of 8 · Authenticate Google account"),
+            Self::Activation => gettextrs::gettext("4 of 8 · Enable Google Drive API"),
+            Self::Mode => gettextrs::gettext("5 of 8 · Choose how to synchronize"),
+            Self::Folders => gettextrs::gettext("6 of 8 · Choose folders"),
+            Self::Preferences => gettextrs::gettext("7 of 8 · Account preferences"),
+            Self::Review => gettextrs::gettext("8 of 8 · Review configuration"),
         }
     }
     fn browser_title(self) -> String {
         match self {
-            Self::Provider => gettextrs::gettext("1 of 5 · Choose provider"),
+            Self::Provider => gettextrs::gettext("1 of 6 · Choose provider"),
             Self::Credentials | Self::Connection | Self::Activation => {
-                gettextrs::gettext("2 of 5 · Sign in")
+                gettextrs::gettext("2 of 6 · Sign in")
             }
-            Self::Folders => gettextrs::gettext("3 of 5 · Choose folders"),
-            Self::Preferences => gettextrs::gettext("4 of 5 · Account preferences"),
-            Self::Review => gettextrs::gettext("5 of 5 · Review configuration"),
+            Self::Mode => gettextrs::gettext("3 of 6 · Choose how to synchronize"),
+            Self::Folders => gettextrs::gettext("4 of 6 · Choose folders"),
+            Self::Preferences => gettextrs::gettext("5 of 6 · Account preferences"),
+            Self::Review => gettextrs::gettext("6 of 6 · Review configuration"),
         }
     }
 }
@@ -55,6 +60,7 @@ const PERSONAL_CREDENTIALS_STEPS: &[Step] = &[
     Step::Credentials,
     Step::Connection,
     Step::Activation,
+    Step::Mode,
     Step::Folders,
     Step::Preferences,
     Step::Review,
@@ -63,10 +69,19 @@ const PERSONAL_CREDENTIALS_STEPS: &[Step] = &[
 const BROWSER_STEPS: &[Step] = &[
     Step::Provider,
     Step::Connection,
+    Step::Mode,
     Step::Folders,
     Step::Preferences,
     Step::Review,
 ];
+fn path(location: &RemoteFolderLocation) -> String {
+    let names: Vec<_> = location
+        .path
+        .iter()
+        .map(|folder| folder.name.as_str())
+        .collect();
+    names.join(" / ")
+}
 /// One account's setup state. Provider changes cannot reuse another identity.
 #[derive(Default)]
 pub(super) struct SetupState {
@@ -85,6 +100,9 @@ pub(super) struct SetupState {
     pub(crate) account_nickname: String,
     /// Current setup only; folder selection is account configuration only.
     pub(crate) remote_folder: Option<RemoteFolderLocation>,
+    /// Folders are selected one by one instead of synchronizing a single one.
+    pub(crate) select_folders: bool,
+    pub(crate) folders: Vec<SelectedFolder>,
     pub(crate) remote_authorization_required: bool,
     pub(crate) busy: bool,
     pub(crate) signing_in: bool,
@@ -155,6 +173,8 @@ impl SetupState {
             self.preferences = Default::default();
             self.account_nickname.clear();
             self.remote_folder = None;
+            self.select_folders = false;
+            self.folders.clear();
             self.remote_authorization_required = false;
             self.generation += 1;
         }
@@ -173,16 +193,8 @@ impl SetupState {
                         || self.authorized()
                 }
                 Step::Connection | Step::Activation => self.authorized(),
-                Step::Folders => {
-                    self.authorized()
-                        && self.draft.local_uri.is_some()
-                        && self.remote_folder.is_some()
-                }
-                Step::Preferences => {
-                    self.authorized()
-                        && self.draft.local_uri.is_some()
-                        && self.remote_folder.is_some()
-                }
+                Step::Mode => self.authorized(),
+                Step::Folders | Step::Preferences => self.authorized() && self.folders_chosen(),
                 Step::Review => false,
             }
     }
@@ -199,6 +211,10 @@ impl SetupState {
         }
         self.busy = false;
         if let RemoteFolderPickerResult::Selected(location) = result {
+            if self.select_folders {
+                self.add_folder(&location);
+                return;
+            }
             self.remote_folder = Some(location);
             self.feedback = if self.folders_only {
                 gettextrs::gettext("Changes are checked before they are saved.")
@@ -208,6 +224,16 @@ impl SetupState {
                 )
             };
         }
+    }
+    fn add_folder(&mut self, location: &RemoteFolderLocation) {
+        let id = &location.folder.id.0;
+        if self.folders.iter().any(|folder| &folder.remote_id == id) {
+            self.feedback = gettextrs::gettext("This folder is already in the list.");
+            return;
+        }
+        let folder = SelectedFolder::new(id.clone(), path(location), &self.folders);
+        self.folders.push(folder);
+        self.feedback.clear();
     }
     pub(crate) fn remote_response_is_current(
         &self,
@@ -235,14 +261,15 @@ impl SetupState {
         };
     }
     pub(crate) fn remote_path(&self) -> Option<String> {
-        self.remote_folder.as_ref().map(|location| {
-            location
-                .path
+        if self.select_folders {
+            let paths: Vec<_> = self
+                .folders
                 .iter()
-                .map(|folder| folder.name.as_str())
-                .collect::<Vec<_>>()
-                .join(" / ")
-        })
+                .map(|f| f.remote_path.as_str())
+                .collect();
+            return (!paths.is_empty()).then(|| paths.join("\n"));
+        }
+        self.remote_folder.as_ref().map(path)
     }
     pub(crate) fn can_finish(&self) -> bool {
         (self.step == Step::Review || (self.folders_only && self.step == Step::Folders))
@@ -251,8 +278,15 @@ impl SetupState {
             && !self.closed
             && !self.closing
             && self.authorized()
-            && self.draft.local_uri.is_some()
-            && self.remote_folder.is_some()
+            && self.folders_chosen()
+    }
+    fn folders_chosen(&self) -> bool {
+        self.draft.local_uri.is_some()
+            && if self.select_folders {
+                !self.folders.is_empty()
+            } else {
+                self.remote_folder.is_some()
+            }
     }
     pub(crate) fn authorized(&self) -> bool {
         !self.remote_authorization_required
@@ -271,7 +305,7 @@ impl SetupState {
     ) {
         match result {
             Ok(_) => {
-                self.step = Step::Folders;
+                self.step = Step::Mode;
                 self.feedback.clear();
             }
             Err(error) => {
@@ -341,7 +375,7 @@ mod tests {
             name: "Drive".into(),
             parent_id: None,
         }));
-        assert_eq!(state.step, Step::Folders);
+        assert_eq!(state.step, Step::Mode);
     }
     #[test]
     fn folder_editor_never_navigates_to_account_setup() {
@@ -439,7 +473,7 @@ mod tests {
         };
         state.select_provider(provider.clone());
         state.draft.local_uri = Some("file:///tmp/selected".into());
-        for number in (1..7).rev() {
+        for number in (1..8).rev() {
             state.back();
             assert_eq!(state.position() + 1, number);
         }

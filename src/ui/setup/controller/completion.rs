@@ -14,6 +14,10 @@ impl Controller {
         };
         let value = {
             let state = self.state.borrow();
+            let remote = state
+                .remote_folder
+                .as_ref()
+                .filter(|_| !state.select_folders);
             crate::services::configuration::Configuration {
                 on_demand: state.on_demand,
                 preferences: state.preferences,
@@ -29,8 +33,15 @@ impl Controller {
                     .unwrap_or_else(|| {
                         setup::display_path(state.draft.local_uri.as_deref().unwrap())
                     }),
-                remote_id: state.remote_folder.as_ref().unwrap().folder.id.0.clone(),
-                remote_path: state.remote_path().unwrap(),
+                remote_id: remote
+                    .map(|folder| folder.folder.id.0.clone())
+                    .unwrap_or_default(),
+                remote_path: remote.and(state.remote_path()).unwrap_or_default(),
+                folders: if state.select_folders {
+                    state.folders.clone()
+                } else {
+                    Vec::new()
+                },
             }
         };
         let nickname = self.state.borrow().account_nickname.clone();

@@ -141,3 +141,30 @@ fn events_keep_their_replaceable_identifiers() {
         "sync-conflicts-fixture"
     );
 }
+
+#[test]
+fn a_move_between_folders_names_items_only_when_allowed() {
+    use drivesync_engine::{FolderMove, FolderMoveKind};
+    let moved = |kind, items| FolderMove {
+        id: 7,
+        kind,
+        name: "Report.odt".into(),
+        items,
+        from: "Work".into(),
+        to: "Archive".into(),
+    };
+    let account = AccountId("one".into());
+    let event = moved(FolderMoveKind::Moved, 1);
+    let event = Event::FolderMove(&account, &event);
+    assert_eq!(event.topic().id(), "folder-move-one-7");
+    let (_, body) = folder_move(&moved(FolderMoveKind::Moved, 1), true);
+    let body = body.unwrap();
+    assert!(["Report.odt", "Work", "Archive"]
+        .iter()
+        .all(|w| body.contains(w)));
+    let (_, body) = folder_move(&moved(FolderMoveKind::Returned, 12), true);
+    assert!(body.unwrap().contains("12"));
+    assert_eq!(folder_move(&moved(FolderMoveKind::Moved, 1), false).1, None);
+    let (_, body) = folder_move(&moved(FolderMoveKind::Returned, 1), false);
+    assert!(!body.unwrap().contains("Report.odt"));
+}
