@@ -1411,6 +1411,9 @@ fn folders_are_selected_one_by_one() {
                 display_path: "/home/alex/Pictures".into(),
             });
         }
+        super::dialog::Event::ReplaceFolder(id) => {
+            chosen.borrow_mut().replaced_folder = Some(id);
+        }
         super::dialog::Event::ChooseRemote => choices.set(choices.get() + 1),
         _ => {}
     }));
@@ -1482,6 +1485,12 @@ fn folders_are_selected_one_by_one() {
         ["/home/alex/Pictures", "/x/Photos (2)", "/x/Projects"]
     );
     capture_setup_page(&window, "selected-folders-placed");
+    let tip = labelled("Choose the remote folder of {folder}", "Projects");
+    let replace = button_with_tooltip(window.upcast_ref(), &tip);
+    replace.unwrap().emit_clicked();
+    choose("d", &["Work"]);
+    view.render(&state.borrow());
+    assert_eq!(places(&state.borrow())[2], "/x/Work");
     let remove = button_with_tooltip(
         window.upcast_ref(),
         &labelled("Remove {folder}", "Photos (2)"),
@@ -1494,7 +1503,7 @@ fn folders_are_selected_one_by_one() {
         .iter()
         .map(|f| f.name.clone())
         .collect();
-    assert_eq!(names, ["Photos", "Projects"]);
+    assert_eq!(names, ["Photos", "Work"]);
     state.borrow_mut().step = Step::Review;
     view.render(&state.borrow());
     capture_setup_page(&window, "selected-review");

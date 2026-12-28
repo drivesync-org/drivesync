@@ -13,6 +13,7 @@ pub(super) enum Event {
     SelectFolders(bool),
     RemoveFolder(String),
     PlaceFolder(String),
+    ReplaceFolder(String),
     Preferences(bool, drivesync_engine::SynchronizationPreferences),
     Back,
     Continue,
@@ -264,6 +265,9 @@ impl SetupDialog {
         let cb = callback.clone();
         self.folders
             .on_place(move |folder| cb(Event::PlaceFolder(folder)));
+        let cb = callback.clone();
+        self.folders
+            .on_replace(move |folder| cb(Event::ReplaceFolder(folder)));
         let cb = callback.clone();
         self.folders.on_choose(move || cb(Event::ChooseLocal));
         let cb = callback.clone();

@@ -2884,6 +2884,9 @@ msgid "Items that are not downloaded cannot go to another folder of the account.
 msgstr "Itens que não estão baixados não podem ir para outra pasta da conta. Baixe-os primeiro. Nada mudou na nuvem."
 
 #: src/ui/components/selected_folders.rs
+msgid "Choose the remote folder of {folder}"
+msgstr "Escolher a pasta remota de {folder}"
+
 msgid "Choose the local folder of {folder}"
 msgstr "Escolher a pasta local de {folder}"
 

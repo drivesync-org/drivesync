@@ -308,6 +308,31 @@ fn selected(paths: &[&str]) -> Configuration {
 }
 
 #[test]
+fn another_remote_folder_takes_the_place_of_a_selected_one() {
+    let mut folders = selected(&["My Drive / Photos", "My Drive / Docs"]).folders;
+    let place = LocalFolder {
+        uri: "file:///home/user/Pictures".into(),
+        display_path: "/home/user/Pictures".into(),
+    };
+    folders[0].keep_in(place.clone());
+    let (first, second) = (folders[0].id.clone(), folders[1].clone());
+    let mut choose = |replaced: Option<&str>, path: &str| {
+        let id = format!("id of {path}");
+        SelectedFolder::choose(&mut folders, replaced, id, path.into())
+    };
+    assert!(!choose(None, "My Drive / Docs"));
+    assert!(!choose(Some(&first), "My Drive / Docs"));
+    // The same folder again changes nothing.
+    assert!(choose(Some(&first), "My Drive / Photos"));
+    assert!(choose(Some(&first), "My Drive / Trips / Photos"));
+    assert_eq!(folders.len(), 2);
+    assert_eq!(folders[0].name, "Photos");
+    assert_eq!(folders[0].local, Some(place));
+    assert_ne!(folders[0].id, first);
+    assert_eq!(folders[1], second);
+}
+
+#[test]
 fn selected_folders_have_their_own_names_and_places() {
     let value = selected(&[
         "My Drive / Photos",

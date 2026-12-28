@@ -134,6 +134,9 @@ impl FolderSelectionPage {
     pub(crate) fn on_remove(&self, callback: impl Fn(String) + 'static) {
         self.selected.on_remove(callback);
     }
+    pub(crate) fn on_replace(&self, callback: impl Fn(String) + 'static) {
+        self.selected.on_replace(callback);
+    }
     pub(crate) fn on_place(&self, callback: impl Fn(String) + 'static) {
         self.selected.on_place(callback);
     }

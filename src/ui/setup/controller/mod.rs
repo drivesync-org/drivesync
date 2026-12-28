@@ -333,7 +333,13 @@ impl Controller {
                     self.view.copy_authorization_url(url);
                 }
             }
+            Event::ReplaceFolder(id) => {
+                self.state.borrow_mut().replaced_folder = Some(id);
+                self.choose_remote();
+                return;
+            }
             Event::ChooseRemote => {
+                self.state.borrow_mut().replaced_folder = None;
                 self.choose_remote();
                 return;
             }

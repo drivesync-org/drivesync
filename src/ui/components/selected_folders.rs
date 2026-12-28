@@ -1,4 +1,4 @@
-//! Editable list of the cloud folders selected for an account.
+//! Editable list of the cloud folders selected for an account, one card for each.
 use crate::services::configuration::{LocalFolder, SelectedFolder};
 use adw::{gtk, prelude::*};
 use gettextrs::gettext;
@@ -6,44 +6,57 @@ use std::{cell::RefCell, rc::Rc};
 
 type Callback = Rc<RefCell<Option<Rc<dyn Fn(String)>>>>;
 
-/// A folder of the list, with the buttons that choose its local folder and take it off.
-type Row = (adw::ActionRow, gtk::Button, gtk::Button);
+/// The card of a folder, with its remote and local folders as in Single folder mode.
+struct Card {
+    group: adw::PreferencesGroup,
+    choose: [gtk::Button; 2],
+    remove: gtk::Button,
+}
 
-/// Shows what its owner keeps; adding and removing are only requested.
+/// Shows what its owner keeps; every change is only requested.
 #[derive(Clone)]
 pub(crate) struct SelectedFolders {
-    group: adw::PreferencesGroup,
+    root: adw::PreferencesGroup,
+    list: gtk::Box,
     add: adw::ButtonRow,
     shown: Rc<RefCell<(Vec<SelectedFolder>, String)>>,
-    rows: Rc<RefCell<Vec<Row>>>,
+    cards: Rc<RefCell<Vec<Card>>>,
     removed: Callback,
+    replaced: Callback,
     placed: Callback,
 }
 
 impl SelectedFolders {
     pub(crate) fn new() -> Self {
-        let group = adw::PreferencesGroup::builder()
-            .title(gettext("Synchronized folders"))
-            .build();
-        group.set_widget_name("selected-folders");
+        let root = adw::PreferencesGroup::new();
+        root.set_widget_name("selected-folders");
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 18);
+        let list = gtk::Box::new(gtk::Orientation::Vertical, 18);
+        list.set_visible(false);
+        content.append(&list);
         let add = adw::ButtonRow::builder()
             .title(gettext("Add Folder"))
             .start_icon_name("list-add-symbolic")
             .build();
         add.set_widget_name("selected-folders-add");
-        group.add(&add);
+        let last = adw::PreferencesGroup::new();
+        last.add(&add);
+        content.append(&last);
+        root.add(&content);
         Self {
-            group,
+            root,
+            list,
             add,
             shown: Rc::default(),
-            rows: Rc::default(),
+            cards: Rc::default(),
             removed: Rc::default(),
+            replaced: Rc::default(),
             placed: Rc::default(),
         }
     }
 
     pub(crate) fn widget(&self) -> &adw::PreferencesGroup {
-        &self.group
+        &self.root
     }
 
     pub(crate) fn on_add(&self, callback: impl Fn() + 'static) {
@@ -53,6 +66,11 @@ impl SelectedFolders {
     /// Reports the identifier of the folder to take off the list.
     pub(crate) fn on_remove(&self, callback: impl Fn(String) + 'static) {
         self.removed.replace(Some(Rc::new(callback)));
+    }
+
+    /// Reports the identifier of the folder that asks for another remote folder.
+    pub(crate) fn on_replace(&self, callback: impl Fn(String) + 'static) {
+        self.replaced.replace(Some(Rc::new(callback)));
     }
 
     /// Reports the identifier of the folder that asks for another local folder.
@@ -74,30 +92,21 @@ impl SelectedFolders {
             self.fill(&shown.0, local);
             self.shown.replace(shown);
         }
-        for (_, place, remove) in self.rows.borrow().iter() {
-            place.set_sensitive(enabled);
-            remove.set_sensitive(enabled && !(keep_one && folders.len() == 1));
+        for card in self.cards.borrow().iter() {
+            for choose in &card.choose {
+                choose.set_sensitive(enabled);
+            }
+            card.remove
+                .set_sensitive(enabled && !(keep_one && folders.len() == 1));
         }
     }
 
     fn fill(&self, folders: &[SelectedFolder], local: &str) {
-        for (row, _, _) in self.rows.take() {
-            self.group.remove(&row);
+        for card in self.cards.take() {
+            self.list.remove(&card.group);
         }
-        // The button stays last.
-        self.group.remove(&self.add);
+        self.list.set_visible(!folders.is_empty());
         for folder in folders {
-            let row = adw::ActionRow::builder()
-                .title(&folder.name)
-                .subtitle(format!(
-                    "{}\n{}",
-                    folder.remote_path,
-                    folder.display_path(local)
-                ))
-                .use_markup(false)
-                .subtitle_lines(0)
-                .build();
-            row.add_prefix(&gtk::Image::from_icon_name("folder-remote-symbolic"));
             let button = |button: gtk::Button, label: String, asked: &Callback| {
                 let label = label.replace("{folder}", &folder.name);
                 button.set_tooltip_text(Some(&label));
@@ -110,25 +119,54 @@ impl SelectedFolders {
                         callback(id.clone());
                     }
                 });
-                row.add_suffix(&button);
                 button
             };
-            let place = button(
-                gtk::Button::with_label(&gettext("Choose…")),
-                gettext("Choose the local folder of {folder}"),
-                &self.placed,
-            );
-            place.set_widget_name("selected-folder-place");
+            let group = adw::PreferencesGroup::builder()
+                .title(gtk::glib::markup_escape_text(&folder.name))
+                .build();
             let remove = button(
                 gtk::Button::from_icon_name("list-remove-symbolic"),
                 gettext("Remove {folder}"),
                 &self.removed,
             );
             remove.add_css_class("flat");
-            self.group.add(&row);
-            self.rows.borrow_mut().push((row, place, remove));
+            group.set_header_suffix(Some(&remove));
+            let row = |title: String, path: &str, icon: &str, choose: &gtk::Button| {
+                let row = crate::ui::row(&title, path, icon);
+                row.set_subtitle_lines(0);
+                row.add_suffix(choose);
+                row.set_activatable_widget(Some(choose));
+                group.add(&row);
+            };
+            let remote = button(
+                gtk::Button::with_label(&gettext("Choose…")),
+                gettext("Choose the remote folder of {folder}"),
+                &self.replaced,
+            );
+            row(
+                gettext("Remote folder"),
+                &folder.remote_path,
+                "folder-remote-symbolic",
+                &remote,
+            );
+            let place = button(
+                gtk::Button::with_label(&gettext("Choose…")),
+                gettext("Choose the local folder of {folder}"),
+                &self.placed,
+            );
+            row(
+                gettext("Local folder"),
+                &folder.display_path(local),
+                "folder-symbolic",
+                &place,
+            );
+            self.list.append(&group);
+            self.cards.borrow_mut().push(Card {
+                group,
+                choose: [remote, place],
+                remove,
+            });
         }
-        self.group.add(&self.add);
     }
 }
 
