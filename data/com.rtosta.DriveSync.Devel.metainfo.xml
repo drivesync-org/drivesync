@@ -99,6 +99,22 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
+    <release version="0.1.7" date="2026-12-28" type="stable">
+      <description>
+        <p>This version lets you synchronize several folders of the same account.</p>
+        <p xml:lang="pt_BR">Esta versão permite sincronizar várias pastas da mesma conta.</p>
+        <ul>
+          <li>When you add an account, choose between a single folder, as before, and selected folders. With selected folders, add as many as you want, with one sign-in.</li>
+          <li xml:lang="pt_BR">Ao adicionar uma conta, escolha entre pasta única, como antes, e pastas selecionadas. Com pastas selecionadas, adicione quantas quiser, com um só login.</li>
+          <li>See the status of each selected folder, and add or remove folders later in the account preferences. Removing a folder keeps its files on the computer and in the cloud.</li>
+          <li xml:lang="pt_BR">Veja o status de cada pasta selecionada e adicione ou remova pastas depois, nas preferências da conta. Remover uma pasta mantém os arquivos dela no computador e na nuvem.</li>
+          <li>Move downloaded files from one selected folder to another: DriveSync takes them to the new folder in the cloud and tells you about it. A file that was not downloaded yet goes back to its folder.</li>
+          <li xml:lang="pt_BR">Mova arquivos baixados de uma pasta selecionada para outra: o DriveSync leva os arquivos para a nova pasta na nuvem e avisa você. Um arquivo que ainda não foi baixado volta para a pasta dele.</li>
+          <li>The accounts that you already use stay as they are. To change one to selected folders, disconnect it and add it again with an empty local folder.</li>
+          <li xml:lang="pt_BR">As contas que você já usa continuam como estão. Para mudar uma delas para pastas selecionadas, desconecte a conta e adicione de novo com uma pasta local vazia.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.6" date="2026-12-27" type="stable">
       <description>
         <p>This version adds OneDrive to the services that DriveSync keeps on your computer.</p>

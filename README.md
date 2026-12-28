@@ -23,7 +23,7 @@ DriveSync keeps folders on your computer and in the cloud up to date with each o
 ## What you can do
 
 - Use several Google Drive, Dropbox and OneDrive accounts at the same time.
-- Choose which folder to synchronize in each account.
+- Synchronize a whole account, one of its folders or several folders that you select.
 - Save disk space by downloading files only when you open them.
 - Download large files without starting over: if the connection drops, DriveSync continues from where it stopped.
 - Open Google Docs, Sheets and Slides in your browser, straight from your folder.
