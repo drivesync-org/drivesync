@@ -33,7 +33,7 @@ impl AccessNotice {
         }
     }
 
-    /// Looks for limited folders once everything is synchronized: before that, the user is
+    /// Looks for limited folders once the synchronization settles: before that, the user is
     /// still following the first synchronization. The notice then stays until solved.
     pub(in crate::ui::dashboard) fn observer(
         &self,
@@ -43,10 +43,9 @@ impl AccessNotice {
         let checked = self.checked.clone();
         move |health| {
             let due = checked.get().is_none_or(|last| last.elapsed() >= RECHECK);
-            let Some(engine) = engine
-                .clone()
-                .filter(|_| due && health == SyncHealth::Healthy)
-            else {
+            let Some(engine) = engine.clone().filter(|engine| {
+                due && settled(health, engine.synchronization_view().working_accounts > 0)
+            }) else {
                 return;
             };
             checked.set(Some(Instant::now()));
@@ -58,5 +57,28 @@ impl AccessNotice {
                 }
             });
         }
+    }
+}
+
+/// Only work in progress hides the notice, not what waits for a decision of the user.
+fn settled(health: SyncHealth, working: bool) -> bool {
+    match health {
+        SyncHealth::Healthy => true,
+        SyncHealth::Pending | SyncHealth::Stalled => !working,
+        SyncHealth::Checking | SyncHealth::NeedsAttention => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pending_decision_does_not_hide_the_notice() {
+        assert!(settled(SyncHealth::Healthy, true));
+        assert!(settled(SyncHealth::Pending, false));
+        assert!(!settled(SyncHealth::Pending, true));
+        assert!(!settled(SyncHealth::Checking, false));
+        assert!(!settled(SyncHealth::NeedsAttention, false));
     }
 }
