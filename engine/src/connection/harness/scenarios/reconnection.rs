@@ -33,7 +33,9 @@ fn files(local: &Local) -> BTreeMap<String, (u64, Vec<u8>)> {
 
 /// Removes the proof that an earlier connection used this folder; the current scope's stays.
 fn forget_former_connections(h: &Harness, label: &str) {
-    let current = synchronization::root_id(&h.acct(label).request()).0;
+    let mut request = h.acct(label).request();
+    request.account_id = h.acct(label).connection();
+    let current = synchronization::root_id(&request).0;
     for entry in std::fs::read_dir(h.local(label).path(".drivesync")).unwrap() {
         let entry = entry.unwrap();
         if entry.file_name().to_string_lossy() != format!("root-{current}.json") {
@@ -108,6 +110,9 @@ async fn a_reconnected_account_adopts_its_former_references_untouched_suite_regu
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn references_without_a_proven_former_connection_stay_unassociated_suite_regular() {
+    if only_for_a_single_folder() {
+        return;
+    }
     let mut h = scenario("reconnect-unproven").launch(Mode::OnDemand).await;
     h.converge("a").await;
     let before = files(&h.local("a"));
@@ -175,6 +180,9 @@ async fn a_former_reference_that_no_longer_matches_its_item_is_preserved_suite_r
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn adopting_many_references_does_not_read_the_drive_once_per_item_suite_regular() {
+    if counts_other_folders() {
+        return;
+    }
     let seed = (0..60).fold(Seed::new(), |seed, index| {
         // Several levels: reading the ancestors of each folder would multiply with depth.
         let nested = "deep/".repeat(index % 10);
@@ -206,6 +214,9 @@ async fn adopting_many_references_does_not_read_the_drive_once_per_item_suite_re
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn references_are_not_reported_before_the_drive_is_read_suite_regular() {
+    if only_for_a_single_folder() {
+        return;
+    }
     let mut h = scenario("reconnect-early-report")
         .launch(Mode::OnDemand)
         .await;

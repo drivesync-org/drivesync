@@ -40,6 +40,7 @@ struct Inner {
     providers: Providers,
     ownership: Arc<ConnectionOwnership>,
     views: Arc<views::Views>,
+    manager: manager::Manager,
     attempts: Mutex<HashMap<SignInId, Arc<sign_in::Attempt>>>,
     synchronization_directory: std::path::PathBuf,
     /// Locked only to read or change the map, never while a session opens or drains: that
@@ -204,6 +205,7 @@ impl Engine {
                 performance: tokio::sync::watch::channel(Default::default()).0,
                 pause: tokio::sync::watch::channel(None).0,
                 views: Arc::new(views::Views::new(roster)),
+                manager: Default::default(),
                 executor,
                 accounts,
                 providers,

@@ -166,7 +166,7 @@ async fn wait_for_rest(h: &Harness, asked: &mut Vec<String>) -> Result<(), Strin
         let pending = h.engine.pending_deletions(account.clone()).await.unwrap();
         for request in pending {
             if answered.insert(request.id.clone()) {
-                asked.push(request.path.to_string_lossy().into_owned());
+                asked.push(h.own_path(&request.path).to_string_lossy().into_owned());
                 let _ = h
                     .engine
                     .answer_deletions(account.clone(), vec![request.id], true)

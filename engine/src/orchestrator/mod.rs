@@ -49,6 +49,7 @@ pub(crate) use operations::{
     activity as operation_activity, models::OperationResultStatus as DispatchStatus,
     native_reference_destination,
 };
+pub(crate) mod neighbors;
 pub(crate) mod pending;
 mod refresh;
 mod scheduler;
@@ -1603,6 +1604,41 @@ impl Orchestrator {
                     || operation.trash.is_some()
             })
     }
+    /// Whether a synchronized item is missing from this folder of the service without being in the
+    /// trash, and its local copy may follow it without losing anything. A provider that cannot
+    /// name the way to the top of the account reports such an item as unknown.
+    fn left_the_scope(&self, file: &File) -> bool {
+        use crate::models::FileState;
+        matches!(
+            file.remote.state,
+            FileState::OutsideScope | FileState::Unknown
+        ) && self.config.trash_propagation_authorized
+            && preferences::allowed(self.config.preferences, OperationAction::RemoveLocal)
+            && file.baseline.state == crate::inventory::models::BaselineState::Synced
+            && file.observations.local_coverage == ObservationCoverage::Complete
+            && file.observations.remote_coverage == ObservationCoverage::Complete
+            && file.baseline.local.as_ref().is_some_and(|known| {
+                known.state == FileState::Present
+                    && (file.local.state == FileState::Absent
+                        || file.local.state == FileState::Present
+                            && crate::evidence::trash_local_matches(&file.local, known))
+            })
+    }
+    fn wait_for_folder(&mut self, item: SynchronizationItem) {
+        self.stall.deliberate(key(&item));
+        self.block(
+            item,
+            issue(
+                SynchronizationIssueKind::DeferredFor(SynchronizationWait::OtherFolder),
+                true,
+            ),
+        );
+    }
+    fn read_both(&self) {
+        epochs::advance(&self.capture_epoch, &self.remote_epoch, true);
+        self.local_refresh.notify_one();
+        self.remote_refresh.notify_one();
+    }
     fn settle(&self) {
         if !self.active_items.is_empty() {
             self.coordinator.update(self, None);
@@ -2085,6 +2121,50 @@ impl Orchestrator {
                 return outcome;
             }
         }
+        // A reading that began before the record of a departed item ended still names the item.
+        if self.consent.neighbors.get().is_some() && departed(&file) {
+            self.release(&item);
+            outcome.decision = DecisionStatus::NoOp;
+            self.settle();
+            return outcome;
+        }
+        // The service took the item out of this folder. Alone that proves nothing, but another
+        // selected folder may have received it.
+        if let Some(neighbors) = self
+            .consent
+            .neighbors
+            .get()
+            .filter(|_| self.left_the_scope(&file))
+            .cloned()
+        {
+            match neighbors
+                .departure(file.clone(), OperationAction::RemoveLocal)
+                .await
+            {
+                neighbors::Departure::Moved => {
+                    let guard = self.observations.guard(&file).outside_the_scope();
+                    match self.operator.depart(&file, guard).await {
+                        Ok(items) => {
+                            self.forgotten.extend(items);
+                            self.release(&item);
+                            self.read_both();
+                        }
+                        // A folder waits for what is inside, and a changed file for its news.
+                        Err(_) => self.wait_for_folder(item),
+                    }
+                    outcome.decision = DecisionStatus::Defer;
+                    self.settle();
+                    return outcome;
+                }
+                neighbors::Departure::Unsettled => {
+                    self.wait_for_folder(item);
+                    outcome.decision = DecisionStatus::Defer;
+                    self.settle();
+                    return outcome;
+                }
+                neighbors::Departure::Unrelated | neighbors::Departure::Keep => {}
+            }
+        }
         if decision.status != DecisionStatus::Ready
             && !(decision.status == DecisionStatus::Adopt
                 && decision.execution.status == ExecutionStatus::Executable
@@ -2189,7 +2269,61 @@ impl Orchestrator {
             self.settle();
             return outcome;
         }
+        let deletion = decision.operations.iter().map(|op| op.action).find(|op| {
+            matches!(
+                op,
+                OperationAction::TrashRemote | OperationAction::RemoveLocal
+            )
+        });
+        let mut moved = false;
+        if let (Some(neighbors), Some(action)) = (self.consent.neighbors.get().cloned(), deletion) {
+            match neighbors.departure(file.clone(), action).await {
+                neighbors::Departure::Unrelated => {}
+                neighbors::Departure::Moved => {
+                    self.consent.withdraw(&file);
+                    moved = true;
+                }
+                neighbors::Departure::Unsettled => {
+                    self.consent.withdraw(&file);
+                    self.wait_for_folder(item);
+                    outcome.decision = DecisionStatus::Defer;
+                    self.settle();
+                    return outcome;
+                }
+                neighbors::Departure::Keep => {
+                    self.consent.refuse(&file, action);
+                    self.block(
+                        item,
+                        issue(SynchronizationIssueKind::DeletionDeclined, true),
+                    );
+                    outcome.decision = DecisionStatus::Defer;
+                    self.read_both();
+                    self.settle();
+                    return outcome;
+                }
+            }
+        }
+        if let Some(neighbors) = self
+            .consent
+            .neighbors
+            .get()
+            .filter(|_| {
+                decision
+                    .operations
+                    .iter()
+                    .any(|op| op.action == OperationAction::CreateRemoteDirectory)
+            })
+            .cloned()
+        {
+            if neighbors.returning(file.clone()).await {
+                self.wait_for_folder(item);
+                outcome.decision = DecisionStatus::Defer;
+                self.settle();
+                return outcome;
+            }
+        }
         if policy.confirm_deletions
+            && !moved
             && decision.operations.iter().any(|op| {
                 matches!(
                     op.action,
@@ -2323,6 +2457,20 @@ fn same_decision_input(a: &File, b: &File) -> bool {
         && a.prior_conflict == b.prior_conflict
         && a.initial_association_authorized == b.initial_association_authorized
         && a.association_candidates == b.association_candidates
+}
+
+/// An item that is not in this folder on either side and has no record.
+fn departed(file: &File) -> bool {
+    use crate::models::FileState;
+    file.identity.item_id.is_none()
+        && file.inventory_lookup == crate::inventory::models::InventoryLookupStatus::NotFound
+        && file.local.path.is_none()
+        && file.local.state != FileState::Present
+        && matches!(
+            file.remote.state,
+            FileState::OutsideScope | FileState::Unknown
+        )
+        && file.association_candidates.is_empty()
 }
 
 fn activity(action: OperationAction) -> SynchronizationActivity {

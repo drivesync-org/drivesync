@@ -109,13 +109,14 @@ impl Accounts {
             activities: Arc::new(operations::Activities::default()),
         })
     }
-    /// Reads a local snapshot. No authentication or secure-storage access.
+    /// Reads a local snapshot. No authentication or secure-storage access. A selected folder
+    /// resolves to the account that holds its sign-in.
     pub fn get(&self, request: GetAccountRequest) -> AccountsResult<GetAccountResult> {
         let store = self.store.lock().map_err(|_| storage::storage_error())?;
         let account = store
             .data
             .records
-            .get(&request.account_id)
+            .get(&request.account_id.owner())
             .ok_or_else(|| AccountsFailure::new(AccountsError::NotFound))?
             .account
             .clone();

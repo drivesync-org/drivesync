@@ -183,7 +183,7 @@ async fn demand_priority_preserves_regular_progress_suite_regular() {
     let handle = {
         let sessions = h.engine.inner.synchronizations.lock().await;
         sessions
-            .get(&h.acct("a").account.id)
+            .get(&h.acct("a").connection())
             .unwrap()
             .orchestrator
             .clone()

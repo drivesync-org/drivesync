@@ -32,7 +32,10 @@ async fn independent_effects_share_the_session_limit_suite_regular() {
             h.start("a", Mode::Plain).await;
             let handle = {
                 let sessions = h.engine.inner.synchronizations.lock().await;
-                let handle = &sessions.get(&h.acct("a").account.id).unwrap().orchestrator;
+                let handle = &sessions
+                    .get(&h.acct("a").connection())
+                    .unwrap()
+                    .orchestrator;
                 assert_eq!(
                     handle.performance.borrow().max_concurrent_operations.get(),
                     workers
@@ -116,7 +119,10 @@ async fn materializations_and_mixed_effects_share_the_limit_suite_extended() {
             }
             let handle = {
                 let sessions = h.engine.inner.synchronizations.lock().await;
-                let handle = &sessions.get(&h.acct("a").account.id).unwrap().orchestrator;
+                let handle = &sessions
+                    .get(&h.acct("a").connection())
+                    .unwrap()
+                    .orchestrator;
                 assert_eq!(
                     handle.performance.borrow().max_concurrent_operations.get(),
                     workers
@@ -166,7 +172,7 @@ async fn failed_effects_release_slots_and_new_evidence_can_retry_suite_extended(
         let handle = {
             let sessions = h.engine.inner.synchronizations.lock().await;
             sessions
-                .get(&h.acct("a").account.id)
+                .get(&h.acct("a").connection())
                 .unwrap()
                 .orchestrator
                 .clone()
@@ -262,7 +268,7 @@ async fn five_accounts_each_admit_four_independent_effects_suite_extended() {
         h.start(&label, Mode::Plain).await;
         let handle = {
             let sessions = h.engine.inner.synchronizations.lock().await;
-            sessions[&h.acct(&label).account.id].orchestrator.clone()
+            sessions[&h.acct(&label).connection()].orchestrator.clone()
         };
         held.push((label, gate, handle));
     }
@@ -309,7 +315,7 @@ async fn runtime_limit_changes_apply_without_restarting_the_session_suite_regula
     let handle = {
         let sessions = h.engine.inner.synchronizations.lock().await;
         sessions
-            .get(&h.acct("a").account.id)
+            .get(&h.acct("a").connection())
             .unwrap()
             .orchestrator
             .clone()

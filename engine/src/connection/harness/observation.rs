@@ -43,7 +43,7 @@ impl Observation {
                 .synchronizations
                 .try_lock()
                 .map_err(|_| "Orchestrator observation unavailable".to_owned())?;
-            let session = sessions.get(&acct.account.id);
+            let session = sessions.get(&acct.connection());
             (
                 session.map(|s| s.orchestrator.status()),
                 session.map(|s| s.orchestrator.harness_activity()),

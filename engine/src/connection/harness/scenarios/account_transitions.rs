@@ -96,6 +96,9 @@ async fn hold_download(h: &Harness) -> (Arc<Gate>, tokio::task::JoinHandle<()>) 
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_draining_account_keeps_its_root_and_delays_only_itself_suite_regular() {
+    if only_for_a_single_folder() {
+        return;
+    }
     let mut h = accounts("accounts-draining").await;
     let a = h.acct("a").account.id.clone();
     let (gate, demand) = hold_download(&h).await;
@@ -131,6 +134,9 @@ async fn a_draining_account_keeps_its_root_and_delays_only_itself_suite_regular(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn an_opening_account_reserves_its_root_and_delays_only_itself_suite_regular() {
+    if only_for_a_single_folder() {
+        return;
+    }
     let h = accounts("accounts-opening").await;
     let a = h.acct("a").account.id.clone();
     h.stop("a").await;
@@ -173,6 +179,9 @@ async fn an_opening_account_reserves_its_root_and_delays_only_itself_suite_regul
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_leaving_account_delays_only_itself_and_frees_its_root_suite_regular() {
+    if only_for_a_single_folder() {
+        return;
+    }
     let h = accounts("accounts-leaving").await;
     let a = h.acct("a").account.id.clone();
     let (gate, demand) = hold_download(&h).await;

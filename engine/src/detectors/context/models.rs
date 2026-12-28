@@ -198,4 +198,6 @@ pub(crate) enum ItemSelector {
     Item(crate::models::ItemId),
     /// Current relative local path.
     Path(crate::models::Path),
+    /// Provider identity.
+    Remote(crate::models::RemoteId),
 }

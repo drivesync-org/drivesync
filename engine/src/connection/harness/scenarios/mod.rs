@@ -20,6 +20,8 @@ mod public_contract;
 mod reconnection;
 mod recovery;
 mod reference;
+mod selected_folders;
+mod selected_moves;
 mod stalled;
 
 /// Deterministic pseudo-random content, distinct per `seed`, so a mix-up of files is detectable.
@@ -121,7 +123,7 @@ async fn unreadable_inventory_is_unavailable_until_a_real_snapshot_can_be_read_s
     h.stop("a").await;
     let path = h.engine.inner.synchronization_directory.join(format!(
         "{:x}.sqlite3",
-        Sha256::digest(h.acct("a").account.id.0.as_bytes())
+        Sha256::digest(h.acct("a").connection().0.as_bytes())
     ));
     // Readers of a write-ahead log are not held off by a writer, and the stopped Engine
     // still holds the database open, so it is made unreadable by moving it aside.

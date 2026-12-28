@@ -100,10 +100,64 @@ pub(crate) struct Acct {
     pub local: Local,
     pub remote: Remote,
     pub remote_root: String,
+    /// The selected folder this is, for an account whose folders were selected one by one. All
+    /// the folders of an account share its subject, sign-in and remote.
+    pub choice: Option<Choice>,
     /// Descriptor bytes by remote ID, written by the connection before `Harness::reconnect`.
     pub former_descriptors: std::collections::BTreeMap<String, Vec<u8>>,
 }
+/// One selected folder. Its account keeps every folder in one local folder.
+#[derive(Clone, Debug)]
+pub(crate) struct Choice {
+    pub base: PathBuf,
+    pub id: String,
+    pub name: String,
+    /// Whether the account synchronizes it now.
+    pub active: bool,
+}
+impl Choice {
+    fn new(base: PathBuf, name: &str) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self {
+            base,
+            id: format!("choice-{}", NEXT.fetch_add(1, Ordering::Relaxed)),
+            name: name.into(),
+            active: true,
+        }
+    }
+}
+
+/// How many folders every account selects: `DRIVESYNC_HARNESS_FOLDERS=3` runs any scenario in
+/// the first of three selected folders, with the others beside it. Unset, each account
+/// synchronizes a single folder.
+fn selected_by_default() -> usize {
+    std::env::var("DRIVESYNC_HARNESS_FOLDERS")
+        .ok()
+        .map_or(0, |count| count.parse().expect("a number of folders"))
+}
+
+/// Whether a scenario that is only about the entry points or places of a single folder has nothing
+/// to say here, because this run selects folders.
+pub(crate) fn only_for_a_single_folder() -> bool {
+    selected_by_default() > 0
+}
+
+/// Whether a scenario that counts the requests of one folder would count those of others too.
+pub(crate) fn counts_other_folders() -> bool {
+    selected_by_default() > 1
+}
+
+/// Marks the folders that a scenario did not ask for and that nothing may ever reach.
+const BESIDE: char = '~';
+
 impl Acct {
+    /// Identity of the connection, which the sessions and the Inventory belong to.
+    pub fn connection(&self) -> crate::AccountId {
+        match &self.choice {
+            Some(choice) => self.account.id.folder(&choice.id),
+            None => self.account.id.clone(),
+        }
+    }
     pub fn request(&self) -> StartSynchronizationRequest {
         StartSynchronizationRequest {
             on_demand: false,
@@ -120,6 +174,7 @@ pub(crate) struct Scenario {
     service: Service,
     max_concurrent_operations: std::num::NonZeroUsize,
     accounts: Vec<(String, Seed)>,
+    selected: Vec<(String, Vec<(String, Seed)>)>,
     deadline: tokio::time::Instant,
     started: tokio::time::Instant,
     limit: Duration,
@@ -131,6 +186,7 @@ impl Scenario {
             name,
             service: Service::selected(),
             accounts: Vec::new(),
+            selected: Vec::new(),
             max_concurrent_operations: std::num::NonZeroUsize::MIN,
             deadline: started + SCENARIO_TIMEOUT,
             started,
@@ -151,6 +207,16 @@ impl Scenario {
         self.accounts.push((label.into(), seed));
         self
     }
+    /// An account whose `folders` were selected one by one, each with its own label. Their cloud
+    /// folders have the same names and lie together at the top of the account.
+    pub fn selected(mut self, account: &str, folders: &[(&str, Seed)]) -> Self {
+        let folders = folders
+            .iter()
+            .map(|(label, seed)| (label.to_string(), seed.clone()))
+            .collect();
+        self.selected.push((account.into(), folders));
+        self
+    }
     /// Overrides the default scenario limit for a deliberately long-running case.
     #[allow(dead_code)]
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
@@ -160,12 +226,7 @@ impl Scenario {
     }
     /// Signs every account in, applies initial state and starts all workers in `mode`.
     pub async fn launch(self, mode: Mode) -> Harness {
-        let mut harness = Harness::new(self.name, self.deadline, self.limit).await;
-        harness.max_concurrent_operations = self.max_concurrent_operations;
-        harness.service = self.service;
-        for (label, seed) in self.accounts {
-            harness.add_account(&label, seed).await;
-        }
+        let mut harness = self.prepare().await;
         for label in harness.labels() {
             harness.start(&label, mode).await;
         }
@@ -178,6 +239,9 @@ impl Scenario {
         harness.service = self.service;
         for (label, seed) in self.accounts {
             harness.add_account(&label, seed).await;
+        }
+        for (account, folders) in self.selected {
+            harness.add_selected(&account, folders).await;
         }
         harness
     }
@@ -618,7 +682,11 @@ impl Harness {
     }
 
     pub fn labels(&self) -> Vec<String> {
-        self.accounts.iter().map(|a| a.label.clone()).collect()
+        let labels = self.accounts.iter().map(|a| &a.label);
+        labels
+            .filter(|label| !label.contains(BESIDE))
+            .cloned()
+            .collect()
     }
     pub fn acct(&self, label: &str) -> &Acct {
         self.accounts
@@ -774,7 +842,9 @@ impl Harness {
         let subject = self.accounts[index].subject.clone();
         let account = self.sign_in(label, &subject).await;
         assert_ne!(account.id, former, "a reconnection receives a new identity");
-        self.accounts[index].account = account;
+        for folder in self.accounts.iter_mut().filter(|a| a.subject == subject) {
+            folder.account = account.clone();
+        }
         self.accounts[index].former_descriptors = descriptors;
         self.started.retain(|(started, _)| started != label);
     }
@@ -793,7 +863,84 @@ impl Harness {
             }
             None => self.directory.join(format!("local-{label}")),
         };
-        let local = Local::new(local_root, self.service.strategy());
+        let count = selected_by_default();
+        if count == 0 {
+            self.place(
+                label,
+                subject,
+                account,
+                remote_root,
+                (local_root, None),
+                seed,
+            );
+            return;
+        }
+        let mut seed = Some(seed);
+        for number in 1..=count {
+            let name = format!("Folder {number}");
+            let folder = remote.create_folder(&remote_root, &name);
+            let label = match number {
+                1 => label.to_owned(),
+                _ => format!("{label}{BESIDE}{number}"),
+            };
+            let place = local_root.join(&name);
+            let choice = Choice::new(local_root.clone(), &name);
+            self.place(
+                &label,
+                subject.clone(),
+                account.clone(),
+                folder,
+                (place, Some(choice)),
+                seed.take().unwrap_or_default(),
+            );
+        }
+    }
+
+    /// Signs one account in and selects `folders` of it, each label naming its own folder.
+    pub async fn add_selected(&mut self, account: &str, folders: Vec<(String, Seed)>) {
+        self.stage(format!("preparing account {account}"));
+        let subject = format!("{account}-{}", self.unique);
+        let root = self.service.root(&subject);
+        self.sim.add_account(self.service, &subject, &root);
+        let signed = self.sign_in(account, &subject).await;
+        let base = self.directory.join(format!("local-{account}"));
+        for (label, seed) in folders {
+            let folder = self.sim.account(&subject).create_folder(&root, &label);
+            let place = (base.join(&label), Some(Choice::new(base.clone(), &label)));
+            self.place(&label, subject.clone(), signed.clone(), folder, place, seed);
+        }
+    }
+
+    /// Selects one more folder of the account of `beside`; takes effect at the next start.
+    /// The cloud folder may be anywhere in the account, also inside another selected one.
+    pub fn select(&mut self, beside: &str, label: &str, remote_root: &str) {
+        let acct = self.acct(beside);
+        let base = acct.choice.as_ref().expect("selected folders").base.clone();
+        let (subject, account) = (acct.subject.clone(), acct.account.clone());
+        let place = (base.join(label), Some(Choice::new(base, label)));
+        self.accounts.retain(|acct| acct.label != label);
+        let seed = Seed::new();
+        self.place(label, subject, account, remote_root.into(), place, seed);
+    }
+
+    /// Takes a folder off the list of its account; takes effect at the next start of another.
+    pub fn unselect(&mut self, label: &str) {
+        let acct = self.accounts.iter_mut().find(|a| a.label == label).unwrap();
+        acct.choice.as_mut().expect("a selected folder").active = false;
+        self.started.retain(|(started, _)| started != label);
+    }
+
+    fn place(
+        &mut self,
+        label: &str,
+        subject: String,
+        account: Account,
+        remote_root: String,
+        place: (PathBuf, Option<Choice>),
+        seed: Seed,
+    ) {
+        let remote = self.sim.account(&subject);
+        let local = Local::new(place.0, self.service.strategy());
         local.mkdir("");
         for dir in &seed.local_dirs {
             local.mkdir(dir);
@@ -840,6 +987,7 @@ impl Harness {
             local,
             remote,
             remote_root,
+            choice: place.1,
             former_descriptors: Default::default(),
         });
     }
@@ -854,40 +1002,95 @@ impl Harness {
             .expect("scenario concurrency is an accepted limit");
     }
 
-    pub async fn start(&mut self, label: &str, mode: Mode) {
-        self.stage(format!("starting Engine for {label}"));
-        self.check_deadline();
-        let mut request = self.acct(label).request();
-        self.apply_concurrency();
+    /// The folders that the account of `label` selects now.
+    pub fn selection(&self, label: &str) -> Option<crate::SelectedFoldersRequest> {
+        let acct = self.acct(label);
+        let folders = self
+            .accounts
+            .iter()
+            .filter(|other| other.subject == acct.subject)
+            .filter_map(|other| {
+                let choice = other.choice.as_ref().filter(|choice| choice.active)?;
+                Some(crate::SelectedFolder {
+                    id: choice.id.clone(),
+                    name: choice.name.clone(),
+                    remote_root_id: crate::models::RemoteId(other.remote_root.clone()),
+                })
+            })
+            .collect();
+        Some(crate::SelectedFoldersRequest {
+            account_id: acct.account.id.clone(),
+            local_root: acct.choice.as_ref()?.base.clone(),
+            on_demand: false,
+            folders,
+        })
+    }
+
+    /// Starts the account of `label` through the entry point that `mode` names. Selected
+    /// folders have a single one, so each mode gives it the preferences that come closest.
+    async fn open(&self, label: &str, mode: Mode) -> EngineResult<()> {
+        let acct = self.acct(label);
+        let mut request = acct.request();
         request.on_demand = matches!(mode, Mode::OnDemand | Mode::OnDemandTrash);
-        self.trace.action(format!("start[{label}] {mode:?}"));
-        let result = tokio::time::timeout_at(self.deadline, async {
-            match mode {
+        if acct.choice.is_none() {
+            let engine = &self.engine;
+            return match mode {
                 Mode::Policy(policy) => {
-                    self.engine
+                    engine
                         .configure_synchronization_with_preferences(request, policy)
                         .await
                 }
-                Mode::Configured => self.engine.configure_synchronization(request).await,
-                Mode::Plain | Mode::OnDemand => self.engine.start_synchronization(request).await,
+                Mode::Configured => engine.configure_synchronization(request).await,
+                Mode::Plain | Mode::OnDemand => engine.start_synchronization(request).await,
                 Mode::InitialAssociation => {
-                    self.engine
+                    engine
                         .start_synchronization_with_initial_association(request)
                         .await
                 }
                 Mode::TrashPropagation | Mode::OnDemandTrash => {
-                    self.engine
+                    engine
                         .start_synchronization_with_trash_propagation(request)
                         .await
                 }
             }
-        })
-        .await
-        .unwrap_or_else(|_| {
-            self.fail(&format!(
-                "global deadline expired during Engine start for {label}"
-            ))
-        });
+            .map(|_| ());
+        }
+        let preferences = match mode {
+            Mode::Policy(policy) => policy,
+            Mode::Configured => Default::default(),
+            _ => crate::SynchronizationPreferences {
+                propagate_deletions: matches!(mode, Mode::TrashPropagation | Mode::OnDemandTrash),
+                confirm_deletions: false,
+                ..Default::default()
+            },
+        };
+        let on_demand = request.on_demand;
+        let request = crate::SelectedFoldersRequest {
+            on_demand,
+            ..self.selection(label).expect("selected folders")
+        };
+        let result = self
+            .engine
+            .configure_selected_folders(request, preferences)
+            .await?;
+        match result.failures.into_iter().next() {
+            Some(failure) => Err(failure.error),
+            None => Ok(()),
+        }
+    }
+
+    pub async fn start(&mut self, label: &str, mode: Mode) {
+        self.stage(format!("starting Engine for {label}"));
+        self.check_deadline();
+        self.apply_concurrency();
+        self.trace.action(format!("start[{label}] {mode:?}"));
+        let result = tokio::time::timeout_at(self.deadline, self.open(label, mode))
+            .await
+            .unwrap_or_else(|_| {
+                self.fail(&format!(
+                    "global deadline expired during Engine start for {label}"
+                ))
+            });
         result.expect("synchronization starts");
         self.started.retain(|(l, _)| l != label);
         self.started.push((label.into(), mode));
@@ -921,7 +1124,7 @@ impl Harness {
     pub async fn stop_sources(&self, label: &str) {
         self.stage(format!("joining source observers for {label}"));
         self.trace.action(format!("stop sources[{label}]"));
-        let id = self.acct(label).account.id.clone();
+        let id = self.acct(label).connection();
         tokio::time::timeout_at(self.deadline, async {
             let sessions = self.engine.inner.synchronizations.lock().await;
             sessions
@@ -992,34 +1195,12 @@ impl Harness {
     async fn start_retrying(&mut self, label: &str, mode: Mode) {
         let deadline = self.deadline;
         loop {
-            let mut request = self.acct(label).request();
             self.apply_concurrency();
-            request.on_demand = matches!(mode, Mode::OnDemand | Mode::OnDemandTrash);
-            let result = tokio::time::timeout_at(self.deadline, async {
-                match mode {
-                    Mode::Policy(policy) => {
-                        self.engine
-                            .configure_synchronization_with_preferences(request, policy)
-                            .await
-                    }
-                    Mode::Configured => self.engine.configure_synchronization(request).await,
-                    Mode::Plain | Mode::OnDemand => {
-                        self.engine.start_synchronization(request).await
-                    }
-                    Mode::InitialAssociation => {
-                        self.engine
-                            .start_synchronization_with_initial_association(request)
-                            .await
-                    }
-                    Mode::TrashPropagation | Mode::OnDemandTrash => {
-                        self.engine
-                            .start_synchronization_with_trash_propagation(request)
-                            .await
-                    }
-                }
-            })
-            .await
-            .unwrap_or_else(|_| self.fail(&format!("global deadline expired restarting {label}")));
+            let result = tokio::time::timeout_at(self.deadline, self.open(label, mode))
+                .await
+                .unwrap_or_else(|_| {
+                    self.fail(&format!("global deadline expired restarting {label}"))
+                });
             match result {
                 Ok(_) => break,
                 Err(error)
@@ -1069,7 +1250,7 @@ impl Harness {
     /// Without it, remote-originated changes wait for the provider's 15 s refresh interval.
     pub async fn refresh(&self, label: &str) {
         self.check_deadline();
-        let id = self.acct(label).account.id.clone();
+        let id = self.acct(label).connection();
         let sessions =
             tokio::time::timeout_at(self.deadline, self.engine.inner.synchronizations.lock())
                 .await
@@ -1083,9 +1264,49 @@ impl Harness {
         }
     }
 
-    pub fn view(&self, label: &str) -> Option<Arc<AccountView>> {
+    /// How the account names `path` of a folder: inside its own folder when several share it.
+    pub fn told_path(&self, label: &str, path: &std::path::Path) -> PathBuf {
+        match &self.acct(label).choice {
+            Some(choice) => PathBuf::from(&choice.name).join(path),
+            None => path.to_owned(),
+        }
+    }
+    /// The path inside its folder of what the account names, in a scenario that was written for
+    /// a single folder and runs in several.
+    pub fn own_path(&self, path: &std::path::Path) -> PathBuf {
+        let inside = (selected_by_default() > 0)
+            .then(|| path.components().next())
+            .flatten();
+        match inside {
+            Some(name) => path.strip_prefix(name).unwrap().to_owned(),
+            None => path.to_owned(),
+        }
+    }
+    /// Changes the preferences of a started account, through the entry point that it has.
+    pub async fn configure(
+        &self,
+        label: &str,
+        request: StartSynchronizationRequest,
+        policy: crate::SynchronizationPreferences,
+    ) -> EngineResult<()> {
+        let Some(mut selection) = self.selection(label) else {
+            let configured = self
+                .engine
+                .configure_synchronization_with_preferences(request, policy);
+            return configured.await.map(|_| ());
+        };
+        selection.on_demand = request.on_demand;
         self.engine
-            .account_synchronization_view(&self.acct(label).account.id)
+            .configure_selected_folders(selection, policy)
+            .await
+            .map(|_| ())
+    }
+    pub fn view(&self, label: &str) -> Option<Arc<AccountView>> {
+        let acct = self.acct(label);
+        match &acct.choice {
+            Some(_) => self.engine.inner.views.part(&acct.connection()),
+            None => self.engine.account_synchronization_view(&acct.account.id),
+        }
     }
 
     /// Waits until `condition` holds, re-evaluating on provider activity, published status
@@ -1354,8 +1575,14 @@ impl Harness {
     ) -> Result<Vec<crate::inventory::models::InventorySnapshot>, String> {
         use sha2::{Digest, Sha256};
         let acct = self.acct(label);
-        let scope = synchronization::root_id(&acct.request());
-        let file = format!("{:x}.sqlite3", Sha256::digest(acct.account.id.0.as_bytes()));
+        let scope = synchronization::root_id(&StartSynchronizationRequest {
+            account_id: acct.connection(),
+            ..acct.request()
+        });
+        let file = format!(
+            "{:x}.sqlite3",
+            Sha256::digest(acct.connection().0.as_bytes())
+        );
         let path = self.engine.inner.synchronization_directory.join(file);
         let read = || -> Result<_, Box<dyn std::error::Error>> {
             let connection = rusqlite::Connection::open_with_flags(
@@ -1365,7 +1592,7 @@ impl Harness {
             connection.busy_timeout(busy)?;
             let mut statement = connection.prepare("SELECT snapshot_json FROM inventory_items WHERE account_id = ?1 AND sync_root_id = ?2 ORDER BY record_id")?;
             let rows = statement
-                .query_map(rusqlite::params![acct.account.id.0, scope.0], |row| {
+                .query_map(rusqlite::params![acct.connection().0, scope.0], |row| {
                     row.get::<_, String>(0)
                 })?;
             let mut snapshots = Vec::new();
@@ -1380,14 +1607,13 @@ impl Harness {
     pub fn status(&self, label: &str) -> Option<crate::SynchronizationStatus> {
         let sessions = self.engine.inner.synchronizations.try_lock().ok()?;
         sessions
-            .get(&self.acct(label).account.id)
+            .get(&self.acct(label).connection())
             .map(|s| s.orchestrator.status())
     }
 
     /// Items the Engine publishes as unresolved for the account.
     pub fn view_pending(&self, label: &str) -> usize {
-        self.engine
-            .account_synchronization_view(&self.acct(label).account.id)
+        self.view(label)
             .and_then(|v| v.root.as_ref().map(|r| r.pending.len()))
             .unwrap_or(0)
     }
@@ -1481,6 +1707,15 @@ impl Harness {
         }
     }
 
+    /// How many folders of the account poll its service.
+    fn folders_of(&self, label: &str) -> usize {
+        let subject = &self.acct(label).subject;
+        self.accounts
+            .iter()
+            .filter(|a| &a.subject == subject && a.choice.as_ref().is_none_or(|c| c.active))
+            .count()
+    }
+
     /// Observes real provider polling cycles without nudging the Engine.
     pub async fn observe_autonomous_cycles(&self, label: &str, count: usize) {
         self.stage(format!(
@@ -1508,7 +1743,7 @@ impl Harness {
                             && (200..300).contains(&r.status)
                     })
                     .count()
-                    > seen
+                    >= seen + self.folders_of(label)
             })
             .await;
         }
@@ -1537,7 +1772,7 @@ impl Harness {
                         r.subject.as_deref() == Some(&subject) && !(200..300).contains(&r.status)
                     })
                     .count()
-                    > seen
+                    >= seen + self.folders_of(label)
             })
             .await;
         }
@@ -1563,6 +1798,13 @@ impl Harness {
         self.stage("finishing scenario");
         let scenario_expired = tokio::time::Instant::now() >= self.deadline;
         let shutdown_deadline = tokio::time::Instant::now() + SHUTDOWN_TIMEOUT;
+        let beside = self.accounts.iter().filter(|a| a.label.contains(BESIDE));
+        for folder in beside {
+            let remote = folder.remote.tree(&folder.remote_root);
+            if !folder.local.tree().is_empty() || !remote.is_empty() {
+                self.fail(&format!("something reached {}", folder.label));
+            }
+        }
         for label in self.labels() {
             self.stage(format!("controlled shutdown for {label}"));
             let result = tokio::time::timeout_at(
@@ -1607,7 +1849,8 @@ impl Drop for Harness {
         }
         if self.passed {
             for account in &self.accounts {
-                let _ = std::fs::remove_dir_all(&account.local.root);
+                let base = account.choice.as_ref().map(|choice| &choice.base);
+                let _ = std::fs::remove_dir_all(base.unwrap_or(&account.local.root));
             }
             let _ = std::fs::remove_dir_all(&self.directory);
         }

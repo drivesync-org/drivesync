@@ -60,7 +60,8 @@ async fn independent_accounts_synchronize_simultaneously_in_isolation_suite_regu
         .filter(|e| e.file_name().to_string_lossy().ends_with(".sqlite3"))
         .count();
     assert_eq!(
-        databases, 2,
+        databases,
+        h.accounts.len(),
         "each account owns a separate Inventory database"
     );
     h.wait_until("the global state to be confirmed", |h| {

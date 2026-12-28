@@ -307,7 +307,7 @@ async fn nat08_native_metadata_and_materializations_share_existing_limit_suite_e
         let handle = {
             let sessions = h.engine.inner.synchronizations.lock().await;
             sessions
-                .get(&h.acct("a").account.id)
+                .get(&h.acct("a").connection())
                 .unwrap()
                 .orchestrator
                 .clone()

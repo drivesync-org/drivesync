@@ -109,7 +109,7 @@ async fn converged_state_stays_quiet_across_autonomous_provider_polls_suite_exte
         .account("a", Seed::new().remote_file("kept.txt", b"stable"))
         .launch(Mode::Plain)
         .await;
-    h.converge("a").await;
+    h.converge_all().await;
     let id = h.acct("a").account.id.clone();
     let settled = h.engine.account_synchronization_view(&id).unwrap();
     let root = settled
@@ -670,6 +670,9 @@ async fn initial_and_restarted_source_reads_never_raise_problem_attention_suite_
 /// Folders already read are not read again when a later one is refused for a while.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_refused_folder_does_not_restart_the_first_listing_suite_regular() {
+    if counts_other_folders() {
+        return;
+    }
     let mut h = Scenario::new("monitoring-listing-resumes")
         .account(
             "a",

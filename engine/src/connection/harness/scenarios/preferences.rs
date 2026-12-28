@@ -7,11 +7,14 @@ use crate::{
 pub(super) async fn proposals(h: &Harness, label: &str, count: usize) -> Vec<DeletionRequest> {
     tokio::time::timeout(Duration::from_secs(15).min(h.remaining()), async {
         loop {
-            let entries = h
+            let mut entries = h
                 .engine
                 .pending_deletions(h.acct(label).account.id.clone())
                 .await
                 .unwrap();
+            for entry in &mut entries {
+                entry.path = h.own_path(&entry.path);
+            }
             if entries.len() == count {
                 return entries;
             }
@@ -302,16 +305,16 @@ async fn confirmed_scope_exit_still_requires_yes_and_respects_download_only_suit
             .await;
         h.converge("a").await;
         if direction == Direction::DownloadOnly {
-            h.engine
-                .configure_synchronization_with_preferences(
-                    h.acct("a").request(),
-                    Policy {
-                        direction,
-                        ..Default::default()
-                    },
-                )
-                .await
-                .unwrap();
+            h.configure(
+                "a",
+                h.acct("a").request(),
+                Policy {
+                    direction,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
         }
         let id = h.remote_id("a", "file.txt");
         let outside = h.directory.join("outside.txt");
@@ -432,7 +435,7 @@ async fn declining_on_demand_tree_deletion_recreates_placeholders_without_downlo
     h.converge("a").await;
     let mut request = h.acct("a").request();
     request.on_demand = true;
-    h.engine.configure_synchronization(request).await.unwrap();
+    h.configure("a", request, Default::default()).await.unwrap();
     h.converge("a").await;
     let downloads = h.requests("a", Endpoint::Download);
     let outside = h.directory.join("outside-placeholders");
@@ -463,16 +466,16 @@ async fn declining_deletion_is_explicit_undo_even_with_one_way_sync_suite_regula
             .launch(Mode::Configured)
             .await;
         h.converge("a").await;
-        h.engine
-            .configure_synchronization_with_preferences(
-                h.acct("a").request(),
-                Policy {
-                    direction,
-                    ..Default::default()
-                },
-            )
-            .await
-            .unwrap();
+        h.configure(
+            "a",
+            h.acct("a").request(),
+            Policy {
+                direction,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
         let id = h.remote_id("a", "file.txt");
         if direction == Direction::DownloadOnly {
             h.remote("a").trash_marked(&id);

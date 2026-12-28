@@ -807,6 +807,7 @@ impl Context {
         let selected = |file: &&File| match selector {
             ItemSelector::Item(id) => file.identity.item_id.as_ref() == Some(id),
             ItemSelector::Path(path) => file.local.path.as_ref() == Some(path),
+            ItemSelector::Remote(id) => file.identity.remote_id.as_ref() == Some(id),
         };
         let mut file = match &captures.consolidated {
             Some((_, files)) => files.iter().map(Arc::as_ref).find(selected).cloned(),

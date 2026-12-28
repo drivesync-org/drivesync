@@ -7,6 +7,9 @@ use std::sync::Mutex;
 
 #[derive(Default)]
 pub(crate) struct Consent {
+    /// The other selected folders of the account, if this session belongs to one of them. They
+    /// are asked before the user is.
+    pub(crate) neighbors: super::neighbors::Slot,
     entries: Mutex<BTreeMap<SynchronizationItem, Entry>>,
     /// References whose refused deletion is not undone yet.
     returning: tokio::sync::watch::Sender<BTreeSet<SynchronizationItem>>,
@@ -219,6 +222,38 @@ impl Consent {
             );
         }
         entries[&item].answer == Some(true)
+    }
+    /// Refuses the deletion without asking, so that the item comes back.
+    pub(super) fn refuse(&self, file: &File, action: OperationAction) {
+        self.permits(file, action);
+        let item = key(&SynchronizationItem {
+            item_id: file.identity.item_id.clone(),
+            remote_id: file.identity.remote_id.clone(),
+            local_path: file.local.path.clone(),
+            display_name: None,
+        });
+        let mut entries = self.entries.lock().unwrap();
+        if let Some(entry) = entries.get_mut(&item) {
+            entry.answer = Some(false);
+            if entry.reference {
+                self.returning.send_modify(|items| {
+                    items.insert(item);
+                });
+            }
+        }
+    }
+    /// Takes back a question that no longer has to be answered.
+    pub(super) fn withdraw(&self, file: &File) {
+        let item = key(&SynchronizationItem {
+            item_id: file.identity.item_id.clone(),
+            remote_id: file.identity.remote_id.clone(),
+            local_path: file.local.path.clone(),
+            display_name: None,
+        });
+        let mut entries = self.entries.lock().unwrap();
+        if entries.get(&item).is_some_and(|e| e.answer.is_none()) {
+            entries.remove(&item);
+        }
     }
     pub(super) fn declined(&self, file: &File) -> bool {
         let item = key(&SynchronizationItem {

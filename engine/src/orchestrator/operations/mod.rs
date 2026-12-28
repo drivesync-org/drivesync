@@ -3,6 +3,7 @@ pub(crate) mod activity;
 #[path = "../../providers/cloud/execution/mod.rs"]
 mod cloud;
 mod conflicts;
+mod departure;
 mod filesystem;
 mod forget;
 // Keep descriptor and journal capabilities private to the Operations executor boundary.
@@ -1183,6 +1184,18 @@ impl Operator for PersistingOperator {
         Box::pin(async move {
             let _guard = self.gate.read().await;
             self.forget_records(item)
+        })
+    }
+    fn depart<'a>(
+        &'a self,
+        file: &'a crate::detectors::File,
+        guard: crate::orchestrator::observations::Guard,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Vec<ItemId>, OperatorError>> + Send + 'a>,
+    > {
+        Box::pin(async move {
+            let _guard = self.gate.read().await;
+            self.take_departed(file, guard)
         })
     }
     fn recover_with<'a>(

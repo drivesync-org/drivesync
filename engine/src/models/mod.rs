@@ -42,6 +42,32 @@ impl SyncRootId {
 /// Stable application account identity, independent of presentation fields.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct AccountId(pub String);
+impl AccountId {
+    /// Separates an account from one of its folders. Account identities are hexadecimal.
+    const FOLDER: char = '/';
+
+    /// Identity of the connection of one selected folder of this account, from the identifier
+    /// of the choice. It is the same after a restart, and everything a connection records apart
+    /// from the sign-in belongs to it.
+    pub(crate) fn folder(&self, choice: &str) -> Self {
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(choice.as_bytes());
+        let short: String = digest[..12].iter().map(|b| format!("{b:02x}")).collect();
+        Self(format!("{}{}{short}", self.0, Self::FOLDER))
+    }
+
+    /// The account that holds the sign-in: itself, or the one a selected folder belongs to.
+    pub(crate) fn owner(&self) -> Self {
+        match self.0.split_once(Self::FOLDER) {
+            Some((account, _)) => Self(account.to_owned()),
+            None => self.clone(),
+        }
+    }
+
+    pub(crate) fn is_folder(&self) -> bool {
+        self.0.contains(Self::FOLDER)
+    }
+}
 /// External service identifier; not an account identifier.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ProviderId(pub String);

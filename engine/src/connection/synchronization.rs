@@ -269,11 +269,13 @@ fn former_connections(
         .list(crate::accounts::ListAccountsRequest { provider: None })?
         .accounts
     {
-        scopes.remove(&SyncRootId::of_connection(
-            &account.id,
-            &request.remote_root_id,
-            &request.local_root,
-        ));
+        for connection in [&request.account_id, &account.id] {
+            scopes.remove(&SyncRootId::of_connection(
+                connection,
+                &request.remote_root_id,
+                &request.local_root,
+            ));
+        }
     }
     let former = crate::placeholder::FormerConnections::new(
         provider.clone(),
@@ -523,6 +525,10 @@ impl Connections {
                     let views = inner.views.clone();
                     let performance = inner.performance.subscribe();
                     let pause = inner.pause.subscribe();
+                    let selected = inner.manager.selected(&request.account_id);
+                    let neighbors = selected
+                        .as_ref()
+                        .map(|selected| selected.neighbors(&request.account_id));
                     let mut session = tokio::task::spawn_blocking(move || {
                         let _timing = crate::performance::Sample::begin("session_restore");
                         let account = accounts
@@ -533,11 +539,15 @@ impl Connections {
                         if account.state != AccountState::Connected {
                             return Err(error(SynchronizationErrorKind::AccountUnavailable));
                         }
+                        let own_lease = Default::default();
                         let writer = Arc::new(
-                            super::scope::WriterLease::acquire(
+                            super::scope::WriterLease::acquire_shared(
                                 &request.local_root,
                                 &account.provider.0,
                                 &account.provider_user_id,
+                                selected
+                                    .as_ref()
+                                    .map_or(&own_lease, |account| &account.lease),
                             )
                             .map_err(|error| {
                                 initialization_error("Acquire root writer lease", error)
@@ -678,6 +688,9 @@ impl Connections {
                         .horizon
                         .set(session.detectors.horizon())
                         .expect("new synchronization session");
+                    if let Some(neighbors) = neighbors {
+                        let _ = session.orchestrator.consent.neighbors.set(neighbors);
+                    }
                     session
                         .orchestrator
                         .attach_auditor(session.detectors.clone())

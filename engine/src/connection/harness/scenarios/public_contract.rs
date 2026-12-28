@@ -157,6 +157,9 @@ async fn public_latest_value_subscriptions_are_independent_and_survive_unobserve
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn public_audit_agrees_with_material_and_inventory_after_convergence_suite_regular() {
+    if only_for_a_single_folder() {
+        return;
+    }
     let contents = vec![9; 73_000];
     let h = Scenario::new("public-audit")
         .account("a", Seed::new().local_file("audited.bin", &contents))
@@ -553,7 +556,7 @@ async fn per_item_states_preserve_independent_proofs_and_aggregate_folders_suite
                     .unwrap()
                     .unwrap();
                 if sample.items.iter().any(|i| {
-                    i.item.local_path.as_deref() == Some(std::path::Path::new("d/safe.txt"))
+                    i.item.local_path == Some(h.told_path("a", "d/safe.txt".as_ref()))
                         && i.state == ItemState::Synchronized
                 }) {
                     break sample;
@@ -571,7 +574,7 @@ async fn per_item_states_preserve_independent_proofs_and_aggregate_folders_suite
                 i.item
                     .local_path
                     .as_ref()
-                    .is_some_and(|p| p == std::path::Path::new(path))
+                    .is_some_and(|p| *p == h.told_path("a", path.as_ref()))
             })
             .unwrap()
     };
@@ -587,7 +590,7 @@ async fn per_item_states_preserve_independent_proofs_and_aggregate_folders_suite
         .path_synchronization_states(
             account.clone(),
             ["d", "d/conflict.txt", "missing.txt"]
-                .map(std::path::PathBuf::from)
+                .map(|path| h.told_path("a", path.as_ref()))
                 .into(),
         )
         .await
@@ -595,7 +598,8 @@ async fn per_item_states_preserve_independent_proofs_and_aggregate_folders_suite
         .unwrap();
     assert_eq!(followed.items.len(), 2, "{followed:?}");
     for item in &followed.items {
-        let path = item.item.local_path.as_ref().unwrap().to_str().unwrap();
+        let path = h.own_path(item.item.local_path.as_ref().unwrap());
+        let path = path.to_str().unwrap();
         assert_eq!(item.identity, get(path).identity);
         assert_eq!(item.state, get(path).state);
         assert_eq!(item.availability, get(path).availability);
@@ -728,9 +732,7 @@ async fn content_availability_tracks_download_without_using_filename_suffix_suit
     let item = sample
         .items
         .iter()
-        .find(|item| {
-            item.item.local_path.as_deref() == Some(std::path::Path::new("ordinary.dsync"))
-        })
+        .find(|item| item.item.local_path == Some(h.told_path("a", "ordinary.dsync".as_ref())))
         .unwrap();
     assert_eq!(item.availability, ContentAvailability::Local, "{sample:?}");
     assert_eq!(
@@ -743,6 +745,9 @@ async fn content_availability_tracks_download_without_using_filename_suffix_suit
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_refused_listing_is_explained_until_the_remote_folder_is_read_suite_regular() {
+    if counts_other_folders() {
+        return;
+    }
     let mut h = Scenario::new("public-remote-read-failure")
         .account("a", Seed::new().remote_file("file.bin", b"remote bytes"))
         .prepare()
@@ -782,11 +787,9 @@ async fn execution_failure_details_are_scoped_and_cleared_with_session_suite_reg
     })
     .await;
     let failures = h.engine.synchronization_failure_details(&a);
-    assert!(failures
-        .iter()
-        .any(|failure| failure.item.local_path.as_deref()
-            == Some(std::path::Path::new("file.bin"))
-            && failure.code == "PermissionDenied"));
+    assert!(failures.iter().any(|failure| failure.item.local_path
+        == Some(h.told_path("a", "file.bin".as_ref()))
+        && failure.code == "PermissionDenied"));
     assert!(h.engine.synchronization_failure_details(&b).is_empty());
     assert!(h
         .engine

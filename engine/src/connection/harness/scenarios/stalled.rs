@@ -9,7 +9,7 @@ const TWICE: Duration = Duration::from_secs(12);
 
 async fn orchestrator(h: &Harness) -> Arc<crate::orchestrator::OrchestratorHandle> {
     let sessions = h.engine.inner.synchronizations.lock().await;
-    sessions[&h.acct("a").account.id].orchestrator.clone()
+    sessions[&h.acct("a").connection()].orchestrator.clone()
 }
 
 async fn shorten(h: &Harness) -> Arc<crate::orchestrator::OrchestratorHandle> {
@@ -214,6 +214,10 @@ async fn an_unreachable_service_is_not_a_stop_suite_regular() {
 /// waits for as long as that choice lasts.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_protected_deletion_is_not_a_stop_suite_regular() {
+    // Without the permission of an older entry point; a preference set to off leaves no wait.
+    if only_for_a_single_folder() {
+        return;
+    }
     let h = Scenario::new("stalled-protected")
         .account("a", seed())
         .launch(Mode::Plain)

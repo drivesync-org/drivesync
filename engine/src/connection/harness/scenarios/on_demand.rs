@@ -477,7 +477,7 @@ async fn on_demand_wait_reads_only_the_requested_item_suite_regular() {
     );
     let scope_work = || async {
         let sessions = h.engine.inner.synchronizations.lock().await;
-        sessions[&h.acct("a").account.id].detectors.scope_work()
+        sessions[&h.acct("a").connection()].detectors.scope_work()
     };
     let engine = h.engine.clone();
     let descriptor = h.local("a").path("notes.txt.dsync");
@@ -534,7 +534,7 @@ async fn on_demand_confirmed_materialization_awaits_a_stale_capture_suite_regula
     );
     let detectors = {
         let sessions = h.engine.inner.synchronizations.lock().await;
-        sessions[&h.acct("a").account.id].detectors.clone()
+        sessions[&h.acct("a").connection()].detectors.clone()
     };
     let engine = h.engine.clone();
     let account = h.acct("a").account.id.clone();

@@ -21,7 +21,7 @@ use std::{
 pub(super) struct WriterLease {
     _directories: Vec<File>,
     admitted_path: std::path::PathBuf,
-    _provider: UnixListener,
+    _provider: ProviderLease,
     pub(super) identity: LocalIdentity,
 }
 
@@ -52,8 +52,45 @@ fn lock(file: &File, mode: i32) -> EngineResult<()> {
         Err(unavailable())
     }
 }
+/// Keeps other processes from synchronizing the same service account. The selected folders of
+/// one account share it, and each of them still excludes other writers from its own root.
+pub(super) type ProviderLease = Arc<UnixListener>;
+
+fn provider_lease(provider: &str, subject: &str) -> EngineResult<ProviderLease> {
+    // Abstract sockets are shared by the manifest's shared network namespace, including Flatpak.
+    // Framing prevents ambiguous provider/subject concatenation; no account metadata is exposed.
+    let mut hash = Sha256::new();
+    for bytes in [provider.as_bytes(), subject.as_bytes()] {
+        hash.update((bytes.len() as u64).to_le_bytes());
+        hash.update(bytes);
+    }
+    let name = format!(
+        "drivesync-writer-{}-{:x}",
+        unsafe { libc::geteuid() },
+        hash.finalize()
+    );
+    let address = SocketAddr::from_abstract_name(name.as_bytes()).map_err(|_| unavailable())?;
+    let listener = UnixListener::bind_addr(&address).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AddrInUse {
+            in_use()
+        } else {
+            unavailable()
+        }
+    })?;
+    Ok(Arc::new(listener))
+}
 impl WriterLease {
+    #[cfg(test)]
     pub(super) fn acquire(root: &Path, provider: &str, subject: &str) -> EngineResult<Self> {
+        Self::acquire_shared(root, provider, subject, &Default::default())
+    }
+    /// `shared` holds the provider lease of the account while one of its folders does.
+    pub(super) fn acquire_shared(
+        root: &Path,
+        provider: &str,
+        subject: &str,
+        shared: &Mutex<std::sync::Weak<UnixListener>>,
+    ) -> EngineResult<Self> {
         let mut directories = vec![];
         let mut parent = directory(Path::new("/"))?;
         let parts: Vec<_> = root.components().skip(1).collect();
@@ -84,26 +121,17 @@ impl WriterLease {
             return Err(unavailable());
         }
         directories.push(parent);
-        // Abstract sockets are shared by the manifest's shared network namespace, including Flatpak.
-        // Framing prevents ambiguous provider/subject concatenation; no account metadata is exposed.
-        let mut hash = Sha256::new();
-        for bytes in [provider.as_bytes(), subject.as_bytes()] {
-            hash.update((bytes.len() as u64).to_le_bytes());
-            hash.update(bytes);
-        }
-        let name = format!(
-            "drivesync-writer-{}-{:x}",
-            unsafe { libc::geteuid() },
-            hash.finalize()
-        );
-        let address = SocketAddr::from_abstract_name(name.as_bytes()).map_err(|_| unavailable())?;
-        let provider = UnixListener::bind_addr(&address).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::AddrInUse {
-                in_use()
-            } else {
-                unavailable()
+        let provider = {
+            let mut shared = shared.lock().unwrap();
+            match shared.upgrade() {
+                Some(lease) => lease,
+                None => {
+                    let lease = provider_lease(provider, subject)?;
+                    *shared = Arc::downgrade(&lease);
+                    lease
+                }
             }
-        })?;
+        };
         Ok(Self {
             _directories: directories,
             admitted_path: root.to_owned(),

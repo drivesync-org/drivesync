@@ -8,6 +8,10 @@ use std::collections::BTreeMap;
 use tokio::sync::watch;
 
 struct Publications {
+    /// Selected folders by account, with the connection of each one, and the latest view of
+    /// every connection. The account is published as the union of them.
+    folders: BTreeMap<AccountId, Vec<(String, AccountId)>>,
+    parts: BTreeMap<AccountId, Arc<AccountView>>,
     inputs: SynchronizationSnapshots,
     startup_failures: BTreeMap<AccountId, crate::SynchronizationFailureDetail>,
     accounts: BTreeMap<AccountId, watch::Sender<Arc<AccountView>>>,
@@ -38,6 +42,8 @@ impl Views {
             None,
         );
         Self(Mutex::new(Publications {
+            folders: BTreeMap::new(),
+            parts: BTreeMap::new(),
             inputs: SynchronizationSnapshots {
                 accounts: BTreeMap::new(),
             },
@@ -48,6 +54,10 @@ impl Views {
     }
     pub(super) fn register(&self, account: &Account) {
         let mut p = self.0.lock().unwrap();
+        if p.folders.contains_key(&account.id) {
+            // Its folders tell the state of the account.
+            return;
+        }
         if let Some(s) = p.accounts.get(&account.id) {
             let view = s.borrow();
             if view.root.is_some()
@@ -73,7 +83,7 @@ impl Views {
                 message: format!("Session initialization: {}", error.message),
             },
         );
-        if p.accounts.contains_key(id) {
+        if p.accounts.contains_key(&id.owner()) {
             p.inputs.accounts.remove(id);
             p.inactive(id.clone(), false);
         }
@@ -82,9 +92,31 @@ impl Views {
         let mut p = self.0.lock().unwrap();
         p.inputs.accounts.remove(id);
         p.startup_failures.remove(id);
+        p.folders.remove(id);
+        p.parts.remove(id);
         if p.accounts.remove(id).is_some() {
             p.publish_global();
         }
+    }
+    /// Sets the folders that make up the account, in the order they are shown.
+    pub(super) fn arrange(&self, account: &AccountId, folders: Vec<(String, AccountId)>) {
+        let mut p = self.0.lock().unwrap();
+        for (_, connection) in &folders {
+            if !p.parts.contains_key(connection) {
+                let view = p.absent(connection.clone(), true);
+                p.parts.insert(connection.clone(), Arc::new(view));
+            }
+        }
+        p.folders.insert(account.clone(), folders);
+        p.publish_joined(account);
+    }
+    /// Publishes an account of selected folders again.
+    pub(super) fn refresh(&self, account: &AccountId) {
+        self.0.lock().unwrap().publish_joined(account);
+    }
+    /// Latest view of one connection, which can be a selected folder.
+    pub(super) fn part(&self, connection: &AccountId) -> Option<Arc<AccountView>> {
+        self.0.lock().unwrap().part(connection)
     }
     pub(super) fn bind(self: &Arc<Self>, worker: &OrchestratorHandle) {
         let views = Arc::downgrade(self);
@@ -120,9 +152,8 @@ impl Views {
             if !bind && !p.accepts(&input) {
                 return;
             }
-            p.accounts
-                .get(id)
-                .and_then(|s| s.borrow().root.clone())
+            p.part(id)
+                .and_then(|view| view.root.clone())
                 .filter(|old| old.session == snapshot.session)
         };
         let root = Arc::new(project_root(snapshot, previous.as_deref()));
@@ -156,15 +187,29 @@ impl Publications {
             })
     }
     fn inactive(&mut self, account: AccountId, available: bool) {
-        let revision = self.global.borrow().revision + 1;
-        self.publish_account(AccountView {
+        self.publish_account(self.absent(account, available));
+    }
+    fn absent(&self, account: AccountId, available: bool) -> AccountView {
+        AccountView {
             account,
-            revision,
+            revision: self.global.borrow().revision + 1,
             state: inactive(available),
             root: None,
-        });
+        }
+    }
+    fn part(&self, connection: &AccountId) -> Option<Arc<AccountView>> {
+        if connection.is_folder() {
+            return self.parts.get(connection).cloned();
+        }
+        self.accounts.get(connection).map(|s| s.borrow().clone())
     }
     fn publish_account(&mut self, view: AccountView) {
+        if view.account.is_folder() {
+            let owner = view.account.owner();
+            self.parts.insert(view.account.clone(), Arc::new(view));
+            self.publish_joined(&owner);
+            return;
+        }
         let id = view.account.clone();
         let value = Arc::new(view);
         if let Some(sender) = self.accounts.get(&id) {
@@ -173,6 +218,25 @@ impl Publications {
             self.accounts.insert(id, watch::channel(value).0);
         }
         self.publish_global();
+    }
+    /// Publishes an account from its selected folders. A connection that is not one of them
+    /// any more no longer counts.
+    fn publish_joined(&mut self, account: &AccountId) {
+        let Some(folders) = self.folders.get(account) else {
+            return;
+        };
+        let parts: Vec<_> = folders
+            .iter()
+            .filter_map(|(name, id)| Some((name.clone(), self.parts.get(id)?.clone())))
+            .collect();
+        let previous = self.part(account);
+        let revision = self.global.borrow().revision + 1;
+        self.publish_account(manager::account_view(
+            account,
+            &parts,
+            previous.as_deref(),
+            revision,
+        ));
     }
     fn publish_global(&self) {
         let old = self.global.borrow().clone();

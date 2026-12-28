@@ -341,14 +341,14 @@ async fn existing_suffixes_are_preserved_and_skipped_suite_regular() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn identical_remote_contents_still_keep_both_remote_identities_suite_regular() {
-    let h = Scenario::new("identical-duplicate-content")
+    let mut h = Scenario::new("identical-duplicate-content")
         .account(
             "a",
             Seed::new()
                 .remote_file("same.bin", b"identical")
                 .remote_file("same.bin", b"identical"),
         )
-        .launch(Mode::Plain)
+        .prepare()
         .await;
     let original_ids: std::collections::BTreeSet<_> = h
         .remote("a")
@@ -357,6 +357,7 @@ async fn identical_remote_contents_still_keep_both_remote_identities_suite_regul
         .filter(|(name, _)| name == "same.bin")
         .map(|(_, id)| id)
         .collect();
+    h.start("a", Mode::Plain).await;
     h.converge("a").await;
     assert_eq!(h.local("a").read("same.bin"), b"identical");
     assert_eq!(h.local("a").read("same (1).bin"), b"identical");

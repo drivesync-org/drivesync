@@ -190,7 +190,7 @@ async fn declining_a_cloud_folder_deletion_keeps_files_on_demand_suite_regular()
         h.converge("a").await;
         let mut request = h.acct("a").request();
         request.on_demand = true;
-        h.engine.configure_synchronization(request).await.unwrap();
+        h.configure("a", request, Default::default()).await.unwrap();
         h.converge("a").await;
         let id = h.remote_id("a", "tree/nested/b.txt");
         h.remote("a").trash_marked(&h.remote_id("a", "tree"));
@@ -234,7 +234,7 @@ async fn declining_the_deletion_of_documents_brings_them_back_suite_regular() {
             h.converge("a").await;
             let mut request = h.acct("a").request();
             request.on_demand = on_demand;
-            h.engine.configure_synchronization(request).await.unwrap();
+            h.configure("a", request, Default::default()).await.unwrap();
             h.converge("a").await;
             let paths = [inside.as_str(), name];
             let ids = paths.map(|path| h.remote_id("a", path));
@@ -270,7 +270,7 @@ async fn disconnecting_waits_for_refused_references_suite_regular() {
         h.converge("a").await;
         let mut request = h.acct("a").request();
         request.on_demand = true;
-        h.engine.configure_synchronization(request).await.unwrap();
+        h.configure("a", request, Default::default()).await.unwrap();
         h.converge("a").await;
         let paths = ["tree/a.txt", "tree/nested/b.txt"];
         let ids = paths.map(|path| h.remote_id("a", path));
@@ -299,7 +299,7 @@ async fn disconnecting_gives_up_on_references_that_cannot_return_suite_extended(
     h.converge("a").await;
     let mut request = h.acct("a").request();
     request.on_demand = true;
-    h.engine.configure_synchronization(request).await.unwrap();
+    h.configure("a", request, Default::default()).await.unwrap();
     h.converge("a").await;
     let tree = h.remote_id("a", "tree");
     h.remote("a").trash_marked(&tree);

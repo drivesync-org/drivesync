@@ -118,13 +118,14 @@ impl Accounts {
     fn phase(&self, id: u64, phase: AccountOperationPhase, account: Option<&AccountId>) {
         self.activities.phase(id, phase, account);
     }
+    /// The selected folders of an account share its record and its sign-in.
     fn record(&self, account: &AccountId) -> AccountsResult<Record> {
         self.store
             .lock()
             .map_err(|_| storage::storage_error())?
             .data
             .records
-            .get(account)
+            .get(&account.owner())
             .cloned()
             .ok_or_else(|| error(AccountsError::NotFound))
     }

@@ -31,7 +31,8 @@ async fn refused(h: &Harness) -> SynchronizationItem {
     failing(h, kind).unwrap()
 }
 
-async fn compare(h: &Harness, item: SynchronizationItem) {
+async fn compare(h: &Harness, mut item: SynchronizationItem) {
+    item.local_path = item.local_path.map(|path| h.told_path("a", &path));
     let account = h.acct("a").account.id.clone();
     h.engine.compare_again(account, item).await.unwrap();
 }

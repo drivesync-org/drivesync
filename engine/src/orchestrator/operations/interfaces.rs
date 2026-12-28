@@ -36,6 +36,16 @@ pub(crate) trait Operator: Send + Sync {
     > {
         Box::pin(async { Err(crate::SynchronizationErrorKind::InventoryUnavailable) })
     }
+    /// Trashes the local copy of an item that is now in another selected folder, and drops its
+    /// record. The caller guarantees that the other folder has the item.
+    fn depart<'a>(
+        &'a self,
+        _file: &'a crate::detectors::File,
+        _guard: crate::orchestrator::observations::Guard,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<crate::models::ItemId>, OperatorError>> + Send + 'a>>
+    {
+        Box::pin(async { Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation)) })
+    }
     fn recover_with<'a>(&'a self, checking: RecoveryObserver<'a>) -> RecoveryFuture<'a>;
     #[cfg(test)]
     fn recover(&self) -> RecoveryFuture<'_> {

@@ -23,7 +23,7 @@ fn forget_observations(h: &Harness) {
     use sha2::{Digest, Sha256};
     let path = h.engine.inner.synchronization_directory.join(format!(
         "{:x}.sqlite3",
-        Sha256::digest(h.acct("a").account.id.0.as_bytes())
+        Sha256::digest(h.acct("a").connection().0.as_bytes())
     ));
     let removed = rusqlite::Connection::open(path)
         .unwrap()
@@ -703,6 +703,9 @@ async fn documents() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn dropbox_paper_reported_as_downloadable_is_still_a_reference_suite_regular() {
+    if only_for_a_single_folder() {
+        return;
+    }
     for mode in [Mode::Plain, Mode::OnDemand] {
         let h = Scenario::new("dropbox-downloadable-paper")
             .service(Service::Dropbox)

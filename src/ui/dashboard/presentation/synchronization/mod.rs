@@ -85,6 +85,9 @@ pub(in crate::ui::dashboard) fn issue_description(
             SynchronizationWait::RemoteObservation => {
                 gettext("Waiting for a complete scan on Drive.")
             }
+            SynchronizationWait::OtherFolder => gettext(
+                "This item is going to another folder of the account. DriveSync will finish when it is synchronized there.",
+            ),
             SynchronizationWait::FreshObservations => verification_description(verification),
             SynchronizationWait::CompleteObservations => gettext(
                 "Waiting for complete scans of the computer and Drive before applying changes.",

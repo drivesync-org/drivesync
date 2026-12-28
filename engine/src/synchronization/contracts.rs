@@ -12,6 +12,72 @@ pub struct StartSynchronizationRequest {
     pub local_root: Path,
     pub remote_root_id: RemoteId,
 }
+/// One cloud folder chosen for an account, synchronized with a folder of its own.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SelectedFolder {
+    /// Identifies this choice for as long as the folder stays selected. A folder that is chosen
+    /// again after it was removed needs a new one: what its files were before no longer counts,
+    /// so files deleted in between are never taken for deletions to repeat on the other side.
+    pub id: String,
+    /// Name of the local folder, directly inside the local folder of the account.
+    pub name: String,
+    /// The same cloud folder cannot be selected twice.
+    pub remote_root_id: RemoteId,
+}
+/// Every cloud folder chosen for an account. Each one is synchronized apart, with the same
+/// preferences. The local folders already exist; nothing else in `local_root` is synchronized.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SelectedFoldersRequest {
+    pub account_id: AccountId,
+    pub local_root: Path,
+    pub on_demand: bool,
+    pub folders: Vec<SelectedFolder>,
+}
+/// Folders that did not start. The others are synchronized regardless of them.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct SelectedFoldersResult {
+    pub failures: Vec<SelectedFolderFailure>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SelectedFolderFailure {
+    pub name: String,
+    pub error: crate::EngineError,
+}
+/// State of each selected folder of an account, which its joined view does not tell apart.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SelectedFoldersView {
+    pub local_root: Path,
+    pub folders: Vec<SelectedFolderView>,
+    /// Items that went from one folder to another since the account was configured, oldest first.
+    pub moves: Vec<FolderMove>,
+}
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SelectedFolderView {
+    pub id: String,
+    pub name: String,
+    pub remote_root_id: RemoteId,
+    pub state: crate::sync_view::State,
+}
+/// What happened to items that the user, or the service, took to another selected folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum FolderMoveKind {
+    /// They are in the new folder on both sides, and in the trash of the old one.
+    Moved,
+    /// They were only available on demand, so they went back. Nothing changed in the cloud.
+    Returned,
+}
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FolderMove {
+    /// Grows with each move. The same number can come again with more items.
+    pub id: u64,
+    pub kind: FolderMoveKind,
+    /// The outermost item, when there is more than one.
+    pub name: String,
+    pub items: usize,
+    /// Names of the selected folders. A returned item is again in `from`.
+    pub from: String,
+    pub to: String,
+}
 /// User-visible effect of a confirmed synchronization operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RecentActivityKind {
@@ -112,6 +178,9 @@ pub enum SynchronizationWait {
     RemoteObservation,
     FreshObservations,
     CompleteObservations,
+    /// The item left one selected folder for another of the same account, which does not hold
+    /// it on both sides yet. Nothing is removed until it does.
+    OtherFolder,
     /// A confirmed item is awaiting enough current evidence to verify its state.
     ItemVerification {
         source: SynchronizationVerificationSource,

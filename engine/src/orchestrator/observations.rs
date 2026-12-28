@@ -60,6 +60,9 @@ struct EvidenceSet {
     remote_generation: u64,
     local_unknown: bool,
     remote_unknown: bool,
+    /// Collection epochs of the captures above.
+    local_epoch: u64,
+    remote_epoch: u64,
 }
 /// One current capture per source, not a second queue of synchronization operations.
 pub(crate) struct Observations {
@@ -111,6 +114,16 @@ impl Observations {
     /// provider deltas are normalized by their owning observer before this boundary.
     pub(crate) fn capture(&self, capture: &crate::detectors::observation::models::ScopeCapture) {
         use crate::detectors::observation::models::CaptureEntries;
+        {
+            let mut latest = self.latest.lock().unwrap();
+            let (known, epoch) = match &capture.entries {
+                CaptureEntries::Local(_) => (latest.local_generation, &mut latest.local_epoch),
+                CaptureEntries::Remote(_) => (latest.remote_generation, &mut latest.remote_epoch),
+            };
+            if capture.generation > known {
+                *epoch = capture.collect_epoch;
+            }
+        }
         match &capture.entries {
             CaptureEntries::Local(entries) => {
                 self.publish_local(entries, capture.coverage, Some(capture.generation))
@@ -119,6 +132,62 @@ impl Observations {
                 self.publish_remote(entries, capture.coverage, Some(capture.generation))
             }
         }
+    }
+    /// Whether `source` was read completely in `epoch` or later.
+    pub(crate) fn read_since(&self, source: super::Source, epoch: u64) -> bool {
+        let latest = self.latest.lock().unwrap();
+        match source {
+            super::Source::Local => {
+                latest.local.is_some() && !latest.local_unknown && latest.local_epoch >= epoch
+            }
+            super::Source::Remote => {
+                latest.remote.is_some() && !latest.remote_unknown && latest.remote_epoch >= epoch
+            }
+        }
+    }
+    /// Number of the latest capture of `source`.
+    pub(crate) fn generation(&self, source: super::Source) -> u64 {
+        let latest = self.latest.lock().unwrap();
+        match source {
+            super::Source::Local => latest.local_generation,
+            super::Source::Remote => latest.remote_generation,
+        }
+    }
+    /// Number of the latest local capture, and its entries.
+    pub(crate) fn local_entries(&self) -> (u64, Arc<Vec<Arc<LocalObservation>>>) {
+        let latest = self.latest.lock().unwrap();
+        let entries = latest.local.as_ref().map(|local| local.entries.clone());
+        (latest.local_generation, entries.unwrap_or_default())
+    }
+    /// Whether the item is in the remote scope, outside of the trash.
+    pub(crate) fn holds_remote(&self, id: &RemoteId) -> bool {
+        let latest = self.latest.lock().unwrap();
+        latest.remote.as_ref().is_some_and(|remote| {
+            remote.get(id).is_some_and(|entry| {
+                entry.state == FileState::Present && entry.trashed == Evidence::Known(false)
+            })
+        })
+    }
+    /// Whether the remote scope shows `id` somewhere inside `folder`.
+    pub(crate) fn holds_remote_inside(&self, id: &RemoteId, folder: &RemoteId) -> bool {
+        let latest = self.latest.lock().unwrap();
+        let Some(remote) = &latest.remote else {
+            return false;
+        };
+        let mut current = id.clone();
+        let mut visited = std::collections::BTreeSet::new();
+        while visited.insert(current.clone()) {
+            let parent = remote.get(&current).and_then(|entry| match &entry.parents {
+                Evidence::Known(parents) => parents.first().cloned(),
+                _ => None,
+            });
+            match parent {
+                Some(parent) if parent == *folder => return true,
+                Some(parent) => current = parent,
+                None => return false,
+            }
+        }
+        false
     }
     #[cfg(test)]
     pub(crate) fn local(&self, entries: &[LocalObservation], coverage: ObservationCoverage) {
@@ -330,6 +399,12 @@ impl Guard {
     /// trashed. Only effect admission requires live ancestor preconditions.
     pub(super) fn observed_current(&self) -> bool {
         self.matches(false)
+    }
+    /// For an item that is no longer in the remote scope, whose folders there are of no concern.
+    pub(crate) fn outside_the_scope(mut self) -> Self {
+        self.remote_ancestors.clear();
+        self.ancestors_valid = true;
+        self
     }
     fn matches(&self, ancestry: bool) -> bool {
         let latest = self.source.latest.lock().unwrap();

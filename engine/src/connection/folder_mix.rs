@@ -58,7 +58,7 @@ fn same_remote_folder(
     request: &StartSynchronizationRequest,
     accounts: &[Account],
 ) -> bool {
-    let account = |id: &AccountId| accounts.iter().find(|account| &account.id == id);
+    let account = |id: &AccountId| accounts.iter().find(|account| account.id == id.owner());
     if let (Some(owner), Some(chosen)) =
         (account(&contents.account_id), account(&request.account_id))
     {
