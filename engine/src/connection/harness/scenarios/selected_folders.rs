@@ -518,6 +518,23 @@ async fn every_folder_uses_the_renewed_sign_in_suite_regular() {
     }
 }
 
+/// The access that one folder renews is unavailable to the others only while it is saved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_folder_starts_while_another_renews_the_sign_in_suite_regular() {
+    for service in SERVICES {
+        let mut h = Scenario::new("renewal-at-start")
+            .service(service)
+            .selected("a", &folders(3))
+            .prepare()
+            .await;
+        h.vault.delay_saving(Duration::from_millis(700));
+        h.vault.expire();
+        h.start("Photos", Mode::Configured).await;
+        h.converge_all().await;
+        h.finish().await;
+    }
+}
+
 /// A folder of the user, anywhere on the computer, that already has files. What only it has is
 /// new, what both sides have alike is recognized, and different content is for the user to
 /// decide. Nothing that was there is lost or replaced.
