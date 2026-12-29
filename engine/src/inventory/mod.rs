@@ -386,6 +386,18 @@ impl Inventory {
             .forget(query, records)
     }
 
+    /// Moves records to the paths where their files were found, all of them or none. Only the
+    /// revisions that were read are moved, and what was confirmed about the items stays.
+    pub(crate) fn follow(
+        &self,
+        query: &models::InventoryScopeQuery,
+        records: &[(crate::models::ItemId, u64, crate::models::Path)],
+    ) -> Result<(), InventoryError> {
+        self.database()
+            .map_err(|()| InventoryError::Unavailable)?
+            .follow(query, records)
+    }
+
     /// Newest confirmed user-visible activities of one account/root, newest first.
     pub(crate) fn recent_activity(
         &self,

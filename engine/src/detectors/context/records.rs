@@ -49,12 +49,14 @@ impl<'a> Records<'a> {
 
     /// The incarnation and the path must name the same record. A recycled inode with another
     /// known birth time is not a candidate. Of several records with the incarnation, `holder` is
-    /// the one it stands for. None is when the inode was `reused` by a later file.
+    /// the one it stands for. None is when the inode was `reused` by a later file. A record that
+    /// `left` the path no longer claims what is there now, if that has a record of its own.
     pub(super) fn local(
         &self,
         entry: &LocalObservation,
         holder: Option<&InventorySnapshot>,
         reused: bool,
+        left: impl Fn(&InventorySnapshot) -> bool,
     ) -> Found<'a> {
         let at_path = entry
             .path
@@ -75,6 +77,12 @@ impl<'a> Records<'a> {
                     });
                 }
                 match at_path {
+                    Some(&[there])
+                        if matches!(same[..], [own] if own != there)
+                            && left(&self.records[there]) =>
+                    {
+                        self.one([&same[..]])
+                    }
                     Some(at_path) => self.one([&same[..], at_path]),
                     None => self.one([&same[..]]),
                 }

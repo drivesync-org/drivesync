@@ -61,7 +61,8 @@ impl PersistingOperator {
         if r.operation.action == OperationAction::TrashRemote {
             if !crate::evidence::trash_source_matches(&r.remote, remote)
                 || r.local.state != FileState::Absent
-                || r.local.path != local.path
+                // The record may have followed its file since the item was confirmed.
+                || (r.local.path != local.path && r.local.path != stored.local_path)
                 || r.local.identity != local.identity
             {
                 return Err(filesystem::stale());

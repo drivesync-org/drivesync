@@ -238,7 +238,7 @@ pub(crate) fn deleted_on_both_sides(
         && matches!((&baseline.local, &baseline.remote), (Some(old_local), Some(old_remote))
             if old_local.state == FileState::Present
                 && old_remote.state == FileState::Present
-                && old_local.path == local.path
+                // Its last path may be a later one than the confirmed.
                 && old_local.identity == local.identity
                 && old_remote.id == remote.id)
 }
@@ -272,8 +272,28 @@ pub(crate) fn returned_after_deletion(
     trash_local_matches(local, &deleted) && trash_source_matches(&current, &previous)
 }
 
+/// The remote item as it was named before it gave way in a trade of names. None if the name it
+/// has is not the temporary one.
+pub(crate) fn before_giving_way(
+    current: &RemoteState,
+    previous: &RemoteState,
+) -> Option<RemoteState> {
+    let (Evidence::Known(name), Evidence::Known(confirmed), Some(id)) =
+        (&current.name, &previous.name, &current.id)
+    else {
+        return None;
+    };
+    (crate::projections::aside_name(confirmed, id).as_ref() == Some(name)).then(|| {
+        let mut before = current.clone();
+        before.name = previous.name.clone();
+        before
+    })
+}
+
 /// Later metadata-only revisions are safe only with the same proven native representation.
 pub(crate) fn trash_source_matches(current: &RemoteState, previous: &RemoteState) -> bool {
+    let before = before_giving_way(current, previous);
+    let current = before.as_ref().unwrap_or(current);
     if matches!(current.version, Evidence::Known(version) if crate::providers::valid_revision(version))
         && current.state == FileState::Present
         && current.trashed == Evidence::Known(false)
