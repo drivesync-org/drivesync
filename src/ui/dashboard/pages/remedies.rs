@@ -112,7 +112,9 @@ impl Problem {
         let remains = match &self.subject {
             Subject::Item(item) => {
                 let found = root.pending.iter().find(|entry| {
-                    super::diagnostic::is_problem(entry.issue.kind) && same(&entry.item, item)
+                    super::diagnostic::is_problem(entry.issue.kind)
+                        && !entry.skipped()
+                        && same(&entry.item, item)
                 });
                 if found.is_some_and(|entry| entry.issue.kind == SynchronizationIssueKind::Conflict)
                 {

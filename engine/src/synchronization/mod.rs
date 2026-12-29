@@ -2,6 +2,7 @@
 //! Functional convergence is distinct from worker activity; idle does not prove synchronization.
 
 mod contracts;
+pub(crate) use contracts::skipped;
 pub use contracts::*;
 pub mod sync_view;
 

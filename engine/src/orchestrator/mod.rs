@@ -1581,7 +1581,10 @@ impl Orchestrator {
         );
         self.blockers.remove_matching(&item);
         self.dismissed.blocked(&item, &issue);
-        self.blockers.insert(key(&item), (item, issue));
+        // A link is reported, but the account does not wait for it.
+        if !crate::synchronization::skipped(&item, &issue) {
+            self.blockers.insert(key(&item), (item, issue));
+        }
     }
     fn wait_for_refresh(&mut self, epoch: u64) {
         self.refresh_after = Some(epoch);

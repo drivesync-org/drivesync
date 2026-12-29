@@ -379,7 +379,10 @@ Views are immutable samples. Re-read them after `ViewChanged`.
 `AccountView` contains `account`, `revision`, `state` and `root`. `root` is `null` until
 synchronization is configured; otherwise it holds the folder's `actions`, `featured`,
 `progress`, the first-pass `initial` progress, `pending` items, `recent` results and the
-last `audit`.
+last `audit`. Symbolic links and special files are listed last in `pending`, as
+`Unsupported` with `SpecialLocalFile`. They are only reported: no counter includes them and
+the account is synchronized without them, unless one of them takes the place of an item of
+the service.
 
 `State` contains:
 

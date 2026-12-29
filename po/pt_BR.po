@@ -833,6 +833,12 @@ msgid "A synchronization operation failed."
 msgstr "Uma operação de sincronização falhou."
 
 #: src/ui/dashboard/presentation/synchronization/mod.rs:149
+msgid "Links are not synchronized"
+msgstr "Links não são sincronizados"
+
+msgid "Symbolic links and special files stay only on this computer."
+msgstr "Links simbólicos e arquivos especiais ficam só neste computador."
+
 msgid "Symbolic links and special files are skipped."
 msgstr "Links simbólicos e arquivos especiais são ignorados."
 

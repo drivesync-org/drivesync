@@ -22,8 +22,31 @@ use std::{
     rc::Rc,
 };
 
-fn update_problem_indicator(button: &gtk::Button, state: &drivesync_engine::sync_view::State) {
-    button.set_visible(state.attention.has_problem());
+/// Leads to the problems of the account, or only to what it reports without needing anything.
+fn update_problem_indicator(button: &gtk::Button, view: &drivesync_engine::sync_view::AccountView) {
+    let problem = view.state.attention.has_problem();
+    let skipped = view
+        .root
+        .as_ref()
+        .is_some_and(|root| root.pending.iter().any(|pending| pending.skipped()));
+    let (icon, style, label) = if problem {
+        (
+            "dialog-warning-symbolic",
+            "warning",
+            gettextrs::gettext("Attention required"),
+        )
+    } else {
+        (
+            "dialog-information-symbolic",
+            "dim-label",
+            gettextrs::gettext("Information"),
+        )
+    };
+    button.set_icon_name(icon);
+    button.set_css_classes(&["flat", style]);
+    button.set_tooltip_text(Some(&label));
+    button.update_property(&[gtk::accessible::Property::Label(&label)]);
+    button.set_visible(problem || skipped);
 }
 
 use crate::ui::dashboard::subscription::SubscriptionTask;
@@ -56,15 +79,8 @@ impl SynchronizationView {
         global_activity_data: Rc<RefCell<ActivitiesTracker>>,
     ) -> Self {
         let operations = SyncOperationsGroup::new();
-        let problem_indicator = gtk::Button::builder()
-            .icon_name("dialog-warning-symbolic")
-            .css_classes(["flat", "warning"])
-            .build();
+        let problem_indicator = gtk::Button::builder().css_classes(["flat"]).build();
         problem_indicator.set_widget_name("dashboard-sync-problems");
-        problem_indicator.set_tooltip_text(Some(&gettextrs::gettext("Attention required")));
-        problem_indicator.update_property(&[gtk::accessible::Property::Label(
-            &gettextrs::gettext("Attention required"),
-        )]);
         problem_indicator.set_visible(false);
         let health = SyncStatusCard::new();
         let folder_shortcuts = FolderShortcuts::new();
@@ -239,7 +255,7 @@ impl SynchronizationView {
                 }
             })));
         let initial = cursor.current();
-        update_problem_indicator(&self.problem_indicator, &initial.state);
+        update_problem_indicator(&self.problem_indicator, &initial);
         let initial_operations = operations_adapter::account(&initial, None);
         let initial_active = initial_operations.len();
         active.borrow_mut().clone_from(&initial_operations);
@@ -302,7 +318,7 @@ impl SynchronizationView {
                 if generation != generations.get() || widget.upgrade().is_none() {
                     break;
                 }
-                update_problem_indicator(&problem_indicator, &next.state);
+                update_problem_indicator(&problem_indicator, &next);
                 let next_operations = operations_adapter::account(&next, None);
                 let next_active = next_operations.len();
                 active.borrow_mut().clone_from(&next_operations);

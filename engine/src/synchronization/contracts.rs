@@ -361,6 +361,21 @@ pub struct SynchronizationPending {
     pub since: DateTime,
     pub missing: Vec<SynchronizationMissingEvidence>,
 }
+impl SynchronizationPending {
+    /// Whether the item is only reported: DriveSync never synchronizes it and waits for nothing.
+    pub fn skipped(&self) -> bool {
+        skipped(&self.item, &self.issue)
+    }
+}
+/// A symbolic link or special file that stands for nothing in the service. One that took the place
+/// of a synchronized item is a problem of that item.
+pub(crate) fn skipped(item: &SynchronizationItem, issue: &SynchronizationIssue) -> bool {
+    item.remote_id.is_none()
+        && issue.kind
+            == SynchronizationIssueKind::Unsupported(Some(
+                SynchronizationProjectionIssue::SpecialLocalFile,
+            ))
+}
 /// Latest account-scoped synchronization state. Idle does not assert whole-tree convergence.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SynchronizationStatus {

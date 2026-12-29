@@ -171,7 +171,14 @@ pub(crate) fn project_items<'a>(
     epoch: u64,
     stable: bool,
 ) -> Vec<ItemView> {
-    let mut items = files.into_iter().map(|(file, remote_epoch)| {
+    // A link or special file that is not synchronized has no state to show.
+    let synchronizable = |file: &File| {
+        file.identity.remote_id.is_some()
+            || file.remote.id.is_some()
+            || file.environment.projection_issue
+                != Some(crate::SynchronizationProjectionIssue::SpecialLocalFile)
+    };
+    let mut items = files.into_iter().filter(|(file, _)| synchronizable(file)).map(|(file, remote_epoch)| {
         let item = SynchronizationItem {
             item_id: file.identity.item_id.clone(), remote_id: file.identity.remote_id.clone(),
             local_path: file.local.path.clone(),
