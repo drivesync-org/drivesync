@@ -339,7 +339,7 @@ impl World {
         };
         let locals = self.locals.values().map(|entry| {
             let stored = lookup(None, entry.identity.clone(), entry.path.clone());
-            (index.local(entry, None), stored)
+            (index.local(entry, None, false), stored)
         });
         let remotes = self.remotes.values().map(|entry| {
             let stored = lookup(entry.remote_id.clone(), Evidence::NotCollected, None);

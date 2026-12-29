@@ -276,12 +276,32 @@ pub(crate) use operation::{ExecutionEffect, Operation, OperationAction, Operatio
 
 /// Birth time is auxiliary incarnation evidence, never a path or account association.
 pub(crate) fn birth_ns(meta: &std::fs::Metadata) -> Option<u128> {
+    #[cfg(test)]
+    if births_withheld() {
+        return None;
+    }
     meta.created()
         .ok()?
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
         .map(|v| v.as_nanos())
 }
+
+/// Makes every file of this process look as it does through the document portal, which tells no
+/// birth time. Only for a scenario with a process of its own.
+#[cfg(test)]
+pub(crate) fn withhold_births() {
+    BIRTHS_WITHHELD.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+#[cfg(test)]
+pub(crate) fn births_withheld() -> bool {
+    // Set to run every scenario this way on a native filesystem.
+    static ALWAYS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ALWAYS.get_or_init(|| std::env::var_os("DRIVESYNC_HARNESS_NO_BIRTH_TIMES").is_some())
+        || BIRTHS_WITHHELD.load(std::sync::atomic::Ordering::SeqCst)
+}
+#[cfg(test)]
+static BIRTHS_WITHHELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(test)]
 mod checksum_tests {

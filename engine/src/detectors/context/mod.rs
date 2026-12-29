@@ -405,7 +405,7 @@ fn validate_relative_path(path: &Path) -> Result<(), ContextError> {
     Ok(())
 }
 
-fn local_state(observation: LocalObservation) -> LocalState {
+pub(crate) fn local_state(observation: LocalObservation) -> LocalState {
     LocalState {
         representation: observation.representation,
         state: observation.state,

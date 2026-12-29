@@ -336,16 +336,40 @@ pub(crate) fn unmodified_binary(current: &RemoteState, previous: &RemoteState) -
 }
 
 /// Whether what is at the path of an absent item is certainly not that item: both births are known
-/// and differ, or the item gave its file up to the one it replaced before it was deleted.
+/// and differ, or the item gave its file up to the one it replaced before it was deleted. Without
+/// births, as in the document portal, another inode is enough: the item was confirmed as deleted.
 pub(crate) fn another_incarnation(
     current: &Evidence<crate::models::LocalIdentity>,
     absent: &Evidence<crate::models::LocalIdentity>,
 ) -> bool {
     match (current, absent) {
         (Evidence::Known(now), Evidence::Known(old)) => {
-            now.birth_ns.is_some() && old.birth_ns.is_some() && now != old
+            if now.birth_ns.is_some() && old.birth_ns.is_some() {
+                now != old
+            } else {
+                (now.device_id, now.inode) != (old.device_id, old.inode)
+            }
         }
         (Evidence::Known(_), Evidence::NotCollected) => true,
         _ => false,
     }
+}
+
+/// Whether a file that has the inode of an item is certainly another one. The document portal
+/// tells no birth time, so there the inode alone follows a file that is renamed or moved, and a
+/// later file may get the inode of a deleted one. That file is of another kind, or it has neither
+/// the path, the name nor the content of the item. A folder is followed to another folder, since
+/// its content says nothing about it.
+pub(crate) fn recycled(now: &LocalState, old: &LocalState) -> bool {
+    fn differ<T: PartialEq>(now: &Evidence<T>, old: &Evidence<T>) -> bool {
+        matches!((now, old), (Evidence::Known(now), Evidence::Known(old)) if now != old)
+    }
+    let unborn = |state: &LocalState| matches!(&state.identity, Evidence::Known(identity) if identity.birth_ns.is_none());
+    (unborn(now) || unborn(old))
+        && now.path != old.path
+        && (differ(&now.kind, &old.kind)
+            || now.kind == Evidence::Known(FileKind::Regular)
+                && differ(&now.name, &old.name)
+                && (differ(&now.checksum, &old.checksum)
+                    || differ(&now.representation, &old.representation)))
 }

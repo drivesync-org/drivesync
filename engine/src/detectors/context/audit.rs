@@ -182,14 +182,17 @@ impl Context {
                         &entry.identity,
                         &snapshot.identity.local_identity,
                     )
-                }) && !local_identities
+                }) && local_identities
                     .get_or_init(|| {
                         local
                             .values()
-                            .map(|l| &l.identity)
-                            .collect::<std::collections::HashSet<_>>()
+                            .map(|l| (&l.identity, *l))
+                            .collect::<std::collections::HashMap<_, _>>()
                     })
-                    .contains(&snapshot.identity.local_identity)
+                    .get(&snapshot.identity.local_identity)
+                    .is_none_or(|entry| {
+                        crate::evidence::recycled(&local_state((*entry).clone()), old_local)
+                    })
             } else {
                 local.get(path).is_some_and(|l| {
                     let mut content = local_state((*l).clone());

@@ -327,7 +327,8 @@ pub(super) fn check_observation(
             }
             if item.confirmed_trash_tombstone()
                 && (!observed.remote.is_trashed(&id.0)
-                    || local.iter().any(|entry| {
+                    // Without birth times a later file may have the inode of the deleted one.
+                    || !crate::models::births_withheld() && local.iter().any(|entry| {
                         observed
                             .identities
                             .get(&entry.path)

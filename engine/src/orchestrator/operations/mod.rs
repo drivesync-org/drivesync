@@ -705,6 +705,29 @@ impl PersistingOperator {
         }
         Ok(())
     }
+    /// Whether every item that has the inode of this file had another file there. See
+    /// [`crate::evidence::recycled`].
+    fn names_former_files(&self, r: &ExecuteOperationRequest) -> bool {
+        let unborn =
+            matches!(&r.local.identity, Evidence::Known(identity) if identity.birth_ns.is_none());
+        let records = unborn.then(|| {
+            self.inventory
+                .enumerate(crate::inventory::models::InventoryScopeQuery {
+                    account_id: r.identity.account_id.clone(),
+                    sync_root_id: r.identity.sync_root_id.clone(),
+                })
+        });
+        let Some(Ok(records)) = records else {
+            return false;
+        };
+        records
+            .iter()
+            .filter(|record| record.identity.local_identity == r.local.identity)
+            .all(|record| {
+                let old = record.baseline.local.as_ref();
+                old.is_some_and(|old| crate::evidence::recycled(&r.local, old))
+            })
+    }
     /// A changed path requires a unique persisted incarnation, complete coverage and no hardlink alias.
     fn validate_relocation(
         &self,
@@ -713,7 +736,10 @@ impl PersistingOperator {
     ) -> Result<(), OperatorError> {
         use crate::detectors::{verify_local_scope, LocalVerification};
         use std::os::unix::fs::MetadataExt;
-        if !matches!(&r.local.identity, Evidence::Known(i) if i.birth_ns.is_some())
+        // The document portal tells no birth time. Its inode still follows a file or folder that is
+        // renamed or moved, and the content is checked again below.
+        if !matches!(&r.local.identity, Evidence::Known(i)
+            if i.birth_ns.is_some() || self.config.verified_portal_root)
             || r.local.identity != stored.identity.local_identity
         {
             return Err(filesystem::stale());
@@ -1109,26 +1135,33 @@ impl PersistingOperator {
                     op.action,
                     OperationAction::RegisterIdentity | OperationAction::Adopt
                 ) {
-                    let existing = self.inventory.lookup_with_context(
-                        InventoryLookup {
-                            account_id: r.identity.account_id.clone(),
-                            sync_root_id: r.identity.sync_root_id.clone(),
-                            item_id: None,
-                            remote_id: r.identity.remote_id.clone(),
-                            local_path: if r.local.state == FileState::Present {
-                                r.local.path.clone()
-                            } else {
-                                None
+                    let known = |local_identity| {
+                        self.inventory.lookup_with_context(
+                            InventoryLookup {
+                                account_id: r.identity.account_id.clone(),
+                                sync_root_id: r.identity.sync_root_id.clone(),
+                                item_id: None,
+                                remote_id: r.identity.remote_id.clone(),
+                                local_path: if r.local.state == FileState::Present {
+                                    r.local.path.clone()
+                                } else {
+                                    None
+                                },
+                                local_identity,
                             },
-                            local_identity: if r.local.state == FileState::Present {
-                                r.local.identity.clone()
-                            } else {
-                                Evidence::NotCollected
-                            },
-                        },
-                        context,
-                    );
-                    if existing.status != InventoryLookupStatus::NotFound {
+                            context,
+                        )
+                    };
+                    let identity = if r.local.state == FileState::Present {
+                        r.local.identity.clone()
+                    } else {
+                        Evidence::NotCollected
+                    };
+                    if known(identity).status != InventoryLookupStatus::NotFound
+                        && !(self.names_former_files(r)
+                            && known(Evidence::NotCollected).status
+                                == InventoryLookupStatus::NotFound)
+                    {
                         return Err(filesystem::stale());
                     }
                 }
