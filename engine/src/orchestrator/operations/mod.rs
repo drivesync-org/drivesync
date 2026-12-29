@@ -115,7 +115,9 @@ impl OperatorFactory for DefaultOperatorFactory {
             crate::providers::ContentStrategy::for_provider(&config.provider_id)
                 .ok_or_else(|| OperatorError::new(OperatorErrorKind::UnsupportedProvider))?,
         );
-        let filesystem = filesystem.recorded_by(self.inventory.clone(), config.account_id.clone());
+        let filesystem = filesystem
+            .recorded_by(self.inventory.clone(), config.account_id.clone())
+            .leaving_out(config.hidden.clone());
         if config
             .expected_root_identity
             .as_ref()
@@ -672,6 +674,7 @@ impl PersistingOperator {
                     self.config.local_root.clone(),
                     self.config.sync_root_id.clone(),
                     &self.config.provider_id,
+                    self.config.hidden.clone(),
                     LocalVerification::ExpandLimit,
                 )
                 .map_err(|_| filesystem::stale())
@@ -771,6 +774,7 @@ impl PersistingOperator {
                 self.config.local_root.clone(),
                 self.config.sync_root_id.clone(),
                 &self.config.provider_id,
+                self.config.hidden.clone(),
                 LocalVerification::ExpandLimit,
             )
             .map_err(|_| filesystem::stale())
@@ -834,6 +838,7 @@ impl PersistingOperator {
                 self.config.local_root.clone(),
                 self.config.sync_root_id.clone(),
                 &self.config.provider_id,
+                self.config.hidden.clone(),
                 LocalVerification::ExpandLimit,
             )
             .map_err(|_| filesystem::stale())

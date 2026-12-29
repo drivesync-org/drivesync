@@ -13,6 +13,8 @@ pub(crate) struct OrchestratorConfig {
     pub initial_association_authorized: bool,
     /// Earlier connections whose descriptors in this root may be associated again.
     pub former: Option<std::sync::Arc<crate::placeholder::FormerConnections>>,
+    /// The hidden folders left out, unless this session synchronizes them too.
+    pub hidden: Option<std::sync::Arc<crate::hidden::HiddenFolders>>,
     pub roots: StartSynchronizationRequest,
     pub sync_root_id: SyncRootId,
     pub provider_id: ProviderId,

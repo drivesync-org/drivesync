@@ -488,6 +488,7 @@ mod tests {
                 direction: drivesync_engine::SynchronizationDirection::DownloadOnly,
                 propagate_deletions: false,
                 confirm_deletions: false,
+                sync_hidden_folders: true,
             },
             ..Default::default()
         };
@@ -511,6 +512,7 @@ mod tests {
         );
         assert!(!state.preferences.propagate_deletions);
         assert!(!state.preferences.confirm_deletions);
+        assert!(state.preferences.sync_hidden_folders);
     }
     #[test]
     fn browser_sign_in_skips_the_credential_and_activation_steps() {

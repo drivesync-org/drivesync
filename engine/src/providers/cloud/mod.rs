@@ -231,7 +231,13 @@ pub(crate) trait Storage: Send + Sync {
         parent: &'a Item,
         name: &'a str,
     ) -> Call<'a, Option<Item>>;
-    fn has_children<'a>(&'a self, token: &'a str, folder: &'a Item) -> Call<'a, bool>;
+    /// Whether something is inside `folder`, hidden folders aside if `except_hidden`.
+    fn has_children<'a>(
+        &'a self,
+        token: &'a str,
+        folder: &'a Item,
+        except_hidden: bool,
+    ) -> Call<'a, bool>;
     /// One page of the folders inside `parent`, and the token of the next page.
     fn folders<'a>(
         &'a self,

@@ -36,6 +36,10 @@ impl Connections {
                         !s.local_path
                             .as_deref()
                             .is_some_and(crate::projections::libreoffice_lock_path)
+                            && !config
+                                .hidden
+                                .as_ref()
+                                .is_some_and(|hidden| hidden.leaves_out_record(s))
                     })
                     .filter_map(|s| {
                         let c = s.prior_conflict.filter(|c| !c.resolved)?;

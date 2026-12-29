@@ -34,6 +34,7 @@ pub(super) fn context() -> (Context, PathBuf) {
         trash_propagation_authorized: false,
         initial_association_authorized: false,
         former: None,
+        hidden: None,
     })
     .unwrap();
     (context, directory)

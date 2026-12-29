@@ -191,6 +191,7 @@ async fn real_partial_upload_recovers_the_same_session_in_a_new_engine() {
                 trash_propagation_authorized: false,
                 initial_association_authorized: false,
                 former: None,
+                hidden: None,
                 account_id: account.clone(),
                 provider_id: ProviderId("google".into()),
                 sync_root_id: id,

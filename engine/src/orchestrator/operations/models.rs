@@ -20,6 +20,8 @@ pub(crate) struct OperatorConfig {
     pub former: Option<std::sync::Arc<crate::placeholder::FormerConnections>>,
     /// Production admission always pins an identity; synthetic test executors may omit it.
     pub expected_root_identity: Option<crate::models::LocalIdentity>,
+    /// The hidden folders left out, unless this session synchronizes them too.
+    pub hidden: Option<std::sync::Arc<crate::hidden::HiddenFolders>>,
     /// Explicit recoverable trash propagation authorization for this session only.
     pub trash_propagation_authorized: bool,
     pub account_id: AccountId,

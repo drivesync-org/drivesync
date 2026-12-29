@@ -136,6 +136,7 @@ async fn assert_initial_download(
         trash_propagation_authorized: false,
         initial_association_authorized: false,
         former: None,
+        hidden: None,
     };
     let worker_config = OrchestratorConfig {
         verified_portal_root: false,
@@ -147,6 +148,7 @@ async fn assert_initial_download(
         trash_propagation_authorized: false,
         initial_association_authorized: false,
         former: None,
+        hidden: None,
         roots: StartSynchronizationRequest {
             on_demand: false,
             account_id: config.account_id.clone(),

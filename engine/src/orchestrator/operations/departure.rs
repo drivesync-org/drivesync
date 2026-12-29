@@ -157,6 +157,11 @@ impl PersistingOperator {
                 .map_err(|_| filesystem::stale())?;
             if records.iter().any(|record| {
                 record.identity.item_id.as_ref() != Some(&item)
+                    && !self
+                        .config
+                        .hidden
+                        .as_ref()
+                        .is_some_and(|hidden| hidden.leaves_out_record(record))
                     && !record.confirmed_trash_tombstone()
                     && record
                         .local_path

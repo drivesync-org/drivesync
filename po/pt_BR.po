@@ -2086,6 +2086,12 @@ msgid_plural "Keep files"
 msgstr[0] "Manter arquivo"
 msgstr[1] "Manter arquivos"
 
+msgid "Sync hidden folders"
+msgstr "Sincronizar pastas ocultas"
+
+msgid "Folders whose name starts with a dot, such as .config."
+msgstr "Pastas cujo nome começa com um ponto, como .config."
+
 msgid "Sync deletions"
 msgstr "Sincronizar exclusões"
 

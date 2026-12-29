@@ -121,6 +121,14 @@ impl OverviewTracker {
                 remote.status = ActivityStatus::Idle;
             }
         }
+        // The reading counts everything it goes through, also what is left out afterwards, such as
+        // hidden folders. Once both sides are proven equal, their size is what was found.
+        if let (None, Some(audit), Some(count)) = (initial, audit, &mut remote.count) {
+            let total = known(audit);
+            if audit.complete && audit.converged_items as u64 >= total {
+                count.value = total;
+            }
+        }
         // Incremental observation after a restart lists nothing; fall back to known items.
         if remote.count.is_none() {
             if let Some(audit) = audit {
@@ -388,6 +396,46 @@ mod tests {
         let empty = tracker.account(&view("a", 1, None, None), ActivityData::default());
         assert_eq!(empty.synchronized, Synchronized::default());
         assert_eq!(empty.remote.count, None);
+    }
+
+    #[test]
+    fn items_found_leave_out_what_is_not_synchronized() {
+        // Two of the 45 items that the reading went through are in a hidden folder.
+        let read = |status| ActivityData {
+            count: Some(Count {
+                unit: Unit::ItemsCollected,
+                value: 45,
+            }),
+            partial: false,
+            status,
+        };
+        let found = |view, status| {
+            OverviewTracker::default()
+                .account(&view, read(status))
+                .remote
+        };
+        for status in [ActivityStatus::Idle, ActivityStatus::Running] {
+            let remote = found(view("a", 1, None, Some((43, 43))), status);
+            assert_eq!(
+                remote.count,
+                Some(Count {
+                    unit: Unit::ItemsCollected,
+                    value: 43
+                })
+            );
+            assert_eq!(remote.status, status);
+        }
+        // Until both sides are proven equal, what was read is all that is known.
+        let status = ActivityStatus::Idle;
+        assert_eq!(
+            found(view("a", 1, None, Some((40, 43))), status),
+            read(status)
+        );
+        assert_eq!(
+            found(view("a", 1, Some((40, 45)), Some((43, 43))), status),
+            read(status)
+        );
+        assert_eq!(found(view("a", 1, None, None), status), read(status));
     }
 
     #[test]

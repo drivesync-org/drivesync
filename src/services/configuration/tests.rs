@@ -207,6 +207,7 @@ fn account_policy_round_trips_atomically_and_invalid_values_are_rejected() {
             direction,
             propagate_deletions: false,
             confirm_deletions: false,
+            sync_hidden_folders: true,
         };
         value.on_demand = true;
         assert_eq!(
@@ -226,6 +227,16 @@ fn account_policy_round_trips_atomically_and_invalid_values_are_rejected() {
         &value
             .encode()
             .replace("confirm-deletions=false", "confirm-deletions=invalid")
+    )
+    .is_err());
+    let before = value.encode().replace("sync-hidden-folders=true\n", "");
+    let restored = Configuration::decode(&value.account_id, &before).unwrap();
+    assert!(!restored.preferences.sync_hidden_folders);
+    assert!(Configuration::decode(
+        &value.account_id,
+        &value
+            .encode()
+            .replace("sync-hidden-folders=true", "sync-hidden-folders=invalid")
     )
     .is_err());
 }

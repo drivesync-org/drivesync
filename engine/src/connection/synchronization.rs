@@ -638,12 +638,36 @@ impl Connections {
                         // former connection, so its folders and equal files pair again.
                         let initial_association_authorized =
                             initial_association_authorized || former.is_some();
+                        // Read after the scope was rebound, since folders are known by identity.
+                        let hidden = (!preferences.sync_hidden_folders)
+                            .then(|| {
+                                let records = crate::inventory::Inventory::open(
+                                    crate::inventory::InventoryConfig {
+                                        directory: directory.clone(),
+                                        account_id: request.account_id.clone(),
+                                    },
+                                )
+                                .map_err(|_| crate::hidden::Unavailable)?;
+                                let scope = crate::inventory::models::InventoryScopeQuery {
+                                    account_id: request.account_id.clone(),
+                                    sync_root_id: scope.clone(),
+                                };
+                                crate::hidden::HiddenFolders::open(records, scope).map(Arc::new)
+                            })
+                            .transpose()
+                            .map_err(|_| {
+                                initialization_error(
+                                    "Read the records of hidden folders",
+                                    error(SynchronizationErrorKind::InventoryUnavailable),
+                                )
+                            })?;
                         let config = OrchestratorConfig {
                             verified_portal_root: writer.has_document_portal_identity(),
                             preferences,
                             expected_root_identity: Some(writer.identity.clone()),
                             initial_association_authorized,
                             former: former.clone(),
+                            hidden: hidden.clone(),
                             trash_propagation_authorized,
                             sync_root_id: root_id(&request),
                             roots: request,
@@ -663,6 +687,7 @@ impl Connections {
                             remote_available: false,
                             initial_association_authorized,
                             former,
+                            hidden,
                             trash_propagation_authorized,
                         })
                         .map_err(|_| {

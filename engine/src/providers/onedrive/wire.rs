@@ -120,6 +120,11 @@ impl DriveItem {
         self.deleted.is_some()
     }
 
+    pub(super) fn is_hidden_folder(&self) -> bool {
+        let name = self.name.as_deref();
+        self.is_folder() && name.is_some_and(|name| crate::hidden::hidden_name(name.as_ref()))
+    }
+
     pub(super) fn is_folder(&self) -> bool {
         self.folder.is_some() && self.package.is_none() && self.remote_item.is_none()
     }

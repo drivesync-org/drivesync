@@ -44,6 +44,8 @@ pub(crate) struct ContextConfig {
     pub initial_association_authorized: bool,
     /// Earlier connections whose descriptors in this root may be associated again.
     pub former: Option<std::sync::Arc<crate::placeholder::FormerConnections>>,
+    /// The hidden folders left out, unless this session synchronizes them too.
+    pub hidden: Option<std::sync::Arc<crate::hidden::HiddenFolders>>,
     /// Explicit recoverable trash propagation authorization for this session only.
     pub trash_propagation_authorized: bool,
 }

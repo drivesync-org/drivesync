@@ -94,6 +94,7 @@ pub(super) fn setup(s: &Sandbox) -> PersistingOperator {
             trash_propagation_authorized: false,
             initial_association_authorized: false,
             former: None,
+            hidden: None,
             account_id: AccountId("account".into()),
             sync_root_id: SyncRootId("root".into()),
             provider_id: ProviderId("google".into()),
