@@ -31,6 +31,16 @@ fn files(local: &Local) -> BTreeMap<String, (u64, Vec<u8>)> {
         .collect()
 }
 
+/// Proofs that the application keeps about folders that were disconnected.
+fn released(h: &Harness) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(&h.engine.inner.synchronization_directory)
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("released-"))
+        .map(|entry| entry.path())
+        .collect()
+}
+
 /// Removes the proof that an earlier connection used this folder; the current scope's stays.
 fn forget_former_connections(h: &Harness, label: &str) {
     let mut request = h.acct(label).request();
@@ -42,6 +52,9 @@ fn forget_former_connections(h: &Harness, label: &str) {
             std::fs::remove_file(entry.path()).unwrap();
         }
     }
+    for proof in released(h) {
+        std::fs::remove_file(proof).unwrap();
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -51,6 +64,10 @@ async fn a_reconnected_account_adopts_its_former_references_untouched_suite_regu
     let before = files(&h.local("a"));
     assert_eq!(before.len(), 4, "{:?}", before.keys());
     h.reconnect("a").await;
+    assert!(
+        !h.local("a").exists(".drivesync"),
+        "disconnecting leaves nothing of its own in the folder"
+    );
     let mutations = h.api_mutations("a").len();
     h.start("a", Mode::OnDemand).await;
     h.converge("a").await;
@@ -118,7 +135,9 @@ async fn references_without_a_proven_former_connection_stay_unassociated_suite_r
     let before = files(&h.local("a"));
     h.reconnect("a").await;
     let mutations = h.api_mutations("a").len();
-    std::fs::remove_dir_all(h.local("a").path(".drivesync")).unwrap();
+    for proof in released(&h) {
+        std::fs::remove_file(proof).unwrap();
+    }
     h.start("a", Mode::OnDemand).await;
     h.observe_cycles("a", 3).await;
     assert_eq!(files(&h.local("a")), before);
@@ -239,9 +258,15 @@ async fn references_are_not_reported_before_the_drive_is_read_suite_regular() {
             })
     };
     // A session without the proof finishes its initial pass and associates nothing.
-    let markers = h.local("a").path(".drivesync");
-    let aside = h.directory.join("former-markers");
-    std::fs::rename(&markers, &aside).unwrap();
+    let aside: Vec<_> = released(&h)
+        .into_iter()
+        .map(|proof| {
+            let kept = h.directory.join(proof.file_name().unwrap());
+            std::fs::rename(&proof, &kept).unwrap();
+            (kept, proof)
+        })
+        .collect();
+    assert_eq!(aside.len(), 1);
     h.start("a", Mode::OnDemand).await;
     h.wait_until("the initial pass of the unproven session", |h| {
         h.view("a")
@@ -250,12 +275,8 @@ async fn references_are_not_reported_before_the_drive_is_read_suite_regular() {
     })
     .await;
     h.stop("a").await;
-    for entry in std::fs::read_dir(&aside).unwrap() {
-        let entry = entry.unwrap();
-        let target = markers.join(entry.file_name());
-        if !target.exists() {
-            std::fs::copy(entry.path(), target).unwrap();
-        }
+    for (kept, proof) in aside {
+        std::fs::rename(kept, proof).unwrap();
     }
     let gate = Gate::new();
     h.inject("a", Endpoint::List, Fault::Hold(gate.clone()), None);

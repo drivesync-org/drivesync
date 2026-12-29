@@ -248,11 +248,19 @@ pub(super) fn verify(
     let saved: Option<Binding> = read(&saved_path)?
         .map(|bytes| serde_json::from_slice(&bytes).map_err(|_| changed()))
         .transpose()?;
-    if saved.is_none() && has_inventory {
+    // A folder that this scope left is taken back with the proof it had.
+    let released_path = fd_path(&storage, &released_name(&scope.0));
+    let released: Option<Binding> = match saved {
+        Some(_) => None,
+        None => read(&released_path)?
+            .map(|bytes| serde_json::from_slice(&bytes).map_err(|_| changed()))
+            .transpose()?,
+    };
+    if saved.is_none() && released.is_none() && has_inventory {
         return Err(unavailable());
     }
     let identity = identity(root, runtime, admitted_path)?;
-    if saved.as_ref().is_some_and(|binding| {
+    if saved.as_ref().or(released.as_ref()).is_some_and(|binding| {
         binding.scope != scope.0 || !saved_identity_matches(&binding.identity, &identity)
     }) {
         return Err(changed());
@@ -287,49 +295,143 @@ pub(super) fn verify(
         Some(marker) if marker.scope == scope.0 && marker.identity == identity => marker,
         Some(_) => return Err(changed()),
         None => {
-            let marker = Binding {
-                scope: scope.0.clone(),
-                token: random().map_err(|_| unavailable())?,
-                identity,
+            let marker = match released {
+                Some(released) => released,
+                None => Binding {
+                    scope: scope.0.clone(),
+                    token: random().map_err(|_| unavailable())?,
+                    identity,
+                },
             };
             publish(&metadata, &marker_path, &marker)?;
             marker
         }
     };
-    publish(&storage, &saved_path, &marker)
+    publish(&storage, &saved_path, &marker)?;
+    let _ = fs::remove_file(&released_path);
+    Ok(())
 }
 
-/// Scopes whose marker in this folder still equals the proof saved in private storage, for
-/// the folder's current identity. An unreadable or differing marker proves nothing.
+fn released_name(scope: &str) -> String {
+    format!("released-{scope}.json")
+}
+
+/// Proofs of folders that were left, for the ones whose identity is `identity`.
+fn released(storage: &File, identity: &Identity) -> EngineResult<Vec<SyncRootId>> {
+    Ok(fs::read_dir(fd_path(storage, "."))
+        .map_err(|_| unavailable())?
+        .filter_map(|entry| {
+            let name = entry.ok()?.file_name().into_string().ok()?;
+            let scope = name.strip_prefix("released-")?.strip_suffix(".json")?;
+            let bytes = read(&fd_path(storage, &name)).ok()??;
+            let binding: Binding = serde_json::from_slice(&bytes).ok()?;
+            (binding.scope == scope && binding.identity == *identity)
+                .then(|| SyncRootId(scope.to_owned()))
+        })
+        .collect())
+}
+
+/// Takes the private directory out of a folder that is no longer synchronized. The proof stays
+/// in private storage, so connecting the folder again still recognizes it. Anything that may be
+/// the only copy of user content, such as the versions kept by a conflict, is left in place, and
+/// so is everything while another proof remains in the folder.
+pub(super) fn release(
+    root: &File,
+    runtime: &LocalIdentity,
+    admitted_path: &Path,
+    storage: &Path,
+) -> EngineResult<()> {
+    let marked = marked(root, runtime, admitted_path, storage)?;
+    let storage = directory_handle(storage)?;
+    let private = fd_path(root, ".drivesync");
+    let metadata = directory(&private)?;
+    for scope in marked {
+        let marker_path = fd_path(&metadata, &format!("root-{}.json", scope.0));
+        let released_path = fd_path(&storage, &released_name(&scope.0));
+        let marker: Binding = read(&marker_path)?
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .ok_or_else(changed)?;
+        if read(&released_path)?.is_none() {
+            publish(&storage, &released_path, &marker)?;
+        }
+        fs::remove_file(&marker_path).map_err(|_| unavailable())?;
+        fs::remove_file(fd_path(&storage, &format!("scope-{}.json", scope.0)))
+            .map_err(|_| unavailable())?;
+    }
+    let marked_elsewhere = fs::read_dir(fd_path(&metadata, "."))
+        .map_err(|_| unavailable())?
+        .any(|entry| {
+            entry.map_or(true, |entry| {
+                entry.file_name().to_string_lossy().starts_with("root-")
+            })
+        });
+    if marked_elsewhere {
+        return Ok(());
+    }
+    // Incomplete downloads are received again from the service.
+    if let Ok(downloads) = directory(&fd_path(&metadata, "downloads")) {
+        for entry in fs::read_dir(fd_path(&downloads, "."))
+            .map_err(|_| unavailable())?
+            .flatten()
+        {
+            let _ = fs::remove_file(fd_path(&downloads, &entry.file_name().to_string_lossy()));
+        }
+    }
+    // Only empty directories go.
+    for name in ["downloads", "conflicts"] {
+        let _ = fs::remove_dir(fd_path(&metadata, name));
+    }
+    let _ = fs::remove_dir(&private);
+    root.sync_all().map_err(|_| unavailable())
+}
+
+/// Scopes proven to have synchronized this folder: the ones marked in it, and the ones that
+/// left it.
 pub(super) fn proven(
     root: &File,
     runtime: &LocalIdentity,
     admitted_path: &Path,
     storage: &Path,
 ) -> std::collections::BTreeSet<SyncRootId> {
-    let find = || -> EngineResult<std::collections::BTreeSet<SyncRootId>> {
-        let storage = directory_handle(storage)?;
-        let identity = identity(root, runtime, admitted_path)?;
-        let metadata = directory(&fd_path(root, ".drivesync"))?;
-        let attributes = metadata.metadata().map_err(|_| unavailable())?;
-        if attributes.uid() != unsafe { libc::geteuid() } || attributes.mode() & 0o077 != 0 {
-            return Err(changed());
-        }
-        let binding =
-            |path: PathBuf| -> Option<Binding> { serde_json::from_slice(&read(&path).ok()??).ok() };
-        Ok(fs::read_dir(fd_path(&metadata, "."))
-            .map_err(|_| unavailable())?
-            .filter_map(|entry| {
-                let name = entry.ok()?.file_name().into_string().ok()?;
-                let scope = name.strip_prefix("root-")?.strip_suffix(".json")?;
-                let marker = binding(fd_path(&metadata, &name))?;
-                let saved = binding(fd_path(&storage, &format!("scope-{scope}.json")))?;
-                (marker == saved && marker.scope == scope && marker.identity == identity)
-                    .then(|| SyncRootId(scope.to_owned()))
-            })
-            .collect())
+    let mut scopes = marked(root, runtime, admitted_path, storage).unwrap_or_default();
+    let left = || {
+        released(
+            &directory_handle(storage)?,
+            &identity(root, runtime, admitted_path)?,
+        )
     };
-    find().unwrap_or_default()
+    scopes.extend(left().unwrap_or_default());
+    scopes
+}
+
+/// Scopes whose marker in this folder still equals the proof saved in private storage, for
+/// the folder's current identity. An unreadable or differing marker proves nothing.
+fn marked(
+    root: &File,
+    runtime: &LocalIdentity,
+    admitted_path: &Path,
+    storage: &Path,
+) -> EngineResult<std::collections::BTreeSet<SyncRootId>> {
+    let storage = directory_handle(storage)?;
+    let identity = identity(root, runtime, admitted_path)?;
+    let metadata = directory(&fd_path(root, ".drivesync"))?;
+    let attributes = metadata.metadata().map_err(|_| unavailable())?;
+    if attributes.uid() != unsafe { libc::geteuid() } || attributes.mode() & 0o077 != 0 {
+        return Err(changed());
+    }
+    let binding =
+        |path: PathBuf| -> Option<Binding> { serde_json::from_slice(&read(&path).ok()??).ok() };
+    Ok(fs::read_dir(fd_path(&metadata, "."))
+        .map_err(|_| unavailable())?
+        .filter_map(|entry| {
+            let name = entry.ok()?.file_name().into_string().ok()?;
+            let scope = name.strip_prefix("root-")?.strip_suffix(".json")?;
+            let marker = binding(fd_path(&metadata, &name))?;
+            let saved = binding(fd_path(&storage, &format!("scope-{scope}.json")))?;
+            (marker == saved && marker.scope == scope && marker.identity == identity)
+                .then(|| SyncRootId(scope.to_owned()))
+        })
+        .collect())
 }
 
 #[cfg(test)]

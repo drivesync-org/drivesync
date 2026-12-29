@@ -196,6 +196,22 @@ pub(super) fn proven_scopes_at(
     };
     Ok(binding::proven(&root_handle, &identity, root, storage))
 }
+
+/// Cleans up a folder that is no longer synchronized; does nothing while a session uses it.
+/// The folder and its contents stay, and connecting it again still recognizes it.
+pub(super) fn release(root: &Path, storage: &Path) -> EngineResult<()> {
+    let root_handle = directory(root)?;
+    // Shared, so that a session of a folder inside this one does not prevent it.
+    lock(&root_handle, libc::LOCK_SH)?;
+    let meta = root_handle.metadata().map_err(|_| unavailable())?;
+    let identity = LocalIdentity {
+        device_id: meta.dev(),
+        inode: meta.ino(),
+        mount_id: None,
+        birth_ns: crate::models::birth_ns(&meta),
+    };
+    binding::release(&root_handle, &identity, root, storage)
+}
 fn directory_handle(path: &Path) -> EngineResult<File> {
     let mut parent = directory(Path::new("/"))?;
     for p in path.components().skip(1) {
@@ -397,6 +413,54 @@ mod tests {
         let other = WriterLease::acquire(&base.join("b"), "test", &subject).unwrap();
         assert!(other.proven_scopes(&storage).is_empty());
         drop(other);
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_was_left_keeps_no_trace_and_is_still_recognized() {
+        let _serial = SERIAL.lock().unwrap();
+        let (base, subject) = fixture();
+        let storage = base.join("storage");
+        let root = base.join("a");
+        let private = root.join(".drivesync");
+        let scope = SyncRootId("left".into());
+        let writer = WriterLease::acquire(&root, "test", &subject).unwrap();
+        writer.bind(&storage, &scope, false).unwrap();
+        assert!(release(&root, &storage).is_err(), "a session uses it");
+        assert!(private.join("root-left.json").exists());
+        drop(writer);
+        std::fs::create_dir(private.join("downloads")).unwrap();
+        std::fs::write(private.join("downloads/part"), b"incomplete").unwrap();
+        release(&root, &storage).unwrap();
+        assert!(!private.exists());
+        assert!(root.join("child").exists());
+
+        // The same scope, or a new connection, takes the folder back.
+        let proven = [scope.clone()].into_iter().collect();
+        assert_eq!(proven_scopes_at(&root, &storage).unwrap(), proven);
+        let writer = WriterLease::acquire(&root, "test", &subject).unwrap();
+        writer.bind(&storage, &scope, true).unwrap();
+        writer.bind(&storage, &scope, true).unwrap();
+        assert_eq!(writer.proven_scopes(&storage), proven);
+        drop(writer);
+
+        // Versions kept by a conflict may be the only copy of what the user wrote.
+        std::fs::create_dir_all(private.join("conflicts/one")).unwrap();
+        std::fs::write(private.join("conflicts/one/local.bin"), b"mine").unwrap();
+        release(&root, &storage).unwrap();
+        assert!(!private.join("root-left.json").exists());
+        assert_eq!(
+            std::fs::read(private.join("conflicts/one/local.bin")).unwrap(),
+            b"mine"
+        );
+
+        // Another folder in the same place was never synchronized.
+        std::fs::rename(&root, base.join("moved")).unwrap();
+        std::fs::create_dir(&root).unwrap();
+        assert!(proven_scopes_at(&root, &storage).unwrap().is_empty());
+        let writer = WriterLease::acquire(&root, "test", &subject).unwrap();
+        assert!(writer.bind(&storage, &scope, true).is_err());
+        drop(writer);
         std::fs::remove_dir_all(base).unwrap();
     }
 
