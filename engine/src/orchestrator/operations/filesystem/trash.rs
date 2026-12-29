@@ -341,6 +341,14 @@ impl Filesystem {
             }
             _ => false,
         };
+        let same = |entry: &Arc<LocalObservation>| {
+            same(entry)
+                && (entry.path == expected.path
+                    || !crate::evidence::recycled(
+                        &crate::detectors::local_state((**entry).clone()),
+                        expected,
+                    ))
+        };
         Ok(entries.into_values().filter(same).collect())
     }
     /// Whether the file of `expected` was confirmed as the one of another item.

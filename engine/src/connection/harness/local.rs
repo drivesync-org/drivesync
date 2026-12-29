@@ -142,7 +142,17 @@ impl Local {
             format!("[Trash Info]\nPath={encoded}\nDeletionDate=2026-01-01T00:00:00\n"),
         )
         .unwrap();
-        std::fs::rename(original, trash.join("files").join(name)).unwrap();
+        let trashed = trash.join("files").join(name);
+        match std::fs::rename(&original, &trashed) {
+            // The document portal is another mount than the trash.
+            Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {
+                let moved = std::process::Command::new("mv")
+                    .args([original, trashed])
+                    .status();
+                assert!(moved.unwrap().success());
+            }
+            result => result.unwrap(),
+        }
     }
     pub fn read(&self, rel: &str) -> Vec<u8> {
         std::fs::read(self.path(rel)).unwrap()

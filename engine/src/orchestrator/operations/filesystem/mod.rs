@@ -496,6 +496,16 @@ impl Filesystem {
             Err(invalid())
         }
     }
+    /// Whether a file with this birth time may be moved. Only a tree that tells no birth time at
+    /// all, as the document portal, does without it: there the inode, the content and the marker
+    /// of the operation name the file.
+    fn tells_apart(&self, birth: Option<u128>) -> bool {
+        birth.is_some()
+            || self
+                .root
+                .metadata()
+                .is_ok_and(|root| birth_ns(&root).is_none())
+    }
     /// Recovery identifies the same incarnation and tagged effect; names or bytes alone are insufficient.
     pub(in crate::orchestrator::operations) fn moved(
         &self,
@@ -516,7 +526,7 @@ impl Filesystem {
         if current.identity != record.local.identity
             || current.kind != record.local.kind
             || current.checksum != record.local.checksum
-            || !matches!(&current.identity, Evidence::Known(i) if i.birth_ns.is_some())
+            || !matches!(&current.identity, Evidence::Known(i) if self.tells_apart(i.birth_ns))
         {
             return Err(stale());
         }
@@ -525,7 +535,7 @@ impl Filesystem {
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(self.entry(&target)?.anchored())
             .map_err(error)?;
-        // A read-only shortcut cannot be tagged again. Its recorded birth identity,
+        // A read-only shortcut cannot be tagged again. Its recorded identity,
         // digest and destination prove that the original inode reached the target.
         if crate::projections::workspace(&record.remote) {
             let meta = file.metadata().map_err(error)?;
@@ -606,7 +616,7 @@ impl Filesystem {
                 {
                     return Err(stale());
                 }
-                if birth_ns(&meta).is_none() {
+                if !self.tells_apart(birth_ns(&meta)) {
                     return Err(stale());
                 }
                 let marker = request.execution_id.0.as_bytes();

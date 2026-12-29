@@ -131,6 +131,10 @@ fn document_portal_path(path: &Path) -> Option<(Vec<u8>, Vec<Vec<u8>>)> {
 }
 
 pub(super) fn supports_missing_birth_time(root: &File, admitted_path: &Path) -> bool {
+    #[cfg(test)]
+    if crate::models::births_withheld() {
+        return true;
+    }
     let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
     (unsafe { libc::fstatfs(root.as_raw_fd(), stat.as_mut_ptr()) }) == 0
         && unsafe { stat.assume_init() }.f_type == libc::FUSE_SUPER_MAGIC
@@ -138,6 +142,10 @@ pub(super) fn supports_missing_birth_time(root: &File, admitted_path: &Path) -> 
 }
 
 pub(super) fn is_document_portal_identity(root: &File, admitted_path: &Path) -> bool {
+    #[cfg(test)]
+    if crate::models::births_withheld() {
+        return true;
+    }
     let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
     (unsafe { libc::fstatfs(root.as_raw_fd(), stat.as_mut_ptr()) }) == 0
         && unsafe { stat.assume_init() }.f_type == libc::FUSE_SUPER_MAGIC

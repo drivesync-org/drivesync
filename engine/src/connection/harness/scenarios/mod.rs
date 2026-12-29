@@ -16,6 +16,7 @@ mod moves;
 mod native;
 mod on_demand;
 mod performance;
+mod portal;
 mod public_contract;
 mod reconnection;
 mod recovery;

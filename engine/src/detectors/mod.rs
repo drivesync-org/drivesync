@@ -5,6 +5,7 @@ mod context;
 pub(crate) mod observation;
 
 use activity::{ActivityChannel, ActivityGuard, Details, Origin, Phase, Scope, State, Wait};
+pub(crate) use context::local_state;
 #[cfg(test)]
 pub(crate) use context::VERIFY_PARTS;
 #[cfg(test)]

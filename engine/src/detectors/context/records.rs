@@ -49,11 +49,12 @@ impl<'a> Records<'a> {
 
     /// The incarnation and the path must name the same record. A recycled inode with another
     /// known birth time is not a candidate. Of several records with the incarnation, `holder` is
-    /// the one it stands for.
+    /// the one it stands for. None is when the inode was `reused` by a later file.
     pub(super) fn local(
         &self,
         entry: &LocalObservation,
         holder: Option<&InventorySnapshot>,
+        reused: bool,
     ) -> Found<'a> {
         let at_path = entry
             .path
@@ -66,7 +67,7 @@ impl<'a> Records<'a> {
                     .into_iter()
                     .flatten()
                     .copied()
-                    .filter(|position| self.same_incarnation(*position, identity))
+                    .filter(|position| !reused && self.same_incarnation(*position, identity))
                     .collect();
                 if let Some(holder) = holder.filter(|_| same.len() > 1) {
                     same.retain(|position| {
