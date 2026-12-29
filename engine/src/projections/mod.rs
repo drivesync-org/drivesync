@@ -64,6 +64,24 @@ pub(crate) fn collision_name(
     None
 }
 
+/// The name a remote item has for a moment while it trades its own with another one. It follows
+/// from the item and its confirmed name, so that an interrupted trade is recognized and finished.
+pub(crate) fn aside_name(name: &str, id: &RemoteId) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let (stem, extension) = split_collision_extension(name);
+    let mark: String = Sha256::digest(id.0.as_bytes())[..4]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let suffix = format!(" (DriveSync {mark}){extension}");
+    let mut length = stem.len().min(255usize.saturating_sub(suffix.len()));
+    while !stem.is_char_boundary(length) {
+        length -= 1;
+    }
+    let name = format!("{}{suffix}", &stem[..length]);
+    valid_name(&name).then_some(name)
+}
+
 fn split_collision_extension(name: &str) -> (&str, &str) {
     const COMPOUND: &[&str] = &[".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".user.js"];
     if let Some(extension) = COMPOUND
@@ -201,6 +219,18 @@ pub(crate) fn same_representation(current: &RemoteState, previous: &RemoteState)
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_temporary_name_keeps_the_extension_and_fits() {
+        let (one, other) = (RemoteId("one".into()), RemoteId("other".into()));
+        let name = aside_name("backup.tar.gz", &one).unwrap();
+        assert!(name.starts_with("backup (DriveSync ") && name.ends_with(").tar.gz"));
+        assert_eq!(aside_name("backup.tar.gz", &one).as_ref(), Some(&name));
+        assert_ne!(aside_name("backup.tar.gz", &other).as_ref(), Some(&name));
+        let long = format!("{}.txt", "é".repeat(125));
+        let name = aside_name(&long, &one).unwrap();
+        assert!(name.len() <= 255 && name.ends_with(").txt"));
+    }
+
     #[test]
     fn native_names_preserve_logical_extensions_and_strip_one_suffix() {
         for (kind, extension) in [

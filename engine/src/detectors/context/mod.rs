@@ -28,12 +28,12 @@ use std::path::Component;
 pub(crate) use capture::VERIFY_PARTS;
 pub(crate) use capture::{Owed, RemoteRoundInputs, Round};
 pub(crate) use facts::Members;
-#[allow(unused_imports)]
-// Environment is part of the File contract constructed by Context callers.
-pub(crate) use models::Environment;
 pub(crate) use models::{
     AssociationCandidate, ContextConfig, File, ItemSelector, Observations, PathRoot,
 };
+#[allow(unused_imports)]
+// Environment is part of the File contract constructed by Context callers.
+pub(crate) use models::{Environment, NameTrade};
 
 /// Builds Analyzer input from one observation and its account-scoped persisted snapshot.
 pub(crate) struct Context {

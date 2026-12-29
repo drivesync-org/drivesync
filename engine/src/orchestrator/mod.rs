@@ -1963,6 +1963,14 @@ impl Orchestrator {
             self.settle();
             return outcome;
         }
+        if file.environment.misplaced && self.operator.follow_files(&file).await.is_ok() {
+            self.release(&item);
+            self.read_both();
+            drop(admission);
+            outcome.decision = DecisionStatus::Defer;
+            self.settle();
+            return outcome;
+        }
         if let Some(id) = &file.identity.item_id {
             if self
                 .unchanged

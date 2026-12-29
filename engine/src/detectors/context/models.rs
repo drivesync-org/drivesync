@@ -64,6 +64,8 @@ impl ContextConfig {
             destination_remote_parent_id: Evidence::NotCollected,
             remote_parent_recreated: false,
             remote_move_cycle: Evidence::NotCollected,
+            name_trade: None,
+            misplaced: false,
             destination_remote_matches: Evidence::NotCollected,
             destination_remote_names: Evidence::NotCollected,
             destination_remote_associations: Evidence::NotCollected,
@@ -115,6 +117,11 @@ pub(crate) struct Environment {
     /// Whether attaching this directory to the resolved remote destination would
     /// create a cycle. This is a captured graph fact, not move authorization.
     pub remote_move_cycle: Evidence<bool>,
+    /// Set while another item still has the name that this one gets in the service.
+    pub name_trade: Option<NameTrade>,
+    /// Whether the record has to follow its file first: another item that left this path is still
+    /// recorded here, or the file came back to where it was confirmed.
+    pub misplaced: bool,
     /// Known remote destination collisions.
     pub destination_remote_matches: Evidence<Vec<RemoteId>>,
     ///
@@ -128,6 +135,19 @@ pub(crate) struct Environment {
     pub destination_local_names: Evidence<std::sync::Arc<[String]>>,
     /// Whether the local destination is occupied, when checked.
     pub destination_local_occupied: Evidence<bool>,
+}
+
+/// How an item gets a name that another one is about to leave.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum NameTrade {
+    /// The other item moves first.
+    Wait,
+    /// The other item moves first, and this one has its temporary name meanwhile.
+    Hold,
+    /// The items wait for each other, and this one gives way with a temporary name.
+    Aside(String),
+    /// This one has its temporary name, and the name it is meant to have is free.
+    Take(String),
 }
 
 /// Provenance and coverage retained for the most recent observation.

@@ -46,6 +46,14 @@ pub(crate) trait Operator: Send + Sync {
     {
         Box::pin(async { Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation)) })
     }
+    /// Moves the records of items that traded their places to where their files are now. No file
+    /// is touched, and what was confirmed about the items stays.
+    fn follow_files<'a>(
+        &'a self,
+        _file: &'a crate::detectors::File,
+    ) -> Pin<Box<dyn Future<Output = Result<(), OperatorError>> + Send + 'a>> {
+        Box::pin(async { Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation)) })
+    }
     /// Drops the record of an item whose deletion both sides confirmed, and nothing else, so that
     /// what is at its place now is read as new.
     fn end_deleted<'a>(

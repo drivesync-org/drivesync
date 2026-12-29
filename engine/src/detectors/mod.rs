@@ -11,7 +11,9 @@ pub(crate) use context::VERIFY_PARTS;
 #[cfg(test)]
 pub(crate) use context::{AssociationCandidate, Context as TestContext, Environment, Observations};
 use context::{Context, ContextError};
-pub(crate) use context::{ContextConfig, File, ItemSelector, Members, Owed, PathRoot, Round};
+pub(crate) use context::{
+    ContextConfig, File, ItemSelector, Members, NameTrade, Owed, PathRoot, Round,
+};
 #[cfg(test)]
 pub(crate) use observation::{
     models::{CaptureEntries, ScopeCapture},

@@ -393,6 +393,22 @@ impl Database {
         transaction.commit().map_err(unavailable)
     }
 
+    /// Every record names its item, the revision that was read and its new path.
+    pub(super) fn follow(
+        &mut self,
+        query: &models::InventoryScopeQuery,
+        records: &[(crate::models::ItemId, u64, crate::models::Path)],
+    ) -> Result<(), InventoryError> {
+        let transaction = self
+            .connection
+            .transaction()
+            .map_err(|_| InventoryError::Unavailable)?;
+        write::follow(&transaction, query, records).map_err(|()| InventoryError::Unavailable)?;
+        transaction
+            .commit()
+            .map_err(|_| InventoryError::Unavailable)
+    }
+
     /// Applies one write in an immediate SQLite transaction.
     #[cfg(test)]
     pub(super) fn write(&mut self, request: InventoryWrite) -> InventoryWriteResult {

@@ -30,7 +30,10 @@ pub(crate) use models::{
 /// including policy and assisted-conflict plans. Unknown remote ancestry defers
 /// a move; a known cycle is a conflict. This does not lock external replicas.
 pub(crate) fn analyze(file: &File) -> Decision {
-    let mut result = analyze_item(file);
+    let mut result = match deleted_aside(file) {
+        Some(before) => analyze_item(&before),
+        None => trade_names(file, analyze_item(file)),
+    };
     if result.status == DecisionStatus::Conflict && result.conflict_dimensions.is_empty() {
         result.conflict_dimensions = conflicts::dimensions(file, &result.changeset);
     }
@@ -73,6 +76,88 @@ pub(crate) fn analyze(file: &File) -> Decision {
     } else {
         blocked
     }
+}
+
+/// A file that was deleted here while its item had a temporary name in the service. Nobody renamed
+/// the item, so the deletion is judged as if it still had its confirmed name.
+fn deleted_aside(file: &File) -> Option<File> {
+    if file.local.state != FileState::Absent || file.baseline.state != BaselineState::Synced {
+        return None;
+    }
+    let remote = crate::evidence::before_giving_way(&file.remote, file.baseline.remote.as_ref()?)?;
+    let mut before = file.clone();
+    before.remote = remote;
+    Some(before)
+}
+
+/// Two files may get each other's name here at once, but in the service one name is given after
+/// the other. An item waits for the one that leaves its name, or gives way for a moment.
+fn trade_names(file: &File, result: Decision) -> Decision {
+    use crate::detectors::NameTrade::*;
+    // A move to another folder is not even planned while its place is taken.
+    let relocates = if result.operations.is_empty() {
+        file.baseline
+            .local
+            .as_ref()
+            .is_some_and(|old| old.name != file.local.name || old.parent != file.local.parent)
+    } else {
+        result.operations.iter().any(|op| {
+            matches!(
+                op.action,
+                OperationAction::RenameRemote | OperationAction::MoveRemote
+            )
+        })
+    };
+    let (target, reason) = match &file.environment.name_trade {
+        None => return result,
+        Some(Take(name)) => (name, "Take the name that the other item left."),
+        Some(Aside(_) | Wait) if !relocates => return result,
+        Some(Aside(name)) => (
+            name,
+            "Give way to the item that trades its name with this one.",
+        ),
+        Some(Wait | Hold) => {
+            return decision(
+                DecisionStatus::Defer,
+                "Another item still has this name in the service and is about to leave it.",
+                result.validation,
+                result.changeset,
+                Vec::new(),
+                ExecutionStatus::Blocked,
+                Vec::new(),
+            )
+        }
+    };
+    if result.validation.status != ValidationStatus::Valid || conflicts::authorized(file) {
+        return result;
+    }
+    let Some(item) = file.identity.item_id.clone() else {
+        return result;
+    };
+    let moves = matches!(file.environment.name_trade, Some(Take(_))) && !parents_correspond(file);
+    let mut result = name_collisions::remote_rename(
+        file,
+        item.clone(),
+        target.clone(),
+        result.validation,
+        result.changeset,
+        reason,
+    );
+    // The temporary name is free in the other folder too, so the item moves there before it
+    // takes its name.
+    if moves {
+        let Some(mut operation) = operation_for(file, item, OperationAction::MoveRemote, true)
+        else {
+            return result;
+        };
+        operation.step = 1;
+        for rename in &mut result.operations {
+            rename.step = 2;
+            rename.depends_on = vec![1];
+        }
+        result.operations.insert(0, operation);
+    }
+    result
 }
 
 /// Domain policies propose operations; the outer analysis validates tree invariants

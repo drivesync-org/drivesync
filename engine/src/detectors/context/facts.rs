@@ -144,6 +144,9 @@ pub(super) struct Facts {
     pub(super) records: Vec<Fact>,
     /// Paths where Files wait for a remote item that has nothing there yet, by remote item.
     pub(super) destinations: HashMap<u64, u64>,
+    /// Items that wait for a name in the service. What decides it can be several items away, so
+    /// each round looks at them again.
+    pub(super) trading: HashSet<u64>,
 }
 
 impl Facts {
@@ -191,6 +194,15 @@ impl Facts {
             paths: Digests::new(paths),
         }
     }
+}
+
+/// The items of `files` that wait for a name in the service.
+pub(super) fn trading<'a>(files: impl IntoIterator<Item = &'a File>) -> HashSet<u64> {
+    files
+        .into_iter()
+        .filter(|file| file.environment.name_trade.is_some())
+        .filter_map(|file| file.identity.item_id.as_ref().map(digest))
+        .collect()
 }
 
 /// Where each File of `files` that has nothing at its path yet waits for its remote item.

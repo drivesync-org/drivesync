@@ -9,7 +9,7 @@
 //! everything below it, is left to a complete assembly.
 use super::{
     capture::{identity_key, Captures},
-    facts::{birth, destinations, digest, identity_digest, Fact, Facts},
+    facts::{birth, destinations, digest, identity_digest, trading, Fact, Facts},
     *,
 };
 use crate::{
@@ -34,7 +34,7 @@ pub(super) struct Seeds {
     /// Items that changed on their own.
     pub(super) paths: BTreeSet<Path>,
     pub(super) remotes: BTreeSet<RemoteId>,
-    items: HashSet<u64>,
+    pub(super) items: HashSet<u64>,
     path_digests: HashSet<u64>,
     remote_digests: HashSet<u64>,
     identities: HashSet<u64>,
@@ -566,6 +566,10 @@ impl Region {
             .retain(|remote, _| !self.remotes.contains(remote));
         let files = self.files.iter().map(Arc::as_ref);
         facts.destinations.extend(destinations(files, observed));
+        facts.trading.retain(|item| !self.items.contains(item));
+        facts
+            .trading
+            .extend(trading(self.files.iter().map(Arc::as_ref)));
     }
 }
 

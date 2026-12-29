@@ -5,6 +5,7 @@ mod cloud;
 mod conflicts;
 mod departure;
 mod filesystem;
+mod following;
 mod forget;
 // Keep descriptor and journal capabilities private to the Operations executor boundary.
 #[path = "../../providers/google/execution/mod.rs"]
@@ -1245,6 +1246,16 @@ impl Operator for PersistingOperator {
         Box::pin(async move {
             let _guard = self.gate.read().await;
             self.take_departed(file, guard)
+        })
+    }
+    fn follow_files<'a>(
+        &'a self,
+        file: &'a crate::detectors::File,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), OperatorError>> + Send + 'a>>
+    {
+        Box::pin(async move {
+            let _guard = self.gate.read().await;
+            self.follow_traded_files(file)
         })
     }
     fn end_deleted<'a>(

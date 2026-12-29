@@ -93,7 +93,7 @@ impl World {
     }
 
     fn change_local(&mut self) {
-        match self.random.next(8) {
+        match self.random.next(9) {
             0 | 1 => {
                 let path = self.local_folder().join(self.name());
                 if self.locals.contains_key(&path) {
@@ -144,28 +144,45 @@ impl World {
                 if to.starts_with(&from) || self.locals.contains_key(&to) {
                     return;
                 }
-                let moved: Vec<_> = self
-                    .locals
-                    .keys()
-                    .filter(|path| path.starts_with(&from))
-                    .cloned()
-                    .collect();
-                for path in moved {
-                    let mut entry = self.locals.remove(&path).unwrap();
-                    let below = path.strip_prefix(&from).unwrap();
-                    let path = match below.as_os_str().is_empty() {
-                        true => to.clone(),
-                        false => to.join(below),
-                    };
-                    let place = local(path.to_str().unwrap(), 0, false);
-                    (entry.path, entry.parent, entry.name) = (place.path, place.parent, place.name);
-                    self.locals.insert(path, entry);
+                self.relocate(&from, &to);
+            }
+            6 => {
+                // Two items get each other's place before they are seen anywhere else.
+                let (Some(one), Some(other)) = (self.any_local(), self.any_local()) else {
+                    return;
+                };
+                if one.starts_with(&other) || other.starts_with(&one) {
+                    return;
                 }
+                let between = Path::from("between");
+                self.relocate(&one, &between);
+                self.relocate(&other, &one);
+                self.relocate(&between, &other);
             }
             _ => {
                 let Some(gone) = self.any_local() else { return };
                 self.locals.retain(|path, _| !path.starts_with(&gone));
             }
+        }
+    }
+
+    fn relocate(&mut self, from: &Path, to: &Path) {
+        let moved: Vec<_> = self
+            .locals
+            .keys()
+            .filter(|path| path.starts_with(from))
+            .cloned()
+            .collect();
+        for path in moved {
+            let mut entry = self.locals.remove(&path).unwrap();
+            let below = path.strip_prefix(from).unwrap();
+            let path = match below.as_os_str().is_empty() {
+                true => to.clone(),
+                false => to.join(below),
+            };
+            let place = local(path.to_str().unwrap(), 0, false);
+            (entry.path, entry.parent, entry.name) = (place.path, place.parent, place.name);
+            self.locals.insert(path, entry);
         }
     }
 
@@ -339,7 +356,7 @@ impl World {
         };
         let locals = self.locals.values().map(|entry| {
             let stored = lookup(None, entry.identity.clone(), entry.path.clone());
-            (index.local(entry, None, false), stored)
+            (index.local(entry, None, false, |_| false), stored)
         });
         let remotes = self.remotes.values().map(|entry| {
             let stored = lookup(entry.remote_id.clone(), Evidence::NotCollected, None);
@@ -524,7 +541,7 @@ fn write(
 }
 
 /// Runs `steps` changes from one seed; returns the rounds that built a part and all rounds.
-fn run(seed: u64, steps: usize) -> (usize, usize) {
+fn run(seed: u64, steps: usize) -> (usize, usize, usize) {
     let (mut context, directory) = context();
     if seed % 2 == 1 {
         context.config.provider_id = crate::models::ProviderId("dropbox".into());
@@ -537,7 +554,7 @@ fn run(seed: u64, steps: usize) -> (usize, usize) {
     }
     let mut owed = Owed::Everything;
     let mut assessed = BTreeSet::new();
-    let (mut parts, mut rounds) = (0, 0);
+    let (mut parts, mut rounds, mut trades) = (0, 0, 0);
     for step in 0..steps {
         if step > 1 {
             for _ in 0..world.random.next(3) {
@@ -572,6 +589,10 @@ fn run(seed: u64, steps: usize) -> (usize, usize) {
         if step > 1 && round.files.len() < all.len() {
             parts += 1;
         }
+        trades += all
+            .iter()
+            .filter(|file| file.environment.name_trade.is_some())
+            .count();
         world.assert_lookups(&context);
         world.assert_paths(&context, &all);
         // Whatever differs from the last round that was assessed is in this one.
@@ -594,7 +615,7 @@ fn run(seed: u64, steps: usize) -> (usize, usize) {
     }
     drop(context);
     let _ = std::fs::remove_dir_all(directory);
-    (parts, rounds)
+    (parts, rounds, trades)
 }
 
 #[test]
@@ -602,15 +623,18 @@ fn a_part_of_the_scope_gives_the_files_of_the_whole_scope() {
     let first = std::env::var("DRIVESYNC_REGION_SEED").ok();
     let (first, count) = first.map_or((0, 30), |seed| (seed.parse().unwrap(), 1));
     let count = std::env::var("DRIVESYNC_REGION_SEEDS").map_or(count, |n| n.parse().unwrap());
-    let (mut parts, mut rounds) = (0, 0);
+    let (mut parts, mut rounds, mut trades) = (0, 0, 0);
     for seed in first..first + count {
         println!("seed {seed}");
-        let (built, all) = run(seed, 40);
+        let (built, all, traded) = run(seed, 40);
         parts += built;
+        trades += traded;
         rounds += all;
     }
     assert!(
         parts * 4 > rounds,
         "only {parts} of {rounds} rounds built a part"
     );
+    println!("{trades} trades");
+    assert!(count < 30 || trades > 0, "no item waited for a name");
 }

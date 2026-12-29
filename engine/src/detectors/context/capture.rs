@@ -1,6 +1,6 @@
 //! Scoped current evidence and destination resolution. No synchronization writes occur here.
 use super::{
-    facts::{destinations, Fact, Facts},
+    facts::{destinations, trading, Fact, Facts},
     records::Records,
     region::Seeds,
     *,
@@ -451,6 +451,7 @@ impl Context {
             requested: self.materializations.lock().unwrap().clone(),
             records: records.iter().map(Fact::new).collect(),
             destinations: destinations(files, |path| observed.contains_key(path)).collect(),
+            trading: trading(files),
         }
     }
 
@@ -564,6 +565,7 @@ impl Context {
         for item in basis.requested.symmetric_difference(&requested) {
             seeds.item(item);
         }
+        seeds.items.extend(&basis.trading);
         let Some(mut current) = self.current_records(basis, &mut seeds)? else {
             return Ok(None);
         };
@@ -576,6 +578,7 @@ impl Context {
             requested,
             records: current.facts,
             destinations: basis.destinations.clone(),
+            trading: basis.trading.clone(),
         };
         let observed: std::collections::HashSet<_> =
             match captures.local.as_ref().map(|c| &c.entries) {
@@ -1000,6 +1003,7 @@ impl Context {
                 continue;
             };
             if snapshot.identity.local_identity != entry.identity
+                || snapshot.local_path != entry.path
                 || validate_stored_paths(&snapshot).is_err()
             {
                 continue;
@@ -1092,6 +1096,7 @@ impl Context {
                     entry,
                     view.holder(&entry.identity),
                     view.reused(&entry.identity),
+                    |there| view.left(there, entry.path.as_ref()),
                 ),
                 Captured::Remote(entry) => records.remote(entry),
             };
@@ -1117,6 +1122,9 @@ impl Context {
                 );
             }
             self.enrich_view(&mut file, &view);
+            file.environment.misplaced = found
+                .record
+                .is_some_and(|record| view.misplaced(&file, record));
             if let Some(id) = &file.identity.item_id {
                 identities.insert(id.clone());
             }
@@ -1315,11 +1323,13 @@ impl Context {
                 let moved = if local_complete && remote_complete {
                     view.locate(&file.identity).filter(|entry| {
                         entry.path != path
-                            && !path.as_ref().is_some_and(|p| local.contains_key(p))
+                            && path
+                                .as_ref()
+                                .is_none_or(|p| view.passed_on(p, &file.identity))
                             && entry
                                 .path
                                 .as_ref()
-                                .is_some_and(|p| !view.owners.contains_key(p))
+                                .is_some_and(|p| view.vacant(p, &file.identity))
                     })
                 } else {
                     None
@@ -1373,7 +1383,7 @@ impl Context {
                                         || crate::evidence::portal_reference_slot(&current, &file.remote, &file.baseline, &file.identity)
                                         || crate::evidence::portal_placeholder_slot(&current, &file.remote, &file.baseline, &file.identity)
                                 })
-                            && view.owners.get(&path) == Some(&1)
+                            && view.owned_once(&path)
                             && !file.pending_operations.iter().any(|operation| matches!(operation.state,
                                 crate::inventory::models::OperationState::Pending | crate::inventory::models::OperationState::Running | crate::inventory::models::OperationState::AppliedUnconfirmed))
                             && !local.values().any(|current| current.identity == file.identity.local_identity)
@@ -1404,6 +1414,7 @@ impl Context {
                             })
                             && (displaced
                                 || !view.present(&file.identity))
+                            && view.vacant(&path, &file.identity)
                             && local
                                 .values()
                                 .filter(|e| e.identity == entry.identity)
@@ -1438,6 +1449,7 @@ impl Context {
         file.environment.destination_remote_parent_id = Evidence::NotCollected;
         file.environment.remote_parent_recreated = false;
         file.environment.remote_move_cycle = Evidence::NotCollected;
+        file.environment.name_trade = None;
         file.environment.destination_remote_matches = Evidence::NotCollected;
         file.environment.destination_remote_names = Evidence::NotCollected;
         file.environment.destination_remote_associations = Evidence::NotCollected;
@@ -1580,6 +1592,8 @@ impl Context {
                         _ => None,
                     }
                     .unwrap_or_else(|| name.clone());
+                    file.environment.name_trade =
+                        view.name_trade(file, &(parent_id.clone(), destination_name.clone()));
                     let matches = view
                         .matches
                         .get(&(parent_id.clone(), destination_name))
@@ -2043,6 +2057,7 @@ struct View<'a> {
     names: BTreeMap<RemoteId, String>,
     snapshots: &'a [InventorySnapshot],
     captures: &'a Captures,
+    root: &'a RemoteId,
     local: BTreeMap<Path, &'a LocalObservation>,
     remote: BTreeMap<RemoteId, &'a RemoteObservation>,
     siblings: BTreeMap<RemoteId, Siblings>,
@@ -2056,7 +2071,8 @@ struct View<'a> {
     candidates: BTreeMap<Path, Vec<&'a RemoteObservation>>,
     projected_matches: BTreeMap<(RemoteId, String), Vec<RemoteId>>,
     incarnations: BTreeMap<IdentityKey, Vec<&'a LocalObservation>>,
-    owners: BTreeMap<Path, usize>,
+    /// Positions of the records at each path.
+    owners: BTreeMap<Path, Vec<usize>>,
     /// Files saved by replacement and moved before the item was seen in place, by item.
     resettled: BTreeMap<&'a ItemId, &'a LocalObservation>,
     /// Records under each incarnation, by position. A file that replaced another item is held by
@@ -2283,10 +2299,162 @@ impl<'a> View<'a> {
         self.only_entry(&identity.local_identity)
     }
 
+    /// Whether the file of an item was found, and somewhere else than at `path`.
+    fn left(&self, snapshot: &InventorySnapshot, path: Option<&Path>) -> bool {
+        self.local_complete
+            && self
+                .locate(&snapshot.identity)
+                .is_some_and(|entry| entry.path.as_ref() != path)
+    }
+
+    fn owned_once(&self, path: &Path) -> bool {
+        self.owners
+            .get(path)
+            .is_some_and(|owners| owners.len() == 1)
+    }
+
+    /// The place in the service that a synchronized item has now, and the one that its file asks
+    /// for.
+    #[allow(clippy::type_complexity)]
+    fn places(&self, id: &RemoteId) -> Option<((RemoteId, String), (RemoteId, String))> {
+        let remote = self.remote.get(id)?;
+        let (Evidence::Known(parents), Evidence::Known(name), Evidence::Known(mime)) =
+            (&remote.parents, &remote.name, &remote.mime_type)
+        else {
+            return None;
+        };
+        let [parent] = parents.as_slice() else {
+            return None;
+        };
+        let snapshot = self
+            .snapshots
+            .iter()
+            .find(|snapshot| snapshot.identity.remote_id.as_ref() == Some(id))?;
+        let entry = self.locate(&snapshot.identity)?;
+        let path = entry.path.as_ref()?;
+        let local = path.file_name()?.to_str()?;
+        let wanted = match &entry.representation {
+            Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(_)) => {
+                local.strip_suffix(".dsync")?.to_owned()
+            }
+            _ => crate::providers::native::logical_name(local, mime)
+                .unwrap_or_else(|| local.to_owned()),
+        };
+        let folder = path.parent()?;
+        let destination = if folder.as_os_str().is_empty() {
+            self.root
+        } else {
+            match self.local_parents.get(folder)?.as_slice() {
+                [only] => only,
+                _ => return None,
+            }
+        };
+        Some((
+            (parent.clone(), name.clone()),
+            (destination.clone(), wanted),
+        ))
+    }
+
+    /// How a file that was renamed here gets its name in the service while another item, renamed
+    /// here too, still has it there. Items that wait for each other in a circle cannot all wait:
+    /// the first of them gives way. Nothing is said about an item that does not leave.
+    fn name_trade(&self, file: &File, wanted: &(RemoteId, String)) -> Option<NameTrade> {
+        let id = file.identity.remote_id.as_ref()?;
+        if !self.local_complete
+            || !self.remote_complete
+            || file.baseline.state != crate::inventory::models::BaselineState::Synced
+            || file.remote.state != FileState::Present
+            || file.remote.trashed != Evidence::Known(false)
+        {
+            return None;
+        }
+        let Evidence::Known(confirmed) = &file.baseline.remote.as_ref()?.name else {
+            return None;
+        };
+        let other = |place: &(RemoteId, String), than: &RemoteId| {
+            let there = self.matches.get(place)?;
+            there.iter().find(|there| *there != than)
+        };
+        let aside = crate::projections::aside_name(confirmed, id);
+        let is_aside = matches!((&file.remote.name, &aside), (Evidence::Known(name), Some(aside))
+            if name == aside);
+        let Some(first) = other(wanted, id) else {
+            return is_aside.then(|| NameTrade::Take(wanted.1.clone()));
+        };
+        let wait = if is_aside {
+            NameTrade::Hold
+        } else {
+            NameTrade::Wait
+        };
+        let mut members = vec![id];
+        let mut next = first;
+        loop {
+            if next == id {
+                break;
+            }
+            // A circle that this item only waits for is not its own.
+            if members.contains(&next) {
+                return Some(wait);
+            }
+            let left = self.places(next).filter(|(now, wants)| now != wants);
+            let Some((_, wants)) = left else {
+                return (is_aside || members.len() > 1).then_some(wait);
+            };
+            members.push(next);
+            let Some(there) = other(&wants, next) else {
+                return Some(wait);
+            };
+            next = there;
+        }
+        let gives_way = members.iter().min() == Some(&id);
+        Some(match aside.filter(|_| gives_way && !is_aside) {
+            Some(aside) => NameTrade::Aside(aside),
+            None => wait,
+        })
+    }
+
+    /// See [`super::models::Environment::misplaced`].
+    fn misplaced(&self, file: &File, record: &InventorySnapshot) -> bool {
+        let Some(path) = file.local.path.as_ref() else {
+            return false;
+        };
+        let confirmed = record.baseline.local.as_ref();
+        record.baseline.state == crate::inventory::models::BaselineState::Synced
+            && file.local.state == FileState::Present
+            && record.local_path.as_ref() != Some(path)
+            && self
+                .locate(&record.identity)
+                .is_some_and(|entry| entry.path.as_ref() == Some(path))
+            && self.vacant(path, &record.identity)
+            && (self.owners.contains_key(path)
+                || confirmed.is_some_and(|old| old.path.as_ref() == Some(path)))
+    }
+
+    /// Whether every other item recorded at `path` left it, so that this one may be there.
+    fn vacant(&self, path: &Path, identity: &FileIdentity) -> bool {
+        self.owners.get(path).is_none_or(|owners| {
+            owners
+                .iter()
+                .map(|position| &self.snapshots[*position])
+                .filter(|owner| owner.identity.item_id != identity.item_id)
+                .all(|owner| self.left(owner, Some(path)))
+        })
+    }
+
+    /// Whether nothing is at the former `path` of an item, or the file of another item is.
+    fn passed_on(&self, path: &Path, identity: &FileIdentity) -> bool {
+        self.local.get(path).is_none_or(|entry| {
+            self.holder(&entry.identity).is_some_and(|holder| {
+                holder.identity.item_id != identity.item_id
+                    && self.locate(&holder.identity).is_some()
+            })
+        })
+    }
+
     fn new(
         captures: &'a Captures,
         snapshots: &'a [InventorySnapshot],
-        root: &RemoteId,
+        root: &'a RemoteId,
         rules: NameRules,
         on_demand: bool,
         pairing: Pairing,
@@ -2378,7 +2546,10 @@ impl<'a> View<'a> {
                 .as_ref()
                 .filter(|_| !snapshot.confirmed_trash_tombstone())
             {
-                *owners.entry(path.clone()).or_insert(0) += 1;
+                owners
+                    .entry(path.clone())
+                    .or_insert_with(Vec::new)
+                    .push(position);
             }
             if let Some(key) = identity_key(&snapshot.identity.local_identity) {
                 let entries = incarnations.get(&key).map_or(&[][..], Vec::as_slice);
@@ -2594,6 +2765,7 @@ impl<'a> View<'a> {
             .collect();
         let mut view = Self {
             paired_all: !paired,
+            root,
             names,
             snapshots,
             captures,
@@ -2634,7 +2806,7 @@ impl<'a> View<'a> {
         let known = matches!(snapshot.identity.local_identity, Evidence::Known(_));
         (known
             && !self.local.contains_key(path)
-            && self.owners.get(path) == Some(&1)
+            && self.owned_once(path)
             && !self.present(&snapshot.identity)
             && !self.former(&snapshot.identity)
             && baseline.state == crate::inventory::models::BaselineState::Synced
@@ -2681,7 +2853,7 @@ impl<'a> View<'a> {
         self.local_complete
             && self.remote_complete
             && matches!(&identity.local_identity, Evidence::Known(_))
-            && self.owners.get(path) == Some(&1)
+            && self.owned_once(path)
             && !self.present(identity)
             && matches!(
                 entry.kind,

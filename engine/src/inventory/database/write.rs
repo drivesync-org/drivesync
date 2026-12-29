@@ -796,6 +796,50 @@ fn apply_effect(snapshot: &mut InventorySnapshot, request: &InventoryWrite) -> b
     }
 }
 
+/// Moves records to new paths; see [`super::Database::follow`].
+pub(super) fn follow(
+    transaction: &rusqlite::Transaction<'_>,
+    query: &crate::inventory::models::InventoryScopeQuery,
+    records: &[(crate::models::ItemId, u64, crate::models::Path)],
+) -> Result<(), ()> {
+    let (account, root) = (&query.account_id.0, &query.sync_root_id.0);
+    for (item, revision, path) in records {
+        let json: String = transaction
+            .query_row(
+                "SELECT snapshot_json FROM inventory_items
+                 WHERE account_id = ?1 AND sync_root_id = ?2 AND item_id = ?3 AND revision = ?4",
+                params![account, root, item.0, revision],
+                |row| row.get(0),
+            )
+            .map_err(|_| ())?;
+        let mut snapshot: InventorySnapshot = serde_json::from_str(&json).map_err(|_| ())?;
+        snapshot.local_path = Some(path.clone());
+        snapshot.revision = revision + 1;
+        let json = serde_json::to_string(&snapshot).map_err(|_| ())?;
+        transaction
+            .execute(
+                "UPDATE inventory_items SET local_path = ?4, snapshot_json = ?5, revision = ?6
+                 WHERE account_id = ?1 AND sync_root_id = ?2 AND item_id = ?3",
+                params![account, root, item.0, path_bytes(path)?, json, revision + 1],
+            )
+            .map_err(|_| ())?;
+    }
+    // Only the result has to hold each path once.
+    for (item, _, path) in records {
+        let taken: bool = transaction
+            .query_row(
+                COLLISION_QUERY,
+                params![account, root, item.0, None::<String>, path_bytes(path)?],
+                |row| row.get(0),
+            )
+            .map_err(|_| ())?;
+        if taken {
+            return Err(());
+        }
+    }
+    Ok(())
+}
+
 struct IndexValues {
     remote_id: Option<String>,
     local_device_id: Option<String>,
