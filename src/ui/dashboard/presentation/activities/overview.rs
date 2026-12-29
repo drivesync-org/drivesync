@@ -134,6 +134,13 @@ impl OverviewTracker {
                 }
             }
         }
+        // The listing seen last may be of only one of the selected folders.
+        let least = initial
+            .map(|progress| progress.total)
+            .or_else(|| audit.map(known));
+        if let (Some(count), Some(least)) = (&mut remote.count, least) {
+            count.value = count.value.max(least);
+        }
         Overview {
             remote,
             synchronized,
@@ -370,6 +377,14 @@ mod tests {
                 .remote,
             listed
         );
+        // With several folders, the last listing may be of a small one.
+        for view in [
+            view("a", 1, None, Some((5000, 5000))),
+            view("a", 1, Some((10, 5000)), None),
+        ] {
+            let found = tracker.account(&view, listed).remote.count.unwrap();
+            assert_eq!(found.value, 5000);
+        }
         let empty = tracker.account(&view("a", 1, None, None), ActivityData::default());
         assert_eq!(empty.synchronized, Synchronized::default());
         assert_eq!(empty.remote.count, None);

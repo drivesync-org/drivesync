@@ -2,6 +2,7 @@
 //! folder. It leads to Preferences, where the limit and its solution are explained.
 use crate::{client::EngineClient, services::sync_health::SyncHealth};
 use adw::{gtk, prelude::*};
+use drivesync_engine::sync_view::EngineView;
 use gettextrs::gettext;
 use std::{
     cell::Cell,
@@ -11,6 +12,8 @@ use std::{
 
 /// Folders and accounts change rarely, while the state is published many times a second.
 const RECHECK: Duration = Duration::from_secs(30);
+/// The first synchronization has brief rests between its steps.
+const REST: Duration = Duration::from_secs(10);
 
 pub(in crate::ui::dashboard) struct AccessNotice {
     pub(in crate::ui::dashboard) widget: adw::Banner,
@@ -41,16 +44,30 @@ impl AccessNotice {
     ) -> impl Fn(SyncHealth) + 'static {
         let widget = self.widget.downgrade();
         let checked = self.checked.clone();
+        let resting = Rc::new(Cell::new(None::<Instant>));
         move |health| {
-            let due = checked.get().is_none_or(|last| last.elapsed() >= RECHECK);
-            let Some(engine) = engine.clone().filter(|engine| {
-                due && settled(health, engine.synchronization_view().working_accounts > 0)
-            }) else {
+            let Some(engine) = engine
+                .clone()
+                .filter(|engine| settled(health, &engine.synchronization_view()))
+            else {
+                resting.set(None);
                 return;
             };
-            checked.set(Some(Instant::now()));
-            let widget = widget.clone();
+            let due = checked.get().is_none_or(|last| last.elapsed() >= RECHECK);
+            if !due || resting.get().is_some() {
+                return;
+            }
+            let since = Some(Instant::now());
+            resting.set(since);
+            let (widget, checked, resting) = (widget.clone(), checked.clone(), resting.clone());
             gtk::glib::spawn_future_local(async move {
+                gtk::glib::timeout_future(REST).await;
+                // Any work meanwhile starts the wait again, at the next state published.
+                if resting.get() != since {
+                    return;
+                }
+                resting.set(None);
+                checked.set(Some(Instant::now()));
                 let limited = crate::ui::preferences::limited_folders(&engine).await;
                 if let Some(widget) = widget.upgrade() {
                     widget.set_revealed(!limited.is_empty());
@@ -61,7 +78,15 @@ impl AccessNotice {
 }
 
 /// Only work in progress hides the notice, not what waits for a decision of the user.
-fn settled(health: SyncHealth, working: bool) -> bool {
+fn settled(health: SyncHealth, view: &EngineView) -> bool {
+    let first = view.accounts.values().any(|account| {
+        let root = account.root.as_ref();
+        root.is_some_and(|root| root.initial.is_some())
+    });
+    !first && rests(health, view.working_accounts > 0)
+}
+
+fn rests(health: SyncHealth, working: bool) -> bool {
     match health {
         SyncHealth::Healthy => true,
         SyncHealth::Pending | SyncHealth::Stalled => !working,
@@ -75,10 +100,10 @@ mod tests {
 
     #[test]
     fn a_pending_decision_does_not_hide_the_notice() {
-        assert!(settled(SyncHealth::Healthy, true));
-        assert!(settled(SyncHealth::Pending, false));
-        assert!(!settled(SyncHealth::Pending, true));
-        assert!(!settled(SyncHealth::Checking, false));
-        assert!(!settled(SyncHealth::NeedsAttention, false));
+        assert!(rests(SyncHealth::Healthy, true));
+        assert!(rests(SyncHealth::Pending, false));
+        assert!(!rests(SyncHealth::Pending, true));
+        assert!(!rests(SyncHealth::Checking, false));
+        assert!(!rests(SyncHealth::NeedsAttention, false));
     }
 }
