@@ -134,8 +134,13 @@ scenario!(
             turn(&h, &["a.txt", "b.txt"]);
             h.local("a").append("b.txt", b" edited");
             h.converge("a").await;
-            assert_eq!(h.remote("a").read(&ids[0]), b"first edited", "{service:?}");
-            assert_eq!(h.remote_id("a", "b.txt"), ids[0], "{service:?}");
+            let edited = h.remote_id("a", "b.txt");
+            assert_eq!(h.remote("a").read(&edited), b"first edited", "{service:?}");
+            // Without birth times nothing tells the edited file from a new one that got the
+            // inode. Each name then keeps its item, as when both files are saved again.
+            if std::env::var_os("DRIVESYNC_HARNESS_NO_BIRTH_TIMES").is_none() {
+                assert_eq!(edited, ids[0], "{service:?}");
+            }
             turn(&h, &["a.txt", "b.txt"]);
             one_gives_way(&h).await;
             turn(&h, &["a.txt", "b.txt"]);
@@ -234,6 +239,38 @@ scenario!(
             assert!(!h.remote_has("a", names[deleted]), "{what}");
             assert!(h.remote("a").is_trashed(&ids[deleted]), "{what}");
             assert!(!h.remote("a").is_trashed(&ids[1 - deleted]), "{what}");
+            h.finish().await;
+        }
+    }
+);
+
+scenario!(
+    /// A file takes the place of another one, and a new file gets the name it had. Each name keeps
+    /// its item, as when a file is saved by replacement.
+    a_name_that_is_used_again_after_a_replacement_settles_suite_regular,
+    async {
+        for (withheld, service) in [false, true]
+            .into_iter()
+            .flat_map(|withheld| SERVICES.map(|service| (withheld, service)))
+        {
+            if withheld {
+                crate::models::withhold_births();
+            }
+            let what = format!("{service:?}, births withheld: {withheld}");
+            let seed = Seed::new()
+                .local_file("a.txt", b"first")
+                .local_file("b.txt", b"second");
+            let h = synced(service, seed, Mode::TrashPropagation).await;
+            let ids = ["a.txt", "b.txt"].map(|path| h.remote_id("a", path));
+            h.local("a").rename("a.txt", "kept");
+            h.local("a").rename("b.txt", "a.txt");
+            h.local("a").remove("kept");
+            h.local("a").write("b.txt", b"third");
+            h.converge("a").await;
+            let now = ["a.txt", "b.txt"].map(|path| h.remote_id("a", path));
+            assert_eq!(now, ids, "{what}");
+            assert_eq!(h.remote("a").read(&ids[0]), b"second", "{what}");
+            assert_eq!(h.remote("a").read(&ids[1]), b"third", "{what}");
             h.finish().await;
         }
     }
