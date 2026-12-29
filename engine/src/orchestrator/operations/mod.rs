@@ -683,7 +683,9 @@ impl PersistingOperator {
         };
         if !portal_revalidation {
             let entries = scan()?;
-            if entries.values().any(|entry| still_of(stored, entry))
+            if entries
+                .values()
+                .any(|entry| still_of(stored, entry) && !self.confirmed_as_another(stored, entry))
                 || entries
                     .values()
                     .filter(|e| e.identity == r.local.identity)
@@ -717,6 +719,32 @@ impl PersistingOperator {
             return Err(filesystem::stale());
         }
         Ok(())
+    }
+    /// Whether the former file of an item took the place of another one and was confirmed as that
+    /// one, so that it no longer says where the first item is.
+    fn confirmed_as_another(
+        &self,
+        stored: &InventorySnapshot,
+        entry: &crate::detectors::observation::LocalObservation,
+    ) -> bool {
+        let found = self.inventory.lookup(InventoryLookup {
+            account_id: stored.identity.account_id.clone(),
+            sync_root_id: stored.identity.sync_root_id.clone(),
+            item_id: None,
+            remote_id: None,
+            local_identity: Evidence::NotCollected,
+            local_path: entry.path.clone(),
+        });
+        found.status == InventoryLookupStatus::Found
+            && found.snapshot.is_some_and(|other| {
+                other.identity.item_id != stored.identity.item_id
+                    && other.baseline.state == BaselineState::Synced
+                    && other.identity.local_identity == entry.identity
+                    && other
+                        .baseline
+                        .local
+                        .is_some_and(|old| old.path == entry.path && old.identity == entry.identity)
+            })
     }
     /// Whether every item that has the inode of this file had another file there. See
     /// [`crate::evidence::recycled`].
