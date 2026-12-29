@@ -209,6 +209,17 @@ pub(super) fn now() -> DateTime {
             .min(i64::MAX as u128) as i64,
     }
 }
+/// Whether an entry is still the confirmed file of an item, and not a later one with its inode.
+fn still_of(
+    stored: &InventorySnapshot,
+    entry: &crate::detectors::observation::LocalObservation,
+) -> bool {
+    entry.identity == stored.identity.local_identity
+        && !stored.baseline.local.as_ref().is_some_and(|old| {
+            crate::evidence::recycled(&crate::detectors::local_state(entry.clone()), old)
+        })
+}
+
 impl PersistingOperator {
     fn write(
         &self,
@@ -668,9 +679,7 @@ impl PersistingOperator {
         };
         if !portal_revalidation {
             let entries = scan()?;
-            if entries
-                .values()
-                .any(|e| e.identity == stored.identity.local_identity)
+            if entries.values().any(|entry| still_of(stored, entry))
                 || entries
                     .values()
                     .filter(|e| e.identity == r.local.identity)
@@ -829,12 +838,14 @@ impl PersistingOperator {
             )
             .map_err(|_| filesystem::stale())
         })?;
-        let count = |identity: &Evidence<crate::models::LocalIdentity>| {
-            entries.values().filter(|e| e.identity == *identity).count()
-        };
+        let alone = entries
+            .values()
+            .filter(|entry| entry.identity == r.local.identity)
+            .count()
+            == 1;
         if entries.contains_key(old_path)
-            || count(&stored.identity.local_identity) != 0
-            || count(&r.local.identity) != 1
+            || entries.values().any(|entry| still_of(stored, entry))
+            || !alone
         {
             return Err(filesystem::stale());
         }
