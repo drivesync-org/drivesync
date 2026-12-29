@@ -32,6 +32,7 @@ impl DesktopIntegration {
             metadata,
             details_shared,
             service_logos: preferences.show_service_logos,
+            folder_status: preferences.show_folder_status,
             dbus: None,
             view,
             metadata_request: 0,

@@ -931,6 +931,7 @@ impl Demo {
             contract::PUBLISH_ROOT
             | contract::SHARE_DETAILS
             | contract::SHOW_SERVICE_LOGOS
+            | contract::SHOW_FOLDER_STATUS
             | contract::ACCOUNTS_CHANGED => encode(&()),
             "ListAccounts" => {
                 let accounts: Vec<Value> = self

@@ -428,7 +428,7 @@ neither do other files beside them.
 
 ### Root states and actions
 
-`GetRootStates() → (t, a{ss})` returns a revision and complete mapping of published native root paths to state keys. `RootStatesChanged(t, a{ss})` replaces that mapping. Its revision is independent of the root-list and Desktop1 revisions. States are `attention`, `pending`, `checking`, `syncing` and `synced`; consumers must tolerate unknown values. Sharing disabled publishes an empty mapping. If accounts share a path, the most urgent state wins in that order. A root emblem alone denotes management, not a convergence proof. Attention and pending intervention take precedence. Running downloads, uploads, folder creation, moves, renames, trash and shortcut projection produce `syncing`, including during initial checking. Routine verification and waiting do not. Healthy idle roots produce `synced`.
+`GetRootStates() → (t, a{ss})` returns a revision and complete mapping of published native root paths to state keys. `RootStatesChanged(t, a{ss})` replaces that mapping. Its revision is independent of the root-list and Desktop1 revisions. States are `attention`, `pending`, `checking`, `syncing` and `synced`; consumers must tolerate unknown values. Sharing disabled publishes an empty mapping. If accounts share a path, the most urgent state wins in that order. A root emblem alone denotes management, not a convergence proof. Attention and pending intervention take precedence. Running downloads, uploads, folder creation, moves, renames, trash and shortcut projection produce `syncing`, including during initial checking. Routine verification and waiting do not. Healthy idle roots produce `synced`. Every root is `hidden` while the user turned **Show Synchronization Status on Folders** off: consumers then show no emblem on the root itself, also while the service is not running, and go on showing the state of the items inside.
 
 `GetRootProviders() → (t, a{ss})` returns an independent revision and complete mapping of published roots to the provider id of their account, for consumers that show the service's logo; `RootProvidersChanged(t, a{ss})` replaces it. A value is empty while the provider is unknown and when accounts of different providers share the folder; consumers keep what they show for such a folder. The mapping is empty while sharing is disabled or the user turned **Show Service Logos on Folders** off, and consumers then remove the logos.
 
@@ -516,6 +516,11 @@ extensions. Closing the window leaves status available while the background serv
 keeps running; quitting DriveSync stops the service and removes its D-Bus interfaces. Consumers clear live state and
 reconnect to the new owner after restart. Nautilus may retain inactive cached root
 markers, never cached synchronization health.
+
+While an account is connected, each of its folders has a `.drivesync/root-*.json` file.
+Disconnecting removes it, together with the whole `.drivesync` directory unless that keeps
+the versions of a conflict. A consumer that remembers roots while the service is not running
+checks for that file, and forgets the folders without it.
 
 ## Example snapshot
 

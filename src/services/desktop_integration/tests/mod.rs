@@ -203,6 +203,7 @@ fn shared_with(
         metadata,
         details_shared,
         service_logos: true,
+        folder_status: true,
         dbus: None,
         view,
         metadata_request: 0,

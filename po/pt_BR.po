@@ -1650,6 +1650,18 @@ msgstr ""
 "O Nautilus mostra o logo do serviço, como Google Drive ou Dropbox, em cada "
 "pasta sincronizada"
 
+#: src/ui/preferences/dialog.rs:419
+msgid "Show Synchronization Status on Folders"
+msgstr "Mostrar o estado da sincronização nas pastas"
+
+#: src/ui/preferences/dialog.rs:420
+msgid ""
+"Nautilus shows the status on each synchronized folder. The items inside "
+"always show theirs"
+msgstr ""
+"O Nautilus mostra o estado em cada pasta sincronizada. Os itens dentro dela "
+"sempre mostram o próprio estado"
+
 #: src/ui/setup/controller/connection.rs:87
 msgid "Finishing sign-in before closing…"
 msgstr "Concluindo a autenticação antes de fechar…"

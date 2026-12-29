@@ -80,6 +80,8 @@ struct Shared {
     details_shared: bool,
     /// Whether file managers are told the provider of each root.
     service_logos: bool,
+    /// Whether file managers show the state of each root on the folder itself.
+    folder_status: bool,
     dbus: Option<DbusService>,
     view: Arc<EngineView>,
     /// Sequence assigned when a metadata request starts.
@@ -127,6 +129,15 @@ pub(crate) fn set_service_logos(slot: &Slot, value: bool) {
     if let Some(service) = slot.borrow().as_ref() {
         let mut shared = service.shared.borrow_mut();
         shared.service_logos = value;
+        shared.publish_roots();
+    }
+}
+
+/// Applies the persisted choice of showing the state on synchronized folders.
+pub(crate) fn set_folder_status(slot: &Slot, value: bool) {
+    if let Some(service) = slot.borrow().as_ref() {
+        let mut shared = service.shared.borrow_mut();
+        shared.folder_status = value;
         shared.publish_roots();
     }
 }

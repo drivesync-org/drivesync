@@ -453,6 +453,7 @@ clients rarely need them.
 | `PublishRoot` | `account_id`, `path` or `null`, optional `folders` | `null`. Publishes or removes the account's folder in `Files1`. For selected folders, `path` is `null` and `folders` is a list of `[name, path]`. |
 | `ShareDetails` | `bool` | `null`. Turns detail sharing on or off until the service stops. |
 | `ShowServiceLogos` | `bool` | `null`. Turns the folder providers of `Files1` on or off until the service stops. |
+| `ShowFolderStatus` | `bool` | `null`. Turns the root states of `Files1` on, or into `hidden`, until the service stops. |
 | `AccountsChanged` | `null` | `null`. Refreshes account names in the status interfaces. |
 
 ## Limitations
