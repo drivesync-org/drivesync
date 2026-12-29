@@ -281,9 +281,20 @@ impl Connections {
                 code: crate::REMOTE_READ_FAILURE.into(),
                 message: reason.clone(),
             });
-        let executed = account.root.results.iter().filter_map(|record| {
+        let results = &account.root.results;
+        let executed = results.iter().enumerate().filter_map(|(index, record)| {
             let dispatch = record.dispatch.as_ref()?;
             let failure = dispatch.failure.as_ref()?;
+            // The next attempts already did what this one could not.
+            let solved = results[index + 1..].iter().any(|later| {
+                later.dispatch.as_ref().is_some_and(|later| {
+                    later.outcome == Some(crate::orchestrator::DispatchStatus::Succeeded)
+                        && crate::orchestrator::same_item(&later.item, &dispatch.item)
+                })
+            });
+            if solved {
+                return None;
+            }
             // A precondition rejected or outdated before dispatch is a refresh wait, with no
             // applied effect.
             if dispatch.outcome == Some(crate::orchestrator::DispatchStatus::Skipped)

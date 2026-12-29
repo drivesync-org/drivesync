@@ -169,7 +169,7 @@ pub(in crate::connection) fn account_view(
                 .cloned(),
             actions,
             progress: progress(roots.iter().map(|(_, root)| &root.progress)),
-            initial: initial(roots.iter().filter_map(|(_, root)| root.initial)),
+            initial: initial(roots.iter().map(|(_, root)| root.as_ref())),
             pending,
             source_waits,
             unattached_steps,
@@ -213,12 +213,27 @@ fn progress<'a>(parts: impl Iterator<Item = &'a Progress>) -> Progress {
     joined.expect("a folder has a root")
 }
 
-fn initial(parts: impl Iterator<Item = InitialProgress>) -> Option<InitialProgress> {
-    parts.reduce(|a, b| InitialProgress {
-        assessed: a.assessed + b.assessed,
-        total: a.total + b.total,
-        listing_complete: a.listing_complete && b.listing_complete,
-    })
+/// The first pass lasts until the last folder finishes it. A folder that already did still
+/// counts, or the total would fall every time one of them finishes.
+fn initial<'a>(roots: impl Iterator<Item = &'a RootView> + Clone) -> Option<InitialProgress> {
+    if roots.clone().all(|root| root.initial.is_none()) {
+        return None;
+    }
+    let finished = |audit: &AuditHorizon| {
+        let total = audit.inventory_items.saturating_sub(audit.ignored_items) as u64;
+        InitialProgress {
+            assessed: (audit.converged_items as u64).min(total),
+            total,
+            listing_complete: true,
+        }
+    };
+    roots
+        .filter_map(|root| root.initial.or_else(|| root.audit.as_ref().map(finished)))
+        .reduce(|a, b| InitialProgress {
+            assessed: a.assessed + b.assessed,
+            total: a.total + b.total,
+            listing_complete: a.listing_complete && b.listing_complete,
+        })
 }
 
 /// The account was only verified when every folder was.

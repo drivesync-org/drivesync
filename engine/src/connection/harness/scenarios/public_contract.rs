@@ -772,6 +772,29 @@ async fn a_refused_listing_is_explained_until_the_remote_folder_is_read_suite_re
     h.finish().await;
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_failure_that_the_next_attempt_solves_is_not_told_suite_regular() {
+    let mut h = Scenario::new("public-failure-solved")
+        .account("a", Seed::new())
+        .prepare()
+        .await;
+    h.start("a", Mode::Plain).await;
+    h.converge("a").await;
+    for endpoint in [Endpoint::Create, Endpoint::UploadStart] {
+        h.inject("a", endpoint, Fault::Status(409), Some(1));
+    }
+    let id = h.acct("a").account.id.clone();
+    h.local("a").write("video.mp4", b"a video");
+    h.wait_until("the refused attempt", |h| {
+        !h.engine.synchronization_failure_details(&id).is_empty()
+    })
+    .await;
+    h.converge("a").await;
+    assert!(h.remote_has("a", "video.mp4"));
+    assert!(h.engine.synchronization_failure_details(&id).is_empty());
+    h.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn execution_failure_details_are_scoped_and_cleared_with_session_suite_regular() {
     let mut h = Scenario::new("public-failure-details")
         .account("a", Seed::new().remote_file("file.bin", b"remote bytes"))
