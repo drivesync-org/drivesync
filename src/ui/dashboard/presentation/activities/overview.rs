@@ -121,6 +121,14 @@ impl OverviewTracker {
                 remote.status = ActivityStatus::Idle;
             }
         }
+        // The reading counts everything it goes through, also what is left out afterwards, such as
+        // hidden folders. Once both sides are proven equal, their size is what was found.
+        if let (None, Some(audit), Some(count)) = (initial, audit, &mut remote.count) {
+            let total = known(audit);
+            if audit.complete && audit.converged_items as u64 >= total {
+                count.value = total;
+            }
+        }
         // Incremental observation after a restart lists nothing; fall back to known items.
         if remote.count.is_none() {
             if let Some(audit) = audit {
@@ -132,14 +140,6 @@ impl OverviewTracker {
                 if remote.status == ActivityStatus::Unknown && audit.current {
                     remote.status = ActivityStatus::Idle;
                 }
-            }
-        }
-        // The reading counts everything it goes through, also what is left out afterwards, such as
-        // hidden folders. Once both sides are proven equal, their size is what was found.
-        if let (None, Some(audit), Some(count)) = (initial, audit, &mut remote.count) {
-            let total = known(audit);
-            if audit.complete && audit.converged_items as u64 >= total {
-                count.value = total;
             }
         }
         Overview {
