@@ -174,7 +174,10 @@ fn entries<'a>(
             provider,
         )
     };
-    for entry in pending.iter().filter(|entry| is_problem(entry.issue.kind)) {
+    for entry in pending
+        .iter()
+        .filter(|entry| is_problem(entry.issue.kind) && !entry.skipped())
+    {
         let status = current
             .filter(|(s, issue)| {
                 *issue == &entry.issue && s.current_item.as_ref() == Some(&entry.item)
@@ -241,6 +244,22 @@ fn entries<'a>(
                     item.as_ref(),
                 )
             }),
+        });
+    }
+
+    let skipped = pending
+        .iter()
+        .filter(|entry| entry.skipped())
+        .filter_map(|entry| entry.item.local_path.as_ref())
+        .map(|path| path.display().to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !skipped.is_empty() {
+        entries.push(Entry {
+            section: Section::Information,
+            subject: live::Subject::Other("skipped".into()),
+            name: None,
+            build: Box::new(move || skipped_row(&skipped).upcast()),
         });
     }
 
@@ -580,6 +599,21 @@ fn failure_row(
         Some(&failure.item),
         Vec::new(),
     )
+}
+
+/// One line for every link, since there is nothing to do about any of them.
+fn skipped_row(paths: &str) -> adw::ExpanderRow {
+    let row = problem_row(
+        &gettext("Links are not synchronized"),
+        None,
+        &gettext("Symbolic links and special files stay only on this computer."),
+        paths,
+        Disposition::Recorded,
+        None,
+        Vec::new(),
+    );
+    row.set_widget_name("problems-skipped");
+    row
 }
 
 /// The remote folder is being read again; the details name what the service reported.

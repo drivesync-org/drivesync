@@ -7,7 +7,7 @@ fn problem_indicator_remains_independent_of_operations() {
     use drivesync_engine::sync_view::*;
     adw::init().unwrap();
     let page = SynchronizationView::new(Rc::default());
-    let mut state = State {
+    let state = State {
         functional: Functional::Checking,
         lifecycle: Lifecycle::Active,
         operational: Operational::Working,
@@ -17,19 +17,25 @@ fn problem_indicator_remains_independent_of_operations() {
         paused: None,
         summary: Summary::Checking,
     };
-    state.attention.pending = 1;
-    state.attention.unconfirmed_effects = true;
-    update_problem_indicator(&page.problem_indicator, &state);
+    let mut view = AccountView {
+        account: AccountId("a".into()),
+        revision: 1,
+        state,
+        root: None,
+    };
+    view.state.attention.pending = 1;
+    view.state.attention.unconfirmed_effects = true;
+    update_problem_indicator(&page.problem_indicator, &view);
     assert!(!page.problem_indicator.is_visible());
-    state.attention.failures = 1;
-    update_problem_indicator(&page.problem_indicator, &state);
+    view.state.attention.failures = 1;
+    update_problem_indicator(&page.problem_indicator, &view);
     assert!(page.problem_indicator.is_visible());
-    state.attention.failures = 0;
-    state.attention.conflicts = 1;
-    update_problem_indicator(&page.problem_indicator, &state);
+    view.state.attention.failures = 0;
+    view.state.attention.conflicts = 1;
+    update_problem_indicator(&page.problem_indicator, &view);
     assert!(page.problem_indicator.is_visible());
-    state.attention.conflicts = 0;
-    update_problem_indicator(&page.problem_indicator, &state);
+    view.state.attention.conflicts = 0;
+    update_problem_indicator(&page.problem_indicator, &view);
     assert!(!page.problem_indicator.is_visible());
 }
 /// Reads a copied account roster without restoring bindings or starting a worker.

@@ -91,6 +91,12 @@ impl Local {
             .write_all(bytes)
             .unwrap();
     }
+    /// Creates a symbolic link to `target`, which does not have to exist.
+    pub fn link(&self, target: &str, rel: &str) {
+        let path = self.path(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(target, path).unwrap();
+    }
     pub fn rename(&self, from: &str, to: &str) {
         let target = self.path(to);
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();

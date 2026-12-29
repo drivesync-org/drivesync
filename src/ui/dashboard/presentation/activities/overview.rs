@@ -99,6 +99,7 @@ impl OverviewTracker {
                 blocked: root(view).is_some_and(|root| {
                     root.pending.iter().any(|pending| {
                         !pending.issue.retryable
+                            && !pending.skipped()
                             && !matches!(
                                 pending.issue.kind,
                                 SynchronizationIssueKind::Deferred
@@ -463,7 +464,12 @@ mod tests {
                 .synchronized
                 .blocked
         };
+        use drivesync_engine::SynchronizationProjectionIssue::{
+            InvalidLocalName, SpecialLocalFile,
+        };
         use SynchronizationIssueKind::{Deferred, Unsupported};
+        assert!(blocked(Unsupported(Some(InvalidLocalName)), false));
+        assert!(!blocked(Unsupported(Some(SpecialLocalFile)), false));
         assert!(blocked(Unsupported(None), false));
         assert!(!blocked(Unsupported(None), true));
         assert!(!blocked(Deferred, false));

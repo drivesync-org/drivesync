@@ -224,7 +224,7 @@ impl Coordinator {
         let (pending_count, pending) = {
             let pending = self.pending();
             let published = published_pending(&pending, &worker.dismissed);
-            (pending.len(), published)
+            (pending.len() - skipped(&pending).count(), published)
         };
         self.initial_remote.store(
             worker.initial_sync.phase == super::initial_sync::Phase::Remote,
@@ -302,9 +302,19 @@ fn is_wait(kind: SynchronizationIssueKind) -> bool {
     )
 }
 
+/// The items that are reported without being waited for.
+fn skipped(
+    pending: &super::item_map::ItemMap<SynchronizationPending>,
+) -> impl Iterator<Item = &SynchronizationPending> {
+    pending
+        .with_kinds(&[SynchronizationIssueKind::Unsupported(None)])
+        .map(|(_, pending)| pending)
+        .filter(|pending| pending.skipped())
+}
+
 /// Bounded pending details. Problems precede routine waits so that truncation
-/// cannot hide the entries behind reported conflicts, failures or intervention. Notices that
-/// the user put aside are left out.
+/// cannot hide the entries behind reported conflicts, failures or intervention. Skipped items
+/// come last, and notices that the user put aside are left out.
 fn published_pending(
     pending: &super::item_map::ItemMap<SynchronizationPending>,
     dismissed: &super::dismissed::Dismissed,
@@ -326,7 +336,9 @@ fn published_pending(
             TrashRefused,
             TrashRecoveryRequired,
         ])
-        .filter(|(_, pending)| !dismissed.contains(&pending.item, &pending.issue))
+        .filter(|(_, pending)| {
+            !pending.skipped() && !dismissed.contains(&pending.item, &pending.issue)
+        })
         .collect();
     problems.sort_unstable_by(|a, b| a.0.cmp(b.0));
     let waits = pending.values().filter(|p| is_wait(p.issue.kind));
@@ -334,6 +346,7 @@ fn published_pending(
         .into_iter()
         .map(|(_, pending)| pending)
         .chain(waits)
+        .chain(skipped(pending))
         .take(DETAIL_LIMIT)
         .cloned()
         .collect()

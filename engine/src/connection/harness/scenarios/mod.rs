@@ -12,6 +12,7 @@ mod hidden_folders;
 mod initial;
 mod known_issues;
 mod latency;
+mod links;
 mod monitoring;
 mod moves;
 mod native;

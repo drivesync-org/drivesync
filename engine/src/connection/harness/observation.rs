@@ -138,7 +138,7 @@ impl Audit {
                         && a.unconfirmed_operations == 0
                         && a.unresolved_conflicts == 0
                 }) && root.state.convergence == Convergence::Confirmed
-                    && root.pending.is_empty()
+                    && root.pending.iter().all(|pending| pending.skipped())
             })
     }
     pub fn converged(&self) -> bool {

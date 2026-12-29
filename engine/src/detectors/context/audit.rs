@@ -6,6 +6,15 @@ use crate::{
     synchronization::SynchronizationAudit,
 };
 use std::os::unix::fs::MetadataExt;
+/// A symbolic link, or another entry that is neither a file nor a folder.
+fn special(entry: &LocalObservation) -> bool {
+    use crate::models::FileKind;
+    matches!(
+        entry.kind,
+        Evidence::Known(FileKind::Symlink | FileKind::Unsupported)
+    )
+}
+
 impl Context {
     #[cfg(test)]
     pub(crate) fn audit(
@@ -129,6 +138,13 @@ impl Context {
                     .is_some_and(|c| !c.resolved),
             );
             if snapshot.baseline.state != BaselineState::Synced {
+                // Never synchronized and still a link: it is reported, and stands for no replica.
+                let skipped = snapshot.identity.remote_id.is_none()
+                    && snapshot
+                        .local_path
+                        .as_ref()
+                        .and_then(|path| local.get(path))
+                        .is_some_and(|entry| special(entry));
                 let destination_only = match preferences.direction {
                     crate::SynchronizationDirection::DownloadOnly => snapshot
                         .identity
@@ -148,7 +164,7 @@ impl Context {
                         .local_path
                         .as_ref()
                         .is_some_and(|path| !local.contains_key(path));
-                if destination_only || abandoned {
+                if destination_only || abandoned || skipped {
                     audit.ignored_items += 1;
                     if let Some(path) = &snapshot.local_path {
                         if local.contains_key(path) {
@@ -231,12 +247,15 @@ impl Context {
         let deleted = |r: &RemoteObservation| {
             r.state == FileState::Absent && r.trashed == Evidence::Known(true)
         };
-        let representable=local.values().inspect(|_| checking.advance()).all(|l| matches!(&l.name,Evidence::Known(n) if crate::projections::valid_name(n))&&matches!(l.kind,Evidence::Known(crate::models::FileKind::Regular|crate::models::FileKind::Directory))&&(l.kind!=Evidence::Known(crate::models::FileKind::Regular)||digest_valid(&l.checksum)))
+        let representable=local.values().inspect(|_| checking.advance()).all(|l| special(l)||matches!(&l.name,Evidence::Known(n) if crate::projections::valid_name(n))&&matches!(l.kind,Evidence::Known(crate::models::FileKind::Regular|crate::models::FileKind::Directory))&&(l.kind!=Evidence::Known(crate::models::FileKind::Regular)||digest_valid(&l.checksum)))
             && remote.values().inspect(|_| checking.advance()).all(|r| matches!((&r.name,&r.mime_type),(Evidence::Known(n),Evidence::Known(m)) if crate::projections::local_name(n,m).is_some()&&match crate::providers::kind(m) {crate::providers::RemoteKind::Binary=>deleted(r)||r.remote_id.as_ref().is_some_and(|id| shortcuts.contains(id))||(digest_valid(&r.checksum)&&matches!(r.size,Evidence::Known(_))),crate::providers::RemoteKind::Directory|crate::providers::RemoteKind::NativeDocument=>true,_=>false}));
         checking.finish();
         // Every observed item must have exactly one proven replica owner; names never supply identity.
+        // Links and special files have none, since they are never synchronized.
         let local_owned = preferences.direction == crate::SynchronizationDirection::DownloadOnly
-            || (owned_local.len() == local.len() && local.keys().all(|p| owned_local.contains(p)));
+            || local
+                .iter()
+                .all(|(path, entry)| special(entry) || owned_local.contains(path));
         let remote_owned = preferences.direction == crate::SynchronizationDirection::UploadOnly
             || (owned_remote.len() == remote.len()
                 && remote.iter().all(|(id, r)| {
