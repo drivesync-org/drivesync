@@ -252,6 +252,27 @@ pub(super) fn root_id(request: &StartSynchronizationRequest) -> SyncRootId {
         &request.local_root,
     )
 }
+/// The account once its access is not being saved. Renewing it for one folder makes the account
+/// unavailable for a moment, which is no reason to refuse another folder that starts meanwhile.
+/// It never waits for Accounts itself, whose removal may be waiting for the caller's lease.
+fn settled_account(
+    accounts: &crate::accounts::Accounts,
+    id: &AccountId,
+) -> EngineResult<crate::accounts::Account> {
+    const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+    let started = std::time::Instant::now();
+    loop {
+        let account = accounts
+            .get(GetAccountRequest {
+                account_id: id.clone(),
+            })?
+            .account;
+        if account.state != AccountState::Unavailable || started.elapsed() >= PATIENCE {
+            return Ok(account);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
 /// Earlier connections proven to have used this folder with this Drive root. The scope of an
 /// account that is still registered belongs to that account and is never one of them.
 fn former_connections(
@@ -533,11 +554,7 @@ impl Connections {
                         .map(|selected| selected.neighbors(&request.account_id));
                     let mut session = tokio::task::spawn_blocking(move || {
                         let _timing = crate::performance::Sample::begin("session_restore");
-                        let account = accounts
-                            .get(GetAccountRequest {
-                                account_id: request.account_id.clone(),
-                            })?
-                            .account;
+                        let account = settled_account(&accounts, &request.account_id)?;
                         if account.state != AccountState::Connected {
                             return Err(error(SynchronizationErrorKind::AccountUnavailable));
                         }

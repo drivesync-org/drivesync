@@ -100,8 +100,13 @@ pub(crate) struct FakeVault {
     fail_put: AtomicBool,
     fail_delete: AtomicBool,
     barrier: Mutex<Option<Arc<Barrier>>>,
+    saving: Mutex<std::time::Duration>,
 }
 impl FakeVault {
+    /// Makes saving credentials take this long, as a busy keyring does.
+    pub(crate) fn delay_saving(&self, time: std::time::Duration) {
+        *self.saving.lock().unwrap() = time;
+    }
     /// Makes every saved access due for renewal.
     pub(crate) fn expire(&self) {
         for credentials in self.entries.lock().unwrap().values_mut() {
@@ -123,6 +128,8 @@ impl Vault for FakeVault {
         Ok(self.entries.lock().unwrap().get(key).cloned())
     }
     fn put(&self, key: &str, value: &Credentials) -> AccountsResult<()> {
+        let saving = *self.saving.lock().unwrap();
+        std::thread::sleep(saving);
         let barrier = self.put_barrier.lock().unwrap().take();
         if let Some(b) = barrier {
             b.wait();
