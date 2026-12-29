@@ -99,6 +99,26 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
+    <release version="0.1.8" date="2026-12-29" type="stable">
+      <description>
+        <p>This version fixes renamed and moved files that stopped synchronizing, and leaves hidden folders out by default.</p>
+        <p xml:lang="pt_BR">Esta versão corrige arquivos renomeados ou movidos que paravam de sincronizar e deixa as pastas ocultas de fora por padrão.</p>
+        <ul>
+          <li>Hidden folders, whose name starts with a dot, are no longer synchronized, also in the accounts that you already use. Nothing is deleted on either side. To include them, turn on Sync hidden folders in the account preferences.</li>
+          <li xml:lang="pt_BR">Pastas ocultas, com nome que começa com ponto, não são mais sincronizadas, também nas contas que você já usa. Nada é apagado em nenhum dos lados. Para incluir essas pastas, ative a opção Sincronizar pastas ocultas nas preferências da conta.</li>
+          <li>Renaming or moving files in a folder outside ~/DriveSync no longer blocks their synchronization. Neither does exchanging the names of two files on the computer.</li>
+          <li xml:lang="pt_BR">Renomear ou mover arquivos em uma pasta fora de ~/DriveSync não trava mais a sincronização deles. Trocar entre si os nomes de dois arquivos no computador também não.</li>
+          <li>Each selected folder now shows its cloud folder and its local folder, and you can change each one.</li>
+          <li xml:lang="pt_BR">Cada pasta selecionada agora mostra a pasta na nuvem e a pasta local, e você pode trocar cada uma.</li>
+          <li>When a folder takes longer to notice changes, DriveSync tells you after the synchronization and shows how to solve it in the preferences.</li>
+          <li xml:lang="pt_BR">Quando uma pasta demora mais para perceber mudanças, o DriveSync avisa depois da sincronização e mostra como resolver nas preferências.</li>
+          <li>Choose whether synchronized folders show their status in the file manager. Disconnected folders no longer keep the marks of DriveSync. In Files, both need version 0.1.3 of the extension.</li>
+          <li xml:lang="pt_BR">Escolha se as pastas sincronizadas mostram o status no gerenciador de arquivos. Pastas desconectadas não ficam mais com as marcas do DriveSync. No Arquivos, os dois precisam da versão 0.1.3 da extensão.</li>
+          <li>Symbolic links no longer keep an account from being shown as synchronized.</li>
+          <li xml:lang="pt_BR">Links simbólicos não impedem mais que a conta apareça como sincronizada.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.7" date="2026-12-28" type="stable">
       <description>
         <p>This version lets you synchronize several folders of the same account.</p>
