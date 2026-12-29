@@ -305,6 +305,11 @@ fn synchronization_details_require_consent() {
         .downcast::<adw::SwitchRow>()
         .unwrap();
     assert!(logos.is_active() && !logos.is_sensitive());
+    let status = find(page.upcast_ref(), "preferences-show-folder-status")
+        .unwrap()
+        .downcast::<adw::SwitchRow>()
+        .unwrap();
+    assert!(status.is_active() && !status.is_sensitive());
     for response in ["cancel", "allow"] {
         share.set_active(true);
         assert!(!share.is_active());
@@ -332,6 +337,9 @@ fn synchronization_details_require_consent() {
     assert!(logos.is_sensitive());
     logos.set_active(false);
     assert!(!crate::services::preferences::Preferences::load().show_service_logos);
+    assert!(status.is_sensitive());
+    status.set_active(false);
+    assert!(!crate::services::preferences::Preferences::load().show_folder_status);
     share.set_active(false);
     assert!(!crate::services::preferences::Preferences::load().share_synchronization_details);
     assert!(window.visible_dialog().is_none());

@@ -99,7 +99,7 @@ impl Preferences {
     }
 
     /// Maps every boolean preference to its stable GKeyFile key.
-    fn switches(&mut self) -> [(&'static str, &mut bool); 23] {
+    fn switches(&mut self) -> [(&'static str, &mut bool); 24] {
         [
             (
                 "activity-sidebar-visible",
@@ -148,6 +148,7 @@ impl Preferences {
                 &mut self.share_synchronization_details,
             ),
             ("show-service-logos", &mut self.show_service_logos),
+            ("show-folder-status", &mut self.show_folder_status),
             ("autostart", &mut self.autostart),
             ("start-in-background", &mut self.start_in_background),
             (

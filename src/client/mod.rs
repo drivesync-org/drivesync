@@ -179,6 +179,20 @@ impl EngineClient {
         }
     }
 
+    /// Applies the choice of showing the state on synchronized folders.
+    pub(crate) fn show_folder_status(
+        &self,
+        desktop: &crate::services::desktop_integration::Slot,
+        value: bool,
+    ) {
+        match &self.backend {
+            Backend::InProcess(_) => {
+                crate::services::desktop_integration::set_folder_status(desktop, value)
+            }
+            Backend::Bus(bus) => bus.notify(contract::SHOW_FOLDER_STATUS, (value,)),
+        }
+    }
+
     /// Entries that another cloud folder left in the local folder of `value`, which its
     /// synchronization would mix with the chosen one. Zero also when that cannot be told:
     /// the answer only serves to warn, and saving makes every check of its own.

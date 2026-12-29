@@ -70,6 +70,9 @@ pub(crate) struct Preferences {
     /// Lets file managers show the logo of the service on synchronized folders. Takes effect
     /// only while synchronization details are shared.
     pub show_service_logos: bool,
+    /// Lets file managers show the synchronization status on synchronized folders themselves.
+    /// What is inside them is not affected.
+    pub show_folder_status: bool,
     /// Asks the Background portal to start DriveSync when the user session starts.
     pub autostart: bool,
     /// Registers the session-start command with `--background`. Manual launches
@@ -96,6 +99,7 @@ impl Default for Preferences {
             notifications: NotificationPreferences::default(),
             share_synchronization_details: false,
             show_service_logos: true,
+            show_folder_status: true,
             autostart: true,
             start_in_background: true,
             confirm_quit_while_synchronizing: true,

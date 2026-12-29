@@ -216,7 +216,7 @@ DriveSync works without extensions. Optional integrations provide additional des
 | [Nautilus](https://github.com/drivesync-org/nautilus) | See the service of each synchronized folder and the status of your files, and open DriveSync from the menu of a folder. |
 | [Dolphin](https://github.com/drivesync-org/dolphin) | The same in the KDE Plasma file manager. The service logos need Dolphin 26.12.0. |
 
-Follow the installation instructions in each integration repository. GNOME Shell can show basic status without sharing details. Enable **Share Synchronization Details** under **Preferences → Desktop Integration** for account display names and the file and folder states of Nautilus and Dolphin. **Show Service Logos on Folders**, in the same place, controls the Google Drive or Dropbox logo that they show on each synchronized folder. This makes names and local folder paths available to other applications in your session.
+Follow the installation instructions in each integration repository. GNOME Shell can show basic status without sharing details. Enable **Share Synchronization Details** under **Preferences → Desktop Integration** for account display names and the file and folder states of Nautilus and Dolphin. **Show Service Logos on Folders**, in the same place, controls the Google Drive or Dropbox logo that they show on each synchronized folder. **Show Synchronization Status on Folders** controls the status emblem on that same folder; the files inside always show theirs. This makes names and local folder paths available to other applications in your session.
 
 ## System requirements
 

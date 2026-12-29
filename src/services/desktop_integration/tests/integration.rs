@@ -1115,6 +1115,11 @@ fn files_methods_and_signals_use_the_same_native_namespace() {
     assert!(shared.borrow().roots.borrow().providers.1.is_empty());
     assert_eq!(shared.borrow().roots.borrow().paths.1.len(), 1);
     shared.borrow_mut().service_logos = true;
+    shared.borrow_mut().folder_status = false;
+    shared.borrow_mut().reproject();
+    let hidden = BTreeMap::from([(String::from("/home/user/Other"), String::from("hidden"))]);
+    assert_eq!(shared.borrow().roots.borrow().states.1, hidden);
+    shared.borrow_mut().folder_status = true;
     shared.borrow_mut().details_shared = false;
     shared.borrow_mut().reproject();
     assert!(shared.borrow().roots.borrow().providers.1.is_empty());

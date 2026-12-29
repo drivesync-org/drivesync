@@ -414,6 +414,17 @@ fn build_with_context(
         .sync_create()
         .build();
     desktop.add(&logos);
+    let status = switch(
+        "preferences-show-folder-status",
+        &gettext("Show Synchronization Status on Folders"),
+        &gettext("Nautilus shows the status on each synchronized folder. The items inside always show theirs"),
+        current.show_folder_status,
+    );
+    share
+        .bind_property("active", &status, "sensitive")
+        .sync_create()
+        .build();
+    desktop.add(&status);
     desktop_page.add(&desktop);
     let extensions = adw::PreferencesGroup::builder()
         .title(gettext("Extensions"))
@@ -598,6 +609,25 @@ fn build_with_context(
             engine.show_service_logos(&logos_context.desktop, row.is_active());
         }
         save_logos(result);
+    });
+    let save_status = report.clone();
+    let status_context = context.clone();
+    let status_updating = Cell::new(false);
+    status.connect_active_notify(move |row| {
+        if status_updating.get() {
+            return;
+        }
+        let mut value = Preferences::load();
+        value.show_folder_status = row.is_active();
+        let result = value.save();
+        if result.is_err() {
+            status_updating.set(true);
+            row.set_active(!row.is_active());
+            status_updating.set(false);
+        } else if let Some(engine) = status_context.engine.borrow().as_ref() {
+            engine.show_folder_status(&status_context.desktop, row.is_active());
+        }
+        save_status(result);
     });
     let banner_updating = Cell::new(false);
     show_banner.connect_active_notify(move |row| {

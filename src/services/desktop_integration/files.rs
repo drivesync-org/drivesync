@@ -194,7 +194,11 @@ impl Shared {
                         .map_or(account, |(_, view)| view);
                     published.push(Root {
                         path: path.clone(),
-                        state: root_state(view),
+                        state: if self.folder_status {
+                            root_state(view)
+                        } else {
+                            HIDDEN
+                        },
                         provider: provider.clone(),
                     });
                 }
@@ -247,6 +251,9 @@ fn providers<'a>(
     }
     providers
 }
+
+/// Tells file managers that the user wants no state on the folder.
+const HIDDEN: &str = "hidden";
 
 fn root_state(view: &drivesync_engine::sync_view::AccountView) -> &'static str {
     use crate::services::sync_health::{self, SyncHealth};
