@@ -277,6 +277,8 @@ fn former_connections(
             ));
         }
     }
+    // Otherwise the folder would still look synchronized after this connection leaves it.
+    let _ = writer.retire(storage, &scopes);
     let former = crate::placeholder::FormerConnections::new(
         provider.clone(),
         request.remote_root_id.clone(),

@@ -331,6 +331,44 @@ fn released(storage: &File, identity: &Identity) -> EngineResult<Vec<SyncRootId>
         .collect())
 }
 
+/// Keeps the proof of these scopes only in private storage. Their markers equal it.
+fn retire(
+    metadata: &File,
+    storage: &File,
+    scopes: impl IntoIterator<Item = SyncRootId>,
+) -> EngineResult<()> {
+    for scope in scopes {
+        let marker_path = fd_path(metadata, &format!("root-{}.json", scope.0));
+        let released_path = fd_path(storage, &released_name(&scope.0));
+        let marker: Binding = read(&marker_path)?
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .ok_or_else(changed)?;
+        if read(&released_path)?.is_none() {
+            publish(storage, &released_path, &marker)?;
+        }
+        fs::remove_file(&marker_path).map_err(|_| unavailable())?;
+        fs::remove_file(fd_path(storage, &format!("scope-{}.json", scope.0)))
+            .map_err(|_| unavailable())?;
+    }
+    Ok(())
+}
+
+/// Takes the markers of `former` connections out of a folder that another one synchronizes now.
+pub(super) fn retire_former(
+    root: &File,
+    runtime: &LocalIdentity,
+    admitted_path: &Path,
+    storage: &Path,
+    former: &std::collections::BTreeSet<SyncRootId>,
+) -> EngineResult<()> {
+    let marked = marked(root, runtime, admitted_path, storage)?;
+    retire(
+        &directory(&fd_path(root, ".drivesync"))?,
+        &directory_handle(storage)?,
+        marked.into_iter().filter(|scope| former.contains(scope)),
+    )
+}
+
 /// Takes the private directory out of a folder that is no longer synchronized. The proof stays
 /// in private storage, so connecting the folder again still recognizes it. Anything that may be
 /// the only copy of user content, such as the versions kept by a conflict, is left in place, and
@@ -345,19 +383,7 @@ pub(super) fn release(
     let storage = directory_handle(storage)?;
     let private = fd_path(root, ".drivesync");
     let metadata = directory(&private)?;
-    for scope in marked {
-        let marker_path = fd_path(&metadata, &format!("root-{}.json", scope.0));
-        let released_path = fd_path(&storage, &released_name(&scope.0));
-        let marker: Binding = read(&marker_path)?
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .ok_or_else(changed)?;
-        if read(&released_path)?.is_none() {
-            publish(&storage, &released_path, &marker)?;
-        }
-        fs::remove_file(&marker_path).map_err(|_| unavailable())?;
-        fs::remove_file(fd_path(&storage, &format!("scope-{}.json", scope.0)))
-            .map_err(|_| unavailable())?;
-    }
+    retire(&metadata, &storage, marked)?;
     let marked_elsewhere = fs::read_dir(fd_path(&metadata, "."))
         .map_err(|_| unavailable())?
         .any(|entry| {
