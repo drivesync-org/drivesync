@@ -170,6 +170,23 @@ impl WriterLease {
         )
     }
 
+    /// Leaves no marker of these `former` connections in the folder; they stay proven.
+    pub(super) fn retire(
+        &self,
+        directory: &Path,
+        former: &std::collections::BTreeSet<SyncRootId>,
+    ) -> EngineResult<()> {
+        binding::retire_former(
+            self._directories
+                .last()
+                .expect("lease keeps the root descriptor"),
+            &self.identity,
+            &self.admitted_path,
+            directory,
+            former,
+        )
+    }
+
     pub(super) fn has_document_portal_identity(&self) -> bool {
         binding::is_document_portal_identity(
             self._directories
@@ -461,6 +478,32 @@ mod tests {
         let writer = WriterLease::acquire(&root, "test", &subject).unwrap();
         assert!(writer.bind(&storage, &scope, true).is_err());
         drop(writer);
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    /// Earlier versions left the marker of a disconnected account in the folder.
+    #[test]
+    fn a_new_connection_takes_out_the_marker_of_a_former_one() {
+        let _serial = SERIAL.lock().unwrap();
+        let (base, subject) = fixture();
+        let (storage, root) = (base.join("storage"), base.join("a"));
+        let scope = |name: &str| SyncRootId(name.into());
+        let set = |names: &[&str]| -> std::collections::BTreeSet<_> {
+            names.iter().map(|name| scope(name)).collect()
+        };
+        let writer = WriterLease::acquire(&root, "test", &subject).unwrap();
+        for name in ["former", "current"] {
+            writer.bind(&storage, &scope(name), false).unwrap();
+        }
+        writer.retire(&storage, &set(&["former"])).unwrap();
+        writer.retire(&storage, &set(&["former"])).unwrap();
+        assert!(!root.join(".drivesync/root-former.json").exists());
+        assert!(root.join(".drivesync/root-current.json").exists());
+        writer.bind(&storage, &scope("current"), true).unwrap();
+        assert_eq!(writer.proven_scopes(&storage), set(&["former", "current"]));
+        drop(writer);
+        release(&root, &storage).unwrap();
+        assert!(!root.join(".drivesync").exists());
         std::fs::remove_dir_all(base).unwrap();
     }
 
