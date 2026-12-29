@@ -223,6 +223,7 @@ impl DemoAccount {
                 "direction": self.direction,
                 "propagate_deletions": true,
                 "confirm_deletions": true,
+                "sync_hidden_folders": false,
             }))
             .unwrap_or_default(),
             account_id: AccountId(self.id.clone()),
@@ -239,6 +240,7 @@ impl DemoAccount {
             "direction": self.direction,
             "propagate_deletions": true,
             "confirm_deletions": true,
+            "sync_hidden_folders": false,
         })
     }
 

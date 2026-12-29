@@ -48,6 +48,7 @@ async fn fixture() -> (Orchestrator, watch::Sender<bool>, Arc<TestPause>) {
             remote_available: true,
             initial_association_authorized: false,
             former: None,
+            hidden: None,
             trash_propagation_authorized: false,
         })
         .unwrap(),

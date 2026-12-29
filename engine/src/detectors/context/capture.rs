@@ -154,7 +154,7 @@ impl Context {
 
     /// Hands each scoped Inventory record to `visit` as it is read, so a caller that
     /// needs only some facts of each record never holds the whole scope at once.
-    /// LibreOffice lock files are left out; an invalid stored path fails the read.
+    /// LibreOffice lock files and hidden folders that are not synchronized are left out; an invalid stored path fails the read.
     pub(super) fn visit_snapshots(
         &self,
         trace: Trace<'_>,
@@ -182,6 +182,7 @@ impl Context {
                                 .local_path
                                 .as_deref()
                                 .is_some_and(crate::projections::libreoffice_lock_path)
+                            || self.leaves_out(&snapshot)
                         {
                             return;
                         }
@@ -196,6 +197,11 @@ impl Context {
                 count,
             ));
         status
+    }
+
+    pub(super) fn leaves_out(&self, record: &InventorySnapshot) -> bool {
+        let hidden = self.config.hidden.as_ref();
+        hidden.is_some_and(|hidden| hidden.leaves_out_record(record))
     }
 
     /// The last confirmed remote state of every item deleted on both replicas.

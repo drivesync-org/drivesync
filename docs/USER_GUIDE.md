@@ -163,6 +163,12 @@ Native Google Workspace documents are represented by local DriveSync references 
 
 OneNote notebooks in OneDrive are represented the same way, as a `.dsone` file. Dropbox documents that cannot be downloaded, such as Paper, are too. A `.web`, `.paper`, `.gdoc`, `.gsheet` or `.gslides` file created on this computer in a Dropbox folder becomes a document in Dropbox. With synchronization in both directions, DriveSync then moves the local file to the trash and leaves its reference in its place.
 
+### Hidden folders
+
+Folders whose name starts with a dot, such as `.config`, are not synchronized, and neither is what they contain. They stay as they are on your computer and in the cloud. Turn on **Sync hidden folders** in the account preferences to include them. If you turn it off later, nothing is deleted: each side keeps its copy. Hidden files outside these folders are always synchronized.
+
+Moving a file into a hidden folder on your computer takes it out of the synchronization, so its cloud copy follows your settings for deletions. Deleting a folder also moves the hidden folders inside it to the trash.
+
 ### Performance
 
 **Preferences → Performance** uses the recommended settings in **Automatic** mode. Choose **Custom** to set the local and remote check intervals, concurrent operations per account, download and upload speed limits shared by all accounts, and automatic pauses on metered connections, battery power or power saver mode. Automatic pauses are not errors: running operations finish, pending work is kept, and synchronization resumes when the condition ends. Switching back to Automatic keeps your custom values; **Restore Default Settings** clears them.

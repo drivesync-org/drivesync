@@ -311,8 +311,26 @@ impl Storage for OneDrive {
         })
     }
 
-    fn has_children<'a>(&'a self, token: &'a str, folder: &'a Item) -> Call<'a, bool> {
+    fn has_children<'a>(
+        &'a self,
+        token: &'a str,
+        folder: &'a Item,
+        except_hidden: bool,
+    ) -> Call<'a, bool> {
         Box::pin(async move {
+            if except_hidden {
+                let mut url = self.fields(&["items", &folder.id.0, "children"]);
+                loop {
+                    let page: Page<DriveItem> = self.get(token, url).await?;
+                    if !page.value.iter().all(DriveItem::is_hidden_folder) {
+                        return Ok(true);
+                    }
+                    let Some(next) = page.next else {
+                        return Ok(false);
+                    };
+                    url = self.page(&next)?;
+                }
+            }
             let mut url = self.url(&["items", &folder.id.0, "children"]);
             url.query_pairs_mut()
                 .append_pair("$select", "id")

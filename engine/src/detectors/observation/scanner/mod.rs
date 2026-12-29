@@ -83,6 +83,8 @@ pub(crate) struct Scanner {
     /// and the sandbox can also reach it directly. Only notifications are taken from it;
     /// every read, and every identity, still comes from the admitted root.
     mirror: Option<File>,
+    /// The hidden folders that are neither read nor watched.
+    hidden: Option<std::sync::Arc<crate::hidden::HiddenFolders>>,
 }
 fn io_error(error: std::io::Error) -> ScanError {
     if error.kind() == std::io::ErrorKind::PermissionDenied {
@@ -134,10 +136,30 @@ impl Scanner {
             former_watcher: RefCell::default(),
             vanished: Cell::default(),
             mirror: None,
+            hidden: None,
         };
         scanner.mirror = native_mirror(&scanner.root, &scanner.sync_root_id);
         crate::performance::event("local_native_mirror", scanner.mirror.is_some());
         Ok(scanner)
+    }
+    pub(crate) fn leaving_out(
+        self,
+        hidden: Option<std::sync::Arc<crate::hidden::HiddenFolders>>,
+    ) -> Self {
+        Self { hidden, ..self }
+    }
+    /// Whether this entry is a folder that the session does not synchronize.
+    fn leaves_out(
+        &self,
+        name: &std::ffi::OsStr,
+        meta: &std::fs::Metadata,
+    ) -> Result<bool, ScanError> {
+        match &self.hidden {
+            Some(hidden) if meta.is_dir() => hidden
+                .leaves_out_directory(name, &local_identity(meta))
+                .map_err(|_| ScanError::Unavailable),
+            _ => Ok(false),
+        }
     }
     pub(super) fn set_progress(&mut self, progress: Option<activity::Reporter>) {
         self.progress = progress;
@@ -364,7 +386,19 @@ impl Scanner {
         if old.is_some_and(|entry| entry.kind != Evidence::Known(FileKind::Regular)) {
             return Ok(false);
         }
-        let anchored = descriptor(&directory).join(path.file_name().unwrap());
+        let name = path.file_name().unwrap();
+        let anchored = descriptor(&directory).join(name);
+        if old.is_none() {
+            if let Ok(meta) = std::fs::symlink_metadata(&anchored) {
+                if self.leaves_out(name, &meta)? {
+                    return if namespace_changed {
+                        self.recheck_parent(entries, parent, &before, &directory, cancel)
+                    } else {
+                        Ok(true)
+                    };
+                }
+            }
+        }
         if namespace_changed && old.is_none() {
             if let Ok(meta) = std::fs::symlink_metadata(&anchored) {
                 if meta.is_dir() {
@@ -627,6 +661,9 @@ impl Scanner {
                         continue;
                     }
                 };
+                if self.leaves_out(&name, &meta)? {
+                    continue;
+                }
                 let (entry, verified, problem) = self.collect_entry(
                     &directory,
                     &parent,

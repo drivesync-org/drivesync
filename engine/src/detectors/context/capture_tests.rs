@@ -484,6 +484,7 @@ fn reopened_records_are_revisited_and_remote_omission_is_unknown() {
         trash_propagation_authorized: false,
         initial_association_authorized: false,
         former: None,
+        hidden: None,
     };
     drop(context);
     let context = Context::open(config).unwrap();

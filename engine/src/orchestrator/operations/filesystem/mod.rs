@@ -32,6 +32,8 @@ pub(super) struct Filesystem {
     /// The records of the synchronized root, which tell a file that replaced another item from
     /// one that only moved.
     records: Option<(Arc<crate::inventory::Inventory>, crate::AccountId)>,
+    /// The hidden folders that the session does not synchronize.
+    hidden: Option<Arc<crate::hidden::HiddenFolders>>,
 }
 pub(super) struct Entry {
     pub parent: File,
@@ -89,6 +91,7 @@ impl Filesystem {
             absolute: root.to_owned(),
             digest: ContentStrategy::Sha256,
             records: None,
+            hidden: None,
         })
     }
     /// Consults the records of `account` where an identity alone cannot tell two items apart.
@@ -101,6 +104,14 @@ impl Filesystem {
             records: Some((inventory, account)),
             ..self
         }
+    }
+    /// Takes the folders that `hidden` leaves out for part of the folder that contains them.
+    pub fn leaving_out(self, hidden: Option<Arc<crate::hidden::HiddenFolders>>) -> Self {
+        Self { hidden, ..self }
+    }
+    /// Whether the session leaves hidden folders out.
+    pub fn leaves_out_hidden(&self) -> bool {
+        self.hidden.is_some()
     }
     /// Hashes file content like the provider of the synchronized root.
     pub fn hashing(self, digest: ContentStrategy) -> Self {
@@ -414,6 +425,7 @@ impl Filesystem {
             absolute: self.absolute.clone(),
             digest: self.digest,
             records: self.records.clone(),
+            hidden: self.hidden.clone(),
         }
         .root_identity()
         .map(Some)

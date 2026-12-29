@@ -677,7 +677,8 @@ impl Context {
                     let left_out = record
                         .local_path
                         .as_deref()
-                        .is_some_and(crate::projections::libreoffice_lock_path);
+                        .is_some_and(crate::projections::libreoffice_lock_path)
+                        || self.leaves_out(&record);
                     if left_out {
                         let fact = Fact::ignored(&item, record.revision);
                         if known.is_some_and(|known| !known.ignored) {

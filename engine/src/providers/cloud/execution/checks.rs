@@ -407,7 +407,11 @@ impl Operation<'_> {
                 let id = r.remote.id.as_ref().ok_or_else(filesystem::stale)?;
                 let folder = self.read(id, None).await?;
                 let occupied = activity::page(
-                    self.storage.has_children(&self.token().await, &folder.item),
+                    self.storage.has_children(
+                        &self.token().await,
+                        &folder.item,
+                        self.fs.leaves_out_hidden(),
+                    ),
                     |occupied| usize::from(*occupied),
                 )
                 .await

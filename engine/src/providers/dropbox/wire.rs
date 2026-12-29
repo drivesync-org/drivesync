@@ -86,6 +86,10 @@ impl Entry {
         self.tag == "folder"
     }
 
+    pub(super) fn is_hidden_folder(&self) -> bool {
+        self.is_folder() && crate::hidden::hidden_name(self.name.as_ref())
+    }
+
     /// The path of a deleted entry, which has no identity.
     pub(super) fn deleted(&self) -> Option<String> {
         self.path_lower.clone().filter(|_| self.tag == "deleted")

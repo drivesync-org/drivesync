@@ -278,11 +278,16 @@ impl PersistingOperator {
                         .clone()
                         .or(pending.remote_id.clone()),
                 };
-                // Excluded editor artifacts retain their journal without replaying mutations.
+                // Excluded editor artifacts and hidden folders retain their journal without replaying mutations.
                 if item
                     .local_path
                     .as_deref()
                     .is_some_and(crate::projections::libreoffice_lock_path)
+                    || self
+                        .config
+                        .hidden
+                        .as_ref()
+                        .is_some_and(|hidden| hidden.leaves_out_record(&snapshot))
                 {
                     continue;
                 }

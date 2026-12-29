@@ -8,6 +8,7 @@ mod compare_again;
 mod concurrency;
 mod conflicts;
 mod daily_use;
+mod hidden_folders;
 mod initial;
 mod known_issues;
 mod latency;

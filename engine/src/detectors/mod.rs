@@ -214,6 +214,7 @@ pub(crate) fn verify_local_scope(
     root: crate::models::Path,
     scope: crate::models::SyncRootId,
     provider: &crate::ProviderId,
+    hidden: Option<std::sync::Arc<crate::hidden::HiddenFolders>>,
     verification: LocalVerification,
 ) -> Result<
     std::collections::BTreeMap<crate::models::Path, std::sync::Arc<observation::LocalObservation>>,
@@ -223,7 +224,9 @@ pub(crate) fn verify_local_scope(
         remote::interfaces::CancellationToken,
         scanner::{ScanIssueKind, Scanner},
     };
-    let mut scanner = Scanner::open(root, scope, provider).map_err(|_| ())?;
+    let mut scanner = Scanner::open(root, scope, provider)
+        .map_err(|_| ())?
+        .leaving_out(hidden);
     let cancellation = CancellationToken::new();
     loop {
         let scan = scanner.scan(&cancellation).map_err(|_| ())?;

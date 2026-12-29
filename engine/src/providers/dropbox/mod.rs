@@ -366,18 +366,27 @@ impl Storage for Dropbox {
         })
     }
 
-    fn has_children<'a>(&'a self, token: &'a str, folder: &'a Item) -> Call<'a, bool> {
+    fn has_children<'a>(
+        &'a self,
+        token: &'a str,
+        folder: &'a Item,
+        except_hidden: bool,
+    ) -> Call<'a, bool> {
         Box::pin(async move {
             let mut cursor: Option<String> = None;
             loop {
                 let first = json!({
                     "path": path(folder)?,
                     "include_non_downloadable_files": true,
-                    "limit": 1,
+                    "limit": if except_hidden { 100 } else { 1 },
                 });
                 let page = self.list(token, cursor.as_deref(), first).await?;
-                if !page.entries.is_empty() || !page.has_more {
-                    return Ok(!page.entries.is_empty());
+                let mut entries = page.entries.iter();
+                if entries.any(|entry| !(except_hidden && entry.is_hidden_folder())) {
+                    return Ok(true);
+                }
+                if !page.has_more {
+                    return Ok(false);
                 }
                 cursor = Some(page.cursor);
             }

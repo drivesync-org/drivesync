@@ -1019,7 +1019,7 @@ impl GoogleOperator {
                         return Err(filesystem::stale().uncertain());
                     }
                     if r.local.kind == Evidence::Known(FileKind::Directory) {
-                        self.require_remote_empty(session, id)
+                        self.require_remote_empty(session, id, fs.leaves_out_hidden())
                             .await
                             .map_err(OperatorError::uncertain)?;
                     }

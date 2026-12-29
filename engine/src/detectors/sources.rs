@@ -482,6 +482,7 @@ async fn local(worker: Arc<SourceWorker>) {
             let path = config.roots.local_root.clone();
             let root_id = config.sync_root_id.clone();
             let provider = config.provider_id.clone();
+            let hidden = config.hidden.clone();
             let initialization = activity.child(
                 Phase::Initialize,
                 State::Waiting(Wait::Worker),
@@ -489,7 +490,8 @@ async fn local(worker: Arc<SourceWorker>) {
             );
             let scanner = tokio::task::spawn_blocking(move || {
                 initialization.transition(State::Running, Details::default);
-                let result = Scanner::open(path, root_id, &provider);
+                let result = Scanner::open(path, root_id, &provider)
+                    .map(|scanner| scanner.leaving_out(hidden));
                 initialization.finish(if result.is_ok() {
                     State::Complete
                 } else {
@@ -539,6 +541,7 @@ async fn local(worker: Arc<SourceWorker>) {
             pages: 0,
         }));
         let token = cancel.clone();
+        let hidden = config.hidden.clone();
         let observing = activity.child(
             Phase::Observe,
             State::Waiting(Wait::Worker),
@@ -547,9 +550,22 @@ async fn local(worker: Arc<SourceWorker>) {
         let round = tokio::task::spawn_blocking(move || {
             let mut observer = current.lock().unwrap();
             observing.transition(State::Running, Details::default);
-            match observer.poll(&token, Some(&observing)) {
-                Ok(coverage) => {
+            let read = observer
+                .poll(&token, Some(&observing))
+                .and_then(|coverage| {
                     let snapshot = observer.snapshot(&observing);
+                    if let Some(hidden) = hidden
+                        .as_ref()
+                        .filter(|_| coverage == ObservationCoverage::Complete)
+                    {
+                        hidden
+                            .admit_local(&snapshot)
+                            .map_err(|_| ScanError::Unavailable)?;
+                    }
+                    Ok((snapshot, coverage))
+                });
+            match read {
+                Ok((snapshot, coverage)) => {
                     observing.transition(State::Running, || {
                         Details::count(Progress::new(
                             Unit::Observations,
@@ -884,7 +900,25 @@ async fn remote(
                 }
                 RemoteObserveMode::Incremental => "remote_incremental_mode_round",
             });
-            round.await
+            let mut result = round.await;
+            if let (Ok(read), Some(hidden)) = (&mut result, &config.hidden) {
+                if read.coverage == ObservationCoverage::Complete
+                    && !read.has_more
+                    && !read.unchanged
+                {
+                    let hidden = hidden.clone();
+                    let mut entries = std::mem::take(&mut read.observations);
+                    let filtered = tokio::task::spawn_blocking(move || {
+                        hidden.filter_remote(&mut entries).map(|()| entries)
+                    })
+                    .await;
+                    match filtered {
+                        Ok(Ok(entries)) => read.observations = entries,
+                        _ => result = Err(RemoteObserverError::Unavailable.into()),
+                    }
+                }
+            }
+            result
         };
         if let Ok(result) = &result {
             let count = result.observations.len();

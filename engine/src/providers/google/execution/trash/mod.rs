@@ -22,7 +22,8 @@ impl GoogleOperator {
             if r.local.state == FileState::Present {
                 fs.require_empty(r.local.path.as_ref().ok_or_else(filesystem::stale)?)?;
             }
-            self.require_remote_empty(session, r.remote.id.as_ref().ok_or_else(filesystem::stale)?)
+            let id = r.remote.id.as_ref().ok_or_else(filesystem::stale)?;
+            self.require_remote_empty(session, id, fs.leaves_out_hidden())
                 .await?;
         }
         Ok(())
@@ -47,31 +48,54 @@ impl GoogleOperator {
         &self,
         session: &GoogleSession,
         id: &RemoteId,
+        except_hidden: bool,
     ) -> Result<(), OperatorError> {
         let escaped = id.0.replace('\\', "\\\\").replace('\'', "\\'");
-        let children = activity::page(
-            self.client.files_list(
-                session,
-                FileListOptions {
-                    q: Some(format!("'{escaped}' in parents and trashed = false")),
-                    fields: Some(FieldMask("files(id),nextPageToken,incompleteSearch".into())),
-                    page_size: Some(1),
-                    supports_all_drives: Some(true),
-                    include_items_from_all_drives: Some(true),
-                    ..Default::default()
-                },
-            ),
-            |page| page.files.len(),
-        )
-        .await
-        .map_err(read_error)?;
-        if children.incomplete_search != Some(false)
-            || children.next_page_token.is_some()
-            || !children.files.is_empty()
-        {
-            return Err(filesystem::stale());
+        let mut page_token = None;
+        loop {
+            let children = activity::page(
+                self.client.files_list(
+                    session,
+                    FileListOptions {
+                        q: Some(format!("'{escaped}' in parents and trashed = false")),
+                        fields: Some(FieldMask(
+                            if except_hidden {
+                                "files(id,name,mimeType),nextPageToken,incompleteSearch"
+                            } else {
+                                "files(id),nextPageToken,incompleteSearch"
+                            }
+                            .into(),
+                        )),
+                        page_size: Some(if except_hidden { 100 } else { 1 }),
+                        page_token: page_token.take(),
+                        supports_all_drives: Some(true),
+                        include_items_from_all_drives: Some(true),
+                        ..Default::default()
+                    },
+                ),
+                |page| page.files.len(),
+            )
+            .await
+            .map_err(read_error)?;
+            let hidden_folder = |file: &GoogleFile| {
+                let name = file.name.as_deref();
+                file.mime_type.as_ref().map(|mime| mime.0.as_str()) == Some(FOLDER)
+                    && name.is_some_and(|name| crate::hidden::hidden_name(name.as_ref()))
+            };
+            if children.incomplete_search != Some(false)
+                || !children
+                    .files
+                    .iter()
+                    .all(|file| except_hidden && hidden_folder(file))
+                || children.next_page_token.is_some() && !except_hidden
+            {
+                return Err(filesystem::stale());
+            }
+            page_token = children.next_page_token;
+            if page_token.is_none() {
+                return Ok(());
+            }
         }
-        Ok(())
     }
     pub(super) async fn recover_trash(
         &self,
@@ -182,7 +206,10 @@ impl GoogleOperator {
             }
         };
         if local.kind == Evidence::Known(FileKind::Directory)
-            && self.require_remote_empty(session, id).await.is_err()
+            && self
+                .require_remote_empty(session, id, fs.leaves_out_hidden())
+                .await
+                .is_err()
         {
             return unknown();
         }
@@ -244,6 +271,7 @@ mod tests {
                 .require_remote_empty(
                     &GoogleSession::new("test", "synthetic"),
                     &RemoteId("folder".into()),
+                    false,
                 )
                 .await;
             assert_eq!(proof.is_ok(), allowed);

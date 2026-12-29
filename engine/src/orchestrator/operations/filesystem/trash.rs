@@ -245,6 +245,7 @@ fn prepare_in_trash(
         absolute: trash_path.join("files"),
         digest: ContentStrategy::Sha256,
         records: None,
+        hidden: None,
     }
     .root_identity()?;
     let reference = TrashReference {
@@ -327,6 +328,7 @@ impl Filesystem {
             self.absolute.clone(),
             scope.clone(),
             provider,
+            self.hidden.clone(),
             LocalVerification::Once,
         )
         .map_err(|_| stale())?;
@@ -431,7 +433,9 @@ impl Filesystem {
                 }
                 let parent = reference.destination.parent().ok_or_else(stale)?;
                 let name = reference.destination.file_name().ok_or_else(stale)?;
-                let trash = Filesystem::open(parent)?.hashing(self.digest);
+                let trash = Filesystem::open(parent)?
+                    .hashing(self.digest)
+                    .leaving_out(self.hidden.clone());
                 if trash.root_identity()? != reference.parent_identity {
                     return Err(stale());
                 }
@@ -463,18 +467,31 @@ impl Filesystem {
         span.result(&result);
         result
     }
+    /// A hidden folder that is not synchronized goes with the folder that contains it.
     pub(in crate::orchestrator::operations) fn require_empty(
         &self,
         path: &StdPath,
     ) -> Result<(), OperatorError> {
         let entry = self.entry(path)?;
         let dir = directory(&entry.anchored())?;
-        if std::fs::read_dir(format!("/proc/self/fd/{}", dir.as_raw_fd()))
-            .map_err(error)?
-            .next()
-            .is_some()
+        for child in
+            std::fs::read_dir(format!("/proc/self/fd/{}", dir.as_raw_fd())).map_err(error)?
         {
-            return Err(stale());
+            let child = child.map_err(error)?;
+            let meta = child.metadata().map_err(error)?;
+            let identity = LocalIdentity {
+                device_id: meta.dev(),
+                inode: meta.ino(),
+                mount_id: None,
+                birth_ns: crate::models::birth_ns(&meta),
+            };
+            let left_out = meta.is_dir()
+                && self.hidden.as_ref().is_some_and(|hidden| {
+                    hidden.leaves_out_directory(&child.file_name(), &identity) == Ok(true)
+                });
+            if !left_out {
+                return Err(stale());
+            }
         }
         Ok(())
     }
@@ -486,7 +503,9 @@ impl Filesystem {
         let reference = record.local_trash.as_ref().ok_or_else(stale)?;
         let parent = reference.destination.parent().ok_or_else(stale)?;
         let name = reference.destination.file_name().ok_or_else(stale)?;
-        let trash = Filesystem::open(parent)?.hashing(self.digest);
+        let trash = Filesystem::open(parent)?
+            .hashing(self.digest)
+            .leaving_out(self.hidden.clone());
         if trash.root_identity()? != reference.parent_identity {
             return Err(stale());
         }

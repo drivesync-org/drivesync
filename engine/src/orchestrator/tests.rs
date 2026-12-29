@@ -146,6 +146,7 @@ fn config() -> OrchestratorConfig {
         trash_propagation_authorized: false,
         initial_association_authorized: false,
         former: None,
+        hidden: None,
         roots: StartSynchronizationRequest {
             on_demand: false,
             account_id: f.identity.account_id,

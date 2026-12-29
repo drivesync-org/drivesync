@@ -55,6 +55,11 @@ impl Configuration {
             "confirm-deletions",
             self.preferences.confirm_deletions,
         );
+        key.set_boolean(
+            "Synchronization",
+            "sync-hidden-folders",
+            self.preferences.sync_hidden_folders,
+        );
         key.to_data().into()
     }
     pub(super) fn decode(account_id: &AccountId, text: &str) -> Result<Self, glib::Error> {
@@ -100,6 +105,9 @@ impl Configuration {
                 },
                 propagate_deletions: key.boolean("Synchronization", "propagate-deletions")?,
                 confirm_deletions: key.boolean("Synchronization", "confirm-deletions")?,
+                // Absent from what DriveSync 0.1.7 and earlier saved.
+                sync_hidden_folders: key.has_key("Synchronization", "sync-hidden-folders")?
+                    && key.boolean("Synchronization", "sync-hidden-folders")?,
             },
             on_demand: key.boolean("Configuration", "on-demand")?,
             account_id: account_id.clone(),

@@ -496,6 +496,10 @@ pub(crate) fn open(
             })
             .map_err(|_| SynchronizationErrorKind::InventoryUnavailable)?
             .into_iter()
+            .filter(|snapshot| {
+                let hidden = config.hidden.as_ref();
+                !hidden.is_some_and(|hidden| hidden.leaves_out_record(snapshot))
+            })
             .filter_map(|snapshot| {
                 let conflict = snapshot
                     .prior_conflict
@@ -527,6 +531,7 @@ pub(crate) fn open(
             trash_propagation_authorized: config.trash_propagation_authorized,
             initial_association_authorized: config.initial_association_authorized,
             former: config.former.clone(),
+            hidden: config.hidden.clone(),
             account_id: config.roots.account_id.clone(),
             sync_root_id: config.sync_root_id.clone(),
             provider_id: config.provider_id.clone(),

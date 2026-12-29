@@ -86,7 +86,7 @@ impl PersistingOperator {
         }
         if local.kind == Evidence::Known(FileKind::Directory) {
             let path = local.path.as_ref().ok_or_else(filesystem::stale)?;
-            if self.inventory.enumerate_with_context(InventoryScopeQuery { account_id:self.config.account_id.clone(),sync_root_id:self.config.sync_root_id.clone() }, context).map_err(|_|filesystem::stale())?.iter().any(|s|s.identity.item_id != stored.identity.item_id && !s.confirmed_trash_tombstone() && (s.local_path.as_ref().is_some_and(|p| p!=path && p.starts_with(path)) || s.baseline.remote.as_ref().is_some_and(|v| matches!(&v.parents,Evidence::Known(ids) if stored.identity.remote_id.as_ref().is_some_and(|id|ids.contains(id)))))) { return Err(filesystem::stale()); }
+            if self.inventory.enumerate_with_context(InventoryScopeQuery { account_id:self.config.account_id.clone(),sync_root_id:self.config.sync_root_id.clone() }, context).map_err(|_|filesystem::stale())?.iter().any(|s|s.identity.item_id != stored.identity.item_id && !self.config.hidden.as_ref().is_some_and(|hidden| hidden.leaves_out_record(s)) && !s.confirmed_trash_tombstone() && (s.local_path.as_ref().is_some_and(|p| p!=path && p.starts_with(path)) || s.baseline.remote.as_ref().is_some_and(|v| matches!(&v.parents,Evidence::Known(ids) if stored.identity.remote_id.as_ref().is_some_and(|id|ids.contains(id)))))) { return Err(filesystem::stale()); }
         }
         Ok(())
     }

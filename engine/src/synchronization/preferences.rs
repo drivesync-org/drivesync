@@ -16,6 +16,10 @@ pub struct SynchronizationPreferences {
     pub direction: SynchronizationDirection,
     pub propagate_deletions: bool,
     pub confirm_deletions: bool,
+    /// Whether folders whose name starts with a dot, and what is inside them, are synchronized.
+    /// While they are not, both copies stay as they are.
+    #[serde(default)]
+    pub sync_hidden_folders: bool,
 }
 impl Default for SynchronizationPreferences {
     fn default() -> Self {
@@ -23,6 +27,7 @@ impl Default for SynchronizationPreferences {
             direction: SynchronizationDirection::Bidirectional,
             propagate_deletions: true,
             confirm_deletions: true,
+            sync_hidden_folders: false,
         }
     }
 }

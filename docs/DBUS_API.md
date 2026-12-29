@@ -331,9 +331,11 @@ service; the [Google credentials guide](GOOGLE_CREDENTIALS.md) explains how user
 - `SelectedRequest` is `{"account_id", "local_root", "on_demand", "folders": [{"id", "name",
   "local_root", "remote_root_id"}]}`. The `local_root` of each folder already exists and may be
   anywhere; the one of the account is not synchronized.
-- `Preferences` is `{"direction", "propagate_deletions": bool, "confirm_deletions": bool}`;
-  `direction` is `Bidirectional`, `DownloadOnly` or `UploadOnly`. DriveSync's defaults
-  are `Bidirectional`, `true`, `true`.
+- `Preferences` is `{"direction", "propagate_deletions": bool, "confirm_deletions": bool,
+  "sync_hidden_folders": bool}`; `direction` is `Bidirectional`, `DownloadOnly` or
+  `UploadOnly`. DriveSync's defaults are `Bidirectional`, `true`, `true`, `false`.
+  `sync_hidden_folders` may be absent, which means `false`: folders whose name starts with a
+  dot, and what is inside them, stay as they are on both sides.
 - `PerformanceSettings` is `{"local_check_interval", "remote_check_interval",
   "max_concurrent_operations", "download_limit", "upload_limit"}`. Accepted values:
   local check 2, 5, 10, 15, 30 or 60 s; remote check 5, 10, 15, 30, 60, 120 or 300 s;

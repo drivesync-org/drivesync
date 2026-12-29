@@ -13,6 +13,7 @@ use std::{
 pub(crate) struct SynchronizationOptions {
     direction: adw::ComboRow,
     on_demand: adw::SwitchRow,
+    hidden: adw::SwitchRow,
     propagate: adw::SwitchRow,
     confirm: adw::SwitchRow,
     updating: Rc<Cell<bool>>,
@@ -39,6 +40,14 @@ impl SynchronizationOptions {
             .build();
         on_demand.set_widget_name("preferences-on-demand");
         group.add(&on_demand);
+        let hidden = adw::SwitchRow::builder()
+            .title(gettext("Sync hidden folders"))
+            .subtitle(gettext(
+                "Folders whose name starts with a dot, such as .config.",
+            ))
+            .build();
+        hidden.set_widget_name("account-sync-hidden-folders");
+        group.add(&hidden);
         let propagate = adw::SwitchRow::builder()
             .title(gettext("Sync deletions"))
             .subtitle(gettext(
@@ -66,6 +75,7 @@ impl SynchronizationOptions {
         Self {
             direction,
             on_demand,
+            hidden,
             propagate,
             confirm,
             updating: Rc::new(Cell::new(false)),
@@ -102,6 +112,7 @@ impl SynchronizationOptions {
         self.on_demand.set_active(on_demand);
         self.on_demand
             .set_sensitive(policy.direction != Direction::UploadOnly);
+        self.hidden.set_active(policy.sync_hidden_folders);
         self.propagate.set_active(policy.propagate_deletions);
         self.confirm.set_active(policy.confirm_deletions);
         self.confirm.set_sensitive(policy.propagate_deletions);
@@ -118,20 +129,23 @@ impl SynchronizationOptions {
                 },
                 propagate_deletions: self.propagate.is_active(),
                 confirm_deletions: self.confirm.is_active(),
+                sync_hidden_folders: self.hidden.is_active(),
             },
         )
     }
     pub(crate) fn updater(&self) -> Rc<dyn Fn(bool, Policy)> {
         let direction = self.direction.downgrade();
         let on_demand = self.on_demand.downgrade();
+        let hidden = self.hidden.downgrade();
         let propagate = self.propagate.downgrade();
         let confirm = self.confirm.downgrade();
         let updating = self.updating.clone();
         let provider = self.provider.clone();
         Rc::new(move |enabled, policy| {
-            let (Some(direction), Some(on_demand), Some(propagate), Some(confirm)) = (
+            let (Some(direction), Some(on_demand), Some(hidden), Some(propagate), Some(confirm)) = (
                 direction.upgrade(),
                 on_demand.upgrade(),
+                hidden.upgrade(),
                 propagate.upgrade(),
                 confirm.upgrade(),
             ) else {
@@ -140,6 +154,7 @@ impl SynchronizationOptions {
             Self {
                 direction,
                 on_demand,
+                hidden,
                 propagate,
                 confirm,
                 updating: updating.clone(),
@@ -151,6 +166,7 @@ impl SynchronizationOptions {
     pub(crate) fn on_changed(&self, callback: impl Fn(bool, Policy) + 'static) {
         let weak_direction = self.direction.downgrade();
         let weak_on_demand = self.on_demand.downgrade();
+        let weak_hidden = self.hidden.downgrade();
         let weak_propagate = self.propagate.downgrade();
         let weak_confirm = self.confirm.downgrade();
         let updating = self.updating.clone();
@@ -159,9 +175,10 @@ impl SynchronizationOptions {
             if updating.get() {
                 return;
             }
-            let (Some(direction), Some(on_demand), Some(propagate), Some(confirm)) = (
+            let (Some(direction), Some(on_demand), Some(hidden), Some(propagate), Some(confirm)) = (
                 weak_direction.upgrade(),
                 weak_on_demand.upgrade(),
+                weak_hidden.upgrade(),
                 weak_propagate.upgrade(),
                 weak_confirm.upgrade(),
             ) else {
@@ -170,6 +187,7 @@ impl SynchronizationOptions {
             let controls = Self {
                 direction,
                 on_demand,
+                hidden,
                 propagate,
                 confirm,
                 updating: updating.clone(),
@@ -180,7 +198,12 @@ impl SynchronizationOptions {
         });
         let cb = changed.clone();
         self.direction.connect_selected_notify(move |_| cb());
-        for row in [&self.on_demand, &self.propagate, &self.confirm] {
+        for row in [
+            &self.on_demand,
+            &self.hidden,
+            &self.propagate,
+            &self.confirm,
+        ] {
             let cb = changed.clone();
             row.connect_active_notify(move |_| cb());
         }
