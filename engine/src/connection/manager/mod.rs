@@ -866,6 +866,7 @@ async fn close<T, F: std::future::Future<Output = EngineResult<T>>>(
     // The transition and admission locks prevent new account work from
     // slipping in between draining and durable removal.
     let mut held = Vec::new();
+    let mut roots = Vec::new();
     for (connection, ownership) in &owned {
         held.push((
             ownership.transition.lock().await,
@@ -881,6 +882,7 @@ async fn close<T, F: std::future::Future<Output = EngineResult<T>>>(
             .cloned();
         if let Some(session) = session {
             session.stop().await;
+            roots.push(session.orchestrator.config().roots.local_root.clone());
         }
         drop(ownership.gate.write().await);
     }
@@ -895,6 +897,14 @@ async fn close<T, F: std::future::Future<Output = EngineResult<T>>>(
             inner.views.remove(connection);
             ownership.synchronization_changed.send_replace(None);
         }
+        // A folder that cannot be cleaned up now keeps its private directory, which is harmless.
+        let storage = inner.synchronization_directory.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            for root in roots {
+                let _ = super::scope::release(&root, &storage);
+            }
+        })
+        .await;
     }
     result
 }

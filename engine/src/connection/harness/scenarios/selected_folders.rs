@@ -477,6 +477,9 @@ async fn disconnecting_ends_every_folder_and_keeps_the_files_suite_regular() {
         assert!(h.engine.inner.synchronizations.lock().await.is_empty());
         let account = &h.acct(NAMES[0]).account.id;
         assert!(h.engine.selected_folders(account).is_none());
+        for name in &NAMES[..count] {
+            assert!(!h.local(name).exists(".drivesync"));
+        }
         h.start(NAMES[0], Mode::Configured).await;
         h.converge_all().await;
         for (name, before) in NAMES[..count].iter().zip(before) {
