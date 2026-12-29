@@ -1351,7 +1351,7 @@ impl Context {
                             && file.remote.trashed == Evidence::Known(true)
                             && matches!((&entry.identity, &file.identity.local_identity),
                                 (Evidence::Known(a), Evidence::Known(b)) if a.birth_ns.is_some() && b.birth_ns.is_some() && a != b)
-                            && (displaced || !view.present(&file.identity.local_identity))
+                            && (displaced || !view.present(&file.identity))
                         {
                             // The folder is gone from both sides; what now has its name is
                             // another item, which this one must not hold back.
@@ -1397,7 +1397,7 @@ impl Context {
                                                     (Evidence::Known(a),Evidence::Known(b),Evidence::Known(c),Evidence::Known(d)) if a!=b && c!=d))))
                             })
                             && (displaced
-                                || !view.present(&file.identity.local_identity))
+                                || !view.present(&file.identity))
                             && local
                                 .values()
                                 .filter(|e| e.identity == entry.identity)
@@ -1413,9 +1413,7 @@ impl Context {
                             file.local = local_state((*entry).clone());
                             file.environment.local_replacement = Evidence::Known(true);
                         }
-                    } else if local_complete
-                        && (displaced || !view.present(&file.identity.local_identity))
-                    {
+                    } else if local_complete && (displaced || !view.present(&file.identity)) {
                         if let Some(old) = &file.baseline.local {
                             file.local = old.clone();
                         }
@@ -2060,6 +2058,8 @@ struct View<'a> {
     persisted_identities: BTreeMap<(IdentityKey, Option<u128>), Vec<usize>>,
     /// Inodes without a birth time that a later file got, so that no record names their entry.
     recycled: BTreeSet<IdentityKey>,
+    /// Items whose inode a later file got, also when that file is already an item.
+    former: BTreeSet<ItemId>,
     local_complete: bool,
     remote_complete: bool,
     rules: NameRules,
@@ -2176,14 +2176,14 @@ impl<'a> View<'a> {
 
     /// Whether an entry of the scope may still be this incarnation. An inode that was used again
     /// is another one when both birth times are known and differ.
-    fn present(&self, identity: &Evidence<crate::models::LocalIdentity>) -> bool {
-        let Evidence::Known(old) = identity else {
+    fn present(&self, identity: &FileIdentity) -> bool {
+        let Evidence::Known(old) = &identity.local_identity else {
             return false;
         };
-        if self.reused(identity) {
+        if self.former(identity) {
             return false;
         }
-        identity_key(identity)
+        identity_key(&identity.local_identity)
             .and_then(|key| self.incarnations.get(&key))
             .is_some_and(|entries| {
                 entries.iter().any(|entry| {
@@ -2191,6 +2191,12 @@ impl<'a> View<'a> {
                         if now.birth_ns.is_some_and(|now| now != before))
                 })
             })
+    }
+
+    /// Whether a later file has the inode of this item.
+    fn former(&self, identity: &FileIdentity) -> bool {
+        let item = identity.item_id.as_ref();
+        item.is_some_and(|item| self.former.contains(item))
     }
 
     /// Whether the file with this inode is another one than the records that name it stand for.
@@ -2357,6 +2363,7 @@ impl<'a> View<'a> {
         let mut owners = BTreeMap::new();
         let mut persisted_identities = BTreeMap::new();
         let mut recycled = BTreeSet::new();
+        let mut former = BTreeSet::new();
         let mut inventory_associations = BTreeSet::new();
         for (position, snapshot) in snapshots.iter().enumerate() {
             inventory_indexes.advance();
@@ -2375,6 +2382,7 @@ impl<'a> View<'a> {
                         && crate::evidence::recycled(&local_state((*entry).clone()), old))
                 {
                     recycled.insert(key);
+                    former.extend(snapshot.identity.item_id.clone());
                 } else if let Evidence::Known(identity) = &snapshot.identity.local_identity {
                     persisted_identities
                         .entry((key, identity.birth_ns))
@@ -2598,6 +2606,7 @@ impl<'a> View<'a> {
             owners,
             persisted_identities,
             recycled,
+            former,
             resettled: BTreeMap::new(),
             local_complete,
             remote_complete,
@@ -2620,8 +2629,8 @@ impl<'a> View<'a> {
         (known
             && !self.local.contains_key(path)
             && self.owners.get(path) == Some(&1)
-            && !self.present(&snapshot.identity.local_identity)
-            && !self.reused(&snapshot.identity.local_identity)
+            && !self.present(&snapshot.identity)
+            && !self.former(&snapshot.identity)
             && baseline.state == crate::inventory::models::BaselineState::Synced
             && old_local.state == FileState::Present
             && old_local.path.as_ref() == Some(path)
@@ -2667,7 +2676,7 @@ impl<'a> View<'a> {
             && self.remote_complete
             && matches!(&identity.local_identity, Evidence::Known(_))
             && self.owners.get(path) == Some(&1)
-            && !self.present(&identity.local_identity)
+            && !self.present(identity)
             && matches!(
                 entry.kind,
                 Evidence::Known(FileKind::Regular | FileKind::Directory)

@@ -134,6 +134,15 @@ async fn a_later_file_with_the_same_inode_is_another_item_suite_regular() {
                 h.local("a").rename("private.txt", "d/private.txt");
                 h.converge("a").await;
                 assert_eq!(h.remote_id("a", "d/private.txt"), private, "{service:?}");
+                // A saved file leaves its inode, which another file gets before the next check.
+                let saved = h.remote_id("a", "d/private.txt");
+                h.local("a").rename("d/private.txt", "d/next.txt");
+                h.local("a").write("d/next.txt", b"next");
+                h.local("a").write("d/private.txt", b"saved");
+                h.converge("a").await;
+                assert_eq!(h.remote_id("a", "d/private.txt"), saved, "{service:?}");
+                assert_eq!(h.remote("a").read(&saved), b"saved", "{service:?}");
+                assert_ne!(h.remote_id("a", "d/next.txt"), saved, "{service:?}");
                 // Several deleted items may have had the same inode.
                 for (from, to) in [("d/private.txt", "1.txt"), ("1.txt", "2.txt")] {
                     let former = h.remote_id("a", from);
