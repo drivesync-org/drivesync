@@ -1297,3 +1297,169 @@ async fn an_upload_outlasts_the_access_it_started_with_suite_regular() {
         h.finish().await;
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Interrupted {
+    Download,
+    Update,
+    Upload,
+    Rename,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Changed {
+    Renamed,
+    Moved,
+    Edited,
+}
+
+/// The item changes in the service while the Engine is away, after the effect was interrupted.
+/// Nobody has to ask for anything: the old effect ends and the item is analyzed again.
+async fn changed_in_the_service(service: Service, interrupted: Interrupted, changed: Changed) {
+    let case = format!("{service:?} {interrupted:?} {changed:?}");
+    let sent = bytes(31, 90_000);
+    let seed = Seed::new().remote_dir("other");
+    let seed = match interrupted {
+        Interrupted::Download => seed.remote_file("f.bin", &sent),
+        Interrupted::Upload => seed.local_file("f.bin", &sent),
+        Interrupted::Update | Interrupted::Rename => seed.remote_file("f.bin", b"first"),
+    };
+    let mut h = Scenario::new("changed-in-the-service")
+        .service(service)
+        .account("a", seed)
+        .prepare()
+        .await;
+    let gate = Gate::new();
+    let hold = |h: &Harness, endpoint| {
+        h.inject("a", endpoint, Fault::Hold(gate.clone()), Some(1));
+    };
+    match interrupted {
+        Interrupted::Download => hold(&h, Endpoint::Download),
+        Interrupted::Upload => {
+            h.inject("a", Endpoint::UploadChunk, Fault::DropAfterApply, None);
+        }
+        _ => {}
+    }
+    h.start("a", Mode::Configured).await;
+    match interrupted {
+        Interrupted::Update => {
+            h.converge("a").await;
+            hold(&h, Endpoint::Download);
+            h.remote("a").modify(&h.remote_id("a", "f.bin"), &sent);
+            h.refresh("a").await;
+        }
+        Interrupted::Rename => {
+            h.converge("a").await;
+            h.inject("a", Endpoint::Update, Fault::DropAfterApply, None);
+            h.local("a").rename("f.bin", "here.bin");
+            h.refresh("a").await;
+        }
+        _ => {}
+    }
+    let name = if interrupted == Interrupted::Rename {
+        "here.bin"
+    } else {
+        "f.bin"
+    };
+    if matches!(interrupted, Interrupted::Upload | Interrupted::Rename) {
+        h.wait_until("the change to land without an answer", |h| {
+            h.remote_has("a", name)
+        })
+        .await;
+    } else {
+        h.wait_gate(&gate).await;
+    }
+    let id = h.remote_id("a", name);
+    h.stop_sources("a").await;
+    h.clear_faults();
+    match changed {
+        Changed::Renamed => h.remote("a").rename(&id, "there.bin"),
+        Changed::Moved => {
+            let folder = h.remote_id("a", "other");
+            h.remote("a").move_to(&id, &folder);
+        }
+        Changed::Edited => h.remote("a").modify(&id, b"edited there"),
+    }
+    h.crash_engine().await;
+    gate.release();
+    h.converge("a").await;
+    let (path, content): (String, &[u8]) = match (changed, interrupted) {
+        (Changed::Renamed, _) => ("there.bin".into(), &sent),
+        (Changed::Moved, _) => (format!("other/{name}"), &sent),
+        (Changed::Edited, _) => (name.into(), b"edited there"),
+    };
+    let content = if interrupted == Interrupted::Rename && changed != Changed::Edited {
+        b"first"
+    } else {
+        content
+    };
+    assert_eq!(h.local("a").read(&path), content, "{case}");
+    assert_eq!(h.remote_id("a", &path), id, "{case}");
+    assert_eq!(h.remote("a").read(&id), content, "{case}");
+    let files = h.remote("a").index(&h.remote_root("a")).len();
+    assert_eq!(files, 2, "{case}: one folder and one file");
+    h.finish().await;
+}
+
+const CHANGES: [Changed; 3] = [Changed::Renamed, Changed::Moved, Changed::Edited];
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_interrupted_download_follows_its_item_suite_regular() {
+    for service in SERVICES {
+        for changed in CHANGES {
+            changed_in_the_service(service, Interrupted::Download, changed).await;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_interrupted_update_follows_its_item_suite_regular() {
+    for service in SERVICES {
+        for changed in CHANGES {
+            changed_in_the_service(service, Interrupted::Update, changed).await;
+        }
+    }
+}
+
+/// Only Google Drive tells whose creation an item with another name or content is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_unanswered_upload_follows_its_item_suite_regular() {
+    for changed in CHANGES {
+        changed_in_the_service(Service::Google, Interrupted::Upload, changed).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_unanswered_rename_follows_its_item_suite_regular() {
+    for changed in CHANGES {
+        changed_in_the_service(Service::Google, Interrupted::Rename, changed).await;
+    }
+}
+
+/// The folder is renamed here while the content of one of its files is being received.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_interrupted_update_follows_its_renamed_folder_suite_regular() {
+    for service in SERVICES {
+        let content = bytes(32, 90_000);
+        let mut h = Scenario::new("update-in-a-renamed-folder")
+            .service(service)
+            .account("a", Seed::new().remote_file("dir/f.bin", b"first"))
+            .launch(Mode::Configured)
+            .await;
+        h.converge("a").await;
+        let id = h.remote_id("a", "dir/f.bin");
+        let gate = Gate::new();
+        h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), Some(1));
+        h.remote("a").modify(&id, &content);
+        h.refresh("a").await;
+        h.wait_gate(&gate).await;
+        h.stop_sources("a").await;
+        h.local("a").rename("dir", "renamed");
+        h.crash_engine().await;
+        gate.release();
+        h.converge("a").await;
+        assert_eq!(h.local("a").read("renamed/f.bin"), content, "{service:?}");
+        assert_eq!(h.remote_id("a", "renamed/f.bin"), id, "{service:?}");
+        h.finish().await;
+    }
+}

@@ -4,6 +4,7 @@
 //! twice, because the name is taken by the first. A content replacement is conditional on
 //! the replaced state, so an old request and its repetition cannot both succeed. Any other
 //! change ends in exactly the state this operation intended, whoever sent the request.
+use super::super::recovery::{later, published_before_change};
 use super::*;
 
 fn applied(
@@ -55,10 +56,6 @@ fn pending(record: &RecoveryRecord) -> RecoveryAssessment {
     } else {
         RecoveryIssue::RemoteInconclusive
     })
-}
-
-fn later(current: &RemoteState, before: &RemoteState) -> bool {
-    matches!((&current.version, &before.version), (Evidence::Known(a), Evidence::Known(b)) if a > b)
 }
 
 impl Operation<'_> {
@@ -172,9 +169,12 @@ impl Operation<'_> {
         } else {
             expected.parents = Evidence::Known(record.command.parent_id.iter().cloned().collect());
         }
-        if !later(&remote, &record.remote) || !crate::conflicts::remote_matches(&remote, &expected)
-        {
+        if !later(&remote, &record.remote) {
             return Err(unknown(RecoveryIssue::DestinationChanged));
+        }
+        if !crate::conflicts::remote_matches(&remote, &expected) {
+            // Another change came first, or followed. Current evidence decides what is left.
+            return Ok(not_applied());
         }
         self.settled(record, &remote).await?;
         let local =
@@ -198,6 +198,9 @@ impl Operation<'_> {
         {
             return Ok(not_applied());
         }
+        if Filesystem::unpublished(record) || moves && matches!(self.fs.moved(record), Ok(None)) {
+            return Ok(not_applied());
+        }
         let remote = self.recorded(record).await?;
         if action == OperationAction::UpdateLocalContent
             && crate::projections::workspace(&record.remote)
@@ -217,30 +220,26 @@ impl Operation<'_> {
         } else {
             crate::conflicts::remote_matches(&remote, &record.remote)
         };
-        if !same {
-            return Err(unknown(RecoveryIssue::SourceChanged));
-        }
-        if action == OperationAction::UpdateLocalContent
-            && record.stage_identity.is_none()
-            && self.fs.check(&record.local).is_ok()
-        {
-            return Ok(not_applied());
-        }
-        let find = || {
-            let found = if moves {
+        let found = || {
+            if moves {
                 self.fs.moved(record)
             } else if action == OperationAction::Materialize {
                 self.fs.materialized(record)
             } else {
                 self.fs.published(record)
-            };
-            match found {
-                Ok(None) => Err(Box::new(not_applied())),
-                Ok(Some(local)) if moves || crate::evidence::equivalent(&local, &remote) => {
-                    Ok(local)
-                }
-                _ => Err(unknown(RecoveryIssue::DestinationChanged)),
             }
+        };
+        if !same {
+            return if later(&remote, &record.remote) {
+                Ok(published_before_change(record, found().ok().flatten()))
+            } else {
+                Err(unknown(RecoveryIssue::SourceChanged))
+            };
+        }
+        let find = || match found() {
+            Ok(None) => Err(Box::new(not_applied())),
+            Ok(Some(local)) if moves || crate::evidence::equivalent(&local, &remote) => Ok(local),
+            _ => Err(unknown(RecoveryIssue::DestinationChanged)),
         };
         let local = find()?;
         self.settled(record, &remote).await?;

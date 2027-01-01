@@ -1,4 +1,5 @@
 //! Read-only provider reconciliation by reserved ID, execution marker and current content evidence.
+use super::super::recovery::{later, published_before_change};
 use super::*;
 use crate::inventory::models::RecoveryIssue;
 impl GoogleOperator {
@@ -51,6 +52,13 @@ impl GoogleOperator {
                 effect: None,
             };
         }
+        if Filesystem::unpublished(record) {
+            return RecoveryAssessment {
+                outcome: ExecutionEffect::NotApplied,
+                issue: Some(RecoveryIssue::NotDispatched),
+                effect: None,
+            };
+        }
         match record.command.action {
             OperationAction::RestoreRemote => {
                 return Box::pin(self.recover_restoration(config, record, fs, session)).await;
@@ -66,6 +74,19 @@ impl GoogleOperator {
                         effect: None,
                     };
                 };
+                let local_action = matches!(
+                    record.command.action,
+                    OperationAction::RenameLocal | OperationAction::MoveLocal
+                );
+                let not_applied = || RecoveryAssessment {
+                    outcome: ExecutionEffect::NotApplied,
+                    issue: Some(RecoveryIssue::NotDispatched),
+                    effect: None,
+                };
+                // What did not move here is decided again, whatever the service holds by now.
+                if local_action && matches!(fs.moved(record), Ok(None)) {
+                    return not_applied();
+                }
                 if self.check_ancestry(session, ancestors).await.is_err() {
                     return RecoveryAssessment::unknown(RecoveryIssue::ParentChanged);
                 }
@@ -86,10 +107,6 @@ impl GoogleOperator {
                     }
                 };
                 let remote = normalize(&snapshot.file);
-                let local_action = matches!(
-                    record.command.action,
-                    OperationAction::RenameLocal | OperationAction::MoveLocal
-                );
                 let remote_only = record.command.action == OperationAction::RenameRemote
                     && record.command.local_path.is_none()
                     && record.local.path.is_none()
@@ -99,15 +116,16 @@ impl GoogleOperator {
                         .preconditions
                         .as_ref()
                         .is_some_and(|pre| pre.local_unchanged == Evidence::NotApplicable);
-                let not_applied = || RecoveryAssessment {
-                    outcome: ExecutionEffect::NotApplied,
-                    issue: Some(RecoveryIssue::NotDispatched),
-                    effect: None,
-                };
                 let local = if local_action {
                     if !(crate::projections::same_representation(&remote, &record.remote)
                         || crate::conflicts::remote_matches(&remote, &record.remote))
                     {
+                        if later(&remote, &record.remote) {
+                            return published_before_change(
+                                record,
+                                fs.moved(record).ok().flatten(),
+                            );
+                        }
                         return RecoveryAssessment::unknown(RecoveryIssue::SourceChanged);
                     }
                     match fs.moved(record) {
@@ -141,13 +159,16 @@ impl GoogleOperator {
                             not_applied()
                         };
                     }
-                    if snapshot
+                    if !later(&remote, &record.remote) {
+                        return RecoveryAssessment::unknown(RecoveryIssue::DestinationChanged);
+                    }
+                    let landed = snapshot
                         .file
                         .app_properties
                         .as_ref()
                         .and_then(|p| p.get("drivesyncExecution"))
-                        != Some(&record.execution_id.0)
-                        || !matches!((&remote.version, &record.remote.version), (Evidence::Known(a), Evidence::Known(b)) if a > b)
+                        == Some(&record.execution_id.0);
+                    if !landed
                         || remote.name != expected.name
                         || remote.parents != expected.parents
                         || remote.checksum != expected.checksum
@@ -155,7 +176,27 @@ impl GoogleOperator {
                         || remote.mime_type != expected.mime_type
                         || remote.trashed != expected.trashed
                     {
-                        return RecoveryAssessment::unknown(RecoveryIssue::DestinationChanged);
+                        // Another change followed this one, or came first, and then the conditional
+                        // request can no longer apply: current evidence decides what is left.
+                        let sent = (landed && !remote_only)
+                            .then(|| before_change(record, expected, &remote))
+                            .flatten()
+                            .filter(|sent| later(sent, &record.remote));
+                        return match sent {
+                            Some(sent) => RecoveryAssessment {
+                                outcome: ExecutionEffect::Applied,
+                                issue: None,
+                                effect: Some(AppliedEffect {
+                                    local: Some(
+                                        fs.sent_source(record.command.action, &record.local),
+                                    ),
+                                    remote: Some(sent),
+                                    remote_id: Some(id.clone()),
+                                    verified: true,
+                                }),
+                            },
+                            None => not_applied(),
+                        };
                     }
                     if remote_only {
                         record.local.clone()
@@ -236,6 +277,14 @@ impl GoogleOperator {
                     || (!matches!(record.command.action, OperationAction::CreateLocalShortcut)
                         && remote.mime_type != record.remote.mime_type)
                 {
+                    if later(&remote, &record.remote) {
+                        let found = if record.command.action == OperationAction::Materialize {
+                            fs.materialized(record)
+                        } else {
+                            fs.published(record)
+                        };
+                        return published_before_change(record, found.ok().flatten());
+                    }
                     return RecoveryAssessment::unknown(RecoveryIssue::SourceChanged);
                 }
                 if record.command.action == OperationAction::UpdateLocalContent
@@ -359,6 +408,33 @@ impl GoogleOperator {
                                     }),
                                 };
                             }
+                        }
+                    }
+                    if marker == Some(&record.execution_id.0) {
+                        let intended = RemoteState {
+                            state: FileState::Present,
+                            trashed: Evidence::Known(false),
+                            name: Evidence::Known(record.command.name.clone().unwrap_or_default()),
+                            parents: Evidence::Known(
+                                record.command.parent_id.iter().cloned().collect(),
+                            ),
+                            size: record.local.size.clone(),
+                            checksum: record.local.checksum.clone(),
+                            ..remote.clone()
+                        };
+                        if let Some(sent) = before_change(record, intended, &remote) {
+                            return RecoveryAssessment {
+                                outcome: ExecutionEffect::Applied,
+                                issue: None,
+                                effect: Some(AppliedEffect {
+                                    local: Some(
+                                        fs.sent_source(record.command.action, &record.local),
+                                    ),
+                                    remote: Some(sent),
+                                    remote_id: Some(id.clone()),
+                                    verified: true,
+                                }),
+                            };
                         }
                     }
                 }
@@ -538,4 +614,22 @@ impl GoogleOperator {
             }),
         }
     }
+}
+
+/// The item as this operation left it, when it was renamed, moved, edited or deleted in Google
+/// Drive since. Only this operation has its marker, and any later change has a newer version, so
+/// `current` is then observed like any other remote change.
+fn before_change(
+    record: &RecoveryRecord,
+    intended: RemoteState,
+    current: &RemoteState,
+) -> Option<RemoteState> {
+    let Evidence::Known(version) = current.version else {
+        return None;
+    };
+    let sent = RemoteState {
+        version: Evidence::Known(version.checked_sub(1).filter(|version| *version > 0)?),
+        ..intended
+    };
+    crate::evidence::equivalent(&record.local, &sent).then_some(sent)
 }

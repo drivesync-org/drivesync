@@ -159,7 +159,9 @@ impl PersistingOperator {
         }
         // Whether the service has a change does not depend on where the item is by now, and what
         // moved since is a later change.
+        // Neither does ending a change that was never published here.
         if ParentCheck::after(record.command.action) == ParentCheck::Present
+            && !Filesystem::unpublished(record)
             && self
                 .filesystem
                 .operation_parent_identity(&record.command)
@@ -589,6 +591,33 @@ impl PersistingOperator {
         }
         attempt.receipt(receipt.status);
         Ok((assessment, receipt))
+    }
+}
+
+/// Whether the provider reported a change to the item after `before`.
+pub(super) fn later(current: &RemoteState, before: &RemoteState) -> bool {
+    matches!((&current.version, &before.version), (Evidence::Known(a), Evidence::Known(b)) if a > b)
+}
+
+/// A change that reached its place here, of an item that changed in the provider afterwards. It is
+/// confirmed with the remote evidence it was made from, and the newer state is then observed like
+/// any other remote change.
+pub(super) fn published_before_change(
+    record: &RecoveryRecord,
+    local: Option<LocalState>,
+) -> RecoveryAssessment {
+    match local.filter(|local| crate::evidence::equivalent(local, &record.remote)) {
+        Some(local) => RecoveryAssessment {
+            outcome: ExecutionEffect::Applied,
+            issue: None,
+            effect: Some(AppliedEffect {
+                local: Some(local),
+                remote: Some(record.remote.clone()),
+                remote_id: record.command.remote_id.clone(),
+                verified: true,
+            }),
+        },
+        None => RecoveryAssessment::unknown(RecoveryIssue::SourceChanged),
     }
 }
 

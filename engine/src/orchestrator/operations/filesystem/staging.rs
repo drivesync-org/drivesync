@@ -101,6 +101,24 @@ impl Filesystem {
             .map_err(|e| io_error("fsync(stage parent)", e).uncertain())?;
         self.observe(path).map_err(OperatorError::uncertain)
     }
+    /// Whether an interrupted change certainly did not reach its place here. Content is published
+    /// by moving a stage whose identity was recorded first, so without that record nothing was
+    /// published. What the provider holds by now is irrelevant.
+    pub(in crate::orchestrator::operations) fn unpublished(record: &RecoveryRecord) -> bool {
+        record.stage_identity.is_none()
+            && match record.command.action {
+                OperationAction::CreateLocalDirectory
+                | OperationAction::CreateLocalShortcut
+                | OperationAction::CreatePlaceholder
+                | OperationAction::Download
+                | OperationAction::Materialize => true,
+                // An update to a document retires the local copy instead of publishing another.
+                OperationAction::UpdateLocalContent => {
+                    !crate::projections::workspace(&record.remote)
+                }
+                _ => false,
+            }
+    }
     /// The marker and persisted staged inode are both necessary; a matching name/hash is insufficient.
     pub(in crate::orchestrator::operations) fn published(
         &self,
