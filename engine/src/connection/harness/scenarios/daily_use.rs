@@ -292,12 +292,13 @@ async fn check_all<F>(runs: Vec<(String, F)>)
 where
     F: std::future::Future<Output = Result<(), String>> + Send + 'static,
 {
-    let slots = Arc::new(tokio::sync::Semaphore::new(12));
+    // All sequences share the user's inotify instance limit. A separate pool per
+    // test can exhaust it and silently run rename cases without event coverage.
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(12);
     let mut set = tokio::task::JoinSet::new();
     for (name, run) in runs {
-        let slots = slots.clone();
         set.spawn(async move {
-            let _slot = slots.acquire_owned().await.unwrap();
+            let _slot = SLOTS.acquire().await.unwrap();
             let result = tokio::spawn(run).await;
             result
                 .unwrap_or_else(|panic| Err(panic.to_string()))
