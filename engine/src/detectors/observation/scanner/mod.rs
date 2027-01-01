@@ -206,6 +206,13 @@ impl Scanner {
         self.watcher.borrow().as_ref()?.handle()
     }
 
+    /// Force a full read without losing renames queued since the last complete snapshot.
+    fn retire_watcher(&self) {
+        if let Some(watcher) = self.watcher.take() {
+            self.former_watcher.replace(Some(watcher));
+        }
+    }
+
     /// Recheck data changes from a covered native watch set, or rebuild on coverage loss.
     pub(crate) fn poll(
         &self,
@@ -253,6 +260,11 @@ impl Scanner {
             }
             Ok(scan)
         });
+        // A failed incremental read may already have consumed invalidations. The old
+        // watch can still supply rename origins, but cannot certify unchanged paths.
+        if !matches!(&result, Ok(scan) if scan.coverage == ObservationCoverage::Complete) {
+            self.retire_watcher();
+        }
         if let Ok(scan) = &result {
             self.count(|counts| counts.snapshot = scan.entries.len() as u64);
         }
@@ -539,9 +551,7 @@ impl Scanner {
         if cancel.is_cancelled() {
             return Err(ScanError::Cancelled);
         }
-        if let Some(watcher) = self.watcher.take() {
-            self.former_watcher.replace(Some(watcher));
-        }
+        self.retire_watcher();
         let expected = self.check_root()?;
         let mut watcher = (cacheable(&self.root) || self.mirror.is_some())
             .then(watch::Watches::open)

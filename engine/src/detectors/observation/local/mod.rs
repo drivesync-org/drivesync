@@ -15,7 +15,6 @@ use std::{collections::BTreeMap, sync::Arc};
 pub(crate) struct LocalObserver {
     scanner: Scanner,
     previous: Option<BTreeMap<Path, Arc<LocalObservation>>>,
-    recheck: bool,
     retrying: bool,
     latest: Vec<Arc<LocalObservation>>,
 }
@@ -24,7 +23,6 @@ impl LocalObserver {
         Self {
             scanner,
             previous: None,
-            recheck: false,
             retrying: false,
             latest: Vec::new(),
         }
@@ -62,16 +60,9 @@ impl LocalObserver {
         activity: Option<&ActivityGuard>,
     ) -> Result<ObservationCoverage, ScanError> {
         self.scanner.set_progress(activity.map(activity::scanner));
-        let prior = self.previous.as_ref().filter(|_| !self.recheck);
-        let scan = self.scanner.poll(prior, cancel);
+        let scan = self.scanner.poll(self.previous.as_ref(), cancel);
         self.scanner.set_progress(None);
-        let mut scan = match scan {
-            Ok(scan) => scan,
-            Err(error) => {
-                self.recheck = true;
-                return Err(error);
-            }
-        };
+        let mut scan = scan?;
         let budget_reached = scan
             .issues
             .iter()
@@ -111,8 +102,7 @@ impl LocalObserver {
             .inspect(|_| batch.advance())
             .collect();
         batch.finish();
-        self.recheck = coverage != ObservationCoverage::Complete;
-        if !self.recheck {
+        if coverage == ObservationCoverage::Complete {
             self.previous = Some(scan.entries);
         }
         Ok(coverage)

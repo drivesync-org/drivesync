@@ -178,3 +178,44 @@ fn an_expanded_budget_round_is_retrying_until_a_complete_read() {
     assert_eq!(coverage, ObservationCoverage::Complete);
     assert!(!observer.retrying());
 }
+
+#[test]
+fn replacement_rename_survives_a_partial_scan() {
+    let s = Sandbox::new();
+    let original = s.0.join("doc.txt");
+    let temporary = s.0.join("tmp");
+    std::fs::write(&original, b"original").unwrap();
+    let mut scanner = Scanner::open(
+        s.0.clone(),
+        SyncRootId("scope".into()),
+        &crate::ProviderId("dropbox".into()),
+    )
+    .unwrap();
+    scanner.max_items = 1;
+    let mut observer = LocalObserver::new(scanner);
+    let token = CancellationToken::new();
+    assert_eq!(
+        observer.poll(&token, None).unwrap(),
+        ObservationCoverage::Complete
+    );
+    assert!(observer.event_fd().is_some());
+
+    // Force an incomplete traversal between the editor's save and the user's rename.
+    std::fs::write(&temporary, b"edited").unwrap();
+    std::fs::rename(temporary, &original).unwrap();
+    std::fs::write(s.0.join("extra"), b"extra").unwrap();
+    assert_eq!(
+        observer.poll(&token, None).unwrap(),
+        ObservationCoverage::Partial
+    );
+    std::fs::rename(original, s.0.join("named.txt")).unwrap();
+    assert_eq!(
+        observer.poll(&token, None).unwrap(),
+        ObservationCoverage::Complete
+    );
+    let named = &observer.previous.as_ref().unwrap()[std::path::Path::new("named.txt")];
+    assert_eq!(
+        named.origins.as_deref().and_then(|paths| paths.last()),
+        Some(&Path::from("doc.txt"))
+    );
+}
