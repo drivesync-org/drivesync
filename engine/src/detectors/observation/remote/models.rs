@@ -155,6 +155,15 @@ pub(crate) struct RemoteObserveFailure {
 }
 
 impl RemoteObserveFailure {
+    /// Whether the credentials were there but the keyring that holds them was locked.
+    pub(crate) fn keyring_locked(&self) -> bool {
+        self.provider.as_ref().is_some_and(|provider| {
+            provider.step == Step::Session
+                && provider.category
+                    == format!("{:?}", crate::accounts::AccountsError::SecureStorageLocked)
+        })
+    }
+
     /// One line for the log and the diagnostic page.
     pub(crate) fn describe(&self) -> String {
         use std::fmt::Write;

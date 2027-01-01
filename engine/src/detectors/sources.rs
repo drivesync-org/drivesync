@@ -176,7 +176,11 @@ impl SourceWorker {
             eprintln!("DriveSync: the remote folder could not be read: {reason}");
             logged.clone_from(&reason);
         }
-        self.remote.scan(ScanUpdate::Retry(reason, delay));
+        let failure = super::activity::ReadFailure {
+            keyring_locked: failure.keyring_locked(),
+            reason,
+        };
+        self.remote.scan(ScanUpdate::Retry(failure, delay));
     }
 
     async fn failed(&self, source: Source) {

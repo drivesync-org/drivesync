@@ -312,6 +312,19 @@ impl Engine {
         }
     }
 
+    /// Lets the user unlock the keyring that holds the account's credentials, waits for the
+    /// answer and then starts [`Self::retry_verification`]. DriveSync never asks for this by
+    /// itself: without it, the synchronization resumes once the keyring is unlocked elsewhere.
+    pub async fn unlock_credentials(&self, account_id: AccountId) -> EngineResult<()> {
+        let (accounts, account) = (self.inner.accounts.clone(), account_id.clone());
+        self.inner
+            .runtime()
+            .spawn(async move { accounts.unlock(account).await })
+            .await
+            .map_err(|_| EngineError::new(EngineErrorKind::Internal))??;
+        self.retry_verification(account_id).await
+    }
+
     /// Forgets what DriveSync recorded about an item that it cannot settle, and about everything
     /// inside a folder, and compares both copies as if they were new. No copy is changed or
     /// removed by this: equal ones are associated, different ones become a conflict and an item

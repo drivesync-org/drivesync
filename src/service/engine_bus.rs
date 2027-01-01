@@ -335,6 +335,8 @@ async fn dispatch(engine: &Engine, method: &str, arguments: &str) -> Option<Stri
             engine.synchronization_failure_details(&account)),
         "RetryVerification" => call!(account: AccountId =>
             engine.retry_verification(account).await),
+        "UnlockCredentials" => call!(account: AccountId =>
+            engine.unlock_credentials(account).await),
         "CompareAgain" => call!(account: AccountId, item: _ =>
             engine.compare_again(account, item).await),
         "DismissProblem" => call!(account: AccountId, item: _ =>

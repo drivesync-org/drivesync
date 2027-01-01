@@ -8,8 +8,8 @@ use crate::services::service_name::named;
 use adw::{gtk, prelude::*};
 use drivesync_engine::{
     Account, ProviderId, SynchronizationFailureDetail, SynchronizationIssue,
-    SynchronizationIssueKind, SynchronizationItem, SynchronizationState, REMOTE_READ_FAILURE,
-    VERIFICATION_REPEATED, VERIFICATION_UNFINISHED,
+    SynchronizationIssueKind, SynchronizationItem, SynchronizationState, KEYRING_LOCKED,
+    REMOTE_READ_FAILURE, VERIFICATION_REPEATED, VERIFICATION_UNFINISHED,
 };
 use gettextrs::gettext;
 use live::{Board, Entry, Section};
@@ -276,17 +276,29 @@ fn entries<'a>(
                 unread = true;
                 Section::Automatic
             }
+            KEYRING_LOCKED => {
+                unread = true;
+                Section::Attention
+            }
             VERIFICATION_UNFINISHED => Section::Attention,
             VERIFICATION_REPEATED => Section::History,
             _ if stopped => Section::Attention,
             _ => Section::History,
         };
-        entries.push(Entry {
+        // Nothing else can be solved before the keyring is unlocked.
+        let position = if failure.code == KEYRING_LOCKED {
+            0
+        } else {
+            entries.len()
+        };
+        let entry = Entry {
             section,
-            subject: live::Subject::Other(format!(
-                "{}\n{}\n{:?}",
-                failure.code, failure.message, failure.item
-            )),
+            subject: live::Subject::Other(if failure.code == KEYRING_LOCKED {
+                // Every selected folder of the account reports the same keyring.
+                failure.code.clone()
+            } else {
+                format!("{}\n{}\n{:?}", failure.code, failure.message, failure.item)
+            }),
             name: None,
             build: Box::new(move || {
                 let subject = Subject::Account(failure.code.clone());
@@ -294,6 +306,11 @@ fn entries<'a>(
                     REMOTE_READ_FAILURE => {
                         let row = unread_row(&failure, provider);
                         remedies::offer(&row, Remedy::Retry, problem(subject));
+                        row
+                    }
+                    KEYRING_LOCKED => {
+                        let row = locked_row(&failure);
+                        remedies::offer(&row, Remedy::Unlock, problem(subject));
                         row
                     }
                     VERIFICATION_UNFINISHED => {
@@ -312,7 +329,8 @@ fn entries<'a>(
                 };
                 row.upcast()
             }),
-        });
+        };
+        entries.insert(position, entry);
     }
     let explained = entries
         .iter()
@@ -410,7 +428,7 @@ fn issue_row(
     if let Some(remedy) = remedies::remedy(issue.kind) {
         let subject = match (remedy, item) {
             (Remedy::Restart, _) | (_, None) => Subject::Start,
-            (Remedy::Retry, Some(item)) => Subject::Item(item.clone()),
+            (Remedy::Retry | Remedy::Unlock, Some(item)) => Subject::Item(item.clone()),
         };
         remedies::offer(
             &row,
@@ -669,6 +687,19 @@ fn unread_row(failure: &SynchronizationFailureDetail, provider: &ProviderId) -> 
         ),
         &failure.message,
         Disposition::Automatic,
+        None,
+        Vec::new(),
+    )
+}
+
+/// The access to the account is in the system keyring, which only the user can unlock.
+fn locked_row(failure: &SynchronizationFailureDetail) -> adw::ExpanderRow {
+    problem_row(
+        &gettext("Unlock the keyring"),
+        None,
+        &gettext("The system keyring keeps the access to your account and is locked. Synchronization continues once you unlock it."),
+        &failure.message,
+        Disposition::Blocked,
         None,
         Vec::new(),
     )

@@ -224,6 +224,7 @@ Most methods fail with an `EngineError`:
   `{"Synchronization": …}`.
 - `{"Accounts": …}`: `InvalidRequest`, `UnsupportedProvider`, `NotFound`, `AlreadyExists`,
   `IdentityMismatch`, `AuthorizationFailed`, `SecureStorageUnavailable`,
+  `SecureStorageLocked`,
   `CredentialMissing`, `ProviderUnavailable`, `AccountInUse`, `StorageUnavailable`, `Internal`.
 - `{"RemoteFolder": …}`: `AuthorizationRequired`, `ApiDisabled`, `PermissionDenied`,
   `NotFound`, `Unavailable`, `InvalidResponse`, `InvalidRequest`.
@@ -323,6 +324,7 @@ service; the [Google credentials guide](GOOGLE_CREDENTIALS.md) explains how user
 | `RecentSynchronizationActivity` | `account_id`, `limit` | → list of `{"kind", "name", "size", "confirmed_at"}`: the newest confirmed effects, at most `limit`. |
 | `SynchronizationFailureDetails` | `account_id` | List of `{"item", "code", "message"}`, not wrapped in `Ok`. |
 | `RetryVerification` | `account_id` | → `null`. Reads both sides completely, verifies the account again and tries every item that failed once more, including those that DriveSync no longer retries by itself. It approves nothing: deletions and conflicts still wait for their answers. |
+| `UnlockCredentials` | `account_id` | → `null`. Lets the user unlock the keyring that holds the account's access, waits for the answer without a time limit and then does the same as `RetryVerification`. Fails with `{"Accounts": "SecureStorageLocked"}` when the user closes the prompt. |
 | `CompareAgain` | `account_id`, `item` | → `null`. For an item that keeps failing: forgets what DriveSync recorded about `item`, an item as it appears in the `pending` list of a view, and about everything inside a folder, then compares both copies as if they were new. It changes and removes no copy. Equal copies are associated, different ones become a conflict, and an item present on one side only is copied to the other, even if it had been deleted there. Fails with `ChangeUnfinished` while an operation on the item is not settled. |
 | `DismissProblem` | `account_id`, `item` | → `bool`. Puts the notice of an item aside: it leaves `pending` and the attention counters, but the item stays unsynchronized and the account is not reported as synchronized. The notice returns with another problem, when a solved one comes back, and when the synchronization starts again. `false` when the item has no notice that can be put aside, as with conflicts and deletions waiting for an answer. |
 
@@ -345,6 +347,9 @@ service; the [Google credentials guide](GOOGLE_CREDENTIALS.md) explains how user
 - A failure detail with `code` `RemoteReadFailed` explains why reading the Drive folder is
   being retried; its item is empty and `message` carries only the provider's category,
   HTTP status and reason code. It disappears after a complete reading.
+- While the keyring that holds the account's access is locked, that detail has the `code`
+  `KeyringLocked` instead. `UnlockCredentials` lets the user unlock it. Synchronization also
+  resumes by itself after the keyring is unlocked elsewhere.
 - A failure detail with `code` `VerificationUnfinished` means that the verification stopped
   advancing without an error, also after DriveSync read everything again by itself. It
   stays until the verification finishes or `RetryVerification` starts another one. Details

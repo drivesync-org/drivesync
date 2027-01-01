@@ -494,6 +494,11 @@ pub struct SynchronizationAudit {
 /// is being retried. It is present only until a complete reading succeeds.
 pub const REMOTE_READ_FAILURE: &str = "RemoteReadFailed";
 
+/// Code of the [`SynchronizationFailureDetail`] that takes the place of
+/// [`REMOTE_READ_FAILURE`] while the keyring that holds the account's credentials is locked.
+/// [`crate::Engine::unlock_credentials`] lets the user unlock it.
+pub const KEYRING_LOCKED: &str = "KeyringLocked";
+
 /// Code of the [`SynchronizationFailureDetail`] of a verification that stopped without an
 /// error, also after reading everything again. It is present until the verification finishes
 /// or [`crate::Engine::retry_verification`] starts another one.

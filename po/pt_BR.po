@@ -252,6 +252,21 @@ msgstr "Autentique-se com a conta do Google selecionada no DriveSync."
 msgid "Secure credential storage is unavailable. Unlock your keyring and try again."
 msgstr "O armazenamento seguro de credenciais está indisponível. Desbloqueie seu chaveiro e tente novamente."
 
+msgid "The keyring is still locked. Unlock it and try again."
+msgstr "O chaveiro de senhas continua bloqueado. Desbloqueie-o e tente novamente."
+
+msgid "Unlock the keyring"
+msgstr "Desbloqueie o chaveiro de senhas"
+
+msgid "Unlock"
+msgstr "Desbloquear"
+
+msgid "Waiting for the keyring to be unlocked…"
+msgstr "Aguardando o desbloqueio do chaveiro…"
+
+msgid "The system keyring keeps the access to your account and is locked. Synchronization continues once you unlock it."
+msgstr "O chaveiro de senhas do sistema guarda o acesso à sua conta e está bloqueado. A sincronização continua assim que você o desbloquear."
+
 #: src/core/error_messages.rs:31
 msgid "Saved accounts could not be accessed. Your data has been kept."
 msgstr "Não foi possível acessar as contas salvas. Seus dados foram preservados."

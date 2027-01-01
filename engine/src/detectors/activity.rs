@@ -65,7 +65,16 @@ pub(super) enum ScanUpdate {
     State(ScanState, Option<u64>),
     /// Why the source could not be read and how long until the next attempt. The reason is
     /// kept until a complete reading replaces it.
-    Retry(String, Duration),
+    Retry(ReadFailure, Duration),
+}
+
+/// Why a source could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ReadFailure {
+    /// One line for the diagnostic page.
+    pub(crate) reason: String,
+    /// The user has to unlock the keyring before another attempt can succeed.
+    pub(crate) keyring_locked: bool,
 }
 
 const MAX_ACTIVE: usize = 128;
@@ -74,7 +83,7 @@ const MAX_ACTIVE: usize = 128;
 struct Slot {
     generation: Option<ActivityId>,
     scan: Option<SynchronizationScan>,
-    failure: Option<String>,
+    failure: Option<ReadFailure>,
     dirty: bool,
 }
 
@@ -338,7 +347,7 @@ pub(crate) struct Snapshot {
     pub(crate) recent: Vec<Activity>,
     pub(crate) scans: [Option<SynchronizationScan>; 2],
     /// Sanitized reason of the remote reading being retried.
-    pub(crate) remote_failure: Option<String>,
+    pub(crate) remote_failure: Option<ReadFailure>,
     pub(crate) omitted: u64,
 }
 

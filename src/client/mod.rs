@@ -467,6 +467,12 @@ impl EngineClient {
             engine.retry_verification(account_id).await)
     }
 
+    /// Waits for the user to answer the keyring.
+    pub(crate) async fn unlock_credentials(&self, account_id: AccountId) -> EngineResult<()> {
+        route!(self, engine_call, "UnlockCredentials", (account_id), engine =>
+            engine.unlock_credentials(account_id).await)
+    }
+
     pub(crate) async fn compare_again(
         &self,
         account_id: AccountId,

@@ -1,4 +1,4 @@
-//! Private encrypted keyring access. No plaintext fallback and no desktop prompts.
+//! Private encrypted keyring access. No plaintext fallback; reading never prompts.
 use super::*;
 use secret_service::{blocking::SecretService, EncryptionType};
 use serde::{Deserialize, Serialize};
@@ -28,12 +28,18 @@ pub(super) trait Vault: Send + Sync {
     fn get(&self, key: &str) -> AccountsResult<Option<Credentials>>;
     fn put(&self, key: &str, value: &Credentials) -> AccountsResult<()>;
     fn delete(&self, key: &str) -> AccountsResult<()>;
+    /// Asks the user to unlock what holds `key` and waits for the answer, however long it
+    /// takes. Does nothing when it is not locked.
+    fn unlock(&self, key: &str) -> AccountsResult<()>;
 }
 pub(super) struct Keyring {
     pub application: String,
 }
 fn unavailable() -> AccountsFailure {
     AccountsFailure::new(AccountsError::SecureStorageUnavailable)
+}
+fn locked() -> AccountsFailure {
+    AccountsFailure::new(AccountsError::SecureStorageLocked)
 }
 impl Keyring {
     fn attributes<'a>(&'a self, key: &'a str) -> HashMap<&'a str, &'a str> {
@@ -49,7 +55,10 @@ impl Vault for Keyring {
         let found = service
             .search_items(self.attributes(key))
             .map_err(|_| unavailable())?;
-        if !found.locked.is_empty() || found.unlocked.len() > 1 {
+        if !found.locked.is_empty() {
+            return Err(locked());
+        }
+        if found.unlocked.len() > 1 {
             return Err(unavailable());
         }
         found
@@ -86,10 +95,24 @@ impl Vault for Keyring {
             .search_items(self.attributes(key))
             .map_err(|_| unavailable())?;
         if !found.locked.is_empty() {
-            return Err(unavailable());
+            return Err(locked());
         }
         for item in found.unlocked {
             item.delete().map_err(|_| unavailable())?;
+        }
+        Ok(())
+    }
+    fn unlock(&self, key: &str) -> AccountsResult<()> {
+        let service = SecretService::connect(EncryptionType::Dh).map_err(|_| unavailable())?;
+        let found = service
+            .search_items(self.attributes(key))
+            .map_err(|_| unavailable())?;
+        for item in found.locked {
+            item.unlock().map_err(|error| match error {
+                // The user closed the prompt.
+                secret_service::Error::Prompt => locked(),
+                _ => unavailable(),
+            })?;
         }
         Ok(())
     }

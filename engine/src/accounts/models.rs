@@ -32,6 +32,8 @@ pub enum AccountsError {
     IdentityMismatch,
     AuthorizationFailed,
     SecureStorageUnavailable,
+    /// The keyring answers, but has to be unlocked before it gives the credentials.
+    SecureStorageLocked,
     CredentialMissing,
     ProviderUnavailable,
     AccountInUse,
@@ -53,6 +55,7 @@ impl AccountsFailure {
             retryable: matches!(
                 kind,
                 AccountsError::SecureStorageUnavailable
+                    | AccountsError::SecureStorageLocked
                     | AccountsError::ProviderUnavailable
                     | AccountsError::StorageUnavailable
             ),

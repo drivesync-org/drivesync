@@ -27,6 +27,9 @@ pub(crate) fn engine_error(error: &EngineError) -> String {
         EngineErrorKind::Accounts(AccountsError::SecureStorageUnavailable) => {
             "Secure credential storage is unavailable. Unlock your keyring and try again."
         }
+        EngineErrorKind::Accounts(AccountsError::SecureStorageLocked) => {
+            "The keyring is still locked. Unlock it and try again."
+        }
         EngineErrorKind::Accounts(AccountsError::StorageUnavailable) => {
             "Saved accounts could not be accessed. Your data has been kept."
         }

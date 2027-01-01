@@ -271,15 +271,19 @@ impl Connections {
             .value
             .remote_failure
             .iter()
-            .map(|reason| crate::SynchronizationFailureDetail {
+            .map(|failure| crate::SynchronizationFailureDetail {
                 item: crate::SynchronizationItem {
                     local_path: None,
                     item_id: None,
                     remote_id: None,
                     display_name: None,
                 },
-                code: crate::REMOTE_READ_FAILURE.into(),
-                message: reason.clone(),
+                code: if failure.keyring_locked {
+                    crate::KEYRING_LOCKED.into()
+                } else {
+                    crate::REMOTE_READ_FAILURE.into()
+                },
+                message: failure.reason.clone(),
             });
         let results = &account.root.results;
         let executed = results.iter().enumerate().filter_map(|(index, record)| {

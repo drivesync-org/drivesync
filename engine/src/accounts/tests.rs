@@ -101,11 +101,16 @@ pub(crate) struct FakeVault {
     fail_delete: AtomicBool,
     barrier: Mutex<Option<Arc<Barrier>>>,
     saving: Mutex<std::time::Duration>,
+    locked: AtomicBool,
 }
 impl FakeVault {
     /// Makes saving credentials take this long, as a busy keyring does.
     pub(crate) fn delay_saving(&self, time: std::time::Duration) {
         *self.saving.lock().unwrap() = time;
+    }
+    /// Locks or unlocks it from outside, as the desktop does.
+    pub(crate) fn lock(&self, locked: bool) {
+        self.locked.store(locked, Ordering::SeqCst);
     }
     /// Makes every saved access due for renewal.
     pub(crate) fn expire(&self) {
@@ -124,6 +129,9 @@ impl Vault for FakeVault {
             return Err(AccountsFailure::new(
                 AccountsError::SecureStorageUnavailable,
             ));
+        }
+        if self.locked.load(Ordering::SeqCst) {
+            return Err(AccountsFailure::new(AccountsError::SecureStorageLocked));
         }
         Ok(self.entries.lock().unwrap().get(key).cloned())
     }
@@ -152,6 +160,10 @@ impl Vault for FakeVault {
             ));
         }
         self.entries.lock().unwrap().remove(key);
+        Ok(())
+    }
+    fn unlock(&self, _: &str) -> AccountsResult<()> {
+        self.lock(false);
         Ok(())
     }
 }

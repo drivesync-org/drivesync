@@ -1152,7 +1152,7 @@ impl Demo {
                 ok(true)
             }
             // Neither helps with the fictional problems, so every way out can be seen.
-            "RetryVerification" | "CompareAgain" => {
+            "RetryVerification" | "UnlockCredentials" | "CompareAgain" => {
                 self.changed();
                 ok(())
             }

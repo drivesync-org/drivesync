@@ -25,6 +25,8 @@ pub(super) enum Remedy {
     Retry,
     /// Starts the synchronization of the account again.
     Restart,
+    /// Asks the system to unlock the keyring that holds the account's access.
+    Unlock,
 }
 
 pub(super) fn remedy(kind: SynchronizationIssueKind) -> Option<Remedy> {
@@ -162,6 +164,11 @@ impl Problem {
                     .retry_verification(self.account.id.clone())
                     .await,
             ),
+            Remedy::Unlock => explained(
+                self.engine
+                    .unlock_credentials(self.account.id.clone())
+                    .await,
+            ),
             Remedy::Restart => configuration::restart(&self.engine, &self.account.id).await,
         }
     }
@@ -221,6 +228,7 @@ pub(super) fn offer(row: &adw::ExpanderRow, remedy: Remedy, problem: Problem) {
     let retry = button(match remedy {
         Remedy::Retry => gettext("Try Again"),
         Remedy::Restart => gettext("Restart Synchronization"),
+        Remedy::Unlock => gettext("Unlock"),
     });
     retry.set_widget_name("problem-retry");
     let compare = button(gettext("Compare Again"));
@@ -260,6 +268,7 @@ pub(super) fn offer(row: &adw::ExpanderRow, remedy: Remedy, problem: Problem) {
                         _ if comparing => gettext("Comparing the copies again…"),
                         Remedy::Retry => gettext("Trying again…"),
                         Remedy::Restart => gettext("Starting synchronization…"),
+                        Remedy::Unlock => gettext("Waiting for the keyring to be unlocked…"),
                     },
                     false,
                 );
@@ -358,6 +367,7 @@ pub(super) fn action(
     let action = button(match remedy {
         Remedy::Retry => gettext("Try Again"),
         Remedy::Restart => gettext("Restart Synchronization"),
+        Remedy::Unlock => gettext("Unlock"),
     });
     action.set_halign(gtk::Align::Center);
     action.set_widget_name("problem-retry");

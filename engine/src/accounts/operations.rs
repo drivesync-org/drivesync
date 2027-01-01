@@ -495,6 +495,15 @@ impl Accounts {
         )
         .await
     }
+    /// Lets the user unlock the keyring that holds the account's credentials. It changes no
+    /// account and may wait long for the user, so it does not hold back other operations.
+    pub(crate) async fn unlock(&self, id: AccountId) -> AccountsResult<()> {
+        let key = self.record(&id)?.key;
+        let vault = self.vault.clone();
+        tokio::task::spawn_blocking(move || vault.unlock(&key))
+            .await
+            .map_err(|_| error(AccountsError::Internal))?
+    }
     /// The OAuth client saved with the account's credentials, if any.
     pub(crate) async fn oauth_client(&self, id: AccountId) -> AccountsResult<Option<OAuthClient>> {
         self.run(

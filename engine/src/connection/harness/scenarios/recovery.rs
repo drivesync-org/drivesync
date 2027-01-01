@@ -1475,3 +1475,45 @@ async fn an_interrupted_update_follows_its_renamed_folder_suite_regular() {
         h.finish().await;
     }
 }
+
+/// A locked keyring hides the access to the account, so nothing can be confirmed until then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_locked_keyring_is_told_and_unlocking_it_settles_what_was_interrupted_suite_regular() {
+    for by_user_here in [true, false] {
+        let mut h = Scenario::new("locked-keyring")
+            .account("a", Seed::new().local_file("f.bin", &[7; 90_000]))
+            .prepare()
+            .await;
+        h.inject("a", Endpoint::UploadChunk, Fault::DropAfterApply, None);
+        h.start("a", Mode::Configured).await;
+        h.wait_until("the upload to land", |h| h.remote_has("a", "f.bin"))
+            .await;
+        h.stop_sources("a").await;
+        h.clear_faults();
+        h.vault.lock(true);
+        h.crash_engine().await;
+        let account = h.acct("a").account.id.clone();
+        let codes = |h: &Harness| -> Vec<_> {
+            h.engine
+                .synchronization_failure_details(&account)
+                .into_iter()
+                .map(|failure| failure.code)
+                .collect()
+        };
+        h.wait_until("the locked keyring", |h| {
+            codes(h).iter().any(|code| code == crate::KEYRING_LOCKED)
+        })
+        .await;
+        assert!(!codes(&h)
+            .iter()
+            .any(|code| code == crate::REMOTE_READ_FAILURE));
+        if by_user_here {
+            h.engine.unlock_credentials(account.clone()).await.unwrap();
+        } else {
+            h.vault.lock(false);
+        }
+        h.converge("a").await;
+        assert!(codes(&h).is_empty());
+        h.finish().await;
+    }
+}
