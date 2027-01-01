@@ -303,6 +303,7 @@ mod tests {
             },
             since: DateTime { unix_millis: 0 },
             missing: Vec::new(),
+            interruption: None,
         }
     }
 

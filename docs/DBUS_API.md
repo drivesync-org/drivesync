@@ -384,7 +384,10 @@ synchronization is configured; otherwise it holds the folder's `actions`, `featu
 last `audit`. Symbolic links and special files are listed last in `pending`, as
 `Unsupported` with `SpecialLocalFile`. They are only reported: no counter includes them and
 the account is synchronized without them, unless one of them takes the place of an item of
-the service.
+the service. A `pending` item with `RecoveryRequired` or `TrashRecoveryRequired` may have
+`interruption`, `{"activity", "reason"}`: the operation that stopped and, once it was checked,
+why its result is not known (`Unconfirmed`, `ItemChanged`, `DestinationChanged`,
+`FolderChanged` or `RecordMismatch`).
 
 `State` contains:
 

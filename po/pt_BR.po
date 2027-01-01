@@ -2191,8 +2191,50 @@ msgstr "Renomeie o item neste computador para que o DriveSync possa tentar novam
 msgid "Reopen this page to try again."
 msgstr "Reabra esta página para tentar novamente."
 
-msgid "Retryable"
-msgstr "Permite nova tentativa"
+msgid "Upload"
+msgstr "Envio"
+
+msgid "Download"
+msgstr "Download"
+
+msgid "Renaming"
+msgstr "Renomeação"
+
+msgid "Moving"
+msgstr "Movimentação"
+
+msgid "Folder creation"
+msgstr "Criação de pasta"
+
+msgid "Move to the trash"
+msgstr "Envio à lixeira"
+
+msgid "Local update"
+msgstr "Atualização no computador"
+
+msgid "Interrupted operation: {operation}"
+msgstr "Operação interrompida: {operation}"
+
+msgid "Google Drive did not confirm whether it has the change."
+msgstr "O Google Drive não confirmou se recebeu a alteração."
+
+msgid "The item changed after the operation started."
+msgstr "O item mudou depois que a operação começou."
+
+msgid "Another item or version is now in its place."
+msgstr "Agora há outro item ou outra versão no lugar dele."
+
+msgid "Its folder was moved or replaced."
+msgstr "A pasta dele foi movida ou substituída."
+
+msgid "What DriveSync recorded does not match the current settings."
+msgstr "O que o DriveSync registrou não corresponde às configurações atuais."
+
+msgid "Reason: {reason}"
+msgstr "Motivo: {reason}"
+
+msgid "Retried automatically"
+msgstr "Nova tentativa automática"
 
 msgid "Show in Files"
 msgstr "Mostrar no aplicativo Arquivos"

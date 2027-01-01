@@ -360,6 +360,30 @@ pub struct SynchronizationPending {
     /// First publication of this item's current wait reason, not the latest refresh time.
     pub since: DateTime,
     pub missing: Vec<SynchronizationMissingEvidence>,
+    /// What was interrupted, while its result is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interruption: Option<SynchronizationInterruption>,
+}
+/// An operation whose result is not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SynchronizationInterruption {
+    pub activity: SynchronizationActivity,
+    /// `None` until the result was checked once.
+    pub reason: Option<SynchronizationUncertainty>,
+}
+/// Why the result of an interrupted operation could not be established.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SynchronizationUncertainty {
+    /// The service did not tell whether it has the change.
+    Unconfirmed,
+    /// The item changed after the operation started.
+    ItemChanged,
+    /// Something else is where the result should be.
+    DestinationChanged,
+    /// The folder of the item changed.
+    FolderChanged,
+    /// The record of the operation does not match the current configuration.
+    RecordMismatch,
 }
 impl SynchronizationPending {
     /// Whether the item is only reported: DriveSync never synchronizes it and waits for nothing.

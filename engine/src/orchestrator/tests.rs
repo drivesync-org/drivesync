@@ -2560,6 +2560,7 @@ async fn durable_conflicts_exist_in_the_initial_snapshot_before_any_worker_or_pr
                 issue: issue(SynchronizationIssueKind::Conflict, false),
                 since: DateTime { unix_millis: 123 },
                 missing: vec![],
+                interruption: None,
             }],
         },
         SessionChannels {

@@ -458,6 +458,7 @@ mod tests {
                     issue: SynchronizationIssue { kind, retryable },
                     since: DateTime { unix_millis: 0 },
                     missing: vec![],
+                    interruption: None,
                 });
             OverviewTracker::default()
                 .account(&view, ActivityData::default())

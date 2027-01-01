@@ -386,6 +386,7 @@ mod attention_tests {
                 },
                 since: timestamp(),
                 missing: Vec::new(),
+                interruption: None,
             };
             (item, pending)
         };

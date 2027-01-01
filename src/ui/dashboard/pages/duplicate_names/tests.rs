@@ -94,6 +94,7 @@ fn presentation_groups_known_paths_but_never_joins_unknown_parents() {
         },
         since: DateTime { unix_millis: 0 },
         missing: vec![],
+        interruption: None,
     };
     let rows = occurrences(&[
         pending("a", Some("one/duplicate.txt")),

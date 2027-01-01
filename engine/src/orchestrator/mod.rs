@@ -55,6 +55,7 @@ mod refresh;
 mod scheduler;
 pub(crate) mod stall;
 pub(crate) use crate::detectors::activity::Source;
+use crate::inventory::models::RecoveryIssue;
 use crate::{
     accounts::Accounts,
     activity::{ActivityContext, CorrelationReference, Scope},
@@ -519,6 +520,7 @@ pub(crate) fn open(
                         unix_millis: conflict.updated_at.unix_millis,
                     },
                     missing: Vec::new(),
+                    interruption: None,
                 })
             })
             .collect(),
@@ -1238,8 +1240,12 @@ impl Orchestrator {
                         self.local_refresh.notify_one();
                         self.remote_refresh.notify_one();
                     } else {
+                        let interruption = SynchronizationInterruption {
+                            activity: activity(result.action),
+                            reason: result.assessment.issue.map(uncertainty),
+                        };
                         self.block(
-                            result.item,
+                            result.item.clone(),
                             issue(
                                 match result.action {
                                     OperationAction::RemoveLocal | OperationAction::TrashRemote => {
@@ -1250,6 +1256,7 @@ impl Orchestrator {
                                 false,
                             ),
                         );
+                        self.interrupted(&result.item, interruption);
                     }
                 }
                 if changed {
@@ -1529,6 +1536,7 @@ impl Orchestrator {
                     issue,
                     since,
                     missing: Vec::new(),
+                    interruption: None,
                 });
             }
 
@@ -1538,6 +1546,24 @@ impl Orchestrator {
             }
             *previous = next;
         });
+    }
+    /// Explains the recovery that `item` waits for.
+    fn interrupted(&mut self, item: &SynchronizationItem, what: SynchronizationInterruption) {
+        let mut pending = self.pending();
+        let waiting = pending
+            .matching(item)
+            .find(|pending| {
+                matches!(
+                    pending.issue.kind,
+                    SynchronizationIssueKind::RecoveryRequired
+                        | SynchronizationIssueKind::TrashRecoveryRequired
+                )
+            })
+            .cloned();
+        if let Some(mut waiting) = waiting {
+            waiting.interruption = Some(what);
+            pending.insert(key(&waiting.item), waiting);
+        }
     }
     /// Ends every problem and wait of an item that needs nothing else.
     fn release(&mut self, item: &SynchronizationItem) {
@@ -1581,6 +1607,7 @@ impl Orchestrator {
                 since: previous
                     .as_ref()
                     .map_or_else(timestamp, |pending| pending.since),
+                interruption: previous.as_ref().and_then(|pending| pending.interruption),
                 missing: previous.map_or_else(Vec::new, |pending| pending.missing),
             },
         );
@@ -2558,6 +2585,24 @@ fn activity(action: OperationAction) -> SynchronizationActivity {
         OperationAction::RemoveLocal => SynchronizationActivity::TrashingLocal,
         OperationAction::TrashRemote => SynchronizationActivity::TrashingRemote,
         _ => SynchronizationActivity::Applying,
+    }
+}
+fn uncertainty(issue: RecoveryIssue) -> SynchronizationUncertainty {
+    use SynchronizationUncertainty as Why;
+    match issue {
+        RecoveryIssue::RemoteInconclusive
+        | RecoveryIssue::TransferIncomplete
+        | RecoveryIssue::TransferExpired
+        | RecoveryIssue::ConditionalWritePending
+        | RecoveryIssue::NotDispatched
+        | RecoveryIssue::Cancelled => Why::Unconfirmed,
+        RecoveryIssue::SourceChanged => Why::ItemChanged,
+        RecoveryIssue::DestinationChanged => Why::DestinationChanged,
+        RecoveryIssue::RootChanged | RecoveryIssue::ParentChanged => Why::FolderChanged,
+        RecoveryIssue::MissingCommand
+        | RecoveryIssue::UnsupportedAction
+        | RecoveryIssue::ScopeMismatch
+        | RecoveryIssue::InventoryConflict => Why::RecordMismatch,
     }
 }
 fn item_verification(file: &File, changeset: &analyzer::Changeset) -> SynchronizationWait {

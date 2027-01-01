@@ -396,6 +396,7 @@ pub(in crate::orchestrator) mod tests {
             },
             since: crate::models::Timestamp { unix_millis: 1 },
             missing: Vec::new(),
+            interruption: None,
         };
         let round = |source,
                      paths: BTreeSet<crate::models::Path>,
@@ -467,6 +468,7 @@ pub(in crate::orchestrator) mod tests {
             },
             since: crate::models::Timestamp { unix_millis: 1 },
             missing: Vec::new(),
+            interruption: None,
         };
         let round = |source, items: BTreeSet<SynchronizationItem>| CompletedRound {
             source,

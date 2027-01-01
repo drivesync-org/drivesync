@@ -317,6 +317,18 @@ async fn a_changed_source_after_a_lost_upload_start_is_sent_once_suite_extended(
         h.blocker("a") == Some(crate::SynchronizationIssueKind::RecoveryRequired)
     })
     .await;
+    h.wait_until("the interrupted upload in the details", |h| {
+        h.view("a").is_some_and(|view| {
+            view.root.as_ref().is_some_and(|root| {
+                root.pending.iter().any(|pending| {
+                    pending.interruption.is_some_and(|interruption| {
+                        interruption.activity == crate::SynchronizationActivity::Uploading
+                    })
+                })
+            })
+        })
+    })
+    .await;
     h.stop_sources("a").await;
     let changed = bytes(13, SIZE);
     h.local("a").write("lost.bin", &changed);

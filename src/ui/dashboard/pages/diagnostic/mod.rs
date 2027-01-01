@@ -451,6 +451,10 @@ fn pending_description(
     let mut description = gettext("Pending verification: {name}").replace("{name}", &name);
     description.push('\n');
     description.push_str(&issue_summary(&pending.issue, provider));
+    if let Some(interruption) = pending.interruption {
+        description.push('\n');
+        description.push_str(&interruption_details(interruption, provider));
+    }
     if !pending.missing.is_empty() {
         let missing = pending
             .missing
@@ -555,13 +559,51 @@ fn issue_details(issue: &SynchronizationIssue) -> String {
         "{}: {:?}\n{}: {}",
         gettext("Issue type"),
         issue.kind,
-        gettext("Retryable"),
+        gettext("Retried automatically"),
         if issue.retryable {
             gettext("Yes")
         } else {
             gettext("No")
         }
     )
+}
+
+/// Which operation stopped and, once it was checked, why its result is not known.
+fn interruption_details(
+    interruption: drivesync_engine::SynchronizationInterruption,
+    provider: &ProviderId,
+) -> String {
+    use drivesync_engine::{
+        SynchronizationActivity as Activity, SynchronizationUncertainty as Why,
+    };
+    let operation = match interruption.activity {
+        Activity::Uploading => gettext("Upload"),
+        Activity::Downloading => gettext("Download"),
+        Activity::Renaming => gettext("Renaming"),
+        Activity::Moving => gettext("Moving"),
+        Activity::CreatingDirectory => gettext("Folder creation"),
+        Activity::TrashingLocal | Activity::TrashingRemote => gettext("Move to the trash"),
+        _ => gettext("Local update"),
+    };
+    let mut details =
+        gettext("Interrupted operation: {operation}").replace("{operation}", &operation);
+    if let Some(reason) = interruption.reason {
+        let reason = match reason {
+            Why::Unconfirmed => named(
+                gettext("Google Drive did not confirm whether it has the change."),
+                provider,
+            ),
+            Why::ItemChanged => gettext("The item changed after the operation started."),
+            Why::DestinationChanged => gettext("Another item or version is now in its place."),
+            Why::FolderChanged => gettext("Its folder was moved or replaced."),
+            Why::RecordMismatch => {
+                gettext("What DriveSync recorded does not match the current settings.")
+            }
+        };
+        details.push('\n');
+        details.push_str(&gettext("Reason: {reason}").replace("{reason}", &reason));
+    }
+    details
 }
 
 fn item_name(item: &SynchronizationItem) -> Option<String> {
@@ -763,6 +805,27 @@ pub(super) fn details_panel(details: &str) -> gtk::Box {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_interrupted_operation_names_itself_and_its_reason() {
+        use drivesync_engine::{
+            SynchronizationActivity, SynchronizationInterruption, SynchronizationUncertainty,
+        };
+        let details = |reason| {
+            interruption_details(
+                SynchronizationInterruption {
+                    activity: SynchronizationActivity::Downloading,
+                    reason,
+                },
+                &ProviderId("dropbox".into()),
+            )
+        };
+        assert_eq!(details(None), "Interrupted operation: Download");
+        assert_eq!(
+            details(Some(SynchronizationUncertainty::Unconfirmed)),
+            "Interrupted operation: Download\nReason: Dropbox did not confirm whether it has the change."
+        );
+    }
 
     #[test]
     fn verification_waits_are_not_problems() {

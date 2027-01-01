@@ -598,6 +598,19 @@ impl Orchestrator {
                     ) && result.error.as_ref().is_some_and(|error| error.retryable),
                 ),
             );
+            if matches!(
+                kind,
+                SynchronizationIssueKind::RecoveryRequired
+                    | SynchronizationIssueKind::TrashRecoveryRequired
+            ) {
+                self.interrupted(
+                    &item,
+                    crate::SynchronizationInterruption {
+                        activity: super::activity(result.action),
+                        reason: None,
+                    },
+                );
+            }
         }
         outcome.results.push(result);
         if confirmed && !internal_registration {
