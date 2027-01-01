@@ -99,6 +99,22 @@
   </screenshots>
   <!-- Release history, newest first. GitHub generates publication notes. -->
   <releases>
+    <release version="0.1.9" date="2027-01-01" type="stable">
+      <description>
+        <p>This version explains when the keyring is locked, solves a notice that did not go away and makes the panel icon visible in dark themes.</p>
+        <p xml:lang="pt_BR">Esta versão avisa quando o chaveiro de senhas está bloqueado, resolve um aviso que não saía e deixa o ícone do painel visível em temas escuros.</p>
+        <ul>
+          <li>When the system keyring is locked, DriveSync now says so and offers a button to unlock it, instead of only telling that a change was interrupted.</li>
+          <li xml:lang="pt_BR">Quando o chaveiro de senhas do sistema está bloqueado, o DriveSync agora avisa e oferece um botão para desbloquear, em vez de dizer apenas que uma alteração foi interrompida.</li>
+          <li>The notice about an interrupted change no longer stays when the file was renamed, moved or edited before DriveSync could check it.</li>
+          <li xml:lang="pt_BR">O aviso de alteração interrompida não fica mais preso quando o arquivo foi renomeado, movido ou editado antes de o DriveSync conferir.</li>
+          <li>The details of an interrupted change now tell which operation stopped and why it could not be confirmed.</li>
+          <li xml:lang="pt_BR">Os detalhes de uma alteração interrompida agora dizem qual operação parou e por que ela não pôde ser confirmada.</li>
+          <li>The icon next to the clock follows the colors of the panel on desktops such as Cinnamon, in Linux Mint. It was almost invisible on dark panels.</li>
+          <li xml:lang="pt_BR">O ícone junto ao relógio acompanha as cores do painel em ambientes como o Cinnamon, do Linux Mint. Ele ficava quase invisível em painéis escuros.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.8" date="2026-12-29" type="stable">
       <description>
         <p>This version fixes renamed and moved files that stopped synchronizing, and leaves hidden folders out by default.</p>
