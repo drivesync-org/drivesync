@@ -489,7 +489,9 @@ panel hosts one (`org.kde.StatusNotifierWatcher`, as in Plasma). The icon follow
 `Indicator1` status, its tooltip shows the Home card, a click opens the interface and
 its menu lists each account with its status, which opens the account, and offers Open,
 Show Problems while attention is needed, and Quit. Account names follow the sharing choice. Its icons are
-exported with the application as `<app id>-tray-<status>`.
+exported with the application as `<app id>-tray-<status>` for Plasma, which applies its
+color scheme to them, and as `<app id>-panel-<status>-symbolic` for the other panels,
+such as Cinnamon's, which only recolor symbolic icons.
 
 Fedora 44, 45 and Rawhide packages are prepared in the respective extension repositories:
 [GNOME Shell](https://github.com/drivesync-org/gnome-shell),

@@ -29,6 +29,17 @@ class IconTests(unittest.TestCase):
         for icon in icons:
             self.assertNotRegex(icon.read_text(), r"clip-?path|mask|<use|<filter", icon.name)
 
+    def test_panel_icons_use_only_what_symbolic_icons_recolor(self):
+        # The hicolor theme has no symbolic/status, so a panel would not find them there.
+        status = ROOT / "data/icons/hicolor/scalable/status"
+        states = {icon.stem.partition("-tray-")[2] for icon in status.glob("*-tray-*.svg")}
+        icons = list(status.glob("*-panel-*.svg"))
+        self.assertEqual({icon.stem for icon in icons},
+                         {f"com.rtosta.DriveSync-panel-{state}-symbolic" for state in states})
+        for icon in icons:
+            # Panels replace the fill alone, and some of them ignore clipping.
+            self.assertNotRegex(icon.read_text(), r"stroke|style|opacity|clip-?path|mask|<use|<filter", icon.name)
+
 
 if __name__ == "__main__":
     unittest.main()

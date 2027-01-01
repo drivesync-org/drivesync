@@ -157,6 +157,7 @@ struct State {
     indicator: RefCell<Indicator>,
     /// Advances whenever the menu's entries change.
     revision: Cell<u32>,
+    icons: IconStyle,
 }
 
 /// Publishes the status icon unless this desktop shows DriveSync another way.
@@ -178,6 +179,7 @@ pub(crate) fn install(app: &gio::Application, desktop: &desktop_integration::Slo
             accounts: Vec::new(),
         }),
         revision: Cell::new(1),
+        icons: IconStyle::for_desktop(&current),
     });
     let registrations = match register(app, &state) {
         Ok(registrations) => registrations,
@@ -275,7 +277,7 @@ fn register(
         .method_call(move |_, _, _, _, method, parameters, invocation| {
             let reply = match method {
                 "GetLayout" => {
-                    let menu = self::layout(&layout.indicator.borrow());
+                    let menu = self::layout(&layout.indicator.borrow(), layout.icons);
                     Some((layout.revision.get(), menu).to_variant())
                 }
                 "GetGroupProperties" => {
@@ -283,7 +285,12 @@ fn register(
                     let indicator = layout.indicator.borrow();
                     let properties: Vec<_> = ids
                         .into_iter()
-                        .filter_map(|id| Some((id, properties(entry(id, &indicator)?, &indicator))))
+                        .filter_map(|id| {
+                            Some((
+                                id,
+                                properties(entry(id, &indicator)?, &indicator, layout.icons),
+                            ))
+                        })
                         .collect();
                     Some((properties,).to_variant())
                 }
@@ -291,7 +298,7 @@ fn register(
                     let (id, name): (i32, String) = parameters.get().unwrap_or_default();
                     let indicator = layout.indicator.borrow();
                     let value = entry(id, &indicator)
-                        .and_then(|entry| properties(entry, &indicator).remove(&name))
+                        .and_then(|entry| properties(entry, &indicator, layout.icons).remove(&name))
                         .unwrap_or_else(|| "".to_variant());
                     Some((value,).to_variant())
                 }
@@ -360,14 +367,41 @@ fn choose(app: &glib::WeakRef<gio::Application>, indicator: &Indicator, id: i32,
     }
 }
 
-fn icon(status: PanelStatus) -> String {
+/// Drawing of the icons that the panel can color to match its theme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum IconStyle {
+    /// Plasma replaces the color scheme classes of its own icon style.
+    Plasma,
+    /// Other panels, such as Cinnamon's, only recolor symbolic icons.
+    Symbolic,
+}
+
+impl IconStyle {
+    /// Style for `desktop`, the colon-separated `XDG_CURRENT_DESKTOP`.
+    fn for_desktop(desktop: &str) -> Self {
+        if desktop
+            .split(':')
+            .any(|name| name.eq_ignore_ascii_case("KDE"))
+        {
+            Self::Plasma
+        } else {
+            Self::Symbolic
+        }
+    }
+}
+
+fn icon(status: PanelStatus, style: IconStyle) -> String {
     let state = match status {
         PanelStatus::Synced => "synced",
         PanelStatus::Syncing => "syncing",
         PanelStatus::Paused => "paused",
         PanelStatus::Attention => "attention",
     };
-    format!("{APP_ID}-tray-{state}")
+    // Plasma would prefer a symbolic icon that shared the name of its own.
+    match style {
+        IconStyle::Plasma => format!("{APP_ID}-tray-{state}"),
+        IconStyle::Symbolic => format!("{APP_ID}-panel-{state}-symbolic"),
+    }
 }
 
 impl State {
@@ -422,8 +456,8 @@ impl State {
             "Title" => "DriveSync".to_variant(),
             "Status" => self.status().to_variant(),
             "WindowId" => 0i32.to_variant(),
-            "IconName" => icon(indicator.status).to_variant(),
-            "AttentionIconName" => icon(PanelStatus::Attention).to_variant(),
+            "IconName" => icon(indicator.status, self.icons).to_variant(),
+            "AttentionIconName" => icon(PanelStatus::Attention, self.icons).to_variant(),
             "IconThemePath" => "".to_variant(),
             "ToolTip" => (
                 "",
@@ -441,7 +475,11 @@ impl State {
     }
 }
 
-fn properties(entry: Entry, indicator: &Indicator) -> HashMap<String, glib::Variant> {
+fn properties(
+    entry: Entry,
+    indicator: &Indicator,
+    icons: IconStyle,
+) -> HashMap<String, glib::Variant> {
     let mut properties = HashMap::new();
     let mut put = |key: &str, value: glib::Variant| {
         properties.insert(key.to_owned(), value);
@@ -453,7 +491,7 @@ fn properties(entry: Entry, indicator: &Indicator) -> HashMap<String, glib::Vari
                 // A single underscore would mark the access key.
                 let label = format!("{}: {}", account.name, account.title).replace('_', "__");
                 put("label", label.to_variant());
-                put("icon-name", icon(account.status).to_variant());
+                put("icon-name", icon(account.status, icons).to_variant());
             }
         }
         Entry::Open => put("label", gettext("Open DriveSync").to_variant()),
@@ -473,13 +511,16 @@ fn properties(entry: Entry, indicator: &Indicator) -> HashMap<String, glib::Vari
 }
 
 /// The whole menu as dbusmenu's `(ia{sv}av)` layout.
-fn layout(indicator: &Indicator) -> (i32, HashMap<String, glib::Variant>, Vec<glib::Variant>) {
+fn layout(
+    indicator: &Indicator,
+    icons: IconStyle,
+) -> (i32, HashMap<String, glib::Variant>, Vec<glib::Variant>) {
     let children = entries(indicator)
         .into_iter()
         .map(|entry| {
             (
                 entry.id(),
-                properties(entry, indicator),
+                properties(entry, indicator, icons),
                 Vec::<glib::Variant>::new(),
             )
                 .to_variant()
@@ -515,14 +556,20 @@ mod tests {
 
     #[test]
     fn the_menu_layout_has_the_dbusmenu_signature() {
-        let reply = (1u32, layout(&indicator(PanelStatus::Synced))).to_variant();
+        let reply = (
+            1u32,
+            layout(&indicator(PanelStatus::Synced), IconStyle::Symbolic),
+        )
+            .to_variant();
         assert_eq!(reply.type_().as_str(), "(u(ia{sv}av))");
     }
 
     #[test]
     fn show_problems_appears_only_while_attention_is_needed() {
-        let visible =
-            |status| properties(Entry::Problems, &indicator(status))["visible"].get::<bool>();
+        let visible = |status| {
+            properties(Entry::Problems, &indicator(status), IconStyle::Symbolic)["visible"]
+                .get::<bool>()
+        };
         assert_eq!(visible(PanelStatus::Synced), Some(false));
         assert_eq!(visible(PanelStatus::Attention), Some(true));
     }
@@ -539,7 +586,7 @@ mod tests {
                 Entry::Open
             ]
         );
-        let work = properties(Entry::Account(0), &indicator);
+        let work = properties(Entry::Account(0), &indicator, IconStyle::Symbolic);
         assert_eq!(
             work["label"].str(),
             Some("my__work: Synchronized"),
@@ -547,7 +594,7 @@ mod tests {
         );
         assert_eq!(
             work["icon-name"].get::<String>(),
-            Some(icon(PanelStatus::Synced))
+            Some(icon(PanelStatus::Synced, IconStyle::Symbolic))
         );
         for shown in entries(&indicator) {
             assert_eq!(entry(shown.id(), &indicator), Some(shown));
@@ -557,6 +604,25 @@ mod tests {
 
     #[test]
     fn icons_are_exported_under_the_application_id() {
-        assert_eq!(icon(PanelStatus::Paused), format!("{APP_ID}-tray-paused"));
+        assert_eq!(
+            icon(PanelStatus::Paused, IconStyle::Plasma),
+            format!("{APP_ID}-tray-paused")
+        );
+        assert_eq!(
+            icon(PanelStatus::Paused, IconStyle::Symbolic),
+            format!("{APP_ID}-panel-paused-symbolic")
+        );
+    }
+
+    #[test]
+    fn only_plasma_receives_the_icons_that_it_colors() {
+        assert_eq!(IconStyle::for_desktop("KDE"), IconStyle::Plasma);
+        for desktop in ["X-Cinnamon", "XFCE", "ubuntu:MATE", ""] {
+            assert_eq!(
+                IconStyle::for_desktop(desktop),
+                IconStyle::Symbolic,
+                "{desktop}"
+            );
+        }
     }
 }
